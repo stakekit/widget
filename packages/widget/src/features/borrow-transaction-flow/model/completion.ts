@@ -1,4 +1,5 @@
 import type BigNumber from "bignumber.js";
+import type { TFunction } from "i18next";
 
 import type { ActionMetadata } from "../../../domain/borrow/action.ts";
 import type { BorrowPositions } from "../../../domain/borrow/borrow-positions.ts";
@@ -45,7 +46,8 @@ export type BorrowSettledPosition = {
  * position, which for a pooled market is the whole account, so a collateral
  * reserve settles even though its supply shows under the debt it backs.
  * Repayment is the exception: Review projects the repaid reserve's own debt.
- * A market the API no longer has leaves no position and no figures.
+ * A market the API no longer has leaves no position and no figures; one that
+ * couldn't be read, or whose integration wasn't, settles nothing.
  */
 export const settleBorrowPosition = ({
   action,
@@ -60,7 +62,14 @@ export const settleBorrowPosition = ({
   /** The position page's market; a pool collateral action targets another. */
   readonly positionMarketId: MarketId;
   readonly positions: BorrowPositions;
-}): BorrowSettledPosition => {
+}): BorrowSettledPosition | null => {
+  if (
+    positions.unknownMarketIds.has(marketId) ||
+    positions.unknownMarketIds.has(positionMarketId)
+  ) {
+    return null;
+  }
+
   const market = markets.find((candidate) => candidate.id === marketId);
   if (!market) {
     return {
@@ -73,7 +82,9 @@ export const settleBorrowPosition = ({
     };
   }
 
-  const { current, totals } = positions.riskFor(market);
+  const risk = positions.riskFor(market);
+  if (risk === null) return null;
+  const { current, totals } = risk;
   const reserveDebtUsd =
     positions.items.find((position) => position.id === marketId)?.balances.debt
       ?.balanceUsd ?? exactZero();
@@ -172,6 +183,25 @@ const getHeadlineUsd = (summary: Summary): string | null => {
 };
 
 /**
+ * What a repayment that sends more than the known debt is expected to take:
+ * that debt, as last read. Null when all of what it sends is.
+ */
+export const getExpectedRepayment = (summary: Summary) => {
+  if (summary.action !== "repay") return null;
+  const sent = exactDecimal(summary.borrowAmount);
+  const debt = exactDecimal(summary.debtBalance.before);
+  return sent.isGreaterThan(debt)
+    ? {
+        amount: summary.debtBalance.before,
+        symbol: summary.loanTokenSymbol,
+        usd: positiveUsd(
+          exactDecimal(summary.amountUsd).multipliedBy(debt).dividedBy(sent)
+        ),
+      }
+    : null;
+};
+
+/**
  * The amount an action is about, its symbol, and its USD value: the loan
  * for debt actions, else the collateral; a collateral toggle names only it.
  */
@@ -198,6 +228,19 @@ export const getBorrowFlowHeadline = (
       return { amount: null, symbol: summary.collateralTokenSymbol, usd };
   }
 };
+
+/** Complete's title, which the flow also announces as Complete shows. */
+export const borrowCompleteTitle = (
+  summary: Summary,
+  metadata: ActionMetadata | undefined,
+  t: TFunction
+) =>
+  t(`borrow.success_page.titles.${summary.action}`, {
+    symbol: getBorrowFlowHeadline(
+      summary,
+      projectBorrowTransactionFlowSummary(summary, metadata)
+    ).symbol,
+  });
 
 const getCollateralFee = (projected: ProjectedSummary) => {
   const collateral = projected.collateral;

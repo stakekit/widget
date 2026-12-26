@@ -591,6 +591,15 @@ stays the host's: the theme does not reach it.
   the tabs do: a raised segment under `pill`, an accent underline under
   `underline`.
 
+Forced colors (Windows high contrast) replace a part's fills and text with
+the user's own and drop its shadows. A state drawn with those alone, such as a
+chosen tab or a meter's fill, takes the user's highlight instead: under
+`forcedColors.active` (`src/ui/tokens/forced-colors.stylex.ts`) the part sets
+`forcedColorAdjust: "none"` and fills with `forcedColors.highlight`, its text in
+`forcedColors.onHighlight`. A part whose edge was only its fill, such as a
+switch, also draws a border. `tests/ui/forced-colors.browser.test.ts` checks
+them over their Cases.
+
 ## Composing the Design System in Features
 
 Features and application composition:

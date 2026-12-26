@@ -92,6 +92,20 @@ describe("Select", () => {
     })
   );
 
+  it.live("names the screen reader's close button in the caller's words", () =>
+    Effect.gen(function* () {
+      const { shadow } = yield* mountOverlayCase(SelectCases.open);
+      yield* step(() => expect.poll(() => shown(shadow)).toBe(true));
+
+      const buttons = [
+        ...shadow.querySelectorAll<HTMLElement>('span[role="button"]'),
+      ];
+      expect(
+        buttons.map((button) => button.getAttribute("aria-label"))
+      ).toEqual(["Close the list"]);
+    })
+  );
+
   it.live("names an icon trigger by its choice", () =>
     Effect.gen(function* () {
       const { shadow } = yield* mountOverlayCase(SelectCases.iconTrigger);

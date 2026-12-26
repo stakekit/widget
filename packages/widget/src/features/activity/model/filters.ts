@@ -6,6 +6,7 @@ import {
   getApiYieldTypesForYieldCategory,
   getYieldCategory,
 } from "../../../domain/earn/yield.ts";
+import type { ActivityCounts } from "../../../queries/activity-history/activity-history.ts";
 import type { ActivityActionItem } from "./activity-action.ts";
 
 /** The statuses the Activity feed shows. */
@@ -27,7 +28,8 @@ export type ActivityFeedFilter = "all" | ActivityFilterCategory;
 export type ActivityFilter = ActivityFeedFilter | "other" | "pending";
 
 export type ActivityFilterOption = {
-  readonly count: number;
+  /** Null when Borrow's part of the count failed to load. */
+  readonly count: number | null;
   readonly filter: ActivityFilter;
 };
 
@@ -37,6 +39,14 @@ export const activityFilterCategories = [
   "rwa",
   "borrow",
 ] as const satisfies ReadonlyArray<ActivityFilterCategory>;
+
+/** Whether a feed holds actions, or may: Borrow's count failed to load. */
+export const mayHoldActivity = ({ yield: ofYield, borrow }: ActivityCounts) =>
+  ofYield > 0 || borrow !== 0;
+
+/** A feed's whole count; null when Borrow's part failed to load. */
+export const totalActivity = ({ yield: ofYield, borrow }: ActivityCounts) =>
+  borrow === null ? null : ofYield + borrow;
 
 /** The feed a filter shows its actions from. */
 export const getActivityFeedFilter = (
@@ -53,7 +63,7 @@ export const withPendingFilterOption = ({
   options,
   pendingCount,
 }: {
-  readonly allCount: number;
+  readonly allCount: number | null;
   readonly options: ReadonlyArray<ActivityFilterOption>;
   readonly pendingCount: number;
 }): ReadonlyArray<ActivityFilterOption> => {
@@ -77,29 +87,36 @@ export const isUncategorizedActivityAction = (
   (item.yieldData === null || getYieldCategory(item.yieldData) === null);
 
 /**
- * The chips: All, then each category with actions, then Other with what the
- * categories leave of All, so the counts add up. With no category to tell
- * apart, there is nothing to filter and no chip shows.
+ * The chips: All, then each category with actions, then Other with the Yield
+ * actions the categories leave of All, so the counts add up. A count Borrow's
+ * failure leaves unknown keeps its chip, without a number. With no category
+ * to tell apart, there is nothing to filter and no chip shows.
  */
 export const projectActivityFilterOptions = ({
-  allCount,
+  allCounts,
   categoryCounts,
 }: {
-  readonly allCount: number;
+  readonly allCounts: ActivityCounts;
   readonly categoryCounts: ReadonlyArray<{
-    readonly count: number;
+    readonly counts: ActivityCounts;
     readonly filter: ActivityFilterCategory;
   }>;
 }): ReadonlyArray<ActivityFilterOption> => {
-  const visible = categoryCounts.filter((option) => option.count > 0);
-  if (allCount <= 0 || visible.length === 0) return [];
+  const visible = categoryCounts.filter(({ counts }) =>
+    mayHoldActivity(counts)
+  );
+  if (!mayHoldActivity(allCounts) || visible.length === 0) return [];
 
   const otherCount =
-    allCount - visible.reduce((sum, option) => sum + option.count, 0);
+    allCounts.yield -
+    visible.reduce((sum, { counts }) => sum + counts.yield, 0);
 
   return [
-    { count: allCount, filter: "all" },
-    ...visible,
+    { count: totalActivity(allCounts), filter: "all" },
+    ...visible.map(({ counts, filter }) => ({
+      count: totalActivity(counts),
+      filter,
+    })),
     ...(otherCount > 0
       ? [{ count: otherCount, filter: "other" as const }]
       : []),

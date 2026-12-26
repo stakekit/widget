@@ -54,8 +54,10 @@ type BorrowOperationsService = {
   readonly executeAction: (
     command: BorrowActionCommand
   ) => Effect.Effect<BorrowAction, BorrowOperationFailure>;
+  /** A `background` read never presents its failure as a Rich Error. */
   readonly getAction: (
-    actionId: BorrowActionId
+    actionId: BorrowActionId,
+    options?: { readonly background: boolean }
   ) => Effect.Effect<BorrowAction | null, BorrowOperationFailure>;
   readonly stepAction: (
     actionId: BorrowActionId
@@ -135,6 +137,19 @@ export const isTransientApiFailure = (
     Unreachable: () => true,
     UnreadableResponse: () => false,
   });
+
+/**
+ * Whether the API refused to create the action, by its status alone, whatever
+ * it says of it. The same request is refused again.
+ */
+export const isActionRefused = (
+  error: ApiOperationFailure | InputValidationError
+): error is ApiRequestError & {
+  readonly failure: Extract<ApiFailure, { readonly _tag: "ErrorStatus" }>;
+} =>
+  error._tag === "ApiRequestError" &&
+  error.failure._tag === "ErrorStatus" &&
+  error.failure.status === 403;
 
 /**
  * The API's own explanation when it refused a request: the message of a 4xx

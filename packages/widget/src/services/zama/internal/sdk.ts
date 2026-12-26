@@ -3,7 +3,7 @@ import type { ZamaSDK } from "@zama-fhe/sdk";
 import type { FheChain } from "@zama-fhe/sdk/chains";
 import type * as ZamaViem from "@zama-fhe/sdk/viem";
 import type * as ZamaWeb from "@zama-fhe/sdk/web";
-import { Duration, Effect, Exit, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import {
   type Chain,
@@ -23,6 +23,7 @@ import type {
 } from "../../../domain/earn/confidential.ts";
 import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
 import type { Token } from "../../../domain/token/token.ts";
+import { cachedSuccess } from "../../../shared/effect/cached-success.ts";
 import { WidgetConfigService } from "../../config/widget-config.ts";
 import { WalletService } from "../../wallet/wallet-service.ts";
 import type { EncryptWorkerSource } from "../encrypt-worker.ts";
@@ -56,7 +57,8 @@ type DecryptInput = {
 /**
  * The Zama SDK adapter: loads the SDK lazily, keeps one SDK per owner and
  * relayer, signs its permits through the wallet, and encrypts and decrypts.
- * It stores no cleartext; the service does.
+ * Each SDK caches its owner's keys, permits and cleartexts in a storage of its
+ * own, in memory, until `forget` drops them.
  */
 export type ZamaSdkAdapter = Readonly<{
   /** The amounts `handles` hide from everyone but `owner`; may ask for a permit. */
@@ -75,6 +77,11 @@ export type ZamaSdkAdapter = Readonly<{
     readonly owner: WalletAddress;
     readonly plan: ConfidentialEncryptionPlan;
   }) => Effect.Effect<ConfidentialEncryption, ZamaError>;
+  /**
+   * Ends every SDK, and drops the keys, permits and cleartexts each one
+   * cached. An operation still running on one may never settle.
+   */
+  readonly forget: Effect.Effect<void>;
   /** The chain's widget RPC when it is configured, else Zama's preset RPC. */
   readonly getPublicClient: (
     chainId: ConfidentialChainId
@@ -94,9 +101,8 @@ export const makeZamaSdk = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const makeSigner = yield* makePermitSigner;
 
-  // Lazy: the SDK pulls in FHE WASM. A failed load is not kept, so the next
-  // caller loads again.
-  const modules = yield* Effect.cachedWithTTL(
+  // Lazy: the SDK pulls in FHE WASM.
+  const modules = yield* cachedSuccess(
     Effect.all(
       [
         tryZama("load-sdk", () =>
@@ -123,16 +129,14 @@ export const makeZamaSdk = Effect.gen(function* () {
             web,
           }) satisfies ZamaModules
       )
-    ),
-    (exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero)
+    )
   );
 
   const sdks = new Map<string, ZamaSDK>();
-  yield* Effect.addFinalizer(() =>
-    Effect.sync(() => {
-      for (const sdk of sdks.values()) sdk.terminate();
-    })
-  );
+  const forget = Effect.sync(() => {
+    for (const sdk of sdks.values()) sdk.terminate();
+    sdks.clear();
+  });
 
   // Read-only, so wallet events never fire.
   const widgetRpcProvider = (chainId: ConfidentialChainId) =>
@@ -209,7 +213,7 @@ export const makeZamaSdk = Effect.gen(function* () {
         },
         signer: makeSigner(zama.core.BaseSigner, owner, signerAddress, chainId),
         // The default IndexedDB would keep keys and cleartexts for 30 days.
-        storage: zama.core.memoryStorage,
+        storage: new zama.core.MemoryStorage(),
       })
     );
     sdks.set(key, sdk);
@@ -337,6 +341,7 @@ export const makeZamaSdk = Effect.gen(function* () {
     decryptHandles,
     decryptTokenBalance,
     encrypt,
+    forget,
     getPublicClient,
     publicDecrypt,
   } satisfies ZamaSdkAdapter;

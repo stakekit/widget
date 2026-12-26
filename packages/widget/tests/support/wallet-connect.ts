@@ -1,6 +1,7 @@
 import { Effect, Option, Queue, Schema, type Scope } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
+import { MemoryStorage } from "../../src/services/persistence/page-storage.ts";
 import {
   makeWalletConnectPresentation,
   type WalletConnectModal,
@@ -13,7 +14,6 @@ import {
   type WalletConnectProtocol,
   type WalletConnectSignClient,
   WalletConnectTopic,
-  walletConnectSessionHint,
   walletConnectSessionOwners,
   subscribeSessionEvents,
 } from "../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
@@ -252,7 +252,7 @@ export type TestWalletConnect = Readonly<{
   presentation: WalletConnectPresentation;
   protocol: WalletConnectProtocol;
   /** The page storage; pass it to another call to model a reload. */
-  store: KeyValueStore.KeyValueStore;
+  store: WalletConnectTestStore;
   /** How many times the protocol loaded its SignClient. */
   clientLoads: () => number;
 }>;
@@ -269,7 +269,7 @@ export type TestWalletConnect = Readonly<{
 export const makeTestWalletConnect = (
   signClient: FakeSignClient = makeFakeSignClient(),
   options: {
-    readonly store?: KeyValueStore.KeyValueStore;
+    readonly store?: WalletConnectTestStore;
     readonly loadClient?: Effect.Effect<
       WalletConnectSignClient,
       WalletIntegrationError
@@ -309,7 +309,8 @@ export const makeTestWalletConnect = (
         return options.loadClient ?? Effect.sync(() => signClient.client);
       }),
       presentation,
-    }).pipe(Effect.provideService(KeyValueStore.KeyValueStore, store));
+      storedKeys: store.keys,
+    }).pipe(Effect.provideService(KeyValueStore.KeyValueStore, store.items));
     return {
       signClient,
       modal,
@@ -320,22 +321,36 @@ export const makeTestWalletConnect = (
     };
   });
 
+type WalletConnectTestStore = Readonly<{
+  items: KeyValueStore.KeyValueStore;
+  keys: () => ReadonlyArray<string>;
+  /** The namespace each topic was approved for. */
+  owners: ReturnType<typeof walletConnectSessionOwners>;
+}>;
+
 /**
  * In-memory page storage. `approved` models sessions approved during an
- * earlier page load: topic → namespace it was proposed for.
+ * earlier page load: topic → namespace it was proposed for. They expire at
+ * `expiry`, in seconds since epoch; by default in 2100.
  */
 export const makeWalletConnectTestStore = (
-  approved: Readonly<Record<string, WalletConnectNamespace>> = {}
+  approved: Readonly<Record<string, WalletConnectNamespace>> = {},
+  expiry = 4_102_444_800
 ) =>
   Effect.gen(function* () {
-    const store = yield* KeyValueStore.KeyValueStore.pipe(
-      Effect.provide(KeyValueStore.layerMemory)
+    const storage = new MemoryStorage();
+    const items = yield* KeyValueStore.KeyValueStore.pipe(
+      Effect.provide(KeyValueStore.layerStorage(() => storage))
     );
-    if (Object.keys(approved).length > 0) {
-      yield* walletConnectSessionHint(store).set(true).pipe(Effect.orDie);
-      const owners = walletConnectSessionOwners(store);
-      for (const [topic, namespace] of Object.entries(approved))
-        yield* owners.set(toTopic(topic), namespace).pipe(Effect.orDie);
-    }
-    return store;
+    const keys = () =>
+      Array.from(
+        { length: storage.length },
+        (_, index) => storage.key(index) ?? ""
+      );
+    const owners = walletConnectSessionOwners(items, keys);
+    for (const [topic, namespace] of Object.entries(approved))
+      yield* owners
+        .set(toTopic(topic), { expiry, namespace })
+        .pipe(Effect.orDie);
+    return { items, keys, owners } satisfies WalletConnectTestStore;
   });

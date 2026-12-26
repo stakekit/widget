@@ -8,6 +8,7 @@ import { ExternalRequest } from "../../../../src/domain/earn/external-request.ts
 import {
   ActionId,
   TransactionHash,
+  TransactionId,
 } from "../../../../src/domain/identity/identifiers.ts";
 import {
   ActionPageMessage,
@@ -69,6 +70,7 @@ const feedOf = (actions: ReadonlyArray<ReturnType<typeof action>>) => [
       action: found,
     })),
     total: actions.length,
+    borrowUnavailable: false,
     next: null,
   },
 ];
@@ -100,7 +102,7 @@ const actionPage = (
       .shared(ActivityFilterKey, "all")
       .given((model) => ({ ...model, now: at }))
       .loaded("providers", new Map())
-      .loaded("allCount", feed.length);
+      .loaded("allCount", { yield: feed.length, borrow: 0 });
     if (feed.length > 0) s.keepPending("categoryCounts");
     return s.loaded("feed", feedOf(feed));
   });
@@ -120,7 +122,7 @@ const defaultSelection = (feed: ReadonlyArray<ReturnType<typeof action>>) =>
       .shared(ActivityFilterKey, "all")
       .given((model) => ({ ...model, now }))
       .loaded("providers", new Map())
-      .loaded("allCount", feed.length)
+      .loaded("allCount", { yield: feed.length, borrow: 0 })
       .keepPending("categoryCounts")
       .loaded("feed", feedOf(feed));
   });
@@ -319,6 +321,102 @@ describe("Activity action page", () => {
     })
   );
 
+  it.effect.each([
+    ["STAKE", { _tag: "Earn", params: {}, search: {} }],
+    ["UNSTAKE", { _tag: "Positions", params: {}, search: {} }],
+  ] as const)(
+    "starts an expired %s again from where its Review is",
+    ([type, route]) =>
+      Effect.gen(function* () {
+        const s = yield* actionPage([
+          yieldApiActionFixture({
+            id: actionId,
+            yieldId: stake.id,
+            status: "WAITING_FOR_NEXT",
+            amount: "1.25",
+            createdAt: DateTime.makeUnsafe("2026-01-02T09:00:00Z"),
+            type,
+            transactions: [
+              yieldApiTransactionFixture({
+                id: "approval",
+                status: "CONFIRMED",
+                external: ExternalRequest.cases.Broadcast.make({
+                  id: "workspace:approval",
+                }),
+              }),
+              yieldApiTransactionFixture({
+                id: "next",
+                stepIndex: 1,
+                unsignedTransaction: null,
+                expiresAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+              }),
+            ],
+          }),
+        ]);
+        s.loaded("yields", { yieldId: stake.id }, stake)
+          .click(HtmlLocator.role("button", { name: "Start again" }))
+          .expectExact(Router.Push);
+        assert.deepStrictEqual(s.pending[0]?.command.args, { route });
+        s.resolve(Router.Push, "navigated");
+      })
+  );
+
+  it.effect(
+    "stops offering a Solana step once discovery saw Yield withhold its payload",
+    () =>
+      Effect.gen(function* () {
+        const step = yieldApiTransactionFixture({
+          network: "solana",
+          id: "stake",
+          stepIndex: 1,
+          unsignedTransaction: "payload",
+        });
+        const read = (next: typeof step) => ({
+          ...action("WAITING_FOR_NEXT"),
+          transactions: [
+            yieldApiTransactionFixture({
+              network: "solana",
+              id: "approval",
+              status: "CONFIRMED",
+              external: ExternalRequest.cases.Broadcast.make({
+                id: "workspace:approval",
+              }),
+            }),
+            next,
+          ],
+        });
+        const valid = read(step);
+        const s = yield* HtmlScene.make(ActivityActionPageNoDeps, props);
+        s.shared(WidgetInstanceKey, yield* trackingInstanceShare(scope.address))
+          .shared(WalletKey, walletShare(wallet))
+          .shared(ActivityFilterKey, "all")
+          .given((model) => ({ ...model, now }))
+          .loaded("providers", new Map())
+          .loaded("allCount", { yield: 1, borrow: 0 })
+          .keepPending("categoryCounts")
+          .loaded("external", { actions: [valid], progress: new Map() })
+          .loaded("feed", feedOf([valid]))
+          .loaded("yieldAction", valid)
+          .loaded("yields", { yieldId: stake.id }, stake)
+          .expect(childOf(YieldFlow, "continuation"))
+          .toExist()
+          .loaded("external", {
+            actions: [
+              read({
+                ...step,
+                unsignedTransaction: null,
+                expiresAt: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+              }),
+            ],
+            progress: new Map(),
+          })
+          .expect(Locator.testId("activity-details-continuation-expired"))
+          .toExist()
+          .expect(childOf(YieldFlow, "continuation"))
+          .toBeAbsent();
+      })
+  );
+
   it.effect("shows only the continuation on its Steps", () =>
     Effect.gen(function* () {
       const s = yield* actionPage(
@@ -377,12 +475,12 @@ describe("Activity action page", () => {
           .shared(ActivityFilterKey, "all")
           .given((model) => ({ ...model, now }))
           .loaded("providers", new Map())
-          .loaded("allCount", 1)
+          .loaded("allCount", { yield: 1, borrow: 0 })
           .keepPending("categoryCounts")
           // Discovery last saw the request held and approved by the host...
           .loaded("external", {
             actions: [request(ExternalRequest.cases.Pending.make({ id }))],
-            progress: new Map([["t1", { approved: true }]]),
+            progress: new Map([[TransactionId.make("t1"), { approved: true }]]),
           })
           // ...while the feed's refresh already holds the host's rejection.
           .loaded(

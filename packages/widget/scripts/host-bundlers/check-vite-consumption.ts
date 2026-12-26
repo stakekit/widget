@@ -63,9 +63,11 @@ await withBundlerHost(
       'import { EvmChainIds } from "@stakekit/widget";\nconsole.log(EvmChainIds);\n',
   },
   async (host) => {
-    const chunkNames = await readdir(join(dist, "chunks"));
+    const chunkFiles = (
+      await readdir(join(dist, "chunks"), { recursive: true })
+    ).filter((file) => file.endsWith(".js"));
     const built = await Promise.all(
-      chunkNames.map((file) => readFile(join(dist, "chunks", file), "utf8"))
+      chunkFiles.map((file) => readFile(join(dist, "chunks", file), "utf8"))
     );
     const expected = new Set(built.flatMap(registeredElements));
     if (!expected.has("w3m-modal")) {

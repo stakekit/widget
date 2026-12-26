@@ -10,14 +10,14 @@
  * aliases it emits are stripped from the generated source afterwards.
  */
 
+import { isJsonObject } from "./json-document.ts";
+
 export type OpenApiPruneConfig = {
   /** Spec `operationId`s to keep (after any `prepareSpec` rewriting). */
   readonly operations: ReadonlyArray<string>;
   /** Component schemas to keep even when no kept operation references them. */
   readonly extraSchemas?: ReadonlyArray<string>;
 };
-
-type JsonObject = Record<string, unknown>;
 
 const httpMethods: Record<string, true> = {
   delete: true,
@@ -31,9 +31,6 @@ const httpMethods: Record<string, true> = {
 };
 
 const componentRefPattern = /^#\/components\/([^/]+)\/([^/]+)$/;
-
-const isJsonObject = (value: unknown): value is JsonObject =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const componentKey = (section: string, name: string) => `${section}/${name}`;
 

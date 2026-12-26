@@ -57,7 +57,8 @@ import type { KycStatusResult } from "../../kyc/index.ts";
 import { KycGate } from "../../kyc/views.ts";
 import { MountAnimationKey } from "../../mount-animation/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
-import type { WalletShare } from "../../wallet/index.ts";
+import { RetryValidatorReads } from "../../validator-selection/views.ts";
+import { showsChainPickerSlot, type WalletShare } from "../../wallet/index.ts";
 import {
   ChainPickerSlot,
   ConnectButton,
@@ -76,6 +77,7 @@ import {
 import {
   type YieldEntryContext,
   blockerLabel,
+  blockerRetry,
   EntryBalanceReveal,
 } from "../../yield-entry/index.ts";
 import {
@@ -127,6 +129,7 @@ import {
   shownEntryState,
 } from "./earn-reconciliation.ts";
 import { entryProviders, providerOptions } from "./entry-providers.ts";
+import { NoYields } from "./no-yields.ts";
 import {
   ProviderState,
   initialProviders,
@@ -151,8 +154,10 @@ const EarnPageModel = Schema.Struct({
   tokensReady: Schema.Boolean,
   ...ProviderState.fields,
   tronOpen: Schema.Boolean,
-  /** Where revealing a confidential entry token's balance stands. */
+  /** Where revealing `revealKey`'s confidential balance stands. */
   reveal: EntryBalanceReveal,
+  /** The owner and token of the last reveal asked for. */
+  revealKey: Schema.NullOr(Schema.String),
 });
 type EarnPageModel = typeof EarnPageModel.Type;
 
@@ -160,6 +165,8 @@ type EarnPageModel = typeof EarnPageModel.Type;
 export const EarnPageEvents = UiSchema.TaggedEnum({
   /** The Earn token catalog settled: the other tabs may warm. */
   TokensReady: {},
+  /** The `category` asked for is the user's choice now, and asked for no more. */
+  TookCategory: { category: YieldCategorySchema },
 });
 
 /** Where submitting the entry goes: its Review, with the intake. */
@@ -245,6 +252,11 @@ const offers = campaignOffers((current: Current) => ({
   now: current.model.now,
 }));
 
+/** Tells one confidential balance from another: its owner's, of its token. */
+const revealKeyOf = (
+  target: ReturnType<typeof entryProjection>["form"]["revealTarget"]
+) => target && compositeKey([target.owner, tokenString(target.token)]);
+
 const providerOptionsOf = perContext((current) =>
   providerOptions(
     resolve(current).selection.yield,
@@ -268,7 +280,7 @@ export const EarnPageNoDeps = Html.component({
   name: "EarnPage",
   props: Schema.Struct({
     arrangement: Schema.Literals(["stacked", "split"]),
-    /** A Yield Category the user chose to open Earn on, selected on mount. */
+    /** A Yield Category the user asks for, until the page takes it. */
     category: Schema.NullOr(YieldCategorySchema),
     /** The submitted selection through the flow; a reload can lack the intake. */
     review: Schema.optional(
@@ -282,7 +294,8 @@ export const EarnPageNoDeps = Html.component({
   message: Msg,
   events: EarnPageEvents,
   reads: {
-    instance: WidgetInstanceKey,
+    // A live configuration can leave nothing of what the sheet lists.
+    instance: { provider: WidgetInstanceKey, onChange: () => Msg.Settled() },
     wallet: WalletKey,
     earnEntry: EarnEntryKey,
     mountAnimation: MountAnimationKey,
@@ -327,6 +340,7 @@ export const EarnPageNoDeps = Html.component({
     ...initialProviders,
     tronOpen: false,
     reveal: "idle",
+    revealKey: null,
   }),
   update: ($, message) => {
     const current = $ as Current;
@@ -347,15 +361,21 @@ export const EarnPageNoDeps = Html.component({
       case "Settled": {
         const previous = settle(current);
         const ready = $.model.tokensReady || tokensReady(current);
-        const settled = $.evolve({ previous, tokensReady: ready });
+        const settled = $.evolve({
+          previous,
+          tokensReady: ready,
+        });
         const reported =
           ready === $.model.tokensReady
             ? settled
             : settled.emit(EarnPageEvents.TokensReady());
         const entry = shownEntryState(current);
-        return entry === entryState(current)
-          ? reported
-          : reported.send(EarnEntryKey, changedEarnEntry(entry));
+        const next =
+          entry === entryState(current)
+            ? reported
+            : reported.send(EarnEntryKey, changedEarnEntry(entry));
+        const { missingPage } = validatorSheetOf(current);
+        return missingPage ? next.loadMore(missingPage) : next;
       }
       case "Ticked":
         return $.evolve({ now: message.now });
@@ -385,8 +405,7 @@ export const EarnPageNoDeps = Html.component({
         return event === null ? opened : opened.run(trackEvent(event));
       }
       case "ClosedSheet": {
-        // The validator search stays for the next time the sheet opens, as the
-        // old widget's page-wide search did; "view all" is forgotten.
+        // The sheet clears its own search as it closes.
         const closed = $.evolve({
           sheet: null,
           sortOpen: false,
@@ -396,8 +415,16 @@ export const EarnPageNoDeps = Html.component({
           ? closed.run(trackEvent("Select validator modal closed"))
           : closed;
       }
-      case "SearchedValidator":
-        return $.evolve({ validatorSearch: message.value });
+      case "SearchedValidator": {
+        const searched = $.evolve({ validatorSearch: message.value });
+        // What a search read so far is an earlier one's: its own answer settles.
+        if (message.value.trim()) return searched;
+        const { missingPage } = validatorSheetOf({
+          ...current,
+          model: searched.model,
+        });
+        return missingPage ? searched.loadMore(missingPage) : searched;
+      }
       case "PressedViewAllValidators": {
         const viewed = $.evolve({ validatorsViewMore: true }).run(
           trackEvent("Select validator view more clicked")
@@ -405,6 +432,16 @@ export const EarnPageNoDeps = Html.component({
         return validatorSheetOf(current).nextPage === "directoryValidators"
           ? viewed.loadMore("directoryValidators")
           : viewed;
+      }
+      case "PressedRetryValidators": {
+        const { failed } = validatorSheetOf(current);
+        if (!failed) return $.model;
+        const retried = failed.page ? $.loadMore(failed.page) : $.evolve({});
+        return failed.reads
+          ? retried.run(
+              RetryValidatorReads.make(failed.reads).pipe(Command.asNoop)
+            )
+          : retried;
       }
       case "ReachedValidatorsEnd": {
         const { nextPage } = validatorSheetOf(current);
@@ -450,8 +487,12 @@ export const EarnPageNoDeps = Html.component({
       case "SearchedToken":
       case "SearchedYield":
       case "ChangedSortOpen":
-      case "ChangedSort":
         return $.evolve(changeCatalog(message));
+      case "ChangedSort":
+        return $.evolve({ sortOpen: false }).send(
+          EarnEntryKey,
+          changedEarnEntry({ ...shownEntryState(current), sort: message.sort })
+        );
       case "SelectedToken": {
         const option = resolve(current).resources.tokenOptions.items.find(
           (item) => tokenString(item.token) === message.id
@@ -525,13 +566,17 @@ export const EarnPageNoDeps = Html.component({
       }
       case "PressedRevealBalance":
       case "PressedHideBalance": {
+        const { revealTarget } = entryProjection(current).form;
         const change = EntryAmountPanel.changeBalance(
-          entryProjection(current).form.revealTarget,
+          revealTarget,
           message._tag === "PressedHideBalance",
           (reveal) => Msg.EndedReveal({ reveal })
         );
         return change
-          ? $.evolve({ reveal: change.reveal }).run(change.command)
+          ? $.evolve({
+              reveal: change.reveal,
+              revealKey: revealKeyOf(revealTarget),
+            }).run(change.command)
           : $.model;
       }
       case "EndedReveal":
@@ -548,7 +593,7 @@ export const EarnPageNoDeps = Html.component({
         const { category } = message;
         return changeEntry((entry, shown) =>
           selectCategory(entry, shown, category)
-        );
+        ).emit(EarnPageEvents.TookCategory({ category }));
       }
     }
   },
@@ -609,6 +654,7 @@ export const EarnPageNoDeps = Html.component({
     const campaignsByYield = campaignsByYieldOf(current);
     const campaignOf = (yieldId: YieldId) =>
       yieldCampaignView(campaignsByYield, yieldId, model.now);
+    const { owner, chosen, sort } = shownEntryState(current);
     const {
       tokenSelection,
       yieldSelection,
@@ -622,6 +668,7 @@ export const EarnPageNoDeps = Html.component({
       entry.token,
       h.reads.instance,
       campaignsByYield,
+      sort,
       model
     );
     const { providerSummary, validatorSection, detailsProviders } =
@@ -632,7 +679,6 @@ export const EarnPageNoDeps = Html.component({
         optionsOf: () => providerOptionsOf(current),
         choices: () => validatorSheetOf(current),
       });
-    const { owner, chosen } = shownEntryState(current);
     /**
      * The form waits as one region until its amount, yield and action can
      * all show, so the first load never draws one skeleton after another.
@@ -737,32 +783,28 @@ export const EarnPageNoDeps = Html.component({
       standIn: true,
     };
 
-    // An empty amount is worth nothing; one without a price shows none.
-    const fiatValue = () => {
-      if (entry.amountValue === "") return formatUsd(0, locale);
-      return entry.priceUsd ? formatUsd(entry.priceUsd, locale) : "";
-    };
-
     const amountSection = () =>
       EntryAmountPanel(h, {
         key: "amount",
         shrink: !configuration.disableResizingInputFontSize,
-        // The amount's title above its card; Zerion names it inside.
-        labelPlacement: earnPresentation.zerion ? "inside" : "above",
+        labelPlacement: earnPresentation.amountTitle,
         // The yield type names the amount; while a yield resolves a
         // placeholder holds the title.
-        labelPending: entry.selectedStake === null,
+        labelPending: entry.selectedStake === null && yieldSelection.isLoading,
         label: entry.selectedStake
           ? getYieldTypeLabels(entry.selectedStake, t).title
           : t("shared.amount"),
         onChange: (value) => Msg.ChangedAmount({ value }),
         token: tokenTrigger(),
-        fiatValue: fiatValue(),
+        fiatValue: entry.priceUsd ? formatUsd(entry.priceUsd, locale) : "",
         entry,
         translator,
-        reveal: model.reveal,
+        reveal:
+          model.revealKey === revealKeyOf(entry.revealTarget)
+            ? model.reveal
+            : "idle",
         expanded: model.balanceExpanded,
-        fillFromBalance: earnPresentation.zerion,
+        fillFromBalance: earnPresentation.fillsFromBalance,
         warnBeforeTyping: true,
         onMax: Msg.PressedMax(),
         onMin: Msg.PressedMin(),
@@ -1001,7 +1043,10 @@ export const EarnPageNoDeps = Html.component({
             }).children(
               ConnectButton(h, { key: "connect", props: { size: "cta" } })
             )
-          : PageCtaButton(h, { cta: action });
+          : PageCtaButton(h, {
+              cta: action,
+              secondary: blockerRetry(entry.cta, t, Msg.PressedRetry()),
+            });
       return {
         offerBanner,
         kycGate,
@@ -1096,24 +1141,41 @@ export const EarnPageNoDeps = Html.component({
       );
     };
 
+    const noYields =
+      !formLoading && (view.empty.tokens || view.empty.categories);
+    const emptyPage = () =>
+      NoYields(h, {
+        wallet: h.reads.wallet,
+        initialChain: configuration.initialChain,
+        pickerBeside:
+          !split && showsChainPickerSlot(h.reads.wallet, configuration),
+        translator,
+      });
+
     // The host's chain picker stays in place while the form loads.
     const stackedPage = () =>
       PageContainer(h).children(
         Stack(h, { gap: 12, grow: true }).children(
-          ChainPickerSlot(h, { key: "chain-picker" }),
+          ChainPickerSlot(h, {
+            key: "chain-picker",
+            props: { networkInHeader: false },
+          }),
           LoadingRegion(h, {
             key: formKey,
             loading: formLoading,
             fill: true,
             placeholder: () => formPlaceholder("gutter"),
-            content: stackedForm,
+            content: noYields ? emptyPage : stackedForm,
           })
         )
       );
 
     // Split, the Dashboard's frame opening ends its mount animation: no
     // stand-in holds the form's place.
-    if (split) return view.blockingFailure ? failedPage() : splitPage();
+    if (split) {
+      if (view.blockingFailure) return failedPage();
+      return noYields ? PageContainer(h).children(emptyPage()) : splitPage();
+    }
     return StandIn(h, {
       show: !h.reads.mountAnimation.finished,
       standIn: PageContainer(h).children(
@@ -1140,5 +1202,6 @@ const sheetOpenedEvents = {
 /** The Earn page with its Commands. */
 export const EarnPage = Component.provide(EarnPageNoDeps, [
   RetryEarn.layer,
+  RetryValidatorReads.layer,
   EntryAmountPanel.layer,
 ] as const);

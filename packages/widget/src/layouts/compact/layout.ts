@@ -7,8 +7,10 @@ import {
   MountAnimationKey,
 } from "../../features/mount-animation/index.ts";
 import { detailsTabOf } from "../../features/navigation/index.ts";
+import { geoBlockOf } from "../../features/preferences/views.ts";
 import { trackEvent } from "../../features/tracking/views.ts";
 import {
+  hasWallet,
   type HeaderWalletControls,
   headerWalletControls,
 } from "../../features/wallet/index.ts";
@@ -21,7 +23,11 @@ import { WidgetInstanceKey } from "../../features/widget-instance/index.ts";
 import { CompactHeader } from "../../features/widget-shell/pages.ts";
 import type { Translator } from "../../services/translation/widget-translation.ts";
 import { walletScopeFromState } from "../../services/wallet/wallet-scope-adapter.ts";
-import { layoutFrame, LayoutProps } from "../layout-frame.ts";
+import {
+  layoutFrame,
+  LayoutProps,
+  pendingActionsCountFor,
+} from "../layout-frame.ts";
 import { PreloadPage, retryPage, routeLoading } from "../lazy-pages.ts";
 import { navigationFor, restoreScroll } from "../navigation-transition.ts";
 import { CompactRoute } from "../routes.ts";
@@ -87,16 +93,18 @@ export const CompactLayoutNoDeps = Html.component({
   },
 }).make({
   init: ($) => {
-    const route = Option.getOrElse(
-      CompactRoute.parse($.props.initialPath),
-      () => CompactRoute.Earn()
+    const route = navigation.startOn(
+      Option.getOrElse(CompactRoute.parse($.props.initialPath), () =>
+        CompactRoute.Earn()
+      ),
+      $.props.walletScope
     );
     return {
       ...navigation.initial(route, $.props.walletScope),
       retries: { page: false, flow: false },
       firstTab: route._tag,
       earnTokensReady: false,
-      pendingActionsCount: 0,
+      pendingActions: null,
     };
   },
   update: {
@@ -134,10 +142,10 @@ export const CompactLayoutNoDeps = Html.component({
         $,
         $.reads.instance.configuration.disableAutoScrollToTop
       ),
-    CountedPendingActions: ($, { count }) =>
-      count === $.model.pendingActionsCount
+    CountedPendingActions: ($, { scope, count }) =>
+      count === pendingActionsCountFor($.model.pendingActions, scope)
         ? $.model
-        : $.evolve({ pendingActionsCount: count }),
+        : $.evolve({ pendingActions: { scope, count } }),
   },
   subscriptions: ({ model, props }) => [
     Router.subscription(CompactRoute, model.route, (route) =>
@@ -147,6 +155,7 @@ export const CompactLayoutNoDeps = Html.component({
     ...tabWarming({
       borrowEnabled: false,
       scope: props.walletScope ?? undefined,
+      tracksExternalRequests: props.tracksExternalRequests,
       earnTokensReady: model.earnTokensReady,
       borrowMarketsReady: false,
       landing: tabPrefetchLanding(CompactRoute.printPath(model.route)),
@@ -164,6 +173,7 @@ export const CompactLayoutNoDeps = Html.component({
       page: compactPages[route._tag],
       restoreScroll: restoreScroll(model, configuration.disableAutoScrollToTop),
       mountAnimation,
+      walletConnected: hasWallet(wallet),
       initParams: instance.initParams,
       header: compactHeader(h, {
         translator,
@@ -176,7 +186,13 @@ export const CompactLayoutNoDeps = Html.component({
       }),
       onRevealed: CompactMessage.RevealedFrame(),
       onExitComplete: CompactMessage.ExitedPages(),
-      drawPage: drawCompactPage(h, model, instance, h.props.walletScope),
+      drawPage: drawCompactPage(
+        h,
+        model,
+        instance,
+        h.props,
+        wallet.unavailable ? geoBlockOf(instance.geoBlock) : null
+      ),
     });
   },
 });

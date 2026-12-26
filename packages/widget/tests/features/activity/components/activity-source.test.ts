@@ -9,11 +9,11 @@ import {
   enrichedFeed,
   enrichmentQueries,
   type EnrichmentResults,
-  feedArgs,
   filterOptionsOf,
   type ListedQueries,
 } from "../../../../src/features/activity/components/activity-source.ts";
 import type { ActivityHistoryEntry } from "../../../../src/features/activity/model/activity-action.ts";
+import { feedArgs } from "../../../../src/features/activity/model/feed-args.ts";
 import {
   ValidatorsAtAddresses,
   validatorsAtAddressesArgs,
@@ -47,10 +47,12 @@ const pageOf = (
 ) => ({
   actions,
   total: 3,
+  borrowUnavailable: false,
   next: next
     ? {
         yield: { buffered: [], nextOffset: 2, total: 3 },
         borrow: { buffered: [], nextOffset: null, total: 0 },
+        borrowUnavailable: false,
       }
     : null,
 });
@@ -125,6 +127,33 @@ describe("Activity feed rows", () => {
     });
     const [batch] = Option.getOrThrow(AsyncResult.value(result)).items;
     expect(batch?.actions[0]).toMatchObject({ _tag: "yield", yieldData: null });
+  });
+
+  it("keeps the rows of a failed fact while it is read again", () => {
+    const result = enrichedFeed(feed([pageOf([entry("a1")], false)]), scope, {
+      ...known([]),
+      yields: [
+        {
+          args: { yieldId: staking.id },
+          result: AsyncResult.failure(Cause.fail(unreachable("yield")), {
+            waiting: true,
+          }),
+        },
+      ],
+    });
+    expect(rowIds(result)).toEqual(["a1"]);
+  });
+
+  it("lists an action once when the feed shifted between its pages", () => {
+    const result = enrichedFeed(
+      feed([
+        pageOf([entry("a1"), entry("a2")], true),
+        pageOf([entry("a2"), entry("a3")], false),
+      ]),
+      scope,
+      known([staking])
+    );
+    expect(rowIds(result)).toEqual(["a1", "a2", "a3"]);
   });
 
   it("keeps an action's validator address when the directory lists none there", () => {
@@ -209,18 +238,21 @@ describe("Activity feed rows", () => {
 
 describe("Activity filter chips", () => {
   const counts = (all: number, values: ReadonlyArray<number>) => ({
-    allCount: AsyncResult.success(all),
+    allCount: AsyncResult.success({ yield: all, borrow: 0 }),
     categoryCounts: (["stake", "defi", "rwa", "borrow"] as const).map(
       (filter, index) => ({
-        args: feedArgs(scope, filter, false)!,
-        result: AsyncResult.success(values[index] ?? 0),
+        args: feedArgs(scope, filter, false, false)!,
+        result: AsyncResult.success({ yield: values[index] ?? 0, borrow: 0 }),
       })
     ),
   });
 
   it("lists All, each category with actions, and Other with what they leave", () => {
     expect(
-      AsyncResult.getOrElse(filterOptionsOf(counts(5, [2, 1, 0, 0])), () => [])
+      AsyncResult.getOrElse(
+        filterOptionsOf(counts(5, [2, 1, 0, 0]), "all"),
+        () => []
+      )
     ).toEqual([
       { count: 5, filter: "all" },
       { count: 2, filter: "stake" },
@@ -230,26 +262,89 @@ describe("Activity filter chips", () => {
   });
 
   it("neither lists nor counts Borrow when Borrow is off", () => {
-    expect(feedArgs(scope, "borrow", false)).toMatchObject({
+    expect(feedArgs(scope, "borrow", false, false)).toMatchObject({
       includeBorrow: false,
       includeYield: false,
     });
     expect(
-      AsyncResult.getOrElse(filterOptionsOf(counts(2, [2, 0, 0, 0])), () => [])
+      AsyncResult.getOrElse(
+        filterOptionsOf(counts(2, [2, 0, 0, 0]), "all"),
+        () => []
+      )
     ).toEqual([
       { count: 2, filter: "all" },
       { count: 2, filter: "stake" },
     ]);
   });
 
+  it("keeps the last loaded chips when a count fails to refresh", () => {
+    const loaded = counts(3, [2, 1, 0, 0]);
+    const chips = Option.getOrThrow(
+      AsyncResult.value(filterOptionsOf(loaded, "all"))
+    );
+    const failedRefresh = <A>(result: AsyncResult.Success<A, never>) =>
+      AsyncResult.failure(Cause.fail(unreachable("count")), {
+        previousSuccess: Option.some(result),
+      });
+
+    const category = filterOptionsOf(
+      {
+        ...loaded,
+        categoryCounts: loaded.categoryCounts.map((count, index) =>
+          index === 0
+            ? { ...count, result: failedRefresh(count.result) }
+            : count
+        ),
+      },
+      "all"
+    );
+    expect(AsyncResult.isFailure(category)).toBe(true);
+    expect(Option.getOrThrow(AsyncResult.value(category))).toEqual(chips);
+
+    const all = filterOptionsOf(
+      { ...loaded, allCount: failedRefresh(loaded.allCount) },
+      "all"
+    );
+    expect(AsyncResult.isFailure(all)).toBe(true);
+    expect(Option.getOrThrow(AsyncResult.value(all))).toEqual(chips);
+  });
+
+  it("infers no Other from a newer All count than a category's, except while Other is chosen", () => {
+    const loaded = counts(3, [2, 0, 0, 0]);
+    // A third staking action: All counted it, and the staking count failed.
+    const stakeFailed = {
+      ...loaded,
+      categoryCounts: loaded.categoryCounts.map((count, index) =>
+        index === 0
+          ? {
+              ...count,
+              result: AsyncResult.failure(Cause.fail(unreachable("count")), {
+                previousSuccess: Option.some(count.result),
+              }),
+            }
+          : count
+      ),
+    };
+    const chips = (selected: "stake" | "other") =>
+      Option.getOrThrow(
+        AsyncResult.value(filterOptionsOf(stakeFailed, selected))
+      ).map(({ filter }) => filter);
+
+    expect(chips("stake")).toEqual(["all", "stake"]);
+    expect(chips("other")).toEqual(["all", "stake", "other"]);
+  });
+
   it("waits for every category's count", () => {
     const partial = counts(2, [2]);
     expect(
       AsyncResult.isInitial(
-        filterOptionsOf({
-          ...partial,
-          categoryCounts: partial.categoryCounts.slice(0, 2),
-        })
+        filterOptionsOf(
+          {
+            ...partial,
+            categoryCounts: partial.categoryCounts.slice(0, 2),
+          },
+          "all"
+        )
       )
     ).toBe(true);
   });

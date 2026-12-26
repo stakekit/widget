@@ -2,6 +2,7 @@ import { AsyncResult } from "effect/reactivity";
 import type { Html } from "effect/ui/html";
 import type { TFunction } from "i18next";
 
+import type { BorrowPositions } from "../../../domain/borrow/borrow-positions.ts";
 import {
   type WalletScopeKey,
   walletScopeOwnerId,
@@ -16,6 +17,7 @@ import {
   Notice,
   Stack,
 } from "../../../ui/index.ts";
+import { formatBorrowProviderName } from "../../borrow-presentation/index.ts";
 import { ConnectWalletState } from "../../wallet/views.ts";
 import type { PositionsPageState } from "../model/positions-page.ts";
 import type { PositionsSources } from "./positions-source.ts";
@@ -130,6 +132,52 @@ export const EarnPositionsNotices = <M>(
         actions: [retry()],
       })
   );
+};
+
+/**
+ * The borrow integrations the API couldn't read, by name: positions there are
+ * as last read, or unknown. Null when every one was read.
+ */
+export const BorrowPositionsNotice = <M>(
+  h: Html.H<M>,
+  {
+    borrow,
+    t,
+    locale,
+    onRetry,
+  }: Readonly<{
+    borrow: PositionsSources["borrow"];
+    t: TFunction;
+    locale: string;
+    onRetry: M;
+  }>
+) =>
+  borrow === null || borrow.unchecked.length === 0
+    ? null
+    : Notice(h, {
+        tone: "warning",
+        testId: "borrow-positions-unchecked",
+        title: borrowUncheckedTitle(borrow.unchecked, t, locale),
+        body: t("positions.borrow_unchecked_body"),
+        actions: [
+          Button(h, { size: "sm", label: t("shared.retry"), onPress: onRetry }),
+        ],
+      });
+
+/** The unchecked integrations by name, or how many when none has one. */
+const borrowUncheckedTitle = (
+  unchecked: BorrowPositions["unchecked"],
+  t: TFunction,
+  locale: string
+) => {
+  const names = unchecked.flatMap(({ name }) =>
+    name === null ? [] : [formatBorrowProviderName(name)]
+  );
+  return names.length === 0
+    ? t("positions.borrow_unchecked_count", { count: unchecked.length })
+    : t("positions.borrow_unchecked_title", {
+        names: uncheckedNames(names, unchecked.length, t, locale),
+      });
 };
 
 const uncheckedNames = (

@@ -55,7 +55,7 @@ export const PositionsPageNoDeps = positionsPage.make({
     const earn = toPresentable(sources.earn);
     const page = derivePositionsPageState({
       connection: sources.connection,
-      earnComplete: sources.completeness?.complete ?? false,
+      complete: sources.completeness?.complete ?? false,
       reportsPartialFailure: false,
       rows: earn._tag === "Ready" ? earn.value : [],
       sources: { borrow: null, earn },
@@ -86,7 +86,10 @@ export const PositionsPageNoDeps = positionsPage.make({
         case "Empty":
         case "Ready":
           return Stack(h, { grow: true }).children(
-            ChainPickerSlot(h, { key: "chain-picker" }),
+            ChainPickerSlot(h, {
+              key: "chain-picker",
+              props: { networkInHeader: false },
+            }),
             RevealBalancesHeader(h, {
               t,
               sources,

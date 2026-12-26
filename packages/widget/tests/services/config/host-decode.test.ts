@@ -5,6 +5,11 @@ import {
   ProviderId,
   YieldId,
 } from "../../../src/domain/identity/identifiers.ts";
+import {
+  EvmChainIds,
+  MiscChainIds,
+  SubstrateChainIds,
+} from "../../../src/domain/wallet/chain-ids.ts";
 import type { SKBorrowWallet } from "../../../src/public-api/types.ts";
 import {
   decodeHostConfiguration,
@@ -424,6 +429,50 @@ describe("decodeHostConfiguration", () => {
           key: "not-a-network",
         },
       ]);
+    }
+  });
+
+  it("drops the supported chains a host wallet can be handed no transaction for", () => {
+    const result = decodeHostConfiguration({
+      apiKey: "api-key",
+      externalProviders: {
+        type: "generic",
+        currentAddress: "",
+        provider: decliningHostWallet,
+        supportedChainIds: [
+          EvmChainIds.Ethereum,
+          MiscChainIds.Cardano,
+          MiscChainIds.Near,
+          MiscChainIds.Tezos,
+          MiscChainIds.Solana,
+          MiscChainIds.Ton,
+          MiscChainIds.Tron,
+          SubstrateChainIds.Polkadot,
+          SubstrateChainIds.Bittensor,
+        ],
+      },
+      variant: "default",
+    });
+
+    expect(Result.isSuccess(result)).toBe(true);
+    if (Result.isSuccess(result)) {
+      expect(
+        result.success.configuration.externalProviders?.supportedChainIds
+      ).toEqual([
+        EvmChainIds.Ethereum,
+        MiscChainIds.Solana,
+        MiscChainIds.Ton,
+        MiscChainIds.Tron,
+        SubstrateChainIds.Bittensor,
+      ]);
+      expect(result.success.warnings).toEqual(
+        [
+          MiscChainIds.Cardano,
+          MiscChainIds.Near,
+          MiscChainIds.Tezos,
+          SubstrateChainIds.Polkadot,
+        ].map((chainId) => ({ _tag: "UnsupportedChain", chainId }))
+      );
     }
   });
 

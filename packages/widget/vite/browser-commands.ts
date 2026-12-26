@@ -7,6 +7,7 @@ import type { BrowserCommand } from "vitest/node";
 
 /** The CSS media features a test emulates; a missing one is not emulated. */
 export type EmulatedMedia = Readonly<{
+  "forced-colors"?: "active" | undefined;
   "prefers-color-scheme"?: "dark" | "light" | undefined;
   "prefers-reduced-motion"?: "reduce" | undefined;
 }>;
@@ -29,6 +30,7 @@ export const emulateMedia: BrowserCommand<[media: EmulatedMedia]> = async (
     );
   }
   await context.page.emulateMedia({
+    forcedColors: media["forced-colors"] ?? null,
     colorScheme: media["prefers-color-scheme"] ?? null,
     reducedMotion: media["prefers-reduced-motion"] ?? null,
   });

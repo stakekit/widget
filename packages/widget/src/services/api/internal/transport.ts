@@ -1,4 +1,4 @@
-import { Context, Effect, flow, Layer } from "effect";
+import { Context, Effect, flow, Layer, Schedule } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { version as widgetVersion } from "../../../../package.json";
@@ -7,6 +7,16 @@ import * as LegacyApi from "../../../generated/api/legacy.ts";
 import * as YieldApi from "../../../generated/api/yield.ts";
 import { WidgetConfigService } from "../../config/widget-config.ts";
 import { GeoBlockService } from "../../geoblocking.ts";
+
+/**
+ * How long a read waits before each retry: about 0.3, 0.6 and 1.2 seconds, or
+ * as long as the API's `Retry-After` asks. A read asked to wait longer than
+ * the cap fails instead.
+ */
+const readBackoff = Schedule.exponential("300 millis").pipe(
+  Schedule.jittered,
+  Schedule.while(HttpClient.retryAfterAtMost("10 seconds"))
+);
 
 /**
  * Clients for one backend. Reads retry transient failures; writes are sent
@@ -54,7 +64,7 @@ const makeApiTransport = Effect.gen(function* () {
 
     return {
       read: client.pipe(
-        HttpClient.retryTransient({ times: 3 }),
+        HttpClient.retryTransient({ schedule: readBackoff, times: 3 }),
         observeGeoBlock
       ),
       write: client.pipe(observeGeoBlock),

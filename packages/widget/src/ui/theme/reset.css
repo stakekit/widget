@@ -4,11 +4,21 @@
  * build splits it into the shadow sheet, and in dev and tests the shadow
  * mirror registers it (`vite/stylex.ts`).
  *
- * Every rule applies only inside the theme root (`data-sk-root`), and
- * `:where()` adds no specificity, so every StyleX class beats the reset.
- * Host stylesheets do not cross the shadow boundary; inherited properties
- * stop at the theme root, which sets its own.
+ * Every rule but the element's own box applies only inside the theme root
+ * (`data-sk-root`), and `:where()` adds no specificity, so every StyleX class
+ * beats the reset. Host stylesheets do not cross the shadow boundary;
+ * inherited properties stop at the theme root, which sets its own.
  */
+
+/* A custom element is inline by default: a block takes the host's size. */
+:host {
+  display: block;
+}
+
+:host([hidden]) {
+  display: none;
+}
+
 :where([data-sk-root]) * {
   margin: 0;
   box-sizing: border-box;

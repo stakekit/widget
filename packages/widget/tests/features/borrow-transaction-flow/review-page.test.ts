@@ -104,6 +104,36 @@ describe("Borrow Review", () => {
     })
   );
 
+  it.effect("says what a repayment above the known debt should take", () =>
+    Effect.gen(function* () {
+      const s = yield* reviewScene({
+        ...borrowReview,
+        summary: {
+          action: "repay",
+          debtBalance: { before: "400", after: "0" },
+          amountUsd: "500",
+          borrowAmount: "500",
+          existingDebtUsd: "400",
+          loanTokenSymbol: "USDC",
+          marketLabel: "cbBTC / USDC",
+          network: "base",
+          projectedDebtUsd: "0",
+          providerName: "Morpho Blue",
+          riskStatus: "unavailable",
+          warnings: ["AmountExceedsPositionBalance"],
+        },
+      });
+      s.expect(Locator.text("500 USDC"))
+        .toExist()
+        .expect(Locator.text("$500.00"))
+        .toExist()
+        .expect(Locator.text("Expected to be repaid"))
+        .toExist()
+        .expect(Locator.text("≈ 400 USDC"))
+        .toExist();
+    })
+  );
+
   it.effect(
     "shows a small withdrawal exactly even when USD and risk are unavailable",
     () =>
@@ -302,19 +332,18 @@ describe("Borrow Review", () => {
         _tag: "Rejected",
         reason: "Insufficient WETH.",
       });
-      s.expect(Locator.text("Borrow failed"))
-        .toExist()
-        .expect(Locator.text("Insufficient WETH."))
-        .toExist();
+      s.expect(HtmlLocator.role("alert")).toHaveText(
+        /Borrow failed[\s\S]*Insufficient WETH\./
+      );
     })
   );
 
   it.effect("explains any other failure plainly", () =>
     Effect.gen(function* () {
       const s = yield* reviewScene(borrowReview, { _tag: "Failed" });
-      s.expect(
-        Locator.text("We couldn't prepare this transaction. Please try again.")
-      ).toExist();
+      s.expect(HtmlLocator.role("alert")).toHaveText(
+        /We couldn't prepare this transaction\. Please try again\./
+      );
     })
   );
 });

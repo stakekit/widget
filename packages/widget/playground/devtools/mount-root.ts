@@ -18,18 +18,24 @@ import {
   shadowSheet,
 } from "../../src/app/element/stylesheets.ts";
 import { escapeGuard } from "../../src/app/element/yield-widget-element.ts";
-import { type RootState, Root, unavailableNotice } from "../../src/app/root.ts";
+import { type RootState, Root } from "../../src/app/root.ts";
+import { unavailableNotice } from "../../src/app/shell-notice.ts";
 import {
   checkHostConfiguration,
   type HostInput,
+  rejectedPresentation,
 } from "../../src/services/config/host-configuration.ts";
-import { WidgetConfigService } from "../../src/services/config/widget-config.ts";
+import {
+  connectContextAt,
+  WidgetConfigService,
+} from "../../src/services/config/widget-config.ts";
 import {
   dispatchHostEvent,
   HostEvents,
 } from "../../src/services/host-events/host-events.ts";
 import { ExternalNavigation } from "../../src/services/navigation/external-navigation.ts";
 import { HostWindow } from "../../src/services/navigation/router.ts";
+import { trackEventDetail } from "../../src/services/tracking/types.ts";
 import { standaloneTranslator } from "../../src/services/translation/widget-translation.ts";
 import { WalletConnectorSource } from "../../src/services/wallet/wallet-connector-source.ts";
 import { makeOverlayStack, OverlayStack } from "../../src/ui/composition.ts";
@@ -37,16 +43,18 @@ import { makeOverlayStack, OverlayStack } from "../../src/ui/composition.ts";
 /** The root's state for one Host Configuration, dispatching its issues on `host`. */
 const rootState = (host: HTMLElement, input: HostInput) =>
   Effect.gen(function* () {
-    const url = host.ownerDocument.URL;
-    const check = checkHostConfiguration(input, undefined, {
-      href: url,
-      isLedgerLive: Boolean(new URL(url).searchParams.get("embed")),
-    });
+    const check = checkHostConfiguration(
+      input,
+      undefined,
+      connectContextAt(host.ownerDocument.URL)
+    );
     if (check._tag === "Rejected") {
       dispatchHostEvent(host, "yield-config-error", { issues: check.issues });
-      const language =
-        typeof input.language === "string" ? input.language : undefined;
-      return { _tag: "Unavailable", language } as const;
+      const unavailable: RootState = {
+        _tag: "Unavailable",
+        presentation: rejectedPresentation(input),
+      };
+      return unavailable;
     }
     for (const warning of check.warnings) {
       dispatchHostEvent(host, "yield-config-warning", warning);
@@ -117,13 +125,19 @@ export const mountRoot = (
               "yield-mount-animation-complete",
               null
             );
+          case "OpenedHelp":
+            return dispatchHostEvent(
+              host,
+              "yield-track",
+              trackEventDetail("Help modal opened", { modal: event.modal })
+            );
         }
       },
       fallback: (_failure, h) => {
         dispatchHostEvent(host, "yield-error", {
           message: "The widget failed unexpectedly",
         });
-        return unavailableNotice(h, standaloneTranslator());
+        return unavailableNotice(h, { translator: standaloneTranslator() });
       },
     }).pipe(
       Layer.provide(

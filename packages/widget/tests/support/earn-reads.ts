@@ -122,7 +122,7 @@ const encodeToken = Schema.encodeSync(Token);
 const decodeBalances = Schema.decodeUnknownSync(TokenBalancesResponse);
 
 /** The scan's balances, as the API sends and the query decodes them. */
-const scanOf = (balances: ReadonlyArray<BalanceInput>) =>
+export const scanOf = (balances: ReadonlyArray<BalanceInput>) =>
   decodeBalances(
     balances.map(({ amount, availableYields = [], token }) => ({
       amount,
@@ -190,6 +190,7 @@ const validatorPages = (
   AsyncResult.map(answered(items), (list) => ({
     items: list,
     more: { _tag: more ? "Available" : "End" } as const,
+    pages: [],
   }));
 
 /** Use the page's actual query arguments, including normalized keys and batches. */
@@ -289,8 +290,9 @@ const answersTo = (
     ...(reads.movedTokenYields && {
       movedTokenYields: directory(reads.movedTokenYields),
     }),
-    namedValidators: reads.namedValidators.map(({ addresses }) => ({
-      result: answered(atAddresses(addresses)),
+    namedValidators: reads.namedValidators.map((args) => ({
+      args,
+      result: answered(atAddresses(args.addresses)),
     })),
     ...(reads.preferredValidators && {
       preferredValidators: answered(validators.preferred ?? []),
@@ -325,7 +327,7 @@ const followingQueries = {
 
 /**
  * `answers` as Effect UI opens them: a query whose args have changed since it
- * was answered keeps its last success, waiting, or loads.
+ * was answered keeps its last success, waiting, unless it drops it, or loads.
  */
 const openedFor = (
   current: Omit<Parameters<typeof queries.namedValidators.args>[0], "queries">,
@@ -339,7 +341,8 @@ const openedFor = (
       answers[name as keyof typeof followingQueries];
     if (!answer) continue;
     const kept =
-      AsyncResult.isSuccess(answer) && name !== "previousDirectory"
+      AsyncResult.isSuccess(answer) &&
+      !("dropPrevious" in queries[name as keyof typeof followingQueries])
         ? AsyncResult.success(answer.value, { waiting: true })
         : loading();
     Object.defineProperty(opened, name, {
@@ -440,7 +443,12 @@ export const earnReads = ({
   const resolveWith = (answers: Partial<EarnQueryResults>) => {
     const context = {
       reads: { instance, wallet: share, earnEntry: state },
-      model: { previous, now: null, validatorSearch: "" },
+      model: {
+        previous,
+        now: null,
+        validatorSearch: "",
+        validatorsViewMore: false,
+      },
     };
     const current = {
       ...context,

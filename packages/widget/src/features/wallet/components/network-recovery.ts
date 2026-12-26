@@ -14,6 +14,7 @@ import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { unsupportedNetworkBody } from "../model/network-recovery.ts";
 import { SelectChainHere, WalletChainPicker } from "./chain-dialog.ts";
 import { DisconnectButton } from "./wallet-header.ts";
+import { WalletKey } from "./wallet-key.ts";
 
 const RecoverySchema = opaque(
   "WalletNetworkRecovery",
@@ -46,7 +47,7 @@ type NetworkRecoveryView = Readonly<{
   switching: boolean;
   /** The last switch failed. */
   failed: boolean;
-  /** Switches to the one network, or opens the picker of several. */
+  /** Switches to the one network, or opens the picker. */
   onSwitch: typeof NetworkRecoveryMessage.Type;
   /** The picker of several networks while it is open, for the view to place. */
   picker: false | ReturnType<typeof recoveryPicker>;
@@ -54,7 +55,8 @@ type NetworkRecoveryView = Readonly<{
 
 /**
  * How a wallet gets back to a network a feature accepts, as `view` draws it:
- * a switch to its one such network or a picker of several.
+ * a switch to its one such network, or a picker of several or of one that
+ * still needs a Ledger account, which only a picker adds.
  * Leaving it interrupts a switch it started.
  */
 export const makeNetworkRecovery = <
@@ -78,7 +80,7 @@ export const makeNetworkRecovery = <
         selection: WalletChainSelectionState,
       }),
       message: NetworkRecoveryMessage,
-      reads: { instance: WidgetInstanceKey },
+      reads: { instance: WidgetInstanceKey, wallet: WalletKey },
     }).make({
       init: () => ({ pickerOpen: false, selection: {} }),
       update: {
@@ -86,7 +88,10 @@ export const makeNetworkRecovery = <
           const { recovery } = $.props;
           if (recovery._tag !== "SwitchChain") return $.model;
           const [onlyChain] = recovery.chains;
-          return recovery.chains.length === 1 && onlyChain !== undefined
+          const { accountRequired } = $.reads.wallet.choices;
+          return recovery.chains.length === 1 &&
+            onlyChain !== undefined &&
+            !accountRequired?.has(onlyChain.id)
             ? $.run(
                 SelectChainHere.make({
                   chainId: onlyChain.id,
@@ -136,6 +141,7 @@ export const makeNetworkRecovery = <
 const switchFailedNotice = <M>(h: Html.H<M>, { t }: Translator) =>
   Notice(h, {
     tone: "danger",
+    role: "alert",
     title: t("wallet_modal.confirm_error"),
     body: t("wallet_modal.unsupported_network.switch_error"),
   });
@@ -176,32 +182,56 @@ export const NetworkRecoveryAction = makeNetworkRecovery((h, state) => {
   );
 });
 
+/** What stands in for a section until its wallet is on another network. */
+type RecoveryMessage = Readonly<{
+  icon: "ArrowsLeftRightIcon" | "LayersIcon";
+  title: string;
+  /** What the way back is. */
+  body: string | undefined;
+  testId: string;
+}>;
+
+/** A centered `message` over the way back, as the wallet allows it. */
+export const makeNetworkRecoveryState = (
+  message: (
+    state: Pick<
+      NetworkRecoveryView,
+      "translator" | "recovery" | "canDisconnect"
+    >
+  ) => RecoveryMessage
+) =>
+  makeNetworkRecovery((h, state) => {
+    const { translator, recovery } = state;
+    return Stack(h, { grow: true }).children(
+      state.failed && switchFailedNotice(h, translator),
+      EmptyState(h, {
+        ...message(state),
+        fill: true,
+        action:
+          recovery._tag === "SwitchChain"
+            ? {
+                label: translator.t("wallet_modal.unsupported_network.switch"),
+                loading: state.switching,
+                onPress: state.onSwitch,
+              }
+            : undefined,
+      }).children(
+        disconnectable(state) &&
+          DisconnectButton(h, { key: "disconnect", props: { size: "md" } })
+      ),
+      state.picker
+    );
+  });
+
 /**
  * Stands in for what a section shows once a wallet is on a supported
  * network, such as positions or activity: what happened and the way back.
  */
-export const NetworkRecoveryState = makeNetworkRecovery((h, state) => {
-  const { translator, recovery } = state;
-  return Stack(h, { grow: true }).children(
-    state.failed && switchFailedNotice(h, translator),
-    EmptyState(h, {
-      fill: true,
-      icon: "ArrowsLeftRightIcon",
-      title: translator.t("wallet_modal.unsupported_network.title"),
-      body: unsupportedNetworkBody(translator, recovery),
-      testId: "unsupported-network",
-      action:
-        recovery._tag === "SwitchChain"
-          ? {
-              label: translator.t("wallet_modal.unsupported_network.switch"),
-              loading: state.switching,
-              onPress: state.onSwitch,
-            }
-          : undefined,
-    }).children(
-      disconnectable(state) &&
-        DisconnectButton(h, { key: "disconnect", props: { size: "md" } })
-    ),
-    state.picker
-  );
-});
+export const NetworkRecoveryState = makeNetworkRecoveryState(
+  ({ translator, recovery }) => ({
+    icon: "ArrowsLeftRightIcon",
+    title: translator.t("wallet_modal.unsupported_network.title"),
+    body: unsupportedNetworkBody(translator, recovery),
+    testId: "unsupported-network",
+  })
+);

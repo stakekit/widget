@@ -21,6 +21,7 @@ import {
   SubstrateChainIds,
   type SupportedSKChainIds,
 } from "../../domain/wallet/chain-ids.ts";
+import { isHostWalletChainId } from "../../domain/wallet/host-wallet-network.ts";
 import type {
   SKBorrowWallet,
   SKWallet,
@@ -164,11 +165,11 @@ const PreferredYield = Schema.Union([Schema.Literal("*"), YieldId]);
 
 const ExternalProviderValues = Schema.Struct({
   currentAddress: Schema.String,
-  currentChain: optional(SupportedChainId),
+  currentChain: optional(Schema.Int),
   initToken: optional(
     Schema.TemplateLiteral([Schema.String, Schema.Literal("-"), Schema.String])
   ),
-  supportedChainIds: optional(Schema.Array(SupportedChainId)),
+  supportedChainIds: optional(Schema.Array(Schema.Int)),
   type: Schema.Literal("generic"),
 });
 
@@ -288,7 +289,9 @@ export type HostConfigurationWarning =
       readonly _tag: "InvalidEntry";
       readonly field: NetworkKeyedField | "yieldProviderOrder";
       readonly path: string;
-    }>;
+    }>
+  /** A chain the host wallet supports and the widget does not; only it is dropped. */
+  | Readonly<{ readonly _tag: "UnsupportedChain"; readonly chainId: number }>;
 
 export type HostConfigurationDecodeSuccess = Readonly<{
   configuration: DecodedHostConfiguration;
@@ -428,6 +431,31 @@ const keepProviderIds = (
     });
   }
   return { order: kept, warnings };
+};
+
+/**
+ * Keeps the host wallet's chains it can be handed transactions for; each
+ * other is a warning.
+ */
+const keepSupportedChains = (
+  externalProviders: HostConfigurationValueData["externalProviders"]
+) => {
+  if (externalProviders?.supportedChainIds === undefined) {
+    return { externalProviders, warnings: [] };
+  }
+  const chainIds = externalProviders.supportedChainIds;
+  return {
+    externalProviders: {
+      ...externalProviders,
+      supportedChainIds: chainIds.filter(isHostWalletChainId),
+    },
+    warnings: chainIds
+      .filter((chainId) => !isHostWalletChainId(chainId))
+      .map((chainId): HostConfigurationWarning => ({
+        _tag: "UnsupportedChain",
+        chainId,
+      })),
+  };
 };
 
 /** The host's `appearance` over the light scheme with no values. */
@@ -644,6 +672,7 @@ export const decodeHostConfiguration = (
     isNetwork,
     decodePreferredYields
   );
+  const hostWallet = keepSupportedChains(values.externalProviders);
   const providerOrder = keepProviderIds(values.yieldProviderOrder);
   const validators = keepNetworkEntries(
     "validatorsConfig",
@@ -658,8 +687,8 @@ export const decodeHostConfiguration = (
     chainIconMapping:
       functionOf<ChainIconMapper>(host.chainIconMapping) ?? chainIcons.entries,
     externalProviders:
-      values.externalProviders && wallet
-        ? { ...values.externalProviders, ...wallet.success }
+      hostWallet.externalProviders && wallet
+        ? { ...hostWallet.externalProviders, ...wallet.success }
         : undefined,
     mapWalletFn: functionOf(host.mapWalletFn),
     preferredTokenYieldsPerNetwork: preferredTokenYields.entries,
@@ -689,6 +718,7 @@ export const decodeHostConfiguration = (
       ...preferredTokenYields.warnings,
       ...validators.warnings,
       ...providerOrder.warnings,
+      ...hostWallet.warnings,
     ],
   });
 };

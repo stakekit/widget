@@ -43,9 +43,9 @@ const initials = (name: string, count: number) =>
     .trim()
     .replace(/^0x(?=[\da-f])/iu, "")
     .split(/[\s_/-]+/u)
-    .map((word) => /[\p{L}\p{N}]/u.exec(word)?.[0] ?? "")
-    .join("")
+    .flatMap((word) => /[\p{L}\p{N}]/u.exec(word)?.[0] ?? [])
     .slice(0, count)
+    .join("")
     .toUpperCase();
 
 /**

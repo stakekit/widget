@@ -173,6 +173,26 @@ const getDefaultYield = ({
     providerOrder
   ) ?? pickDefaultYield(yieldOptions, providerOrder);
 
+/**
+ * Whether a token's entry satisfies the host's preference: it lists the yield
+ * the host prefers for the token, or any will do. A category lists only its
+ * own yields, so an entry may lack the preferred one.
+ */
+export const listsPreferredYield = (
+  entry: EarnEntry,
+  option: EarnTokenOption
+) => {
+  const yieldId = getPreferredYieldId({
+    preferredTokenYieldsPerNetwork:
+      entry.preferredTokenYieldsPerNetwork ?? null,
+    selectedToken: option,
+  })?.toLowerCase();
+  return (
+    yieldId === "*" ||
+    option.availableYields.some((id) => id.toLowerCase() === yieldId)
+  );
+};
+
 const getPreferredYieldId = ({
   preferredTokenYieldsPerNetwork,
   selectedToken,

@@ -1,16 +1,16 @@
 import { Schema } from "effect";
 
 import { ActionCommand } from "../earn/action-models.ts";
-import { TokenAddress } from "../identity/identifiers.ts";
+import { TokenAddress, ValidatorAddress } from "../identity/identifiers.ts";
 import { Token } from "../token/token.ts";
 import { WalletNetwork } from "../wallet/network.ts";
 
 /**
  * The Exit intake a position hands its Review (spec §5): the exit to preview
  * and execute, the token its amount is in (the Exit Unit), the token it is
- * paid out in when the user chose one, and the Wallet Scope Owner's network.
- * The yield and its validators (named in the command's arguments) are read
- * again by Review.
+ * paid out in when the user chose one, the validators it leaves, and the
+ * Wallet Scope Owner's network. The yield and its validators are read again
+ * by Review.
  */
 export const ExitReviewIntake = Schema.Struct({
   request: ActionCommand,
@@ -20,6 +20,11 @@ export const ExitReviewIntake = Schema.Struct({
   receiveToken: Schema.NullOr(
     Schema.Struct({ address: TokenAddress, symbol: Schema.String })
   ),
+  /**
+   * The validators the position is staked with: who runs an exit whose
+   * command names none, as a yield that takes only an amount has it.
+   */
+  validatorAddresses: Schema.Array(ValidatorAddress),
   /** The network of the Wallet Scope Owner, with `request.address`. */
   network: WalletNetwork,
 });

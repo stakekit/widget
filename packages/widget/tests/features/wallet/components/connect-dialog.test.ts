@@ -156,4 +156,19 @@ describe("ConnectDialog view", () => {
           .toHaveText(/connect/i);
       })
   );
+
+  it.effect("says when the chosen wallet is on a test network", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ConnectDialog, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .given({
+          open: true,
+          ecosystemId: null,
+          picker,
+          attempt: "TestnetWallet",
+        })
+        .expect(Locator.attr("role", "alert"))
+        .toHaveText(/test network/);
+    })
+  );
 });

@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Option, Stream } from "effect";
 
 import {
   ActionCommand,
@@ -11,8 +11,17 @@ import {
   YieldAction,
 } from "../../../domain/earn/action-models.ts";
 import type * as YieldApi from "../../../generated/api/yield.ts";
+import { hasErrorCopy } from "../../errors/error-copy.ts";
 import type { RichErrorService } from "../../errors/rich-error-service.ts";
-import type { ActionPreviewRequest } from "../operations.ts";
+import type { GeoBlockService } from "../../geoblocking.ts";
+import type { WidgetTranslation } from "../../translation/widget-translation.ts";
+import { type ActionPreviewRequest, isActionRefused } from "../operations.ts";
+import {
+  actionRefusedRichError,
+  ApiFailure,
+  ApiRequestError,
+  type ResponseDecodeError,
+} from "../resource-sources.ts";
 import {
   decodeApiResponse,
   encodeApiRequest,
@@ -23,14 +32,57 @@ import { makeYieldResourceSource } from "./yield-resource-source.ts";
 
 export const makeYieldOperations = (
   yieldApi: ApiClients<YieldApi.YieldApi>,
-  richErrors: RichErrorService["Service"]
+  richErrors: RichErrorService["Service"],
+  translation: WidgetTranslation["Service"],
+  geoBlock: GeoBlockService["Service"]
 ) => {
   const presentRequestError = presentApiRequestError(richErrors);
   const { getSingleYieldBalances } = makeYieldResourceSource(yieldApi.read);
 
+  const isRegionBlocked = Stream.runHead(geoBlock.states).pipe(
+    Effect.map(Option.exists((state) => state !== false))
+  );
+
+  /**
+   * Names a 403 whose body is unreadable or has no Error Copy; any other
+   * failure stays. So does the region block that is the first of its Widget
+   * Instance: its own notice opens, which later ones no longer do.
+   */
+  const nameRefusal = (blockedBefore: boolean) =>
+    Effect.fnUntraced(function* (error: ApiRequestError | ResponseDecodeError) {
+      if (!isActionRefused(error)) return yield* error;
+      const { body, status } = error.failure;
+      if (body === null && !blockedBefore && (yield* isRegionBlocked)) {
+        return yield* error;
+      }
+      const translator = yield* Stream.runHead(translation.translators);
+      if (
+        body !== null &&
+        Option.exists(translator, ({ t }) => hasErrorCopy(t, body.message))
+      ) {
+        return yield* error;
+      }
+      return yield* ApiRequestError.make({
+        cause: error.cause,
+        failure: ApiFailure.cases.ErrorStatus.make({
+          body: actionRefusedRichError,
+          status,
+        }),
+        operation: error.operation,
+      });
+    });
+
   const previewAction = Effect.fn("YieldOperations.previewAction")(function* (
     request: ActionPreviewRequest
   ) {
+    const blockedBefore = yield* isRegionBlocked;
+    const present = <E extends ApiRequestError | ResponseDecodeError>(
+      created: Effect.Effect<YieldAction, E>
+    ) =>
+      created.pipe(
+        Effect.catch(nameRefusal(blockedBefore)),
+        presentRequestError
+      );
     switch (request.intent) {
       case "enter": {
         const payload = yield* encodeApiRequest(
@@ -41,7 +93,7 @@ export const makeYieldOperations = (
           .ActionsControllerEnterYield({ payload })
           .pipe(
             decodeApiResponse("action-enter-preview", YieldAction),
-            presentRequestError
+            present
           );
       }
       case "exit": {
@@ -51,10 +103,7 @@ export const makeYieldOperations = (
         )(request.command);
         return yield* yieldApi.write
           .ActionsControllerExitYield({ payload })
-          .pipe(
-            decodeApiResponse("action-exit-preview", YieldAction),
-            presentRequestError
-          );
+          .pipe(decodeApiResponse("action-exit-preview", YieldAction), present);
       }
       case "manage": {
         const payload = yield* encodeApiRequest(
@@ -65,7 +114,7 @@ export const makeYieldOperations = (
           .ActionsControllerManageYield({ payload })
           .pipe(
             decodeApiResponse("action-manage-preview", YieldAction),
-            presentRequestError
+            present
           );
       }
     }

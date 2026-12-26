@@ -93,7 +93,7 @@ describe("position derivations", () => {
       sums.map((sum) => ({
         address: sum.token.address,
         amount: sum.amount.toFixed(),
-        amountUsd: sum.amountUsd.toFixed(),
+        amountUsd: sum.amountUsd?.toFixed(),
       }))
     ).toEqual([
       { address: usdcA.address, amount: "3.3", amountUsd: "3.3" },
@@ -123,7 +123,7 @@ describe("position derivations", () => {
     const summarize = (balances: ReadonlyArray<EarnBalance>) =>
       getPositionValueTotal(balances).map((sum) => ({
         amount: sum.amount.toFixed(),
-        amountUsd: sum.amountUsd.toFixed(),
+        amountUsd: sum.amountUsd?.toFixed() ?? null,
         symbol: sum.token.symbol,
       }));
 
@@ -149,7 +149,7 @@ describe("position derivations", () => {
         ])
       ).toEqual([
         { amount: "5", amountUsd: "5", symbol: "USDC" },
-        { amount: "1000", amountUsd: "0", symbol: "FOO" },
+        { amount: "1000", amountUsd: null, symbol: "FOO" },
       ]);
     });
 
@@ -209,7 +209,7 @@ describe("position derivations", () => {
       rows.map((row) => ({
         address: row.token.address,
         amount: row.amount.toFixed(),
-        amountUsd: row.amountUsd.toFixed(),
+        amountUsd: row.amountUsd?.toFixed(),
         date: row.date?.toJSON(),
         type: row.type,
       }))
@@ -265,6 +265,12 @@ describe("position derivations", () => {
       }),
     ]);
 
+    expect(
+      getSingleExitTokenSum([
+        decode({ amount: "1", amountUsd: null, token: cake }),
+        decode({ amount: "2", amountUsd: "0", token: cake }),
+      ])?.amountUsd
+    ).toBeNull();
     expect(single?.token.symbol).toBe("CAKE");
     expect(single?.amount.toFixed()).toBe("1.5");
     expect(

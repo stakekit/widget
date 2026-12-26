@@ -86,8 +86,14 @@ import { Receipt } from "./receipt.ts";
 /** Where an action with nothing to show leaves for. */
 const ActivityListRoute = Route.union({ Activity: yieldRoutes.Activity });
 
-/** Where a fresh Review of an action starts. */
-const EarnRoute = Route.union({ Earn: yieldRoutes.Earn });
+/**
+ * Where a fresh Review of an action starts: an entry on Earn, any other from
+ * its position. The action doesn't name the balance its position is under.
+ */
+const StartAgainRoute = Route.union({
+  Earn: yieldRoutes.Earn,
+  Positions: yieldRoutes.Positions,
+});
 
 /** A Yield action's routes, which its continuation runs through. */
 export const ContinuationRoute = Route.union({
@@ -117,7 +123,7 @@ export const ActionPageMessage = UiSchema.TaggedEnum({
   ToggledErrorDetails: { id: Schema.String, open: Schema.Boolean },
   PressedExplorer: { url: Schema.String },
   PressedRequestLink: { url: Schema.String },
-  PressedStartAgain: {},
+  PressedStartAgain: { on: StartAgainRoute },
   PressedRetry: {},
   LostAction: {},
   Continued: {},
@@ -200,8 +206,9 @@ const itemOf = (
 };
 
 /**
- * The action to continue: a Yield action of a listed yield that waits for
- * its next transaction, until its wait runs out; null for any other.
+ * The action to continue: a Yield action of a listed yield that pays its
+ * owner and waits for its next transaction, until its wait runs out; null for
+ * any other.
  */
 const continuationOf = (
   item: ActivityActionItem | null,
@@ -210,7 +217,7 @@ const continuationOf = (
   item?._tag === "yield" &&
   item.yieldData !== null &&
   now !== null &&
-  isContinuableYieldAction(item.actionData, now)
+  isContinuableYieldAction(item.actionData, item.walletScope, now)
     ? {
         action: item.actionData,
         yieldDto: item.yieldData,
@@ -284,7 +291,10 @@ export const ActivityActionPageNoDeps = Html.component({
           }>
       ) =>
         resolveActivityPageFilter({
-          filterOptionsResult: filterOptionsOf(input.queries),
+          filterOptionsResult: filterOptionsOf(
+            input.queries,
+            input.reads.filter
+          ),
           selectedFilter: input.reads.filter,
         })
     ),
@@ -381,8 +391,8 @@ export const ActivityActionPageNoDeps = Html.component({
       ),
     PressedRequestLink: ($, { url }) =>
       $.run(OpenExplorer.make({ url }).pipe(Command.asNoop)),
-    PressedStartAgain: ($) =>
-      $.run(Router.push(EarnRoute, EarnRoute.Earn()).pipe(Command.asNoop)),
+    PressedStartAgain: ($, { on }) =>
+      $.run(Router.push(StartAgainRoute, on).pipe(Command.asNoop)),
     PressedRetry: ($) =>
       $.props.owner === null
         ? $.model
@@ -478,12 +488,20 @@ export const ActivityActionPageNoDeps = Html.component({
             : undefined,
         view,
         children:
-          (!pane || view.continuationUnavailable || view.continuationExpired) &&
+          (!pane ||
+            view.continuationUnavailable ||
+            view.continuationExpired ||
+            view.continuationPaysOther) &&
           Stack(h, { gap: 12 }).children(
             view.continuationUnavailable &&
               Notice(h, {
                 tone: "neutral",
                 body: t("activity.details.continuation_unavailable"),
+              }),
+            view.continuationPaysOther &&
+              Notice(h, {
+                tone: "neutral",
+                body: t("activity.details.continuation_other_receiver"),
               }),
             view.continuationExpired &&
               Notice(h, {
@@ -495,7 +513,13 @@ export const ActivityActionPageNoDeps = Html.component({
                   Button(h, {
                     size: "sm",
                     label: t("activity.details.start_again"),
-                    onPress: Msg.PressedStartAgain(),
+                    onPress: Msg.PressedStartAgain({
+                      on:
+                        item._tag === "yield" &&
+                        item.actionData.intent === "enter"
+                          ? StartAgainRoute.Earn()
+                          : StartAgainRoute.Positions(),
+                    }),
                   }),
                 ],
               }),

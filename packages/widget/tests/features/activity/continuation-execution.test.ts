@@ -7,7 +7,8 @@
  * old `yield-flow-operations.test.ts`.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { DateTime, Duration, Effect, Layer, Schema } from "effect";
+import { DateTime, Duration, Effect, Layer, Ref, Schema } from "effect";
+import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
@@ -17,6 +18,7 @@ import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
 import {
   ActionId,
   TransactionHash,
+  TransactionId,
 } from "../../../src/domain/identity/identifiers.ts";
 import { ActivityActionPage } from "../../../src/features/activity/components/action-page.ts";
 import { ActivityFilter } from "../../../src/features/activity/pages.ts";
@@ -29,6 +31,7 @@ import {
 } from "../../../src/queries/activity-history/activity-history.ts";
 import { BorrowIntegrations } from "../../../src/queries/borrow-integrations/borrow-integrations.ts";
 import { BorrowMarkets } from "../../../src/queries/borrow-markets/borrow-markets.ts";
+import { resourceInvalidationKeys } from "../../../src/services/resource-invalidation.ts";
 import { walletScopeFromState } from "../../../src/services/wallet/wallet-scope-adapter.ts";
 import {
   yieldApiActionFixture,
@@ -47,6 +50,7 @@ import {
   routedApp,
   scenarioOver,
   scriptedWorkflows,
+  signed,
   steps,
   type WalletAnswer,
 } from "../yield-transaction-flow/flow-harness.ts";
@@ -94,31 +98,39 @@ const waitingStake: YieldAction = yieldApiActionFixture({
 const unread = (query: string) =>
   Effect.succeed(() => Effect.die(`no ${query} read`));
 
-/**
- * The wallet's Activity, for `scenario`: one feed holding `waitingStake`,
- * on its own page.
- */
-const activityQueries = Layer.mergeAll(
-  ActivityCount.toLayer(answering(1)),
-  ActivityHistory.toLayer(
-    Effect.succeed(() =>
-      Effect.succeed({
-        actions: [{ _tag: "yield" as const, action: waitingStake }],
-        total: 1,
-        next: null,
-      })
-    )
-  ),
-  ActivityAction.toLayer(unread("ActivityAction")),
-  BorrowActivityAction.toLayer(unread("BorrowActivityAction")),
-  BorrowMarkets.toLayer(unread("BorrowMarkets")),
-  BorrowIntegrations.toLayer(unread("BorrowIntegrations"))
-);
+/** `waitingStake` paid to `receiverAddress`. */
+const paidTo = (receiverAddress: string): YieldAction => ({
+  ...waitingStake,
+  rawArguments: { amount: "1", receiverAddress },
+});
+
+/** The wallet's Activity, for a scenario: one feed holding what `feed` does. */
+const activityReading = (feed: Effect.Effect<YieldAction>) =>
+  Layer.mergeAll(
+    ActivityCount.toLayer(answering({ yield: 1, borrow: 0 })),
+    ActivityHistory.toLayer(
+      Effect.succeed(() =>
+        Effect.map(feed, (action) => ({
+          actions: [{ _tag: "yield" as const, action }],
+          total: 1,
+          borrowUnavailable: false,
+          next: null,
+        }))
+      )
+    ),
+    ActivityAction.toLayer(unread("ActivityAction")),
+    BorrowActivityAction.toLayer(unread("BorrowActivityAction")),
+    BorrowMarkets.toLayer(unread("BorrowMarkets")),
+    BorrowIntegrations.toLayer(unread("BorrowIntegrations"))
+  );
+
+const activityOf = (action: YieldAction) =>
+  activityReading(Effect.succeed(action));
 
 const ActionPage = Component.provide(ActivityActionPage, [ActivityFilter]);
 
 /** A scenario whose wallet's Activity holds `waitingStake`. */
-const activityScenario = scenarioOver(activityQueries);
+const activityScenario = scenarioOver(activityOf(waitingStake));
 
 /**
  * Activity's world over the real Transaction Workflow, the wallet answering
@@ -127,9 +139,10 @@ const activityScenario = scenarioOver(activityQueries);
  */
 const openWaitingStake = Effect.fn("openWaitingStake")(function* (
   answers: ReadonlyArray<WalletAnswer> = [],
-  placement: "page" | "pane" = "page"
+  placement: "page" | "pane" = "page",
+  action: YieldAction = waitingStake
 ) {
-  const workflows = yield* scriptedWorkflows(answers, scope);
+  const workflows = yield* scriptedWorkflows(answers, scope, { action });
   const external = yield* pendingExternalRequestsStub();
   const seed = yield* instanceSeed({ apiKey: "key" });
   const play = yield* HtmlPlay.make(
@@ -267,6 +280,106 @@ describe("Continuing an Activity action", () => {
       )
   );
 
+  /** `waitingStake` in `status`, with one transaction in each of `statuses`. */
+  const stakeWith = (
+    status: YieldAction["status"],
+    statuses: ReadonlyArray<YieldAction["transactions"][number]["status"]>
+  ): YieldAction => {
+    const [, unsigned] = waitingStake.transactions;
+    return {
+      ...waitingStake,
+      status,
+      transactions: statuses.map((transactionStatus, stepIndex) => ({
+        ...unsigned!,
+        id: TransactionId.make(`transaction-${stepIndex}`),
+        status: transactionStatus,
+        stepIndex,
+      })),
+    };
+  };
+  const refreshActivity = Reactivity.invalidate(
+    resourceInvalidationKeys.activity(scope)
+  );
+
+  it.effect(
+    "continues again from what Activity shows since, asking only for the step left",
+    () => {
+      const twoSteps = stakeWith("WAITING_FOR_NEXT", [
+        "WAITING_FOR_SIGNATURE",
+        "WAITING_FOR_SIGNATURE",
+      ]);
+      const feed = Ref.makeUnsafe(twoSteps);
+      return scenarioOver(activityReading(Ref.get(feed)))(() =>
+        Effect.gen(function* () {
+          const { play, requests } = yield* openWaitingStake(
+            [signed, cancelled],
+            "page",
+            twoSteps
+          );
+          yield* play.click(continueButton);
+          yield* play.expect(retry).toHaveCount(1);
+          yield* play.click(leave);
+          yield* play.click(confirmLeave);
+          yield* play.expect(receipt).toHaveCount(1);
+
+          yield* Ref.set(
+            feed,
+            stakeWith("WAITING_FOR_NEXT", [
+              "CONFIRMED",
+              "WAITING_FOR_SIGNATURE",
+            ])
+          );
+          yield* refreshActivity;
+          yield* TestHost.settle;
+          yield* play.click(continueButton);
+          yield* play.expect(complete).toHaveCount(1);
+          assert.deepStrictEqual(yield* requests, [
+            "transaction-0",
+            "transaction-1",
+            "transaction-1",
+          ]);
+        })
+      );
+    }
+  );
+
+  it.effect.each(["page", "pane"] as const)(
+    "offers Continue only while the action, as Activity shows it, waits for a step (%s)",
+    (placement) => {
+      const feed = Ref.makeUnsafe(waitingStake);
+      return scenarioOver(activityReading(Ref.get(feed)))(() =>
+        Effect.gen(function* () {
+          const { play } = yield* openWaitingStake([heldByHost], placement);
+          yield* play.click(continueButton);
+          yield* TestHost.settle;
+          yield* Router.Back.make().effect;
+          yield* play.expect(continueButton).toHaveCount(1);
+
+          yield* Ref.set(
+            feed,
+            stakeWith("SUCCESS", ["CONFIRMED", "CONFIRMED"])
+          );
+          yield* refreshActivity;
+          yield* TestHost.settle;
+          yield* play.expect(receipt).toHaveText(/Completed/);
+          yield* play.expect(continueButton).toBeAbsent();
+
+          yield* Ref.set(
+            feed,
+            stakeWith("WAITING_FOR_NEXT", [
+              "CONFIRMED",
+              "CONFIRMED",
+              "WAITING_FOR_SIGNATURE",
+            ])
+          );
+          yield* refreshActivity;
+          yield* TestHost.settle;
+          yield* play.expect(continueButton).toBeDisabled(false);
+        })
+      );
+    }
+  );
+
   it.effect("leaves a continuation already sent for the action's details", () =>
     activityScenario((history) =>
       Effect.gen(function* () {
@@ -329,6 +442,47 @@ describe("Continuing an Activity action", () => {
         yield* play.expect(continueButton).toBeAbsent();
         yield* play.expect(receipt).toHaveCount(1);
         assert.strictEqual(yield* started, 0);
+      })
+    )
+  );
+
+  it.effect.each(["page", "pane"] as const)(
+    "shows the receiver of an action paid to another address, and never continues it (%s)",
+    (placement) => {
+      const receiver = "0x00000000000000000000000000000000000000A2";
+      return scenarioOver(activityOf(paidTo(receiver)))(() =>
+        Effect.gen(function* () {
+          const { play, requests, started } = yield* openWaitingStake(
+            [],
+            placement
+          );
+
+          yield* play
+            .expect(Locator.testId("activity-details-receiver"))
+            .toHaveText(new RegExp(receiver));
+          yield* play
+            .expect(receipt)
+            .toHaveText(/only continues actions paid to your connected wallet/);
+          yield* play.expect(receipt).toHaveText(/In progress/);
+          yield* play.expect(continueButton).toBeAbsent();
+          assert.deepStrictEqual(yield* requests, []);
+          assert.strictEqual(yield* started, 0);
+        })
+      );
+    }
+  );
+
+  it.effect("continues an action paid to its owner in other letter case", () =>
+    scenarioOver(activityOf(paidTo(scope.address.toLowerCase())))(() =>
+      Effect.gen(function* () {
+        const { play, requests } = yield* openWaitingStake();
+        yield* play
+          .expect(Locator.testId("activity-details-receiver"))
+          .toBeAbsent();
+
+        yield* play.click(continueButton);
+        yield* play.expect(complete).toHaveCount(1);
+        assert.deepStrictEqual(yield* requests, ["transaction-1"]);
       })
     )
   );

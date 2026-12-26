@@ -1,9 +1,6 @@
-/**
- * The host's `openHelp`. The API answers, so the Widget shows its Layout,
- * beside which the help dialog opens; without it the under-maintenance
- * notice replaces the Layout at a moment that differs per engine.
- */
+/** The host's `openHelp`: beside the Layout, and beside the notices. */
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import { network } from "../../mocks/network.ts";
 import {
@@ -57,4 +54,43 @@ it("opens the help dialog for each help topic and warns on another", async () =>
         properties: { modal: "What is Yield.xyz?" },
       },
     ]);
+});
+
+it("opens the help dialog after a rejected configuration", async () => {
+  const widget = await mountYieldWidget({ language: "fr" });
+  const dialog = () => widget.root.querySelector('[role="dialog"]');
+
+  await widget.openHelp("getInTouch");
+  await expect
+    .poll(() => dialog()?.querySelector("h2")?.textContent)
+    .toBe("Besoin d'aide ?");
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(dialog).toBeNull();
+  await widget.openHelp("getInTouch");
+  await expect.poll(dialog).not.toBeNull();
+
+  expect(ofType(widget.events, "yield-track")).toEqual([
+    { event: "Help modal opened", properties: { modal: "Besoin d'aide ?" } },
+    { event: "Help modal opened", properties: { modal: "Besoin d'aide ?" } },
+  ]);
+  expect(ofType(widget.events, "yield-config-warning")).toEqual([]);
+});
+
+it("warns where no help can open: a widget refused or off the page", async () => {
+  const warning = {
+    path: "openHelp",
+    message: "this widget is not shown on the page, so no help opened",
+  };
+  await mountYieldWidget({ apiKey: "key" });
+  const refused = await mountYieldWidget({ apiKey: "key" });
+
+  await refused.openHelp("getInTouch");
+  expect(ofType(refused.events, "yield-config-warning")).toEqual([warning]);
+
+  await refused.unmount();
+  await refused.openHelp("getInTouch");
+  expect(ofType(refused.events, "yield-config-warning")).toEqual([
+    warning,
+    warning,
+  ]);
 });

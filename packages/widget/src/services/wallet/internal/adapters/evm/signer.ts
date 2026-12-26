@@ -7,6 +7,7 @@ import {
 import {
   type WalletBroadcastError,
   WalletDecodeError,
+  WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
   WalletRequestCancelledError,
   type WalletSigningError,
@@ -77,6 +78,80 @@ const isAccountGone = (cause: unknown) =>
     ({ name }) => name === "ConnectorAccountNotFoundError"
   );
 
+/** Errors wagmi and viem raise before the wallet is asked, or read in what a node refused. */
+const notSentErrors: ReadonlySet<string> = new Set([
+  "AccountNotFoundError",
+  "ChainMismatchError",
+  "ChainNotFoundError",
+  "ConnectorChainMismatchError",
+  "ConnectorNotConnectedError",
+  "ConnectorUnavailableReconnectingError",
+  "ExecutionRevertedError",
+  "FeeCapTooHighError",
+  "FeeCapTooLowError",
+  "InsufficientFundsError",
+  "IntrinsicGasTooHighError",
+  "IntrinsicGasTooLowError",
+  "InvalidAddressError",
+  "NonceMaxValueError",
+  "NonceTooHighError",
+  "ProviderNotFoundError",
+  "TipAboveFeeCapError",
+  "TransactionTypeNotSupportedError",
+]);
+
+/**
+ * Codes that refuse the request itself: a malformed or unsupported one, one
+ * over a limit or behind another still open, an unauthorized account, or a
+ * chain the wallet is not on. An internal or a server error (-32603, -32000)
+ * tells nothing, nor does a provider that disconnected (4900).
+ */
+const notSentCodes: ReadonlySet<string> = new Set([
+  "-32700",
+  "-32600",
+  "-32601",
+  "-32602",
+  "-32002",
+  "-32003",
+  "-32004",
+  "-32005",
+  "4100",
+  "4200",
+  "4901",
+  "4902",
+]);
+
+/**
+ * Words for a balance that can't pay, whatever error they come in, and
+ * WalletConnect's for having no session to send a request over.
+ */
+const notSentMessage =
+  /insufficient funds|^No matching key\.|^Please call connect\(\) before/i;
+
+/**
+ * Whether the wallet surely sent nothing. A nonce already used is not such a
+ * failure: viem reads a node's "already known" as one.
+ */
+const wasNotSent = (cause: unknown) =>
+  someWalletError(
+    cause,
+    ({ code, message, name }) =>
+      (name !== undefined && notSentErrors.has(name)) ||
+      (code !== undefined && notSentCodes.has(String(code))) ||
+      (message !== undefined && notSentMessage.test(message))
+  );
+
+/**
+ * What became of a send that failed. Unless the user refused it or it surely
+ * never left, the wallet may have sent it, so it is not asked again.
+ */
+const sendFailure = (error: WalletBroadcastError) => {
+  const failure = signingFailure("transaction")(error);
+  return failure === error && !wasNotSent(error.cause)
+    ? new WalletOutcomeUnknownError({ cause: error.cause })
+    : failure;
+};
+
 const signingFailure =
   (operation: WalletRequestCancelledError["operation"]) =>
   <Failure extends WalletBroadcastError | WalletSigningError>(
@@ -123,7 +198,13 @@ export const makeWagmiSigner = (
         : decodeEvmTransaction(tx);
       return yield* actions
         .sendEvmTransaction({ ...input, account })
-        .pipe(Effect.mapError(signingFailure("transaction")));
+        .pipe(
+          Effect.mapError((error) =>
+            error._tag === "WalletOutcomeUnknownError"
+              ? error
+              : sendFailure(error)
+          )
+        );
     }),
     signMessage: ({ message, owner }) =>
       requireEvmAccount(owner.address).pipe(

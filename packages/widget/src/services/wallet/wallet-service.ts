@@ -1,7 +1,6 @@
 import { ConnectorAlreadyConnectedError } from "@wagmi/core";
 import {
   Context,
-  Duration,
   Effect,
   Layer,
   Option,
@@ -11,10 +10,7 @@ import {
 import type { Client, Transport } from "viem";
 
 import type { EvmChainIds } from "../../domain/wallet/chain-ids.ts";
-import {
-  sameWalletScopeOwner,
-  type WalletScopeOwner,
-} from "../../domain/wallet/wallet-scope.ts";
+import { type WalletScopeOwner } from "../../domain/wallet/wallet-scope.ts";
 import { makeScopedSerialOperations } from "../../shared/effect/scoped-serial-operations.ts";
 import { WidgetConfigService } from "../config/widget-config.ts";
 import { WidgetPersistence } from "../persistence/widget-persistence.ts";
@@ -51,7 +47,7 @@ import type {
   WalletSignPermitInput,
   WalletSwitchAccountInput,
 } from "./wallet-commands.ts";
-import { isConnectorWithFilteredChains } from "./wallet-connectors.ts";
+import { connectorChains } from "./wallet-connectors.ts";
 import {
   type Chain,
   type ConnectorWithWalletDetails,
@@ -60,9 +56,11 @@ import {
 import {
   WalletIntegrationError,
   WalletNotAvailableError,
-  WalletOwnerMismatchError,
+  type WalletOwnerMismatchError,
+  WalletTestnetError,
 } from "./wallet-errors.ts";
 import { WalletModal, type WalletModalOpening } from "./wallet-modal.ts";
+import { requireWalletOwner } from "./wallet-owner-check.ts";
 import type { WalletSignTransactionInput } from "./wallet-transactions.ts";
 
 type ConnectRequest = Readonly<{
@@ -70,10 +68,11 @@ type ConnectRequest = Readonly<{
   readonly initialChain?: number | undefined;
 }>;
 
-/** Picker outcome of a failed connect: dismissal, missing wallet or failure. */
+/** Picker outcome of a failed connect: dismissal, a wallet the user can put right, or failure. */
 const connectionFailure = (cause: unknown) => {
   if (isWalletRejection(cause)) return "Idle";
   if (cause instanceof WalletNotAvailableError) return "WalletNotAvailable";
+  if (cause instanceof WalletTestnetError) return "TestnetWallet";
   return "Failed";
 };
 
@@ -84,8 +83,16 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
   const connectionOperations = yield* makeScopedSerialOperations();
   const connectionAttempt = yield* SubscriptionRef.make<
     Readonly<{
-      /** `WalletNotAvailable`: the wallet's injected provider was missing. */
-      readonly _tag: "Idle" | "Pending" | "Failed" | "WalletNotAvailable";
+      /**
+       * `WalletNotAvailable`: the wallet's injected provider was missing.
+       * `TestnetWallet`: its account is on a test network.
+       */
+      readonly _tag:
+        | "Idle"
+        | "Pending"
+        | "Failed"
+        | "WalletNotAvailable"
+        | "TestnetWallet";
       /** The picker opening this attempt reports for while it lasts. */
       readonly opening?: WalletModalOpening;
     }>
@@ -180,56 +187,69 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
     ) => Effect.Effect<A, E>
   ) {
     const { routing } = yield* state.context;
-    const captured = routing.state;
-    if (captured.status !== "connected") {
-      return yield* new WalletOwnerMismatchError({
-        operation,
-        reason: "disconnected",
-      });
-    }
-    if (captured.network !== expectedOwner.network) {
-      return yield* new WalletOwnerMismatchError({
-        operation,
-        reason: "network-changed",
-      });
-    }
-    if (!sameWalletScopeOwner(captured, expectedOwner)) {
-      return yield* new WalletOwnerMismatchError({
-        operation,
-        reason: "account-changed",
-      });
-    }
-    const { address, network } = captured;
-    return yield* use(routing, { address, network });
+    const owner = yield* requireWalletOwner(
+      operation,
+      routing.state,
+      expectedOwner
+    );
+    return yield* use(routing, owner);
   });
-  // Once the wallet is disconnected the cleanup runs to its end: the
-  // disconnect unmounts the views whose commands started the logout.
-  const logout = yield* Effect.cachedWithTTL(
-    Effect.uninterruptibleMask((restore) =>
-      restore(withContext((routing) => routing.actions.disconnect())).pipe(
-        Effect.andThen(
-          storageCleanup.clearOwnedStorage.pipe(
-            Effect.ensuring(modal.closeChain)
-          )
-        )
+  const { wagmiConfig } = bootstrap.controller;
+  const clearAfterLogout = storageCleanup.clearOwnedStorage.pipe(
+    Effect.catch((cause) =>
+      Effect.logWarning("The wallet's storage was not cleared").pipe(
+        Effect.annotateLogs({ cause })
       )
     ),
-    Duration.zero
+    Effect.andThen(modal.closeChain)
   );
+  // It runs to its end, whatever fails: the disconnect unmounts the views
+  // whose commands started the logout.
+  const endConnection = Effect.suspend(() =>
+    bootstrap.controller.actions.disconnect()
+  ).pipe(
+    // A wallet can be slow to answer: storage and dialogs then belong to
+    // the one connected, or connecting, meanwhile.
+    Effect.andThen(
+      Effect.suspend(() =>
+        wagmiConfig.state.status === "disconnected"
+          ? clearAfterLogout
+          : Effect.void
+      )
+    ),
+    Effect.uninterruptible
+  );
+  let running: Effect.Effect<void> | undefined;
+  const logout = Effect.gen(function* () {
+    // The disconnect lets go of the wallet at once, so a wallet connected
+    // while one runs came after it and needs its own.
+    const shared =
+      running !== undefined && wagmiConfig.state.current === null
+        ? running
+        : yield* Effect.cached(endConnection);
+    running = shared;
+    yield* shared.pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (running === shared) running = undefined;
+        })
+      )
+    );
+  });
 
-  // Request the host's initial chain only when supported. Family connectors
-  // publish their own routing choices; otherwise use the enabled EVM chains.
+  yield* bootstrap.prompts.pipe(Effect.forkScoped);
+
+  // Request the host's initial chain only when supported.
   const connectionInput = Effect.fn("connectionInput")(function* ({
     connector,
     initialChain,
   }: ConnectRequest): Effect.fn.Return<WalletConnectInput> {
     if (initialChain === undefined) return { connector };
-    const chains = isConnectorWithFilteredChains(connector)
-      ? yield* Stream.runHead(connector.$filteredChains).pipe(
-          Effect.map(Option.getOrUndefined)
-        )
-      : bootstrap.controller.evmConfig.evmChains;
-    return chains?.some(({ id }) => id === initialChain)
+    const chains = yield* connectorChains(
+      connector,
+      bootstrap.controller.evmConfig.evmChains
+    );
+    return chains.some(({ id }) => id === initialChain)
       ? { connector, chainId: initialChain }
       : { connector };
   });

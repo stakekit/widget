@@ -27,7 +27,9 @@ const verdictOn = (
   market: Partial<BorrowMarketDto>,
   snapshot: Partial<BorrowAccountSnapshotDto>,
   action: Action,
-  amount: string
+  amount: string,
+  /** Whether the account was read now, not kept from an earlier read. */
+  upToDate = true
 ): RiskGateVerdict => {
   const only = makeBorrowMarket(market);
   const { riskFor } = deriveBorrowPositions({
@@ -38,8 +40,9 @@ const verdictOn = (
       },
     ],
     markets: [only],
+    uncheckedIntegrations: upToDate ? [] : [makeBorrowIntegration()],
   });
-  return riskFor(only).propose([
+  return riskFor(only)!.propose([
     action === "borrow" || action === "repay"
       ? { amount: new BigNumber(amount), marketId: only.id, type: action }
       : {
@@ -61,7 +64,15 @@ describe("Risk Gate on an isolated market, at the protocol's prices", () => {
   // 1 WETH the oracle lets back 1,000 USDC, with 100 USDC owed.
   const onIsolated = (action: Action, amount: string) =>
     verdictOn(
-      { type: "isolated" },
+      {
+        collateralTokens: [
+          makeBorrowCollateralTokenDto({
+            liquidationThreshold: "0.86",
+            maxLtv: "0.86",
+          }),
+        ],
+        type: "isolated",
+      },
       {
         debtBalances: [
           makeBorrowDebtBalanceDto({ balance: "100", balanceUsd: "100" }),
@@ -214,6 +225,40 @@ describe("Risk Gate on a pooled account, at display prices", () => {
           "0.1"
         )
       ).toEqual(allow);
+    }
+  );
+});
+
+describe("Risk Gate on an account as last read", () => {
+  // The debt may have been repaid elsewhere since: 400 USDC, 0.5 WETH.
+  const account = {
+    supplyBalances: [
+      makeBorrowSupplyBalanceDto({
+        positionState: {
+          availableToBorrowUsd: "450",
+          currentLtv: "0.4",
+          healthFactor: "2.125",
+          liquidationThreshold: "0.85",
+        },
+      }),
+    ],
+    totalCollateralUsd: "1000",
+    totalSuppliedUsd: "1000",
+  };
+
+  it.each([
+    ["pool", "borrow", "5000"],
+    ["pool", "withdraw", "0.5"],
+    ["isolated", "borrow", "5000"],
+    ["isolated", "withdraw", "0.5"],
+  ] as const)(
+    "warns where a current %s account would block a %s",
+    (type, action, amount) => {
+      const verdict = (upToDate: boolean) =>
+        verdictOn({ type }, account, action, amount, upToDate);
+
+      expect(verdict(true)._tag).toBe("Block");
+      expect(verdict(false)).toEqual(warn);
     }
   );
 });

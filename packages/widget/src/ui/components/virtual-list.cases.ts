@@ -1,4 +1,11 @@
-import { Box, CopyButton, ListRow, Text, VirtualList } from "../index.ts";
+import {
+  Box,
+  Button,
+  CopyButton,
+  ListRow,
+  Text,
+  VirtualList,
+} from "../index.ts";
 import { PopupCaseMessage, popupCases } from "../overlays/popup-cases.ts";
 
 type Validator = Readonly<{ id: string; name: string }>;
@@ -139,5 +146,36 @@ export const VirtualListCases = popupCases("VirtualList", {
         loadingMoreLabel: "Loading more",
         maxHeight: "sm",
       }),
+  },
+  // Its pages bring no row it may show, so the list never fills; each ends
+  // loaded or failed by its button.
+  emptyPages: {
+    view: (h, { pressed }) => {
+      const last = pressed.at(-1);
+      return Box(h, { width: "full" }).children(
+        VirtualList(h, {
+          label: "Validators",
+          items: validators(3),
+          getKey: ({ id }) => id,
+          renderItem: ({ name }) => Text(h).children(name),
+          estimateSize: 24,
+          maxHeight: "sm",
+          hasMore: last !== "failed",
+          loadingMore: last === "end",
+          loadingMoreLabel: "Loading more",
+          onEndReached: PopupCaseMessage.Pressed({ action: "end" }),
+        }),
+        ...["loaded", "failed"].map((action) =>
+          Button(h, {
+            label: action,
+            testId: action,
+            onPress: PopupCaseMessage.Pressed({ action }),
+          })
+        ),
+        Text(h, { tone: "muted" })
+          .attr("data-testid", "pressed")
+          .children(pressed.join(", "))
+      );
+    },
   },
 });

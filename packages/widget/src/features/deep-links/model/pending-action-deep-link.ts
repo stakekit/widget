@@ -1,8 +1,10 @@
 import type { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
 import type { EarnBalance } from "../../../domain/earn/balance.ts";
+import { validatorAddressIdentity } from "../../../domain/earn/validator.ts";
 import type { ValidatorAddress } from "../../../domain/identity/identifiers.ts";
 import {
   type BalanceDataKey,
+  getBalanceValidators,
   getPositionBalanceDataKey,
 } from "../../../domain/portfolio/positions.ts";
 
@@ -21,12 +23,14 @@ export const findPendingActionDeepLinkTarget = ({
   readonly pendingActionType: YieldPendingActionType;
   readonly validator: ValidatorAddress | null;
 }) => {
+  const sought = validator && validatorAddressIdentity(validator);
   for (const balance of balances) {
     if (balanceId && getPositionBalanceDataKey(balance) !== balanceId) continue;
     if (
-      validator &&
-      balance.validator?.address !== validator &&
-      !balance.validators?.some((item) => item.address === validator)
+      sought &&
+      !getBalanceValidators(balance).some(
+        ({ address }) => validatorAddressIdentity(address) === sought
+      )
     ) {
       continue;
     }

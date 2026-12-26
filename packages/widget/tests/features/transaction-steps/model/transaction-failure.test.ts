@@ -24,6 +24,7 @@ describe("Transaction failure copy", () => {
       "a rejection in the wallet",
       executionFailures.sign({
         _tag: "WalletRequestCancelled",
+        expired: false,
         operation: "transaction",
       }),
     ],
@@ -94,7 +95,8 @@ describe("Transaction failure copy", () => {
     ).toEqual({
       cancelled: false,
       detail: null,
-      message: "The transaction failed on chain: insufficient allowance.",
+      message:
+        "The transaction failed on chain: insufficient allowance. Go back and start again.",
     });
   });
 
@@ -112,14 +114,22 @@ describe("Transaction failure copy", () => {
     ).toEqual({
       cancelled: false,
       detail: reason,
-      message: "The transaction failed. Try again.",
+      message: "The transaction failed. Go back and start again.",
     });
   });
 
   it.each([
     [
       executionFailures.confirmation("Failed", null),
+      "The transaction failed. Go back and start again.",
+    ],
+    [
+      executionFailures.confirmation("Reverted", null),
       "The transaction failed. Try again.",
+    ],
+    [
+      executionFailures.confirmation("ApprovedTooLittle", null),
+      "You approved less than this deposit needs. Try again and keep the suggested amount.",
     ],
     [
       executionFailures.confirmation("Unconfirmed", null),
@@ -127,11 +137,23 @@ describe("Transaction failure copy", () => {
     ],
     [
       executionFailures.confirmation("Dropped", null),
-      "The transaction was dropped by the network. Try again to send it.",
+      "The transaction was cancelled or dropped before it went through. Try again to send it.",
     ],
     [
-      executionFailures.submission(),
+      executionFailures.submission("NotSent"),
       "The transaction couldn't be sent. Try again.",
+    ],
+    [
+      executionFailures.submission("Unknown"),
+      "We don't know yet whether the transaction went through. Try again to check.",
+    ],
+    [
+      executionFailures.submission("Ended"),
+      "The transaction failed and can't be sent again. Go back and start again.",
+    ],
+    [
+      executionFailures.submission("Expired"),
+      "This step expired before we could tell whether it went through. Check your wallet's history, then go back and start again.",
     ],
     [
       executionFailures.advance(),
@@ -143,6 +165,49 @@ describe("Transaction failure copy", () => {
       detail: null,
       message,
     });
+  });
+});
+
+describe("A request declined after its step expired", () => {
+  it("reads as cancelled, and leads to a new Review instead of a retry", () => {
+    expect(
+      describeTransactionFailure(
+        t,
+        executionFailures.sign({
+          _tag: "WalletRequestCancelled",
+          expired: true,
+          operation: "transaction",
+        })
+      )
+    ).toEqual({
+      cancelled: true,
+      detail: null,
+      message:
+        "Nothing was sent. This step has expired, so go back and review it again.",
+    });
+  });
+});
+
+describe("An action the API refuses to create on Steps", () => {
+  it.each([
+    [null, "This isn't available. It may be restricted in your region."],
+    // The error dialog shows this error's own copy.
+    ["UnauthorizedError", "Unauthorized request"],
+  ])("says what Review says of refusal %s", (refusal, message) => {
+    expect(
+      describeTransactionFailure(t, { _tag: "PreparationRefused", refusal })
+    ).toEqual({ cancelled: false, detail: null, message });
+  });
+});
+
+describe("A transaction the API ended", () => {
+  it("shows the API's reason under the message", () => {
+    expect(
+      describeTransactionFailure(
+        t,
+        executionFailures.submission("Ended", "out of gas")
+      )?.detail
+    ).toBe("out of gas");
   });
 });
 
@@ -159,6 +224,7 @@ describe("Transaction step state", () => {
     getTransactionStepState(t, {
       done: false,
       failure: null,
+      locale: "en-US",
       phases: phases("idle"),
       slow: false,
       ...input,

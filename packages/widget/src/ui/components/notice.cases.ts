@@ -36,4 +36,18 @@ export const NoticeCases = sampleCases("Notice", {
       body: "This takes a moment.",
     }),
   busyBodyWraps: (h) => Notice(h, { busy: true, body }),
+  status: (h) =>
+    Notice(h, {
+      role: "status",
+      tone: "warning",
+      title: "Under review",
+      body: "This takes up to 24 hours.",
+    }),
+  alert: (h) =>
+    Notice(h, {
+      role: "alert",
+      tone: "warning",
+      body: "Couldn't load more validators",
+      actions: [Button(h, { size: "sm", label: "Try again" })],
+    }),
 });

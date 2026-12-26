@@ -10,8 +10,12 @@ import {
   type CampaignRewardsStage,
   getCampaignRewardsAmounts,
 } from "../../../domain/earn/campaign-rewards.ts";
+import { exactZero } from "../../../domain/finance/exact.ts";
 import type { Token } from "../../../domain/token/token.ts";
-import { formatTokenAmountWithSymbol } from "../../../shared/lib/number-format.ts";
+import {
+  formatRequiredTokenAmount,
+  formatTokenAmountWithSymbol,
+} from "../../../shared/lib/number-format.ts";
 import { formatCampaignDate } from "./campaign-copy.ts";
 import type {
   PositionCampaignRow,
@@ -35,9 +39,20 @@ type RewardsNotice = {
 const formatAmount = (amount: BigNumber, token: Token, locale: string) =>
   formatTokenAmountWithSymbol({ amount, token }, locale);
 
-/** Whether the wallet can't earn the campaign now, below its Campaign Minimum or excluded. */
-const isBlocked = (state: CampaignQualificationState) =>
-  state._tag === "NotEligible" || state._tag === "BelowCampaignMinimum";
+/** Whether the campaign counts nothing that earns: too little, or an excluded wallet. */
+const isBlocked = (state: CampaignQualificationState) => {
+  switch (state._tag) {
+    case "NotEligible":
+    case "BelowCampaignMinimum":
+    case "DepositPending":
+    case "NothingHeld":
+      return true;
+    case "Earning":
+    case "OverCap":
+    case "Unknown":
+      return false;
+  }
+};
 
 export type CampaignRowBadgeTone = "accent" | "warning" | "neutral";
 
@@ -70,7 +85,10 @@ export const getCampaignRowModel = (
   locale: string
 ) => {
   const rewards = row.rewards?.rewards ?? null;
-  const state = rewards ? getCampaignQualificationState(rewards, null) : null;
+  // The row names no amounts, so it needs neither the minimum nor the balance.
+  const state = rewards
+    ? getCampaignQualificationState(rewards, null, exactZero())
+    : null;
   const amounts = rewards
     ? getCampaignRewardsAmounts(rewards, yieldToken)
     : null;
@@ -149,12 +167,26 @@ const getQualificationNotice = (
         text:
           minimum && shortfall
             ? t("campaign.rewards.notice.below_minimum", {
-                shortfall: formatAmount(shortfall, yieldToken, locale),
-                minimum: formatAmount(minimum, yieldToken, locale),
+                shortfall: `${formatRequiredTokenAmount(shortfall, locale)} ${yieldToken.symbol}`,
+                minimum: `${formatRequiredTokenAmount(minimum, locale)} ${yieldToken.symbol}`,
               })
             : t("campaign.rewards.notice.below_minimum_unknown"),
       };
     }
+    case "DepositPending":
+      return {
+        id: "deposit-pending",
+        tone: "info",
+        title: t("campaign.rewards.notice.below_minimum_title"),
+        text: t("campaign.rewards.notice.deposit_pending"),
+      };
+    case "NothingHeld":
+      return {
+        id: "nothing-held",
+        tone: "neutral",
+        title: t("campaign.rewards.notice.below_minimum_title"),
+        text: t("campaign.rewards.notice.nothing_held"),
+      };
     case "OverCap":
       return {
         id: "over-cap",
@@ -214,8 +246,12 @@ export const getCampaignRewardsSectionModel = (
   const amounts = getCampaignRewardsAmounts(rewards, yieldToken);
   const state = getCampaignQualificationState(
     rewards,
-    view.campaign?.qualificationConfig?.threshold ?? null
+    view.campaign?.qualificationConfig?.threshold ?? null,
+    view.liveBalance
   );
+  // What a deposit would earn says nothing once the campaign stops earning.
+  const showsQualification =
+    view.stage === "earning" || state._tag === "NotEligible";
   const showsTotals = !(isBlocked(state) && amounts.earned.isZero());
   const paidIntoPosition =
     rewards.rewardMode === "compound" &&
@@ -243,7 +279,9 @@ export const getCampaignRewardsSectionModel = (
   return {
     metrics: showsTotals ? metrics : [],
     notices: [
-      getQualificationNotice(state, yieldToken, t, locale),
+      showsQualification
+        ? getQualificationNotice(state, yieldToken, t, locale)
+        : null,
       getStageNotice(view.stage, t),
     ].filter(Predicate.isNotNull),
     compoundNote: paidIntoPosition

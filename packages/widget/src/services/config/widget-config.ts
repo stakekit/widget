@@ -8,11 +8,9 @@ import {
 } from "effect";
 
 import type { YieldCategory } from "../../domain/earn/contract.ts";
+import type { ValidatorsConfig } from "../../domain/earn/validator-policy.ts";
 import { validatorAddressIdentities } from "../../domain/earn/validator.ts";
-import {
-  type ValidatorsConfig,
-  yieldCategories,
-} from "../../domain/earn/yield.ts";
+import { yieldCategories } from "../../domain/earn/yield.ts";
 import { Network } from "../../domain/network/network.ts";
 import { config } from "../../shared/config/widget-defaults.ts";
 import { type DecodedHostConfiguration, hostLayout } from "./host-decode.ts";
@@ -28,9 +26,15 @@ import type {
 export type ConnectContext = Readonly<{
   /** The document URL the init params come from (spec §7). */
   href: string;
-  /** Ledger Live mode: `?embed` on the document URL. */
+  /** Ledger Live mode: `embed=true` or `embed=1` on the document URL. */
   isLedgerLive: boolean;
 }>;
+
+/** What the document at `href` says as the element connects. */
+export const connectContextAt = (href: string): ConnectContext => {
+  const embed = new URL(href).searchParams.get("embed");
+  return { href, isLedgerLive: embed === "true" || embed === "1" };
+};
 
 /** The Dashboard Layout condenses the Earn presentation of every variant. */
 const resolveHostProfile = (

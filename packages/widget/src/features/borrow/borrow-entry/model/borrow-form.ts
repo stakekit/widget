@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
 import { MarketId, TokenId } from "../../../../domain/borrow/ids.ts";
@@ -51,9 +51,11 @@ export const borrowFormOf = (
     : defaultBorrowForm(owner);
 
 /**
- * The form after an action. Before any action but a market choice, the
- * defaults the form shows (the first listed market, its best collateral)
- * become explicit, so a catalog or balance change never moves them.
+ * The form after an action. Before it, the defaults the form shows (the first
+ * listed market, its best collateral) become explicit, so a catalog or balance
+ * change never moves them; a market choice leaves the collateral its default.
+ * Choosing what the form shows keeps its amounts. As the form does, it keeps
+ * to the last read while a refresh is failing.
  */
 export const changedBorrowForm = ({
   action,
@@ -75,19 +77,20 @@ export const changedBorrowForm = ({
   >;
 }): BorrowFormState => {
   const { intent } = borrowFormOf(form, owner);
-  const pinned =
-    action.type !== "market/select" && AsyncResult.isSuccess(markets)
-      ? pinBorrowFormDefaults({
-          intent,
-          markets: markets.value,
-          tokenBalances: AsyncResult.isSuccess(tokenBalances)
-            ? tokenBalances.value
-            : null,
-        })
-      : intent;
+  const pinned = pinBorrowFormDefaults({
+    intent,
+    markets: AsyncResult.getOrElse(markets, () => []),
+    tokenBalances: Option.getOrNull(AsyncResult.value(tokenBalances)),
+  });
   return {
     owner,
-    intent: applyBorrowFormAction({ action, intent: pinned }),
+    intent: applyBorrowFormAction({
+      action,
+      intent:
+        action.type === "market/select"
+          ? { ...intent, selectedMarketId: pinned.selectedMarketId }
+          : pinned,
+    }),
     catalogResetNotice: false,
   };
 };

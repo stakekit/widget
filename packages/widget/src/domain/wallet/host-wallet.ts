@@ -1,5 +1,4 @@
 import type { Network } from "../network/contract.js";
-import type { SupportedSKChainIds } from "./chain-ids.js";
 
 /*
  * The host wallet contract: what the widget asks of a host-owned wallet
@@ -205,7 +204,9 @@ export type SKActionType =
   | "VERIFY_WITHDRAW_CREDENTIALS"
   | "DELEGATE"
   | "MERGE"
-  | "CANCEL_PENDING";
+  | "CANCEL_PENDING"
+  | "WRAP"
+  | "UNWRAP";
 
 export type SKTransactionType =
   | "SWAP"
@@ -270,13 +271,20 @@ export type SKTransactionType =
 
 export type ActionMeta = {
   actionId: string;
-  actionType: SKActionType;
+  /** `unknown` is a type the Yield API added after this widget version. */
+  actionType: SKActionType | "unknown";
   address?: string;
   amount: string | null;
   amountRaw?: string | null;
   rawArguments?: SKActionArguments | null;
   yieldId?: string;
   inputToken: SKToken | undefined;
+  /**
+   * Who runs the action: its validators (for a redelegation, those it
+   * leaves), or the yield's own provider when it has none. A validator whose
+   * name is missing or couldn't be read has its address as `name`; a yield's
+   * provider has no `address`.
+   */
   providersDetails: Array<{
     name: string;
     address: string | undefined;
@@ -290,6 +298,13 @@ export type ActionMeta = {
 type NonNullishValue = NonNullable<unknown>;
 
 export type SKTxMeta = ActionMeta & {
+  /**
+   * Yield's ID of the transaction, the same whenever it is retried. A
+   * transaction the widget builds itself, such as a Zama approval or
+   * conversion, has an ID for each send: the same while its outcome is open or
+   * after the user declined, and a new one once it reverted, was dropped,
+   * approved too little or is needed again, or when the user starts over.
+   */
   txId: string;
   txType: SKTransactionType;
   structuredTransaction?: NonNullishValue | null | undefined;
@@ -375,7 +390,8 @@ export type SKWallet = {
    * Signs and broadcasts a staking transaction. Resolve once it is broadcast,
    * or, when `txMeta.externalRequest` is `true`, once the host accepted it
    * as an External Transaction Request (`pending`). Calls and retries for
-   * the same `txMeta.txId` must resolve to the same request.
+   * the same `txMeta.txId` must resolve to the same request, unless the user
+   * declined it or it failed before it was broadcast: then ask again.
    */
   sendTransaction(tx: SKTx, txMeta: SKTxMeta): Promise<SKTransactionResult>;
   /**
@@ -499,8 +515,12 @@ export type SKZamaPermitResult =
 
 /** Connects the widget to a host-owned wallet instead of its own wallet list. */
 export type SKExternalProviders = {
-  /** Chain the host wallet is on. Defaults to the first supported chain. */
-  currentChain?: SupportedSKChainIds;
+  /**
+   * Chain ID the host wallet is on, whichever it is: on one the widget does
+   * not support, it shows the account on an unsupported network and asks for
+   * no signature. Defaults to the first supported chain.
+   */
+  currentChain?: number;
   /** Connected account address. Pass `""` while disconnected; do not remove the provider. */
   currentAddress: string;
   /**
@@ -508,8 +528,13 @@ export type SKExternalProviders = {
    * `${network}-${address}` (`${network}-` for a native token). Read at mount.
    */
   initToken?: `${string}-${string}`;
-  /** Chains the host wallet supports. Omit to allow every configured chain; `[]` is invalid. */
-  supportedChainIds?: SupportedSKChainIds[];
+  /**
+   * Chain IDs the host wallet supports. Omit to allow every configured chain
+   * an `SKTx` can be for: EVM, Solana, TON, Tron and Bittensor. Any other ID
+   * is dropped with a `yield-config-warning`; a list that leaves none is a
+   * `yield-config-error`.
+   */
+  supportedChainIds?: ReadonlyArray<number>;
   /** Provider kind. Only `"generic"` is supported. */
   type: "generic";
   /** Wallet adapter the widget calls. Its presence is fixed at mount; its callbacks may change. */
@@ -518,10 +543,8 @@ export type SKExternalProviders = {
 
 /** External provider for hosts that set `borrowEnabled`; the wallet must support Borrow. */
 export type SKBorrowExternalProviders = Readonly<
-  Omit<SKExternalProviders, "provider" | "supportedChainIds">
+  Omit<SKExternalProviders, "provider">
 > & {
-  /** Chains the host wallet supports. Omit to allow every configured chain; `[]` is invalid. */
-  readonly supportedChainIds?: ReadonlyArray<SupportedSKChainIds>;
   /** Wallet adapter the widget calls, including the Borrow callbacks. */
   readonly provider: SKBorrowWallet;
 };

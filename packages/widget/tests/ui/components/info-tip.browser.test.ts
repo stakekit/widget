@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { page, server, userEvent } from "vitest/browser";
 
 import { InfoTipCases } from "../../../src/ui/components/info-tip.cases.ts";
+import { emulateMediaFeature } from "../../support/emulated-media.ts";
 import {
   focusedElement,
   mountOverlayCase,
@@ -105,6 +106,35 @@ describe("InfoTip", () => {
           .toBe("methodology")
       );
     })
+  );
+
+  it.live.each(["", "reduce"] as const)(
+    "closes on one Escape from the action inside it, focus back on its button (reduced motion: %o)",
+    (motion) =>
+      Effect.gen(function* () {
+        yield* Effect.acquireRelease(
+          step(() => emulateMediaFeature("prefers-reduced-motion", motion)),
+          () => step(() => emulateMediaFeature("prefers-reduced-motion", ""))
+        );
+        const { shadow } = yield* mountOverlayCase(InfoTipCases.withAction);
+        const button = shadow.querySelector<HTMLElement>(
+          '[aria-label="About the risk rating"]'
+        );
+        yield* step(() => expect.poll(() => shown(shadow)).toBe(true));
+        yield* step(() => userEvent.tab());
+        expect(focusedElement()).toBe(button);
+        yield* step(() => userEvent.tab());
+        expect(focusedElement()?.textContent).toBe("Methodology");
+
+        yield* step(() => userEvent.keyboard("{Escape}"));
+        yield* step(() => expect.poll(focusedElement).toBe(button));
+        yield* step(() => expect.poll(() => tip(shadow)).toBeNull());
+        // Reopening would follow the focus return; give it time to show.
+        yield* nextFrame;
+        yield* nextFrame;
+        expect(button?.getAttribute("aria-expanded")).toBe("false");
+        expect(tip(shadow)).toBeNull();
+      })
   );
 
   it.live(

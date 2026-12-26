@@ -13,12 +13,12 @@ import {
   getAddress,
   numberToHex,
   type ProviderConnectInfo,
-  type RpcError,
   SwitchChainError,
   type Transport,
   UserRejectedRequestError,
 } from "viem";
 
+import { walletAppChoice } from "../../platform/wallet-connect-deep-link.ts";
 import type {
   EvmProviderOptions,
   WalletConnectMetadata,
@@ -83,6 +83,36 @@ export type WalletConnectConnectorParameters = {
 // EVM approvals share one provider, separate from other protocols.
 const storagePrefix = walletConnectStoragePrefixes.evm;
 const namespace = "eip155";
+/** The provider has one session at a time, so its app needs no topic. */
+export const evmAppSession = namespace;
+
+/** The logout under way on each of the page's providers. */
+const logouts = new WeakMap<WalletConnectEvmProvider, Promise<void>>();
+
+/**
+ * Ends the provider's session. The SDK keeps the session until the relay
+ * acknowledges, then drops whichever one the provider has.
+ */
+const endSession = (provider: WalletConnectEvmProvider) => {
+  const running = logouts.get(provider);
+  if (running) return running;
+  const logout = (async () => {
+    try {
+      await provider.disconnect();
+    } catch (error) {
+      if (!/No matching key/i.test(messageOf(error))) throw error;
+    } finally {
+      logouts.delete(provider);
+    }
+  })();
+  logouts.set(provider, logout);
+  return logout;
+};
+
+/** Waits for the logout under way on `provider`, however it ends. */
+export const logoutSettled = async (provider: WalletConnectEvmProvider) => {
+  await logouts.get(provider)?.catch(() => {});
+};
 
 /**
  * The RPC URL a chain's wagmi transport sends to (the first of a fallback
@@ -118,7 +148,7 @@ const userRejected = (cause: unknown) =>
     cause instanceof Error ? cause : new Error(messageOf(cause))
   );
 
-/** Remove this instance's provider listeners and prevent setup adding more. */
+/** Remove this instance's provider listeners and prevent adding more. */
 export type ReleasableListeners = {
   readonly releaseListeners: () => void;
 };
@@ -150,7 +180,7 @@ type StorageItem = Record<Properties["requestedChainsStorageKey"], number[]>;
 /**
  * wagmi's `walletConnect` connector (`@wagmi/connectors` 8.2.5) over a given
  * provider rather than one it initializes, so Widget Instances share the
- * page's. Every connector this factory creates shares its listeners, as
+ * page's. It has no `setup`, which would load the SDK for every visitor. Every connector this factory creates shares its listeners, as
  * wagmi's do; `releaseListeners` removes only those.
  */
 export type WalletConnectConnectorFn = CreateConnectorFn<
@@ -163,7 +193,6 @@ export const walletConnectConnector = (
   parameters: WalletConnectConnectorParameters
 ): WalletConnectConnectorFn => {
   let provider_: WalletConnectEvmProvider | undefined;
-  let providerPromise: Promise<WalletConnectEvmProvider | undefined>;
   let released = false;
 
   let accountsChanged: Connector["onAccountsChanged"] | undefined;
@@ -173,28 +202,41 @@ export const walletConnectConnector = (
   let sessionDelete: Properties["onSessionDelete"] | undefined;
   let disconnect: Connector["onDisconnect"] | undefined;
 
-  // A released instance's connectors must not listen again: an init still
+  // A released instance's connectors must not listen again: a connect still
   // in flight would otherwise attach them to the shared provider.
   const listen: ProviderListener = (event, listener) =>
     released ? undefined : provider_?.on(event, listener);
 
-  const releaseListeners: ReleasableListeners["releaseListeners"] = () => {
-    released = true;
-    const provider = provider_;
+  /** Removes what a connection added to hear its session. */
+  const stopFollowing = () => {
     if (accountsChanged)
-      provider?.removeListener("accountsChanged", accountsChanged);
-    if (chainChanged) provider?.removeListener("chainChanged", chainChanged);
-    if (connect) provider?.removeListener("connect", connect);
-    if (displayUri) provider?.removeListener("display_uri", displayUri);
+      provider_?.removeListener("accountsChanged", accountsChanged);
+    if (chainChanged) provider_?.removeListener("chainChanged", chainChanged);
     if (sessionDelete)
-      provider?.removeListener("session_delete", sessionDelete);
-    if (disconnect) provider?.removeListener("disconnect", disconnect);
+      provider_?.removeListener("session_delete", sessionDelete);
+    if (disconnect) provider_?.removeListener("disconnect", disconnect);
     accountsChanged = undefined;
     chainChanged = undefined;
-    connect = undefined;
-    displayUri = undefined;
     sessionDelete = undefined;
     disconnect = undefined;
+  };
+
+  /** Lets an ended session go, and hears the next one the provider opens. */
+  const awaitNextSession = (onConnect: Properties["onConnect"]) => {
+    stopFollowing();
+    walletAppChoice.forget(evmAppSession);
+    if (connect) return;
+    connect = onConnect;
+    listen("connect", connect);
+  };
+
+  const releaseListeners: ReleasableListeners["releaseListeners"] = () => {
+    released = true;
+    stopFollowing();
+    if (connect) provider_?.removeListener("connect", connect);
+    if (displayUri) provider_?.removeListener("display_uri", displayUri);
+    connect = undefined;
+    displayUri = undefined;
   };
 
   return createConnector<WalletConnectEvmProvider, Properties, StorageItem>(
@@ -203,18 +245,6 @@ export const walletConnectConnector = (
       name: "WalletConnect",
       type: "walletConnect",
       releaseListeners,
-      async setup() {
-        const provider = await this.getProvider().catch(() => null);
-        if (!provider) return;
-        if (!connect) {
-          connect = this.onConnect.bind(this);
-          listen("connect", connect);
-        }
-        if (!sessionDelete) {
-          sessionDelete = this.onSessionDelete.bind(this);
-          listen("session_delete", sessionDelete);
-        }
-      },
       async connect({
         chainId,
         withCapabilities,
@@ -237,13 +267,15 @@ export const walletConnectConnector = (
 
           const isChainsStale = await this.isChainsStale();
           // An active session with stale chains is ended first.
-          if (provider.session && isChainsStale) await provider.disconnect();
+          if (provider.session && isChainsStale) await endSession(provider);
 
           // Without an active session, or with stale chains, connect.
           if (!provider.session || isChainsStale) {
             const optionalChains = config.chains
               .filter((chain) => chain.id !== targetChainId)
               .map((optionalChain) => optionalChain.id);
+            // A session that ended while no page was open left its app.
+            walletAppChoice.forget(evmAppSession);
             await provider.connect({
               optionalChains: [targetChainId, ...optionalChains],
               ...("pairingTopic" in rest && rest.pairingTopic !== undefined
@@ -254,25 +286,17 @@ export const walletConnectConnector = (
           }
 
           // The session's chains are authorized: enable the required one.
-          const accounts = (await provider.enable()).map((x) => getAddress(x));
-
-          const currentChainId = await this.getChainId();
-          const switchedChainId =
-            chainId && currentChainId !== chainId
-              ? ((
-                  await this.switchChain?.({ chainId }).catch(
-                    (error: RpcError) => {
-                      if (
-                        error.code === UserRejectedRequestError.code &&
-                        messageOf(error.cause) !==
-                          "Missing or invalid. request() method: wallet_addEthereumChain"
-                      )
-                        throw error;
-                      return { id: currentChainId };
-                    }
-                  )
-                )?.id ?? currentChainId)
-              : currentChainId;
+          const approvedAccounts = await provider.enable();
+          const approvedChainId = provider.chainId;
+          // The session is approved whatever comes of the switch: the
+          // connection goes on with the chain the provider is on.
+          if (chainId && approvedChainId !== chainId)
+            await this.switchChain?.({ chainId }).catch(() => {});
+          // The wallet can have approved other accounts on the new chain.
+          const accounts =
+            provider.chainId === approvedChainId
+              ? approvedAccounts
+              : provider.accounts;
 
           if (displayUri) {
             provider.removeListener("display_uri", displayUri);
@@ -301,8 +325,8 @@ export const walletConnectConnector = (
 
           return wagmiConnectResult(
             withCapabilities,
-            accounts,
-            switchedChainId
+            accounts.map((x) => getAddress(x)),
+            provider.chainId
           );
         } catch (error) {
           throw asEvmConnectRejection(error);
@@ -310,33 +334,13 @@ export const walletConnectConnector = (
       },
       async disconnect() {
         const provider = await this.getProvider();
-        try {
-          await provider.disconnect();
-        } catch (error) {
-          if (!/No matching key/i.test(messageOf(error))) throw error;
-        } finally {
-          if (chainChanged) {
-            provider.removeListener("chainChanged", chainChanged);
-            chainChanged = undefined;
-          }
-          if (disconnect) {
-            provider.removeListener("disconnect", disconnect);
-            disconnect = undefined;
-          }
-          if (!connect) {
-            connect = this.onConnect.bind(this);
-            listen("connect", connect);
-          }
-          if (accountsChanged) {
-            provider.removeListener("accountsChanged", accountsChanged);
-            accountsChanged = undefined;
-          }
-          if (sessionDelete) {
-            provider.removeListener("session_delete", sessionDelete);
-            sessionDelete = undefined;
-          }
-          await this.setRequestedChainsIds([]);
-        }
+        // Let go before the relay answers: by then the listeners and the
+        // requested chains can be a newer connection's.
+        awaitNextSession(this.onConnect.bind(this));
+        await Promise.all([
+          endSession(provider),
+          this.setRequestedChainsIds([]),
+        ]);
       },
       async getAccounts() {
         const provider = await this.getProvider();
@@ -345,28 +349,20 @@ export const walletConnectConnector = (
       async getProvider({
         chainId,
       }: Parameters<Connector["getProvider"]>[0] = {}) {
-        const initProvider = async () => {
-          const chains = config.chains.map((chain) => chain.id);
-          if (chains.length === 0) return undefined;
-          return parameters.provider({
-            storagePrefix,
-            projectId: parameters.projectId,
-            metadata: parameters.metadata,
-            chains,
-            rpcMap: Object.fromEntries(
-              config.chains.flatMap((chain) => {
-                const url = rpcUrl(chain, config.transports);
-                return url === undefined ? [] : [[chain.id, url]];
-              })
-            ),
-          });
-        };
-        if (!provider_) {
-          providerPromise ??= initProvider();
-          provider_ = await providerPromise;
-        }
-        // Without chains there is no provider.
-        if (!provider_) throw new ProviderNotFoundError();
+        if (config.chains.length === 0) throw new ProviderNotFoundError();
+        // The page shares a load among its callers and forgets a failed one.
+        provider_ ??= await parameters.provider({
+          storagePrefix,
+          projectId: parameters.projectId,
+          metadata: parameters.metadata,
+          chains: config.chains.map((chain) => chain.id),
+          rpcMap: Object.fromEntries(
+            config.chains.flatMap((chain) => {
+              const url = rpcUrl(chain, config.transports);
+              return url === undefined ? [] : [[chain.id, url]];
+            })
+          ),
+        });
         if (chainId) await this.switchChain?.({ chainId });
         return provider_;
       },
@@ -376,19 +372,20 @@ export const walletConnectConnector = (
       },
       async isAuthorized() {
         try {
+          // A session's chains are recorded as the widget opens it. Without
+          // any there is none to restore, and the SDK stays unloaded.
+          if ((await this.getRequestedChainsIds()).length === 0) return false;
           const [accounts, provider] = await Promise.all([
             this.getAccounts(),
             this.getProvider(),
           ]);
           // Without an account on the session, the connector is unauthorized.
           if (!accounts.length) return false;
-          // So it is with stale chains on the session.
-          const isChainsStale = await this.isChainsStale();
-          if (isChainsStale && provider.session) {
-            await provider.disconnect().catch(() => {});
-            return false;
-          }
-          return true;
+          if (!(await this.isChainsStale())) return true;
+          // So it is with stale chains on the session. The connectors asked
+          // beside this one share it: each has to answer the same.
+          await endSession(provider).catch(() => {});
+          return false;
         } catch {
           return false;
         }
@@ -402,34 +399,16 @@ export const walletConnectConnector = (
         const chain = config.chains.find((x) => x.id === chainId);
         if (!chain) throw new SwitchChainError(new ChainNotConfiguredError());
 
-        let listener: (change: {
-          chainId?: number | undefined;
-        }) => void = () => {};
-        // A Promise constructor: `Promise.withResolvers` is above the browser
-        // floor (Safari 17.4, Chrome 119).
-        // @effect-diagnostics-next-line newPromise:off
-        const changed = new Promise<void>((resolve) => {
-          listener = (change) => {
-            if (change.chainId === chainId) {
-              config.emitter.off("change", listener);
-              resolve();
-            }
-          };
-        });
         try {
-          config.emitter.on("change", listener);
-          await Promise.all([
-            changed,
-            provider.request({
-              method: "wallet_switchEthereumChain",
-              params: [{ chainId: numberToHex(chainId) }],
-            }),
-          ]);
+          // The provider is on the chain, and has said so, once it answers.
+          await provider.request({
+            method: "wallet_switchEthereumChain",
+            params: [{ chainId: numberToHex(chainId) }],
+          });
           const requestedChains = await this.getRequestedChainsIds();
           await this.setRequestedChainsIds([...requestedChains, chainId]);
           return chain;
         } catch (error) {
-          config.emitter.off("change", listener);
           if (/(user rejected)/i.test(messageOf(error)))
             throw userRejected(error);
 
@@ -484,28 +463,7 @@ export const walletConnectConnector = (
         void this.setRequestedChainsIds([]);
         config.emitter.emit("disconnect");
 
-        const provider = provider_;
-        if (!provider) return;
-        if (accountsChanged) {
-          provider.removeListener("accountsChanged", accountsChanged);
-          accountsChanged = undefined;
-        }
-        if (chainChanged) {
-          provider.removeListener("chainChanged", chainChanged);
-          chainChanged = undefined;
-        }
-        if (disconnect) {
-          provider.removeListener("disconnect", disconnect);
-          disconnect = undefined;
-        }
-        if (sessionDelete) {
-          provider.removeListener("session_delete", sessionDelete);
-          sessionDelete = undefined;
-        }
-        if (!connect) {
-          connect = this.onConnect.bind(this);
-          listen("connect", connect);
-        }
+        if (provider_) awaitNextSession(this.onConnect.bind(this));
       },
       onDisplayUri(uri) {
         config.emitter.emit("message", { type: "display_uri", data: uri });

@@ -2,7 +2,10 @@ import { assert, describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { HtmlScene } from "effect/ui/html/testing";
 
-import { HelpRequestKey } from "../../../src/features/preferences/index.ts";
+import {
+  closedHelpRequest,
+  HelpRequestKey,
+} from "../../../src/features/preferences/index.ts";
 import { HelpDialog } from "../../../src/features/preferences/views.ts";
 import {
   WidgetInstanceKey,
@@ -23,6 +26,9 @@ const share = (
     geoBlock,
   }));
 
+/** The API is up. */
+const shown = { underMaintenance: false };
+
 const california = {
   countryCode: "US",
   regionCode: "US-CA",
@@ -32,10 +38,12 @@ const california = {
 describe("GlobalModals", () => {
   it.effect("opens the help dialog for each request until it is closed", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(GlobalModals, {});
+      const s = yield* HtmlScene.make(GlobalModals, shown);
+      const topic = "getInTouch" as const;
       s.shared(WidgetInstanceKey, yield* share()).shared(HelpRequestKey, {
-        topic: "getInTouch",
+        topic,
         request: 1,
+        open: true,
       });
       expect(s.root).toMatchObject({
         children: expect.arrayContaining([
@@ -50,7 +58,9 @@ describe("GlobalModals", () => {
         ]),
       });
 
-      s.childEmit(HelpDialog, "help-1", { _tag: "Closed" });
+      s.childEmit(HelpDialog, "help-1", { _tag: "Closed" })
+        .sent(HelpRequestKey, closedHelpRequest(1))
+        .shared(HelpRequestKey, { topic, request: 1, open: false });
       expect(s.root).toMatchObject({
         children: expect.arrayContaining([
           expect.objectContaining({
@@ -61,7 +71,7 @@ describe("GlobalModals", () => {
       });
 
       // The host asks again: the dialog opens again under a new key.
-      s.shared(HelpRequestKey, { topic: "getInTouch", request: 2 });
+      s.shared(HelpRequestKey, { topic, request: 2, open: true });
       expect(s.root).toMatchObject({
         children: expect.arrayContaining([
           expect.objectContaining({
@@ -75,10 +85,10 @@ describe("GlobalModals", () => {
 
   it.effect("shows the geo-block notice over the rest until Got it", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(GlobalModals, {});
+      const s = yield* HtmlScene.make(GlobalModals, shown);
       s.shared(WidgetInstanceKey, yield* share(california)).shared(
         HelpRequestKey,
-        { topic: "whatIsStakeKit", request: 1 }
+        { topic: "whatIsStakeKit", request: 1, open: true }
       );
       expect(s.root).toMatchObject({
         children: [
@@ -113,6 +123,28 @@ describe("GlobalModals", () => {
       });
     })
   );
+
+  it.effect("shows only help under maintenance, and Got it stays got", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(GlobalModals, shown);
+      s.shared(WidgetInstanceKey, yield* share(california))
+        .shared(HelpRequestKey, {
+          topic: "getInTouch",
+          request: 1,
+          open: true,
+        })
+        .childEmit(HelpDialog, "geo-block", { _tag: "Closed" });
+      const geoBlockClosed = { key: "geo-block", props: { open: false } };
+      const helpOpen = { key: "help-1", props: { open: true } };
+
+      s.props({ underMaintenance: true });
+      expect(s.root).toMatchObject({ children: [geoBlockClosed, helpOpen] });
+      s.props(shown);
+      expect(s.root).toMatchObject({
+        children: [geoBlockClosed, helpOpen, { key: "rich-error" }],
+      });
+    })
+  );
 });
 
 describe("GlobalModals terms of use", () => {
@@ -125,7 +157,7 @@ describe("GlobalModals terms of use", () => {
     "asks a host requiring them until this device acknowledges the terms",
     () =>
       Effect.gen(function* () {
-        const s = yield* HtmlScene.make(GlobalModals, {});
+        const s = yield* HtmlScene.make(GlobalModals, shown);
         s.shared(WidgetInstanceKey, yield* share(false, "utila")).shared(
           HelpRequestKey,
           null
@@ -150,7 +182,7 @@ describe("GlobalModals terms of use", () => {
 
   it.effect("never asks a host that does not require them", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(GlobalModals, {});
+      const s = yield* HtmlScene.make(GlobalModals, shown);
       s.shared(WidgetInstanceKey, yield* share())
         .shared(HelpRequestKey, null)
         .subscription("terms-acknowledgement", {
@@ -163,7 +195,7 @@ describe("GlobalModals terms of use", () => {
 
   it.effect("asks after the geo-block notice is dismissed", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(GlobalModals, {});
+      const s = yield* HtmlScene.make(GlobalModals, shown);
       s.shared(WidgetInstanceKey, yield* share(california, "utila"))
         .shared(HelpRequestKey, null)
         .subscription("terms-acknowledgement", {

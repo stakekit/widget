@@ -18,11 +18,13 @@ import {
   BorrowPageEvents,
   BorrowPageMessage,
   RetryBorrowCatalog,
+  RetryBorrowRead,
 } from "../../../../../src/features/borrow/borrow-entry/components/borrow-page.ts";
 import type { BorrowFormState } from "../../../../../src/features/borrow/borrow-entry/model/borrow-form.ts";
 import { TrackEvent } from "../../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../../src/features/widget-instance/index.ts";
+import { ApiRequestError } from "../../../../../src/services/api/resource-sources.ts";
 import { disconnectedNormalizedWalletState } from "../../../../../src/services/wallet/wallet-state.ts";
 import {
   borrowMarkets,
@@ -30,6 +32,9 @@ import {
   makeBorrowIntegration,
   makeBorrowMarket,
   wethTokenAddress,
+  readBorrowAccount,
+  emptyBorrowAccount,
+  borrowIntegrations,
 } from "../../../../fixtures/borrow.ts";
 import { instanceShare } from "../../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../../support/wallet.ts";
@@ -90,8 +95,8 @@ const page = (form: BorrowFormState | null = null) =>
       .shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
       .shared(WalletKey, connected)
       .shared(BorrowEntryKey, { form })
-      .loaded("integrations", [integration])
-      .loaded("positionData", [])
+      .loaded("integrations", borrowIntegrations(integration))
+      .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
       .loaded("positionMarkets", borrowMarkets(market, otherMarket))
       .loaded("tokenBalances", balances)
       .loaded("markets", borrowMarkets(market, otherMarket))
@@ -136,6 +141,74 @@ describe("BorrowEntryPage", () => {
       assert.isNull(s.model.sheet);
       assert.strictEqual(s.model.query, "");
     })
+  );
+
+  it.effect("keeps the default market it shows once the user chooses it", () =>
+    Effect.gen(function* () {
+      const amounts = { borrowAmount: "25", collateralAmount: "1" };
+      const s = yield* page(formWith(amounts));
+      s.send(BorrowPageMessage.OpenedSheet({ sheet: "market" }))
+        .send(BorrowPageMessage.ChoseMarket({ marketId: market.id }))
+        .sent(
+          BorrowEntryKey,
+          ChangedBorrowForm.make({
+            // Its collateral wasn't chosen, so it still follows the balances.
+            form: formWith({ ...amounts, selectedMarketId: market.id }),
+          })
+        )
+        .expectExact(TrackEvent)
+        .resolve(TrackEvent, Component.noop);
+      assert.isNull(s.model.sheet);
+    })
+  );
+
+  it.effect(
+    "keeps the default collateral it shows once the user chooses it",
+    () =>
+      Effect.gen(function* () {
+        const amounts = { borrowAmount: "25", collateralAmount: "1" };
+        const s = yield* page(formWith(amounts));
+        s.send(BorrowPageMessage.OpenedSheet({ sheet: "collateral" }))
+          .send(BorrowPageMessage.ChoseCollateral({ tokenId: weth }))
+          .sent(
+            BorrowEntryKey,
+            ChangedBorrowForm.make({
+              form: formWith({
+                ...amounts,
+                selectedCollateralTokenId: weth,
+                selectedMarketId: market.id,
+              }),
+            })
+          )
+          .expectExact(TrackEvent)
+          .resolve(TrackEvent, Component.noop);
+        assert.isNull(s.model.sheet);
+      })
+  );
+
+  it.effect(
+    "only closes the sheet when the chosen market or collateral is chosen again",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page(
+          formWith({
+            borrowAmount: "25",
+            collateralAmount: "1",
+            selectedCollateralTokenId: weth,
+            selectedMarketId: market.id,
+          })
+        );
+        // The story fails on a change to the entry's owner it isn't told of.
+        s.send(BorrowPageMessage.OpenedSheet({ sheet: "market" }))
+          .send(BorrowPageMessage.ChoseMarket({ marketId: market.id }))
+          .expectNone();
+        assert.isNull(s.model.sheet);
+
+        s.send(BorrowPageMessage.OpenedSheet({ sheet: "collateral" }))
+          .send(BorrowPageMessage.ChoseCollateral({ tokenId: weth }))
+          .expectNone();
+        assert.isNull(s.model.sheet);
+      })
   );
 
   it.effect("fills the collateral with the wallet's balance on Max", () =>
@@ -272,7 +345,7 @@ describe("BorrowEntryPage view", () => {
               collateralAmount: "1",
             }),
           })
-          .loaded("integrations", [integration])
+          .loaded("integrations", borrowIntegrations(integration))
           .loaded("positionMarkets", borrowMarkets(market))
           .keepPending("positionData")
           .keepPending("tokenBalances")
@@ -284,12 +357,153 @@ describe("BorrowEntryPage view", () => {
           .toBeDisabled()
           .expect(Locator.text("— WETH in wallet"))
           .toExist()
-          .loaded("positionData", [])
+          .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
           .expect(
             HtmlLocator.role("button", { name: "Checking your balance…" })
           )
           .toBeDisabled()
           .loaded("tokenBalances", balances)
+          .expect(HtmlLocator.role("button", { name: "Review borrow" }))
+          .toBeDisabled(false);
+      })
+  );
+
+  it.effect.each(["pool", "isolated"] as const)(
+    "borrows on an integration that was read, not in a %s market of one that wasn't",
+    (type) =>
+      Effect.gen(function* () {
+        const unread = makeBorrowIntegration({ id: "other", name: "Other" });
+        const unreadMarket = makeBorrowMarket({
+          id: "other-usdc",
+          integrationId: unread.id,
+          type,
+        });
+        const amounts = { borrowAmount: "25", collateralAmount: "1" };
+        const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+        const markets = borrowMarkets(market, unreadMarket);
+        const accounts = [
+          readBorrowAccount(emptyBorrowAccount()),
+          { _tag: "Unread" as const, integration: unread },
+        ];
+        const retry = HtmlLocator.role("button", { name: "Try again" });
+        s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+          .shared(WalletKey, connected)
+          .shared(BorrowEntryKey, {
+            form: formWith({ selectedMarketId: market.id, ...amounts }),
+          })
+          .loaded("integrations", borrowIntegrations(integration, unread))
+          .loaded("positionData", accounts)
+          .loaded("positionMarkets", markets)
+          .loaded("tokenBalances", balances)
+          .loaded("markets", markets)
+          .emitted(BorrowPageEvents.MarketsReady())
+          .expect(HtmlLocator.role("button", { name: "Review borrow" }))
+          .toBeDisabled(false)
+          .expect(retry)
+          .toBeAbsent()
+          .shared(BorrowEntryKey, {
+            form: formWith({ selectedMarketId: unreadMarket.id, ...amounts }),
+          })
+          .expect(
+            HtmlLocator.role("button", { name: "Couldn't load your position" })
+          )
+          .toBeDisabled()
+          .expect(retry)
+          .toExist()
+          .loaded("positionData", accounts, { waiting: true })
+          .expect(
+            HtmlLocator.role("button", { name: "Checking your position…" })
+          )
+          .toBeDisabled()
+          .expect(retry)
+          .toBeAbsent();
+      })
+  );
+
+  it.effect(
+    "marks the chosen integration's figures as last read, still open to Review, until a retry",
+    () =>
+      Effect.gen(function* () {
+        const other = makeBorrowIntegration({ id: "other", name: "Other" });
+        const otherMarket = makeBorrowMarket({
+          id: "other-usdc",
+          integrationId: other.id,
+        });
+        const amounts = { borrowAmount: "25", collateralAmount: "1" };
+        const markets = borrowMarkets(market, otherMarket);
+        const read = readBorrowAccount(emptyBorrowAccount());
+        const otherRead = readBorrowAccount(
+          emptyBorrowAccount({ integrationId: other.id }),
+          other
+        );
+        const mark = Locator.testId("borrow-form-not-up-to-date");
+        const review = HtmlLocator.role("button", { name: "Review borrow" });
+        const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+        s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+          .shared(WalletKey, connected)
+          .shared(BorrowEntryKey, {
+            form: formWith({ selectedMarketId: market.id, ...amounts }),
+          })
+          .loaded("integrations", borrowIntegrations(integration, other))
+          .loaded("positionData", [read, { ...otherRead, _tag: "Kept" }])
+          .loaded("positionMarkets", markets)
+          .loaded("tokenBalances", balances)
+          .loaded("markets", markets)
+          .emitted(BorrowPageEvents.MarketsReady())
+          // Another integration's failure says nothing of this form.
+          .expect(mark)
+          .toBeAbsent()
+          .loaded("positionData", [{ ...read, _tag: "Kept" }, otherRead])
+          .expect(mark)
+          .toHaveText(/Not up to date/)
+          .expect(review)
+          .toBeDisabled(false)
+          .click(HtmlLocator.role("button", { name: "Try again" }))
+          .expectExact(
+            RetryBorrowRead.make({
+              owner: owner,
+              read: "position",
+            })
+          )
+          .resolve(RetryBorrowRead, Component.noop)
+          .loaded("positionData", [read, otherRead])
+          .expect(mark)
+          .toBeAbsent();
+      })
+  );
+
+  it.effect(
+    "keeps the last balance, Max and Review through a failed balance refresh",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+        s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+          .shared(WalletKey, connected)
+          .shared(BorrowEntryKey, {
+            form: formWith({
+              selectedMarketId: market.id,
+              borrowAmount: "25",
+              collateralAmount: "1",
+            }),
+          })
+          .loaded("integrations", borrowIntegrations(integration))
+          .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
+          .loaded("positionMarkets", borrowMarkets(market))
+          .loaded("tokenBalances", balances)
+          .loaded("markets", borrowMarkets(market))
+          .emitted(BorrowPageEvents.MarketsReady())
+          .loadFailed(
+            "tokenBalances",
+            new ApiRequestError({
+              cause: new Error("offline"),
+              failure: { _tag: "Unreachable" },
+              operation: "token-balances",
+            })
+          )
+          .expect(Locator.text("2 WETH in wallet"))
+          .toExist()
+          .expect(HtmlLocator.role("button", { name: "Max" }))
+          .toExist()
           .expect(HtmlLocator.role("button", { name: "Review borrow" }))
           .toBeDisabled(false);
       })
@@ -306,8 +520,8 @@ describe("BorrowEntryPage view", () => {
             true
           ),
         })
-        .loaded("integrations", [integration])
-        .loaded("positionData", [])
+        .loaded("integrations", borrowIntegrations(integration))
+        .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
         .loaded("positionMarkets", borrowMarkets(market))
         .loaded("tokenBalances", balances)
         .loaded("markets", borrowMarkets(market))
@@ -336,8 +550,8 @@ describe("BorrowEntryPage view", () => {
             collateralAmount: "1",
           }),
         })
-        .loaded("integrations", [integration])
-        .loaded("positionData", [])
+        .loaded("integrations", borrowIntegrations(integration))
+        .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
         .loaded("positionMarkets", borrowMarkets(isolated))
         .loaded("tokenBalances", balances)
         .loaded("markets", borrowMarkets(isolated))
@@ -369,8 +583,8 @@ describe("BorrowEntryPage view", () => {
               collateralAmount: "1",
             }),
           })
-          .loaded("integrations", [integration])
-          .loaded("positionData", [])
+          .loaded("integrations", borrowIntegrations(integration))
+          .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
           .loaded("positionMarkets", borrowMarkets(isolated))
           .loaded("tokenBalances", balances)
           .loaded("markets", borrowMarkets(isolated))
@@ -403,14 +617,16 @@ describe("BorrowEntryPage view", () => {
             collateralAmount: "1",
           }),
         })
-        .loaded("integrations", [integration])
-        .loaded("positionData", [])
+        .loaded("integrations", borrowIntegrations(integration))
+        .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
         .loaded("positionMarkets", borrowMarkets(market))
         .loaded("tokenBalances", balances)
         .loaded("markets", borrowMarkets(market))
         .emitted(BorrowPageEvents.MarketsReady())
         .loaded("markets", borrowMarkets(market), { waiting: true })
-        .loaded("positionData", [], { waiting: true })
+        .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())], {
+          waiting: true,
+        })
         .expect(borrowed)
         .toHaveValue("25")
         // The market falls under the liquidity new borrows are offered at.
@@ -457,8 +673,8 @@ describe("BorrowEntryPage view", () => {
               collateralAmount: "1",
             }),
           })
-          .loaded("integrations", [integration])
-          .loaded("positionData", [])
+          .loaded("integrations", borrowIntegrations(integration))
+          .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
           .loaded("positionMarkets", borrowMarkets(isolated))
           .loaded("tokenBalances", balances)
           .loaded("markets", borrowMarkets(isolated, otherMarket))
@@ -493,7 +709,7 @@ describe("BorrowEntryPage view", () => {
         .shared(BorrowEntryKey, {
           form: formWith({ selectedMarketId: market.id }),
         })
-        .loaded("positionData", [])
+        .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
         .loaded("positionMarkets", borrowMarkets(market))
         .loaded("tokenBalances", balances)
         .loaded("markets", borrowMarkets(market))
@@ -503,7 +719,7 @@ describe("BorrowEntryPage view", () => {
         .toExist()
         .expect(details)
         .toExist()
-        .loaded("integrations", [integration])
+        .loaded("integrations", borrowIntegrations(integration))
         .expect(amount)
         .toExist()
         .expect(details)

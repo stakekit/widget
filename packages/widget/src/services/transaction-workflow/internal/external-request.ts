@@ -1,11 +1,19 @@
-import { DateTime, Effect, Equal, Option } from "effect";
+import { DateTime, Duration, Effect, Equal, Option } from "effect";
 
-import { nextYieldStep } from "../../../domain/activity/action-capabilities.ts";
+import { TransactionStatus } from "../../../domain/action/rules.ts";
+import {
+  isBlockhashExpired,
+  isExternallyExecutedYieldAction,
+  isPayloadExpired,
+  nextYieldStep,
+  otherReceiver,
+} from "../../../domain/activity/action-capabilities.ts";
 import type { ActionTransactionReceipt } from "../../../domain/earn/action-models.ts";
 import {
   ExternalRequest,
   type UnsuccessfulExternalStatus,
 } from "../../../domain/earn/external-request.ts";
+import type { ExternalRequestId } from "../../../domain/identity/identifiers.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
@@ -15,18 +23,23 @@ import {
   ExternalRequests,
   type ExternalProgress,
 } from "../../external-requests/external-requests.ts";
+import { TrackingService } from "../../tracking/tracking-service.ts";
+import { trackEventDetail } from "../../tracking/types.ts";
 import {
   makeTransactionSignError,
   type TransactionSignFailureReason,
   TransactionWorkflowInvariantError,
 } from "../transaction-workflow-model.ts";
 import {
+  getCurrentWorkflowTrackingYieldId,
+  requireCurrentWorkflow,
+} from "./current.ts";
+import {
   getCurrentTransactionWorkflowTransactionFor,
   getTransactionWorkflowId,
   updateCurrentTransactionWorkflowTransaction,
 } from "./model.ts";
 import {
-  findTransaction,
   getCurrentTransactionWorkflowBatch,
   type TransactionWorkflowContext,
 } from "./state.ts";
@@ -94,6 +107,28 @@ export const settleExternalRequest = (
 };
 
 /**
+ * Tracks the current transaction as signed and submitted once its host
+ * broadcast it: accepting the request was neither.
+ */
+export const makeTrackHostBroadcast = Effect.gen(function* () {
+  const tracking = yield* TrackingService;
+
+  return Effect.fnUntraced(function* (context: TransactionWorkflowContext) {
+    const current = yield* requireCurrentWorkflow(context);
+    const { id, network } = current.transaction.source.transaction;
+    const detail = {
+      network,
+      txId: id,
+      yieldId: getCurrentWorkflowTrackingYieldId(current),
+    };
+    yield* tracking.trackEvent(trackEventDetail("Transaction signed", detail));
+    yield* tracking.trackEvent(
+      trackEventDetail("Transaction submitted", detail)
+    );
+  });
+});
+
+/**
  * Awaits the host's answer to a registered External Request through the
  * shared reconciliation, reporting its progress meanwhile.
  */
@@ -125,17 +160,42 @@ export const makeAwaitExternalOutcome = Effect.gen(function* () {
 });
 
 /**
- * Read the action again before continuing or advancing in an opted-in
- * wallet. Even after an immediate result another session may have registered
- * the next step. A known External Request always requires this check.
- * It is signed only while Yield still offers it, with the same payload, to
+ * Whether the current step's payload expired by `now`, by the same rule that
+ * makes Review prepare its preview again: nothing but a fresh one replaces it.
+ * A blockhash Yield never checked is as old as the preview it came with, and
+ * is counted on for `blockhashGrace` longer than a new signature may take.
+ */
+export const isCurrentStepExpired = (
+  context: TransactionWorkflowContext,
+  now: DateTime.Utc,
+  blockhashGrace: Duration.Duration = Duration.zero
+): boolean => {
+  const step = getCurrentTransactionWorkflowTransactionFor(context, "Yield");
+  if (!step || context.domain._tag !== "Yield") return false;
+  const { transaction } = step.source;
+  const { previewedAt, verifiedAt } = context.domain;
+  return (
+    isPayloadExpired(transaction, previewedAt, now) ||
+    isBlockhashExpired(
+      transaction,
+      verifiedAt ?? previewedAt ?? transaction.createdAt,
+      DateTime.subtractDuration(now, blockhashGrace)
+    )
+  );
+};
+
+/**
+ * Reads the action again before a continued or later step: another tab or
+ * device may have sent it, or handed it to a host, since it was last read.
+ * Only the first step of an action Review just created is signed unread,
+ * unless its payload expired meanwhile.
+ * The step is signed only while Yield still offers it, with the same payload, to
  * the same wallet; a request another session registered for it is awaited
- * instead.
+ * instead, or ends the action if its host already ended it.
  * A read that fails only stops this attempt: retrying reads again.
  */
 export const makeCheckNextStep = Effect.gen(function* () {
   const resources = yield* YieldResourceSource;
-  const requests = yield* ExternalRequests;
 
   return Effect.fn("TransactionWorkflow.checkNextStep")(function* ({
     context,
@@ -150,29 +210,24 @@ export const makeCheckNextStep = Effect.gen(function* () {
       context,
       "Yield"
     );
-    const actionMeta =
-      context.domain._tag === "Yield" ? context.domain.actionMeta : null;
-    if (!current || !actionMeta) return { _tag: "Sign" } as const;
+    const domain = context.domain._tag === "Yield" ? context.domain : null;
+    const actionMeta = domain?.actionMeta;
+    if (!current || !domain || !actionMeta)
+      return { _tag: "Sign", context } as const;
     const transaction = current.source.transaction;
     const batch = getCurrentTransactionWorkflowBatch(context);
-    const index = context.currentTransactionIndex ?? 0;
     // Neither Direct conversion nor the preceding action of an instant exit
-    // makes the first transaction of a freshly prepared action a next step.
-    const advancing =
-      index !== context.finalize?.position &&
-      batch?.transactions[index - 1]?.source._tag === "Yield";
-    if (
-      !findTransaction(
-        context,
-        ({ source }) =>
-          source._tag === "Yield" && source.transaction.external !== null
-      ) &&
-      (transaction.isMessage ||
-        !(continuation || advancing) ||
-        !(yield* requests.enabled))
-    ) {
-      return { _tag: "Sign" } as const;
-    }
+    // makes the first transaction of a freshly prepared action a later step,
+    // nor does one nothing needed.
+    const later = batch?.transactions
+      .slice(
+        context.finalize?.position ?? 0,
+        context.currentTransactionIndex ?? 0
+      )
+      .some(
+        ({ source, state }) =>
+          source._tag === "Yield" && state._tag !== "Skipped"
+      );
     const fail = (reason: TransactionSignFailureReason) =>
       makeTransactionSignError({
         batchId: batch?.id ?? "unknown",
@@ -181,6 +236,20 @@ export const makeCheckNextStep = Effect.gen(function* () {
         transactionId: transaction.id,
         workflowId: getTransactionWorkflowId(context.domain),
       });
+    const heldByHost = (id: ExternalRequestId) =>
+      updateCurrentTransactionWorkflowTransaction({
+        context,
+        update: ({ source }) => ({
+          source,
+          state: { _tag: "HostHeld", id, progress: null, registered: true },
+        }),
+      });
+    const now = yield* DateTime.now;
+    if (!continuation && !later && transaction.external === null) {
+      return isCurrentStepExpired(context, now)
+        ? yield* fail({ _tag: "NextStepExpired" })
+        : ({ _tag: "Sign", context } as const);
+    }
 
     const read = yield* resources
       .getActivityAction(actionMeta.actionId)
@@ -195,13 +264,31 @@ export const makeCheckNextStep = Effect.gen(function* () {
       !sameWalletScopeOwner(expectedOwner, {
         address: action.address,
         network: expectedOwner.network,
-      })
+      }) ||
+      // The widget continues actions paid to the connected wallet.
+      otherReceiver(action, expectedOwner) !== null
     ) {
       return yield* invalid;
     }
 
-    const now = yield* DateTime.now;
-    const next = nextYieldStep(action, now);
+    const recorded = action.transactions.find(
+      ({ id }) => id === transaction.id
+    );
+    // The action went on without a skipped step, whatever became of its request.
+    if (
+      recorded?.external?._tag === "Ended" &&
+      recorded.status !== TransactionStatus.SKIPPED
+    ) {
+      return {
+        _tag: "Ended",
+        context: heldByHost(recorded.external.id),
+        outcome: recorded.external.outcome,
+      } as const;
+    }
+
+    // The read took a while: a deadline may have passed since.
+    const readAt = yield* DateTime.now;
+    const next = nextYieldStep(action, readAt, domain.previewedAt);
     if (
       next._tag === "Unavailable" ||
       next.transaction.id !== transaction.id ||
@@ -215,28 +302,24 @@ export const makeCheckNextStep = Effect.gen(function* () {
     }
     // The held payload is signed only while Yield still offers it unchanged.
     if (next._tag === "Signable") {
-      return Equal.equals(
-        next.transaction.unsignedTransaction,
-        transaction.unsignedTransaction
-      )
-        ? ({ _tag: "Sign" } as const)
-        : yield* invalid;
+      if (
+        !Equal.equals(
+          next.transaction.unsignedTransaction,
+          transaction.unsignedTransaction
+        )
+      ) {
+        return yield* invalid;
+      }
+      // Yield checks a blockhash only when it reads an action an External
+      // Request ran: that one was valid when it was asked.
+      const offered = isExternallyExecutedYieldAction(action)
+        ? { ...context, domain: { ...domain, verifiedAt: now } }
+        : context;
+      return isCurrentStepExpired(offered, readAt)
+        ? yield* fail({ _tag: "NextStepExpired" })
+        : ({ _tag: "Sign", context: offered } as const);
     }
 
-    return {
-      _tag: "Await",
-      context: updateCurrentTransactionWorkflowTransaction({
-        context,
-        update: ({ source }) => ({
-          source,
-          state: {
-            _tag: "HostHeld",
-            id: next.externalId,
-            progress: null,
-            registered: true,
-          },
-        }),
-      }),
-    } as const;
+    return { _tag: "Await", context: heldByHost(next.externalId) } as const;
   });
 });

@@ -1,4 +1,3 @@
-import * as BrowserKeyValueStore from "@effect/platform-browser/BrowserKeyValueStore";
 import {
   Context,
   Data,
@@ -14,6 +13,7 @@ import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 import { WalletAddress } from "../../domain/identity/identifiers.ts";
 import { config } from "../../shared/config/widget-defaults.ts";
+import { pageKeyValueStoreLayer } from "./page-storage.ts";
 
 const storageKey = <Name extends string>(name: Name) =>
   `${config.appPrefix}@1//${name}` as const;
@@ -33,7 +33,6 @@ class TosAcknowledgementPersistenceError extends Data.TaggedError(
   "TosAcknowledgementPersistenceError"
 )<{
   readonly cause: unknown;
-  readonly operation: "read" | "write";
 }> {}
 
 type TosAcknowledgementState =
@@ -66,9 +65,18 @@ export class WidgetPersistence extends Context.Service<WidgetPersistence>()(
         _tag: "Loading",
       });
       const tosPermit = yield* Semaphore.make(1);
+      const publicKeysPermit = yield* Semaphore.make(1);
+      // The keys are a cache the wallet can fill again, so storage that
+      // cannot be read or written never fails its caller.
       const readStoredPublicKeys = publicKeysStore
         .get(widgetStorageKeys.skPubKeys)
         .pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not read the stored public keys").pipe(
+              Effect.annotateLogs({ cause }),
+              Effect.as(Option.none<StoredPublicKeys>())
+            )
+          ),
           Effect.map(Option.getOrElse(() => widgetStorageDefaults.skPubKeys))
         );
 
@@ -81,10 +89,7 @@ export class WidgetPersistence extends Context.Service<WidgetPersistence>()(
             onFailure: (cause) =>
               SubscriptionRef.set(tosState, {
                 _tag: "Failed",
-                error: new TosAcknowledgementPersistenceError({
-                  cause,
-                  operation: "read",
-                }),
+                error: new TosAcknowledgementPersistenceError({ cause }),
               }),
             onSuccess: (acknowledged) =>
               SubscriptionRef.set(tosState, {
@@ -104,14 +109,14 @@ export class WidgetPersistence extends Context.Service<WidgetPersistence>()(
       );
 
       return {
+        // An answer that can't be stored still counts, or the terms would stay
+        // over the widget for good.
         acknowledgeTos: tosPermit.withPermits(1)(
           tosStore.set(widgetStorageKeys.tosAccepted, true).pipe(
-            Effect.mapError(
-              (cause) =>
-                new TosAcknowledgementPersistenceError({
-                  cause,
-                  operation: "write",
-                })
+            Effect.catch((cause) =>
+              Effect.logWarning(
+                "Could not store the terms acknowledgement"
+              ).pipe(Effect.annotateLogs({ cause }))
             ),
             Effect.andThen(
               SubscriptionRef.set(tosState, {
@@ -130,19 +135,27 @@ export class WidgetPersistence extends Context.Service<WidgetPersistence>()(
         },
         upsertStoredPublicKey: Effect.fn(
           "WidgetPersistence.upsertStoredPublicKey"
-        )(function* ({
-          address,
-          publicKey,
-        }: {
-          readonly address: WalletAddress;
-          readonly publicKey: string;
-        }) {
-          const previous = yield* readStoredPublicKeys;
-          yield* publicKeysStore.set(widgetStorageKeys.skPubKeys, {
-            ...previous,
-            [address]: publicKey,
-          });
-        }),
+        )(
+          function* ({
+            address,
+            publicKey,
+          }: {
+            readonly address: WalletAddress;
+            readonly publicKey: string;
+          }) {
+            const previous = yield* readStoredPublicKeys;
+            yield* publicKeysStore.set(widgetStorageKeys.skPubKeys, {
+              ...previous,
+              [address]: publicKey,
+            });
+          },
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not store the public key").pipe(
+              Effect.annotateLogs({ cause })
+            )
+          ),
+          publicKeysPermit.withPermits(1)
+        ),
       } as const;
     }),
   }
@@ -150,5 +163,5 @@ export class WidgetPersistence extends Context.Service<WidgetPersistence>()(
   static readonly layer = Layer.effect(
     WidgetPersistence,
     WidgetPersistence.make
-  ).pipe(Layer.provide(BrowserKeyValueStore.layerLocalStorage));
+  ).pipe(Layer.provide(pageKeyValueStoreLayer));
 }

@@ -142,6 +142,18 @@ const tronNetwork = {
   rpcUrls: { default: { http: ["https://rpc.walletconnect.org/v1"] } },
 } satisfies AppKitNetwork;
 
+// The explorer registers Polkadot and Bittensor wallets under the relay chain,
+// not the Asset Hub that proposals and signing name. This only filters wallets.
+const polkadotRelayChainId = "91b171bb158e2d3848fa23a9f1c25182";
+const polkadotNetwork = {
+  id: polkadotRelayChainId,
+  chainNamespace: "polkadot",
+  caipNetworkId: `polkadot:${polkadotRelayChainId}`,
+  name: "Polkadot",
+  nativeCurrency: { name: "Polkadot", symbol: "DOT", decimals: 10 },
+  rpcUrls: { default: { http: ["https://rpc.polkadot.io"] } },
+} satisfies AppKitNetwork;
+
 /**
  * AppKit with the provider it presents pairings through. AppKit's
  * controllers and modal element are SDK globals without a destroy API, so
@@ -154,9 +166,6 @@ const createPageAppKit = async (): Promise<AppKit> => {
     import("@walletconnect/universal-provider"),
   ]);
   const cosmosChainId = getProtocolChainIdentity("cosmos").chainId;
-  const polkadotChainId = getProtocolChainIdentity(
-    "polkadot"
-  ).genesisHash.slice(2, 34);
   const cosmosNetwork = {
     id: cosmosChainId,
     chainNamespace: "cosmos",
@@ -164,14 +173,6 @@ const createPageAppKit = async (): Promise<AppKit> => {
     name: "Cosmos Hub",
     nativeCurrency: { name: "Cosmos", symbol: "ATOM", decimals: 6 },
     rpcUrls: { default: { http: ["https://cosmos-rpc.publicnode.com"] } },
-  } satisfies AppKitNetwork;
-  const polkadotNetwork = {
-    id: polkadotChainId,
-    chainNamespace: "polkadot",
-    caipNetworkId: `polkadot:${polkadotChainId}`,
-    name: "Polkadot",
-    nativeCurrency: { name: "Polkadot", symbol: "DOT", decimals: 10 },
-    rpcUrls: { default: { http: ["https://rpc.polkadot.io"] } },
   } satisfies AppKitNetwork;
   const metadata = {
     description: config.appName,

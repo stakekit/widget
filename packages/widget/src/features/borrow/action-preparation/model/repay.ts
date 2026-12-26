@@ -25,19 +25,20 @@ export const prepareRepayAction = (
   const requestedAmount = repayAll
     ? debtBalance.balance
     : truncateToTokenDecimals(amount, position.market.loanToken.decimals);
-  const effectiveAmount = requestedAmount;
+  // Repaying more than is owed takes only the debt.
+  const effectiveAmount = BigNumber.minimum(
+    requestedAmount,
+    debtBalance.balance
+  );
   const walletBalance = deriveBorrowTokenWalletBalance({
     balances: tokenBalances ?? [],
     network: position.market.network,
     token: position.market.loanToken,
   });
-  const repayUsd = effectiveAmount.multipliedBy(
-    position.market.loanTokenPriceUsd
-  );
-  const remainingDebt = BigNumber.maximum(
-    debtBalance.balance.minus(effectiveAmount),
-    exactZero()
-  );
+  const { loanTokenPriceUsd } = position.market;
+  const requestedUsd = requestedAmount.multipliedBy(loanTokenPriceUsd);
+  const effectiveUsd = effectiveAmount.multipliedBy(loanTokenPriceUsd);
+  const remainingDebt = debtBalance.balance.minus(effectiveAmount);
   const proposal = position.risk.propose([
     {
       amount: effectiveAmount,
@@ -45,14 +46,13 @@ export const prepareRepayAction = (
       type: "repay",
     },
   ]);
-  const { loanTokenPriceUsd } = position.market;
   const existingDebtUsd = getDebtUsd({ debtBalance, loanTokenPriceUsd });
   // Keep the snapshot as the baseline. A full repayment clears even interest
   // dust, while the API's cent rounding cannot erase a remaining token amount.
   const debtAfter = () => {
     if (remainingDebt.isZero()) return exactZero();
     if (!loanTokenPriceUsd.gt(0)) return null;
-    const remainingUsd = existingDebtUsd.minus(repayUsd);
+    const remainingUsd = existingDebtUsd.minus(effectiveUsd);
     return remainingUsd.gt(0)
       ? remainingUsd
       : remainingDebt.multipliedBy(loanTokenPriceUsd);
@@ -69,7 +69,7 @@ export const prepareRepayAction = (
     },
     remainingDebt,
     repayAll,
-    repayUsd,
+    repayUsd: requestedUsd,
     risk,
   };
 
@@ -78,10 +78,10 @@ export const prepareRepayAction = (
   }
 
   const warnings: BorrowConstraintWarning[] = [];
-  if (effectiveAmount.gt(debtBalance.balance)) {
+  if (requestedAmount.gt(debtBalance.balance)) {
     warnings.push("AmountExceedsPositionBalance");
   }
-  if (tokenBalances && effectiveAmount.gt(walletBalance.amountValue)) {
+  if (tokenBalances && requestedAmount.gt(walletBalance.amountValue)) {
     warnings.push("AmountExceedsWalletBalance");
   }
   if (
@@ -96,8 +96,8 @@ export const prepareRepayAction = (
   const facts: PreparedActionFacts = {
     _tag: "Repay",
     address,
-    amount: effectiveAmount,
-    amountUsd: repayUsd,
+    amount: requestedAmount,
+    amountUsd: requestedUsd,
     debtBalance: { before: debtBalance.balance, after: remainingDebt },
     existingDebtUsd,
     integrationId: position.integration.id,

@@ -124,6 +124,11 @@
       "details": "La requête est restée sans réponse. Vous êtes peut-être hors ligne, ou le service est temporairement indisponible",
       "solution": "Vérifiez votre connexion internet et réessayez"
     },
+    "ActionRefusedError": {
+      "title": "Cette action n'est pas disponible",
+      "details": "Elle est peut-être restreinte dans votre région.",
+      "solution": ""
+    },
     "WithdrawalLimitExceededError": {
       "title": "Limite de retrait dépassée",
       "details": "Le montant demandé dépasse la limite de retrait actuelle",
@@ -301,6 +306,9 @@
     "all_ecosystems": "Tous",
     "connection_error": "Impossible de connecter le portefeuille. Réessayez.",
     "wallet_not_available": "Ce portefeuille n'est plus disponible. Activez ou installez son extension, puis réessayez.",
+    "testnet_wallet": "Ce portefeuille est sur un réseau de test. Passez-le sur le réseau principal, puis réessayez.",
+    "add_account_error": "Impossible d'ajouter le compte. Réessayez.",
+    "switch_account_error": "Impossible de changer de compte. Réessayez.",
     "disconnect": "Déconnecter",
     "connected_to": "Connecté à {{network}}",
     "other_accounts": "Autres comptes",
@@ -326,10 +334,12 @@
       "canceled": "Annulée",
       "collateral_fee": "Frais de garantie",
       "completed": "Terminée",
+      "continuation_wallet_unsupported": "Cette action ne peut pas encore continuer dans {{wallet}}. Vous pouvez gérer cette position avec le même compte dans une autre application de portefeuille.",
       "continuation_expired_title": "Étape suivante expirée",
-      "continuation_expired": "La transaction suivante a expiré avant d'être signée. Commencez une nouvelle vérification depuis Earn pour continuer.",
-      "start_again": "Aller à Earn",
+      "continuation_expired": "La transaction suivante a expiré avant d'être signée. Recommencez pour en vérifier une nouvelle.",
+      "start_again": "Recommencer",
       "continuation_unavailable": "Cette action ne peut pas continuer, car ses informations de rendement sont indisponibles.",
+      "continuation_other_receiver": "Cette action verse les fonds à une autre adresse que celle de votre portefeuille connecté. Le widget ne poursuit que les actions versées à votre portefeuille connecté.",
       "created": "Créée",
       "error_details": "Détails",
       "health_factor": "Facteur de santé",
@@ -338,6 +348,7 @@
       "network": "Réseau",
       "origination_fee": "Frais d'ouverture",
       "provider": "Fournisseur",
+      "receiver": "Destinataire",
       "status": "Statut",
       "unavailable_description": "Cette action n'existe pas ou appartient à un autre portefeuille.",
       "unavailable_title": "Activité indisponible",
@@ -375,6 +386,7 @@
     "empty_description": "Vos dépôts, retraits et réclamations s'afficheront ici.",
     "filter_empty_title": "Aucune activité de ce type",
     "load_failed_title": "Impossible de charger votre activité",
+    "borrow_unavailable": "Une partie de votre activité d'emprunt n'a pas pu être chargée.",
     "loading": "Chargement de l'activité",
     "item": {
       "deposited": "Dépôt de {{token}}",
@@ -389,6 +401,14 @@
       "withdrew_without_token": "Retrait",
       "withdraw": "Retrait de {{token}}",
       "withdraw_without_token": "Retrait",
+      "unstaked": "Déstaking de {{token}} effectué",
+      "unstaked_without_token": "Déstaking effectué",
+      "unstake": "Déstaking de {{token}}",
+      "unstake_without_token": "Déstaking",
+      "redelegated": "Redélégation de {{token}} effectuée",
+      "redelegated_without_token": "Redélégation effectuée",
+      "redelegate": "Redélégation de {{token}}",
+      "redelegate_without_token": "Redélégation",
       "private_withdrawal_requested": "Retrait privé de {{token}} demandé",
       "private_withdrawal_requested_without_token": "Retrait privé demandé",
       "private_withdrawal_canceled": "Retrait privé de {{token}} annulé",
@@ -396,6 +416,8 @@
       "instant_withdrawal_finalized": "Retrait instantané de {{token}} finalisé",
       "instant_withdrawal_finalized_without_token": "Retrait instantané finalisé",
       "rewards": "Récompenses",
+      "other": "Autre action sur {{token}}",
+      "other_without_token": "Autre action",
       "generic": "{{action}} {{token}}",
       "generic_without_token": "{{action}}",
       "borrow": {
@@ -469,7 +491,7 @@
     "external": {
       "awaiting_approval": "En attente d'approbation dans votre portefeuille",
       "awaiting_broadcast": "Approuvée, en attente de diffusion",
-      "approvals": "{{received}} approbations sur {{required}}",
+      "approvals": "Approbations : {{received}} sur {{required}}",
       "open_request": "Ouvrir la demande",
       "outcome": {
         "cancelled": "Annulée dans votre portefeuille",
@@ -594,10 +616,12 @@
         "below_minimum_title": "Pas encore de récompenses de campagne",
         "below_minimum": "Déposez encore {{shortfall}} pour commencer à gagner. Les récompenses de campagne demandent au moins {{minimum}} dans cette position.",
         "below_minimum_unknown": "Cette position détient moins que le minimum de la campagne : elle ne rapporte pas encore de récompenses de campagne.",
+        "deposit_pending": "Cette position détient maintenant assez. Votre dernier dépôt comptera dès la prochaine mise à jour de la campagne : vous n'avez rien de plus à déposer.",
+        "nothing_held": "Cette position ne détient rien que la campagne puisse récompenser pour le moment. Tout dépôt commence à rapporter des récompenses de campagne.",
         "not_eligible_title": "Non éligible aux récompenses de campagne",
         "not_eligible": "Ce portefeuille ne gagne pas de récompenses de campagne. Si vous pensez qu'il s'agit d'une erreur, contactez le support.",
         "not_eligible_earn": "Ce portefeuille ne peut pas gagner de récompenses de campagne. Votre dépôt rapportera tout de même le rendement propre de ce placement.",
-        "unavailable": "Les récompenses de campagne ne peuvent pas être chargées pour le moment. Vos récompenses sont en sécurité et continuent de s'accumuler.",
+        "unavailable": "Les récompenses de campagne ne peuvent pas être chargées pour le moment. Vos récompenses sont en sécurité.",
         "retry": "Réessayer"
       },
       "compound_payouts": "Les versements sont ajoutés à votre position en {{symbol}}. {{amount}} de votre solde provient des récompenses de campagne.",
@@ -640,8 +664,14 @@
       "insufficient_token": "{{symbol}} insuffisant",
       "select_provider": "Sélectionnez un fournisseur",
       "select_validator": "Sélectionnez un validateur",
+      "too_many_validators": "Trop de validateurs",
       "verify_identity": "Vérifiez d'abord votre identité",
+      "wallet_unsupported": "Pas encore disponible dans ce portefeuille",
       "yield_closed": "Fermé aux dépôts"
+    },
+    "wallet_unsupported": {
+      "top_up": "L'ajout à un staking existant n'est pas encore disponible dans {{wallet}}. Vous pouvez le faire avec le même compte dans une autre application de portefeuille.",
+      "yield": "Ce rendement n'est pas encore disponible dans {{wallet}}. Vous pouvez l'utiliser avec le même compte dans une autre application de portefeuille."
     },
     "network_fee": {
       "estimate": "Frais de réseau ≈ {{fee}}",
@@ -717,6 +747,13 @@
       }
     },
     "no_opportunities": "Pas d'opportunité de yield pour ce token",
+    "no_yields": {
+      "title": "Aucun rendement disponible",
+      "on_network": "Aucun rendement sur ce réseau",
+      "switch_network": "Passez à un autre réseau pour voir ses rendements.",
+      "switch_manually": "Basculez votre portefeuille sur {{networks}} pour voir d'autres rendements.",
+      "other_wallet": "Connectez un autre portefeuille pour voir d'autres rendements."
+    },
     "load_failed_title": "Impossible de charger les rendements",
     "selected_validators_one": "{{providerName}}",
     "selected_validators_other": "{{providerName}} + {{count}} autres",
@@ -734,8 +771,7 @@
       "batch": "Retraits : {{timing}}."
     },
     "native_staking": {
-      "earn_after_warmup_one": "Vous commencerez à être récompensé {{count}} jour après avoir fourni vos actifs.",
-      "earn_after_warmup_other": "Vous commencerez à être récompensé {{count}} jours après avoir fourni vos actifs.",
+      "earn_after_warmup": "Vous commencerez à être récompensé {{duration}} après avoir fourni vos actifs.",
       "earn_rewards_auto": "Les récompenses gagnées sont distribuées chaque {{rewardSchedule}} et cumulées à votre position automatiquement.",
       "earn_rewards_manual": "Les récompenses gagnées sont distribuées chaque {{rewardSchedule}} et doivent être réclamées manuellement. Vos gains se cumulent si vous les réclamez et restakez rapidement."
     },
@@ -750,8 +786,7 @@
       "earn_after_batch": "Vous commencerez à être récompensé une fois votre dépôt réglé par le batcher lors du prochain lot.",
       "earn_after_batch_imminent": "Vous commencerez à être récompensé une fois votre dépôt réglé par le batcher lors du prochain lot, attendu d'un instant à l'autre.",
       "earn_after_batch_timed": "Vous commencerez à être récompensé une fois votre dépôt réglé par le batcher lors du prochain lot, dans {{duration}}.",
-      "earn_after_warmup_one": "Vous commencerez à être récompensé {{count}} jour après avoir fourni vos actifs.",
-      "earn_after_warmup_other": "Vous commencerez à être récompensé {{count}} jours après avoir fourni vos actifs.",
+      "earn_after_warmup": "Vous commencerez à être récompensé {{duration}} après avoir fourni vos actifs.",
       "earn_yield_auto": "Le yield gagné est mis à jour chaque {{rewardSchedule}} et se cumule automatiquement.",
       "earn_yield_manual": "Le yield gagné est mis à jour chaque {{rewardSchedule}} et doit être réclamé manuellement.",
       "withdrawn_time_confidential": "Retirez en privé au règlement du prochain lot, ou instantanément avec un montant public.",
@@ -765,16 +800,14 @@
       "description_without_receipt": "Fournissez du {{stakeToken}} pour percevoir des intérêts. Vous pouvez emprunter contre les actifs fournis sur {{providerName}}.",
       "description_without_receipt_with_fee_configuration": "Votre {{stakeToken}} fourni accumule du rendement et représente votre part dans le vault.",
       "description_compound_without_receipt": "Fournissez du {{stakeToken}} pour percevoir des intérêts.",
-      "earn_after_warmup_one": "Vous commencerez à être récompensé {{count}} jour après avoir fourni vos actifs.",
-      "earn_after_warmup_other": "Vous commencerez à être récompensé {{count}} jours après avoir fourni vos actifs.",
+      "earn_after_warmup": "Vous commencerez à être récompensé {{duration}} après avoir fourni vos actifs.",
       "earn_interest_auto": "Les intérêts gagnés sont distribués chaque {{rewardSchedule}} et se cumulent automatiquement.",
       "earn_interest_manual": "Les intérêts gagnés sont distribués chaque {{rewardSchedule}} et doivent être réclamés manuellement."
     },
     "restake": {
       "description": "En déposant du {{stakeToken}} vous recevrez des {{rewardTokens}}. Vous pouvez trader cet actif liquide à tout moment.",
       "description_without_receipt": "Déposez du {{stakeToken}} pour percevoir des récompenses de restaking.",
-      "earn_after_warmup_one": "Vous commencerez à être récompensé {{count}} jour après avoir staké.",
-      "earn_after_warmup_other": "Vous commencerez à être récompensé {{count}} jours après avoir staké.",
+      "earn_after_warmup": "Vous commencerez à être récompensé {{duration}} après avoir staké.",
       "earn_rewards_auto": "Les récompenses gagnées sont distribuées chaque {{rewardSchedule}} et cumulées à votre position automatiquement.",
       "earn_rewards_manual": "Les récompenses gagnées sont distribuées chaque {{rewardSchedule}} et doivent être réclamées manuellement.",
       "withdrawn_not_available": "Les retraits ne sont pas disponibles pour le moment. Vous pouvez éventuellement vendre vos {{rewardTokens}} sur une plateforme d’échange décentralisée."
@@ -806,6 +839,9 @@
     "validators_jailed": "Banni",
     "validators_empty": "Aucun validateur disponible",
     "validators_no_results": "Aucun validateur trouvé",
+    "linked_validator_failed": "Impossible de charger le validateur de votre lien. Réessayez ou choisissez-en un autre.",
+    "validators_load_failed": "Impossible de charger les validateurs",
+    "validators_load_more_failed": "Impossible de charger d'autres validateurs",
     "validators_loading": "Chargement des validateurs",
     "validators_staked_balance": "Solde validateur",
     "validators_remove": "Retirer {{name}}",
@@ -831,7 +867,7 @@
       "campaign_apr": "APR de campagne",
       "total": "APY total",
       "total_apr": "APR total",
-      "up_to": "Jusqu'a {{value}}"
+      "up_to": "Jusqu'à {{value}}"
     }
   },
   "review": {
@@ -844,6 +880,8 @@
     "details_failed": "Impossible de charger les détails du rendement. Rien n’a été envoyé.",
     "preview_failed": "Impossible de préparer l’aperçu de la transaction. Rien n’a été envoyé.",
     "preview_invalid": "Cette transaction ne peut pas être confirmée. Revenez en arrière et vérifiez les détails.",
+    "preview_changed": "Les détails ont changé depuis l’ouverture de cette page. Vérifiez-les, puis confirmez à nouveau.",
+    "action_refused": "Cette action n’est pas disponible. Elle est peut-être restreinte dans votre région.",
     "gas_check_failed": "Impossible de vérifier si vous avez assez de fonds pour les frais de gas.",
     "gas_fee_unavailable": "Indisponible",
     "wallet_fee": "Frais de {{wallet}}",
@@ -910,7 +948,7 @@
     "submitted": "Envoyée",
     "pending": "En cours",
     "completed": "Complétée",
-    "failed": "Echouée",
+    "failed": "Échouée",
     "tx_of_one": "{{type}}",
     "tx_of_other": "Étape {{current}} sur {{count}} · {{type}}",
     "skipped": "Ignorée",
@@ -927,7 +965,9 @@
     "prepare_rejected": "Cette demande ne peut pas aboutir. Revenez en arrière pour la modifier.",
     "failure": {
       "rejected": "Rien n'a été envoyé. Réessayez quand vous êtes prêt.",
+      "rejected_expired": "Rien n'a été envoyé. Cette étape a expiré : revenez en arrière et vérifiez-la à nouveau.",
       "wallet_failed": "Votre portefeuille n'a pas pu traiter la demande. Réessayez.",
+      "wallet_outcome_unknown": "Votre portefeuille n'a pas indiqué s'il a envoyé la transaction. Vérifiez son historique avant de recommencer.",
       "network_changed": "Votre portefeuille a changé de réseau. Revenez au réseau d'origine et réessayez.",
       "account_changed": "Votre portefeuille a changé de compte. Revenez au compte d'origine et réessayez.",
       "disconnected": "Votre portefeuille s'est déconnecté. Reconnectez-le et réessayez.",
@@ -935,10 +975,15 @@
       "unsignable": "Cette transaction ne peut pas être signée. Revenez en arrière et réessayez.",
       "prepare_failed": "Cette transaction n'a pas pu être préparée. Réessayez.",
       "not_sent": "La transaction n'a pas pu être envoyée. Réessayez.",
-      "failed": "La transaction a échoué. Réessayez.",
-      "failed_on_chain": "La transaction a échoué sur la blockchain : {{reason}}.",
+      "outcome_unknown": "Nous ne savons pas encore si la transaction est passée. Réessayez pour vérifier.",
+      "submission_ended": "La transaction a échoué et ne peut pas être renvoyée. Revenez en arrière et recommencez.",
+      "submission_expired": "Cette étape a expiré avant que nous sachions si elle est passée. Vérifiez l'historique de votre portefeuille, puis revenez en arrière et recommencez.",
+      "failed": "La transaction a échoué. Revenez en arrière et recommencez.",
+      "failed_on_chain": "La transaction a échoué sur la blockchain : {{reason}}. Revenez en arrière et recommencez.",
+      "reverted": "La transaction a échoué. Réessayez.",
+      "approved_too_little": "Vous avez approuvé moins que ce dépôt n'exige. Réessayez en gardant le montant proposé.",
       "unconfirmed": "Nous n'avons pas pu confirmer la transaction. Réessayez pour vérifier son statut.",
-      "dropped": "La transaction a été abandonnée par le réseau. Réessayez pour l'envoyer.",
+      "dropped": "La transaction a été annulée ou abandonnée avant d'aboutir. Réessayez pour l'envoyer.",
       "advance_failed": "L'étape suivante n'a pas pu être préparée. Réessayez.",
       "external_not_registered": "Votre portefeuille a accepté la demande, mais elle n'a pas pu être enregistrée. Réessayez pour l'enregistrer. Rien n'est renvoyé.",
       "external_rejected": "La demande a été rejetée dans votre portefeuille. Rien n'a été envoyé.",
@@ -947,7 +992,7 @@
       "external_failed": "Votre portefeuille n'a pas pu envoyer la demande.",
       "next_step_unavailable": "Nous n'avons pas pu vérifier l'étape suivante. Réessayez.",
       "next_step_invalid": "Cette étape ne peut plus être signée. Revenez en arrière et recommencez.",
-      "next_step_expired": "Cette étape a expiré en attendant les approbations. Revenez en arrière et vérifiez-la à nouveau pour en signer une nouvelle.",
+      "next_step_expired": "Cette étape a expiré avant d'être envoyée. Revenez en arrière et vérifiez-la à nouveau pour en signer une nouvelle.",
       "detail": "Détails : {{detail}}"
     },
     "progress_label": "Progression de la transaction",
@@ -959,7 +1004,7 @@
     "external": {
       "recording": "Enregistrement de la demande",
       "awaiting_approval": "En attente des approbations dans votre portefeuille",
-      "approvals": "{{received}} approbations reçues sur {{required}}",
+      "approvals": "Approbations reçues : {{received}} sur {{required}}",
       "awaiting_broadcast": "Approuvée. En attente de l'envoi par votre portefeuille",
       "recording_note": "Gardez cette page ouverte jusqu'à l'enregistrement de la demande.",
       "leave_note": "La demande est enregistrée. Vous pouvez quitter et continuer depuis l'Activité.",
@@ -997,10 +1042,10 @@
       "STAKE": "Mise",
       "SET_OPERATOR": "Définir l'opérateur",
       "STAKE_ETHENA_USDE": "Dépôt",
-      "CLAIM_UNSTAKED": "Réclamer non mis",
+      "CLAIM_UNSTAKED": "Réclamer les fonds déstakés",
       "CLAIM_UNSTAKED_ETHENA_USDE": "Réclamer",
       "CLAIM_REWARDS": "Réclamer les récompenses",
-      "RESTAKE_REWARDS": "Remise des récompenses",
+      "RESTAKE_REWARDS": "Restaker les récompenses",
       "UNSTAKE": "Retirer",
       "UNSTAKE_ETHENA_USDE": "Refroidissement",
       "SPLIT": "Diviser",
@@ -1013,8 +1058,8 @@
       "BRIDGE": "Pont",
       "VOTE": "Voter",
       "REVOKE": "Révoquer",
-      "RESTAKE": "Remise",
-      "REBOND": "Relier",
+      "RESTAKE": "Restaker",
+      "REBOND": "Re-staker",
       "WITHDRAW": "Retirer",
       "WITHDRAW_ALL": "Retirer tout",
       "CREATE_ACCOUNT": "Créer un compte",
@@ -1051,7 +1096,8 @@
       "COMPLETE_QUEUED_WITHDRAWALS": "Compléter les retraits en file",
       "LZ_DEPOSIT": "Dépôt LZ",
       "LZ_WITHDRAW": "Retrait LZ",
-      "BATCH": "Lot"
+      "BATCH": "Lot",
+      "REFUND_REQUEST": "Rembourser la demande"
     }
   },
   "complete": {
@@ -1111,7 +1157,7 @@
       "auto_sweep_unstake_rewards": "récompenses retirées",
       "auto_sweep_withdraw_rewards": "récompenses retirées",
       "restake_rewards": "récompenses restakées",
-      "withdraw": "reitré",
+      "withdraw": "retiré",
       "restake": "restaké",
       "restake_redelegation": "redélégué",
       "restake_share_recovery": "récupéré",
@@ -1121,15 +1167,17 @@
       "unlock_locked_legacy": "bloqués débloqués",
       "stake_locked": "bloqués stakés",
       "vote": "voté",
-      "revoke": "Révoquer",
-      "vote_locked": "Voter bloqué",
-      "revote": "Revoter",
-      "rebond": "Re-staker",
-      "migrate": "Migrer",
+      "revoke": "révoqué",
+      "vote_locked": "bloqués votés",
+      "revote": "revoté",
+      "rebond": "re-staké",
+      "migrate": "migré",
       "merge": "comptes de stake fusionnés",
-      "withdraw_all": "Retirer tout",
+      "withdraw_all": "retiré",
       "verify_withdraw_credentials": "identifiants de retrait vérifiés",
       "delegate": "délégué",
+      "wrap": "enveloppé",
+      "unwrap": "désenveloppé",
       "cancel_pending": "demande en attente annulée",
       "refund_request": "demande expirée remboursée",
       "cancel_pending_deposit": "dépôt annulé",
@@ -1153,15 +1201,16 @@
     "geo_block": {
       "title": "Non disponible dans votre région",
       "title_in": "Non disponible : {{place}}",
+      "unknown_place": "Cette fonctionnalité n'est pas disponible dans votre région.",
       "dismiss": "Compris",
       "ofac": "{{countryName}} figure sur la liste des pays sanctionnés par l'Office of Foreign Assets Control (OFAC) : cette fonctionnalité n'y est donc pas disponible. En savoir plus sur les <link0>sanctions de l'OFAC</link0>.",
       "ofsi": "{{countryName}} figure sur la liste des pays sanctionnés par l'Office of Financial Sanctions Implementation (OFSI) britannique : cette fonctionnalité n'y est donc pas disponible. En savoir plus sur les <link0>sanctions de l'OFSI</link0>.",
-      "pending_litigation": "Cette fonctionnalité n'est pas disponible en {{nameOfRegion}} tant que des litiges au sujet du staking des cryptomonnaies sont en cours.",
-      "crypto_ban": "{{countryName}} applique une régulation stricte à l'usage des cryptomonnaies : cette fonctionnalité n'y est donc pas disponible. Consultez les ressources officielles de {{countryName}} pour en savoir plus.",
+      "pending_litigation": "Cette fonctionnalité n'est pas disponible dans votre région ({{nameOfRegion}}) tant que des litiges au sujet du staking des cryptomonnaies sont en cours.",
+      "crypto_ban": "{{countryName}} applique une régulation stricte à l'usage des cryptomonnaies : cette fonctionnalité n'y est donc pas disponible. Consultez les ressources officielles ({{countryName}}) pour en savoir plus.",
       "staking_ban": "La Securities and Exchange Commission (SEC) de {{countryName}} interdit aux opérateurs d'actifs numériques d'offrir des services de staking : cette fonctionnalité n'y est donc pas disponible. En savoir plus dans l'<link0>avis de la SEC</link0>.",
       "ofsi_crypto_ban": "{{countryName}} figure sur la liste des pays sanctionnés par l'Office of Financial Sanctions Implementation (OFSI) britannique et applique une régulation stricte à l'usage des cryptomonnaies : cette fonctionnalité n'y est donc pas disponible. En savoir plus sur les <link0>sanctions de l'OFSI</link0>.",
       "ofac_ofsi": "{{countryName}} figure sur les listes des pays sanctionnés par l'Office of Foreign Assets Control (OFAC) et par l'Office of Financial Sanctions Implementation (OFSI) britannique : cette fonctionnalité n'y est donc pas disponible. En savoir plus sur les <link0>sanctions de l'OFAC</link0> et les <link1>sanctions de l'OFSI</link1>.",
-      "default": "Cette fonctionnalité n'est pas disponible en {{countryName}}."
+      "default": "Cette fonctionnalité n'est pas disponible dans votre pays ({{countryName}})."
     },
     "get_in_touch": {
       "title": "Besoin d'aide ?",
@@ -1184,8 +1233,7 @@
     },
     "network_not_supported": {
       "title": "Réseau non pris en charge",
-      "description": "Le réseau sélectionné n'est pas activé pour ce widget. Passez à un réseau pris en charge pour continuer.",
-      "switch_network": "Changer de réseau"
+      "description": "Le réseau sélectionné n'est pas activé pour ce widget. Passez à un réseau pris en charge pour continuer."
     },
     "no_enabled_yields": {
       "title": "Aucun rendement activé",
@@ -1193,13 +1241,15 @@
     },
     "widget_unavailable": {
       "title": "Une erreur s'est produite",
-      "description": "Le widget n'a pas pu se charger. Veuillez actualiser la page ou réessayer plus tard."
+      "description": "Le widget n'a pas pu se charger. Veuillez actualiser la page ou réessayer plus tard.",
+      "try_again_description": "Le widget n'a pas pu se charger. Réessayez, ou actualisez la page si le problème persiste."
     }
   },
   "positions": {
     "title": "Mes positions",
-    "via_one": "via {{providerName}}",
-    "via_other": "via {{providerName}} + {{count}} autres",
+    "via": "via {{providerName}}",
+    "via_more_one": "via {{providerName}} + {{count}} autre",
+    "via_more_other": "via {{providerName}} + {{count}} autres",
     "connect_wallet_manage": "Connectez un portefeuille pour gérer vos positions",
     "empty_title": "Aucune position pour l'instant",
     "empty_description": "Commencez à gagner et vos positions s'afficheront ici.",
@@ -1233,6 +1283,10 @@
     "unchecked_body": "Si vous y avez une position, elle n'est pas affichée.",
     "unchecked_more_one": "{{count}} autre",
     "unchecked_more_other": "{{count}} autres",
+    "borrow_unchecked_title": "Nous n'avons pas pu vérifier {{names}}",
+    "borrow_unchecked_count_one": "Nous n'avons pas pu vérifier {{count}} fournisseur d'emprunt",
+    "borrow_unchecked_count_other": "Nous n'avons pas pu vérifier {{count}} fournisseurs d'emprunt",
+    "borrow_unchecked_body": "Vos positions y sont peut-être absentes ou pas à jour.",
     "market_closed": "Ce marché est fermé",
     "market_unreadable": "Détails du marché indisponibles"
   },
@@ -1312,6 +1366,8 @@
     "unchecked_body": "Réessayez dans un instant.",
     "not_up_to_date_body": "Nous n'avons pas pu vérifier à nouveau cette position. Elle affiche notre dernière lecture.",
     "awaiting_balance": "En attente de votre solde",
+    "exit_unavailable_title": "Impossible de charger les détails du retrait",
+    "exit_unavailable_body": "Certains détails de votre position manquent : vous ne pouvez pas encore la retirer ici. Réessayez dans un instant.",
     "rate_badge": "{{rate}} {{label}}",
     "earned_last_7d": "Gagné · 7 derniers jours",
     "earned_all_time": "Gagné · depuis le début",
@@ -1346,7 +1402,7 @@
     "available": "{{amount}} {{symbol}} disponibles",
     "amount_above_maximum": "Saisissez au plus {{amount}} {{symbol}}",
     "underlying_amount": "≈ {{amount}} {{symbol}}",
-    "personalized_apy": "APY personnalise",
+    "personalized_apy": "APY personnalisé",
     "receive_token": {
       "label": "Jeton reçu",
       "select_title": "Sélectionner le jeton reçu",
@@ -1428,7 +1484,7 @@
     },
     "unstaking_duration": "{{duration}} restant",
     "next_batch_in": "Prochain lot dans {{duration}}",
-    "unstaking_imminent": "Prochain",
+    "unstaking_imminent": "Imminent",
     "estimated_unlock": "Déblocage estimé : {{date}}",
     "awaiting_finalization": "En attente de finalisation par {{provider}}",
     "pending_action_button": {
@@ -1459,6 +1515,8 @@
       "merge": "Fusionner les comptes de stake",
       "verify_withdraw_credentials": "Vérifier identifiants de retrait",
       "delegate": "Déléguer",
+      "wrap": "Envelopper",
+      "unwrap": "Désenvelopper",
       "cancel_pending": "Annuler la demande en attente",
       "refund_request": "Rembourser la demande expirée",
       "cancel_pending_deposit": "Annuler le dépôt",
@@ -1468,6 +1526,7 @@
     "copy_address": "Copier {{label}}",
     "copied": "Copié",
     "shares": "Parts",
+    "wallet_limited": "Certaines actions ne sont pas encore disponibles dans {{wallet}}. Vous pouvez les effectuer avec le même compte dans une autre application de portefeuille.",
     "no_actions": "Aucune action disponible"
   },
   "select_token": {
@@ -1532,10 +1591,18 @@
     "capacity_unknown": "Limite indisponible",
     "type": "Type",
     "reward_schedule": "Fréquence des récompenses",
+    "reward_schedules": {
+      "block": "bloc",
+      "hour": "heure",
+      "day": "jour",
+      "week": "semaine",
+      "month": "mois",
+      "era": "ère",
+      "epoch": "époque",
+      "campaign": "période de campagne"
+    },
     "cooldown": "Temps de rachat",
     "no_cooldown": "Aucun délai",
-    "cooldown_days_one": "{{count}} jour",
-    "cooldown_days_other": "{{count}} jours",
     "daily_batch": "Lot quotidien · {{time}} {{timezone}}",
     "warmup": "Délai d'activation",
     "lockup": "Blocage",
@@ -1610,6 +1677,7 @@
       "ltv_note": "La liquidation peut survenir si le LTV dépasse le seuil du marché sélectionné.",
       "projection_unavailable": "Impossible de calculer le LTV et le facteur de santé à partir des données de cette position.",
       "projection_estimate": "Estimation à partir des prix du marché. Le protocole peut évaluer cette position différemment.",
+      "not_up_to_date": "Nous n'avons pas pu vérifier à nouveau votre position. Ces chiffres reposent sur notre dernière lecture.",
       "validation": {
         "available_liquidity": "Le montant dépasse la liquidité disponible.",
         "lending_paused": "Vous ne pouvez pas emprunter sur ce marché pour le moment.",
@@ -1653,6 +1721,7 @@
       },
       "borrow_amount": "Montant emprunté",
       "repay_amount": "Montant remboursé",
+      "expected_repayment": "Remboursement attendu",
       "collateral_amount": "Montant de garantie",
       "effective_collateral": "Garantie effective",
       "market": "Marché",
@@ -1770,6 +1839,7 @@
       "select_withdraw_token": "Sélectionner la garantie à retirer",
       "outstanding_debt": "{{amount}} {{symbol}} dus",
       "withdrawable": "{{amount}} {{symbol}} retirable",
+      "withdraw_unavailable": "{{symbol}} ne peut pas être retiré ici pour le moment.",
       "repay_full": "Rembourser le montant total",
       "repay_full_description": "Le protocole calcule le montant total au moment du remboursement, intérêts courus inclus.",
       "validation": {
@@ -1807,6 +1877,8 @@
       "left_out_unpriced_other": "{{count}} soldes sans prix",
       "left_out_unchecked_one": "{{count}} rendement que nous n'avons pas pu vérifier",
       "left_out_unchecked_other": "{{count}} rendements que nous n'avons pas pu vérifier",
+      "left_out_unchecked_borrow_one": "{{count}} fournisseur d'emprunt que nous n'avons pas pu vérifier",
+      "left_out_unchecked_borrow_other": "{{count}} fournisseurs d'emprunt que nous n'avons pas pu vérifier",
       "left_out_hidden_one": "{{count}} solde confidentiel masqué",
       "left_out_hidden_other": "{{count}} soldes confidentiels masqués"
     }
@@ -1831,7 +1903,7 @@
       },
       "intellectual_property": {
         "title": "Droits de propriété intellectuelle",
-        "content_1": "L'application et les sites Web StakeKit, ainsi que l'intégralité de leur contenu, fonctionnalités et fonctionnalités (y compris les logiciels, textes, images, vidéos, audio, design et informations) appartiennent à StakeKit LLC, ses concédants de licence, affiliés ou autres fournisseurs de ce matériel et sont protégés par les lois américaines et internationales sur la propriété intellectuelle (y compris les lois sur le droit d'auteur, les marques de commerce, les brevets, les secrets commerciaux et autres droits de propriété intellectuelle ou propriétaires).",
+        "content_1": "L'application et les sites Web StakeKit, ainsi que l'intégralité de leur contenu, caractéristiques et fonctionnalités (y compris les logiciels, textes, images, vidéos, audio, design et informations) appartiennent à StakeKit LLC, ses concédants de licence, affiliés ou autres fournisseurs de ce matériel et sont protégés par les lois américaines et internationales sur la propriété intellectuelle (y compris les lois sur le droit d'auteur, les marques de commerce, les brevets, les secrets commerciaux et autres droits de propriété intellectuelle ou propriétaires).",
         "content_2": "Sous ces Conditions, vous êtes autorisé à utiliser l'application StakeKit pour votre usage personnel et non commercial uniquement."
       },
       "user_content": {

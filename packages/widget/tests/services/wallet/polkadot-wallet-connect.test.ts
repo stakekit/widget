@@ -67,7 +67,19 @@ type Connector = {
   getAccounts: () => Promise<ReadonlyArray<string>>;
   getChainId: () => Promise<number>;
   isAuthorized: () => Promise<boolean>;
+  switchChain: (args: { chainId: number }) => Promise<unknown>;
 };
+
+/** wagmi's storage over `items`, which survive a reload. */
+const storageOver = (items: Map<string, unknown>) => ({
+  getItem: async (key: string) => items.get(key) ?? null,
+  setItem: async (key: string, value: unknown) => {
+    items.set(key, value);
+  },
+  removeItem: async (key: string) => {
+    items.delete(key);
+  },
+});
 
 /**
  * The Substrate WalletConnect wagmi connector over the real protocol and fake
@@ -92,15 +104,7 @@ const makeFixture = Effect.fn("makePolkadotWalletConnectFixture")(function* (
   if (!wallet) return yield* Effect.die("Substrate WalletConnect missing");
   const connector = wallet.createConnector({} as never)({
     emitter,
-    storage: {
-      getItem: async (key: string) => storage.get(key) ?? null,
-      setItem: async (key: string, value: unknown) => {
-        storage.set(key, value);
-      },
-      removeItem: async (key: string) => {
-        storage.delete(key);
-      },
-    },
+    storage: storageOver(storage),
   } as never) as unknown as Connector;
   return { ...walletConnect, connector, emitter, storage, wallet };
 });
@@ -163,8 +167,7 @@ describe("Polkadot WalletConnect connector", () => {
     "proposes every configured chain, presents the URI and resolves the approved account",
     () =>
       Effect.gen(function* () {
-        const { connector, modal, signClient, storage, wallet } =
-          yield* makeFixture();
+        const { connector, modal, signClient, wallet } = yield* makeFixture();
         const connecting = yield* connect(connector).pipe(
           Effect.forkScoped({ startImmediately: true })
         );
@@ -191,7 +194,6 @@ describe("Polkadot WalletConnect connector", () => {
           alicePolkadot,
         ]);
         expect(wallet.id).toBe("walletconnect");
-        expect(storage.get("substrate.lastConnectedId")).toBe("walletconnect");
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
@@ -251,13 +253,11 @@ describe("Polkadot WalletConnect connector", () => {
     "restores an unexpired session after reload without presenting a QR",
     () =>
       Effect.gen(function* () {
-        const storage = new Map<string, unknown>();
-        storage.set("substrate.lastConnectedId", "walletconnect");
-        const { connector, modal, signClient } = yield* makeFixture({
+        const { signClient, storage } = yield* connected([solanaSession]);
+        const proposals = signClient.state.proposals.length;
+        const { connector, modal } = yield* makeFixture({
           storage,
-          signClient: makeFakeSignClient({
-            sessions: [solanaSession, polkadotSession()],
-          }),
+          signClient,
         });
 
         expect(yield* Effect.promise(() => connector.isAuthorized())).toBe(
@@ -268,15 +268,51 @@ describe("Polkadot WalletConnect connector", () => {
             connector.connect({ isReconnecting: true })
           )
         ).toMatchObject({ accounts: [alicePolkadot] });
-        expect(signClient.state.proposals).toEqual([]);
+        expect(signClient.state.proposals).toHaveLength(proposals);
         expect(modal.state.visible).toBeUndefined();
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
+  it.live("restores the chain it was on after reload", () =>
+    Effect.gen(function* () {
+      const bittensor = substrateChainsMap.bittensor.wagmiChain.id;
+      const polkadot = substrateChainsMap.polkadot.wagmiChain.id;
+      const signClient = makeFakeSignClient({
+        sessions: [
+          polkadotSession("both-topic", [
+            `${polkadotChain}:${alicePolkadot}`,
+            `${bittensorChain}:${alice}`,
+          ]),
+        ],
+      });
+      const before = yield* makeFixture({ signClient });
+      yield* connect(before.connector, { chainId: bittensor });
+      const reloaded = Effect.gen(function* () {
+        const { connector } = yield* makeFixture({
+          signClient,
+          storage: before.storage,
+        });
+        return yield* connect(connector, { isReconnecting: true });
+      });
+
+      expect(yield* reloaded).toEqual({
+        accounts: [alice],
+        chainId: bittensor,
+      });
+
+      yield* Effect.promise(() =>
+        before.connector.switchChain({ chainId: polkadot })
+      );
+      expect(yield* reloaded).toEqual({
+        accounts: [alicePolkadot],
+        chainId: polkadot,
+      });
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
   it.live("does not restore without a usable polkadot session", () =>
     Effect.gen(function* () {
-      const storage = new Map<string, unknown>();
-      storage.set("substrate.lastConnectedId", "walletconnect");
+      const { storage } = yield* connected();
       const { connector, modal, signClient } = yield* makeFixture({
         storage,
         signClient: makeFakeSignClient({
@@ -522,25 +558,41 @@ describe("Substrate extension wallets", () => {
 
   const substrateGroup = Effect.fn("substrateGroup")(function* () {
     return yield* getSubstrateConnectors({
-      chains: [substrateChainsMap.polkadot],
+      chains: [substrateChainsMap.polkadot, substrateChainsMap.bittensor],
       walletConnectProtocol: (yield* makeTestWalletConnect()).protocol,
       runWalletEffect: yield* FiberSet.makeRuntimePromise(),
     });
   });
 
-  /** The Talisman descriptor and connector, with `window` faked per test. */
+  /**
+   * The Talisman descriptor and connector, with `window` faked per test.
+   * `connectorOf` builds another connector over the same storage, as a reload
+   * or another wallet has it.
+   */
   const talisman = Effect.fn("talismanExtension")(function* () {
     const injectedWeb3: Record<string, unknown> = {};
     vi.stubGlobal("window", { injectedWeb3 });
     yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllGlobals()));
     const group = yield* substrateGroup();
-    const descriptor = group.wallets[1]?.({} as never);
-    if (!descriptor) return yield* Effect.die("Talisman missing");
-    const connector = descriptor.createConnector({} as never)({
-      emitter: { emit: vi.fn() },
-      storage: null,
-    } as never) as unknown as Connector;
-    return { connector, descriptor, injectedWeb3 } as const;
+    const storage = storageOver(new Map());
+    const descriptorOf = (id: string) => {
+      const descriptor = group.wallets
+        .map((wallet) => wallet({} as never))
+        .find((wallet) => wallet.id === id);
+      if (!descriptor) throw new Error(`${id} missing`);
+      return descriptor;
+    };
+    const connectorOf = (id: string) =>
+      descriptorOf(id).createConnector({} as never)({
+        emitter: { emit: vi.fn() },
+        storage,
+      } as never) as unknown as Connector;
+    return {
+      connector: connectorOf("talisman"),
+      connectorOf,
+      descriptor: descriptorOf("talisman"),
+      injectedWeb3,
+    } as const;
   });
 
   /** What `promise` rejected with; undefined when it resolved. */
@@ -638,8 +690,7 @@ describe("Substrate extension wallets", () => {
       injectedWeb3.talisman = fakeExtension({ accounts: [] }).injected;
 
       expect(yield* rejection(connector.connect())).toMatchObject({
-        _tag: "WalletIntegrationError",
-        operation: "substrate-connect",
+        _tag: "NoSharedAccountError",
       });
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
@@ -660,6 +711,136 @@ describe("Substrate extension wallets", () => {
       yield* Effect.promise(() => connector.disconnect());
       expect(extension.subscribers.size).toBe(0);
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("restores the chain it was on after reload", () =>
+    Effect.gen(function* () {
+      const bittensor = substrateChainsMap.bittensor.wagmiChain.id;
+      const { connector, connectorOf, injectedWeb3 } = yield* talisman();
+      injectedWeb3.talisman = fakeExtension().injected;
+      yield* Effect.promise(() => connector.connect({ chainId: bittensor }));
+
+      const reloaded = connectorOf("talisman");
+
+      expect(yield* Effect.promise(() => reloaded.isAuthorized())).toBe(true);
+      expect(
+        yield* Effect.promise(() => reloaded.connect({ isReconnecting: true }))
+      ).toEqual({ accounts: [alice], chainId: bittensor });
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("does not ask again after the user declined at page load", () =>
+    Effect.gen(function* () {
+      const { connector, connectorOf, injectedWeb3 } = yield* talisman();
+      const { injected } = fakeExtension();
+      injectedWeb3.talisman = injected;
+      yield* Effect.promise(() => connector.connect());
+
+      // The user removed the site while the page was closed.
+      const reloaded = connectorOf("talisman");
+      injectedWeb3.talisman = {
+        enable: async () => {
+          throw new Error("Extension is locked");
+        },
+      };
+      yield* rejection(reloaded.connect({ isReconnecting: true }));
+      expect(yield* Effect.promise(() => reloaded.isAuthorized())).toBe(true);
+
+      injectedWeb3.talisman = {
+        enable: async () => {
+          throw new Error("Rejected");
+        },
+      };
+      yield* rejection(reloaded.connect({ isReconnecting: true }));
+      expect(yield* Effect.promise(() => reloaded.isAuthorized())).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("does not ask again after a page load shared no account", () =>
+    Effect.gen(function* () {
+      const { connector, connectorOf, injectedWeb3 } = yield* talisman();
+      injectedWeb3.talisman = fakeExtension().injected;
+      yield* Effect.promise(() => connector.connect());
+
+      // The user hid every account while the page was closed.
+      const reloaded = connectorOf("talisman");
+      injectedWeb3.talisman = fakeExtension({ accounts: [] }).injected;
+      yield* rejection(reloaded.connect({ isReconnecting: true }));
+
+      expect(yield* Effect.promise(() => reloaded.isAuthorized())).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("does not restore after the extension stopped sharing accounts", () =>
+    Effect.gen(function* () {
+      const { connector, connectorOf, injectedWeb3 } = yield* talisman();
+      const extension = fakeExtension();
+      injectedWeb3.talisman = extension.injected;
+      yield* Effect.promise(() => connector.connect());
+
+      extension.changeAccounts([]);
+
+      expect(
+        yield* Effect.promise(() => connectorOf("talisman").isAuthorized())
+      ).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live(
+    "keeps the connected wallet restorable when an abandoned connect is approved later",
+    () =>
+      Effect.gen(function* () {
+        const { connector, connectorOf, injectedWeb3 } = yield* talisman();
+        const approval = Promise.withResolvers<void>();
+        const { injected } = fakeExtension();
+        injectedWeb3.talisman = {
+          enable: (appName: string) =>
+            approval.promise.then(() => injected.enable(appName)),
+        };
+        injectedWeb3["subwallet-js"] = fakeExtension().injected;
+        const abandoned = connector.connect();
+        const subwallet = connectorOf("subwallet-js");
+        yield* Effect.promise(() => subwallet.connect());
+
+        approval.resolve();
+        yield* Effect.promise(() => abandoned);
+
+        expect(yield* Effect.promise(() => subwallet.isAuthorized())).toBe(
+          true
+        );
+      }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live(
+    "restores a connection while the page loads before the extension injects",
+    () =>
+      Effect.gen(function* () {
+        const { connector, connectorOf, injectedWeb3 } = yield* talisman();
+        const { injected } = fakeExtension();
+        injectedWeb3.talisman = injected;
+        yield* Effect.promise(() => connector.connect());
+        // After reload the page is still loading and Talisman has not injected.
+        delete injectedWeb3.talisman;
+        const loadingDocument = Object.assign(new EventTarget(), {
+          readyState: "loading" as DocumentReadyState,
+        });
+        vi.stubGlobal("document", loadingDocument);
+
+        const reloaded = connectorOf("talisman");
+        expect(yield* Effect.promise(() => reloaded.isAuthorized())).toBe(true);
+        const restored = connect(reloaded, { isReconnecting: true });
+        const restoring = yield* restored.pipe(
+          Effect.forkScoped({ startImmediately: true })
+        );
+        yield* Effect.sleep("10 millis");
+        injectedWeb3.talisman = injected;
+        loadingDocument.readyState = "complete";
+        loadingDocument.dispatchEvent(new Event("readystatechange"));
+
+        expect(yield* Fiber.join(restoring)).toMatchObject({
+          accounts: [alice],
+        });
+      }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
   it.live("returns the extrinsic the extension signed", () =>

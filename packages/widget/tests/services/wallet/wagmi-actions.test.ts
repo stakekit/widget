@@ -33,7 +33,12 @@ const makeOperations = (): WagmiOperationsService => ({
     })
   ),
   disconnect: vi.fn(() => Effect.void),
-  reconnect: vi.fn(() => Effect.succeed([])),
+  restore: vi.fn(() =>
+    Effect.succeed({
+      settled: Effect.succeed(false),
+      offered: [],
+    })
+  ),
   sendTransaction: vi.fn(() => Effect.succeed(`0x${"1".repeat(64)}` as Hash)),
   signMessage: vi.fn(() => Effect.succeed("0xsigned" as Hex)),
   signTypedData: vi.fn(() => Effect.succeed("0xtyped" as Hex)),

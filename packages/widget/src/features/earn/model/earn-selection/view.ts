@@ -6,16 +6,18 @@ import {
   type YieldProviderOrder,
 } from "../../../../domain/earn/yield-provider-order.ts";
 import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
-import { filterValidators } from "../../../../domain/earn/yield.ts";
 import { YieldId } from "../../../../domain/identity/identifiers.ts";
-import { hostTokenKey } from "../../../../domain/token/token.ts";
 import {
   type Presentable,
   toPresentable,
 } from "../../../../shared/effect/async-result.ts";
 import { identityMemo } from "../../../../shared/identity-memo.ts";
 import { confidentialEntryUnderlying } from "../../../yield-entry/index.ts";
-import { findReachableDefaultToken, resolveToken } from "./token.ts";
+import {
+  findInitToken,
+  findReachableDefaultToken,
+  resolveToken,
+} from "./token.ts";
 import {
   type EarnCatalogError,
   type EarnChoice,
@@ -37,7 +39,11 @@ import {
   makeEarnView,
   makeEmptyHoldings,
 } from "./view-model.ts";
-import { resolveYield, resolveYieldOptions } from "./yield.ts";
+import {
+  listsPreferredYield,
+  resolveYield,
+  resolveYieldOptions,
+} from "./yield.ts";
 
 type EarnPresentable<A> = Presentable<A, EarnCatalogError>;
 
@@ -134,8 +140,8 @@ const resolveCategorySelection = ({
   }
 
   const catalogs = observations.category.catalogs;
+  const { initParams } = entry;
   const initYieldId = decodeInitYieldId(entry);
-  const preferred = entry.preferredTokenYieldsPerNetwork ?? null;
   const available = catalogs
     .filter(({ result }) => readyValue(toPresentable(result), []).length > 0)
     .map(({ category }) => category);
@@ -154,17 +160,23 @@ const resolveCategorySelection = ({
           option.availableYields.includes(initYieldId)
         )
       : null,
-    preferred
+    initParams?.token
       ? findCategory(
           catalogs,
-          (option) =>
-            !!preferred[option.token.network]?.[hostTokenKey(option.token)]
+          (option) => !!findInitToken(initParams, [option], "ranked")
         )
+      : null,
+    entry.preferredTokenYieldsPerNetwork
+      ? findCategory(catalogs, (option) => listsPreferredYield(entry, option))
       : null,
     ...entry.categoryOrder,
   ]);
 
-  if (selected === "pending") {
+  // An empty list that loads again, such as for another network, may gain some.
+  if (
+    selected === "pending" ||
+    (selected === null && catalogs.some(({ result }) => result.waiting))
+  ) {
     // No tabs until one of them is selected.
     return {
       available: [],
@@ -374,14 +386,21 @@ export const resolveEarnView = ({
   const validatorOptions =
     validatorInput._tag === "enabled" ? validatorInput.options : [];
   // Unknown to the API (not zero); checked at review.
-  const selectionToken = confidentialEntryUnderlying(
-    selectedYield,
-    selectedToken.token
-  )
+  const confidential =
+    confidentialEntryUnderlying(selectedYield, selectedToken.token) !== null;
+  const selectionToken = confidential
     ? { ...selectedToken, amount: null }
     : selectedToken;
   const validatorFacts: EarnViewFacts = {
     ...yieldFacts,
+    loading: {
+      ...yieldFacts.loading,
+      balance:
+        entry.walletScope !== null &&
+        selectedToken.amount === null &&
+        !confidential &&
+        tokenResult.waiting,
+    },
     resources: {
       ...yieldFacts.resources,
       validators:
@@ -413,12 +432,7 @@ export const resolveEarnView = ({
 
   const selectedValidatorIntent =
     validatorInput._tag === "enabled" && entered.selectedValidators !== null
-      ? filterValidators({
-          network: selectedYield.token.network,
-          validators: entered.selectedValidators,
-          validatorsConfig: validatorInput.validatorsConfig,
-          yieldId: selectedYield.id,
-        })
+      ? validatorInput.policy.eligible(entered.selectedValidators, "given")
       : null;
   const requestedLookup =
     validatorInput._tag === "enabled" && validatorInput.requested
@@ -426,6 +440,8 @@ export const resolveEarnView = ({
       : null;
   const selectedValidators = resolveValidators({
     complete: validatorInput._tag === "enabled" && validatorInput.complete,
+    preferredComplete:
+      validatorInput._tag === "enabled" && validatorInput.preferredComplete,
     requestedMatch: requestedLookup ? readyValue(requestedLookup, null) : null,
     requestedValidator: entered.requestedValidator,
     selectedValidators: selectedValidatorIntent,
@@ -447,9 +463,7 @@ export const resolveEarnView = ({
     empty: { ...validatorFacts.empty, validators: validatorsEmpty },
     loading: {
       ...validatorFacts.loading,
-      validators:
-        requestedLookup?._tag === "Loading" ||
-        (requestedLookup?._tag === "Ready" && requestedLookup.refreshing),
+      validators: requestedLookup?._tag === "Loading",
     },
     selection: {
       category: category.category,

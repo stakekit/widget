@@ -128,6 +128,8 @@ export type BorrowEntryView = {
   /** The catalog's listed markets and the chosen one; empty until it loads. */
   readonly markets: ReadonlyArray<Market>;
   readonly marketsView: Presentable<ReadonlyArray<Market>, BorrowReadError>;
+  /** False when the figures rest on the chosen integration as last read. */
+  readonly positionUpToDate: boolean;
   readonly preparation: BorrowActionPreparation<OpenPositionProjection> | null;
   readonly projection: BorrowFormProjection;
   readonly selectedCollateralBalance:
@@ -207,12 +209,14 @@ export const applyBorrowFormAction = ({
         collateralAmount: toAmountString(action.amount),
       };
     case "collateralToken/select":
+      if (intent.selectedCollateralTokenId === action.tokenId) return intent;
       return {
         ...intent,
         collateralAmount: "0",
         selectedCollateralTokenId: action.tokenId,
       };
     case "market/select":
+      if (intent.selectedMarketId === action.marketId) return intent;
       return {
         ...intent,
         borrowAmount: "0",
@@ -362,8 +366,12 @@ export const resolveBorrowEntryView = ({
     walletBalances?.selectedCollateralToken ?? null;
   const borrowAmount = exactDecimal(intent.borrowAmount || 0);
   const collateralAmount = exactDecimal(intent.collateralAmount || 0);
+  // Only the chosen market's integration has to be read, not every one.
+  const positionKnown =
+    positions !== null &&
+    (selectedMarket === null || positions.riskFor(selectedMarket) !== null);
   const requiredRead = () => {
-    if (borrowAmount.gt(0) && positions === null) return "position";
+    if (borrowAmount.gt(0) && !positionKnown) return "position";
     if (collateralAmount.gt(0) && !tokenBalancesAvailable) return "balance";
     return null;
   };
@@ -448,6 +456,9 @@ export const resolveBorrowEntryView = ({
     missingRead: AsyncResult.isFailure(marketsResult) ? "catalog" : missing,
     markets,
     marketsView: toPresentable(marketsResult),
+    positionUpToDate: !positions?.unchecked.some(
+      ({ id, kept }) => kept && id === selectedMarket?.integrationId
+    ),
     preparation,
     projection,
     selectedCollateralBalance,

@@ -2,6 +2,8 @@ import { Effect, Layer } from "effect";
 
 import { WidgetConfigService } from "../config/widget-config.ts";
 import { RichErrorService } from "../errors/rich-error-service.ts";
+import { GeoBlockService } from "../geoblocking.ts";
+import { WidgetTranslation } from "../translation/widget-translation.ts";
 import {
   WalletBootstrapSource,
   WalletBootstrapSourceReadError,
@@ -59,7 +61,14 @@ const yieldOperationsLayer = Layer.effect(
   Effect.gen(function* () {
     const transport = yield* ApiTransportService;
     const richErrors = yield* RichErrorService;
-    return makeYieldOperations(transport.yield, richErrors);
+    const translation = yield* WidgetTranslation;
+    const geoBlock = yield* GeoBlockService;
+    return makeYieldOperations(
+      transport.yield,
+      richErrors,
+      translation,
+      geoBlock
+    );
   })
 );
 

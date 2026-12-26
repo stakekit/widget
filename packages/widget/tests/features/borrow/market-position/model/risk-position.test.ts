@@ -14,9 +14,11 @@ import { getBorrowPositionDetailsModel } from "../../../../../src/features/borro
 import {
   type BorrowMarketDto,
   borrowWalletAddress,
+  makeBorrowCollateralTokenDto,
   makeBorrowIntegration,
   makeBorrowMarket,
   wethTokenAddress,
+  emptyBorrowAccount,
 } from "../../../../fixtures/borrow.ts";
 
 const t = ((key: string) => key) as TFunction;
@@ -64,11 +66,16 @@ describe("BorrowPositions", () => {
     };
 
     const positions = deriveBorrowPositions({
-      integrationAccountSnapshots: [],
+      integrationAccountSnapshots: [
+        {
+          accountSnapshot: emptyBorrowAccount(),
+          integration: makeBorrowIntegration(),
+        },
+      ],
       markets: [nativeMarket],
     });
 
-    expect(positions.riskFor(nativeMarket).totals).toEqual({
+    expect(positions.riskFor(nativeMarket)!.totals).toEqual({
       collateralUsd: new BigNumber(0),
       debtUsd: new BigNumber(0),
     });
@@ -187,7 +194,7 @@ describe("BorrowPositions", () => {
     const existing = positions.items.find(
       (position) => position.id === usdcMarket.id
     );
-    const newMarketRisk = positions.riskFor(daiMarket);
+    const newMarketRisk = positions.riskFor(daiMarket)!;
 
     expect(existing?.risk).toBe(newMarketRisk);
     expect(newMarketRisk.current).toEqual({
@@ -288,7 +295,7 @@ describe("BorrowPositions", () => {
         },
       ],
       markets: [usdcMarket, daiMarket],
-    }).riskFor(usdcMarket);
+    }).riskFor(usdcMarket)!;
     expect(conflictingRisk.current).toEqual(newMarketRisk.current);
     // The account holds $200 the balances don't show, so 0.45 of its 0.5 WETH
     // leaving is past the limit but not surely rejected.
@@ -325,7 +332,7 @@ describe("BorrowPositions", () => {
     });
     // Already past capacity, but withdrawing non-collateral adds no risk.
     expect(
-      nonCollateralPositions.riskFor(usdcMarket).propose([
+      nonCollateralPositions.riskFor(usdcMarket)!.propose([
         {
           amount: new BigNumber(0.1),
           tokenId: decodeTokenId(usdcMarket.collateralTokens[0]!.token),
@@ -377,7 +384,7 @@ describe("BorrowPositions", () => {
     const risk = deriveBorrowPositions({
       integrationAccountSnapshots: [{ accountSnapshot: snapshot, integration }],
       markets: [usdcMarket],
-    }).riskFor(usdcMarket);
+    }).riskFor(usdcMarket)!;
 
     expect(risk.totals).toEqual({
       collateralUsd: new BigNumber("1.34"),
@@ -460,8 +467,8 @@ describe("BorrowPositions", () => {
       integrationAccountSnapshots: [{ accountSnapshot: snapshot, integration }],
       markets: [usdcMarket, daiMarket],
     });
-    const usdcRisk = positions.riskFor(usdcMarket);
-    const daiRisk = positions.riskFor(daiMarket);
+    const usdcRisk = positions.riskFor(usdcMarket)!;
+    const daiRisk = positions.riskFor(daiMarket)!;
 
     expect(usdcRisk).not.toBe(daiRisk);
     expect(usdcRisk.current).toMatchObject({
@@ -484,6 +491,12 @@ describe("BorrowPositions", () => {
 
   describe("isolated market valuation", () => {
     const usdcMarket = makeMarket({
+      collateralTokens: [
+        makeBorrowCollateralTokenDto({
+          liquidationThreshold: "0.86",
+          maxLtv: "0.86",
+        }),
+      ],
       id: "morpho-blue-ethereum-weth-usdc",
       integrationId: "morpho-blue-borrow",
       loanTokenAddress: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
@@ -580,7 +593,7 @@ describe("BorrowPositions", () => {
         collateral: "1",
         debt: "400",
         positionState: anchoredPositionState,
-      }).riskFor(usdcMarket);
+      }).riskFor(usdcMarket)!;
 
       expect(
         risk.propose([
@@ -623,7 +636,7 @@ describe("BorrowPositions", () => {
         collateral: "1",
         debt: "400",
         positionState: anchoredPositionState,
-      }).riskFor(usdcMarket);
+      }).riskFor(usdcMarket)!;
 
       // Oracle limit: 1600 * 0.86 = 1376 USDC; display limit would be 1600.
       expect(
@@ -654,7 +667,7 @@ describe("BorrowPositions", () => {
         collateral: "1",
         debt: "400",
         positionState: anchoredPositionState,
-      }).riskFor(usdcMarket);
+      }).riskFor(usdcMarket)!;
 
       expect(
         risk.propose([
@@ -671,30 +684,30 @@ describe("BorrowPositions", () => {
     });
 
     it("anchors a debt-free position on its borrow headroom", () => {
-      // Oracle collateral = 1376 / 0.86 = 1600 USDC.
+      // Oracle collateral = 1677 / 0.86 = 1950 USDC, $2,000 at display prices.
       const risk = derive({
         collateral: "1",
         debt: "0",
         positionState: {
-          availableToBorrowUsd: "1376",
+          availableToBorrowUsd: "1677",
           currentLtv: "0",
           healthFactor: null,
           liquidationThreshold: "0.86",
         },
-      }).riskFor(usdcMarket);
+      }).riskFor(usdcMarket)!;
 
       expect(
         risk.propose([
           {
-            amount: new BigNumber(400),
+            amount: new BigNumber(390),
             marketId: usdcMarket.id,
             type: "borrow",
           },
         ])
       ).toMatchObject({
         figures: {
-          healthFactor: new BigNumber("3.44"),
-          ltv: new BigNumber("0.25"),
+          healthFactor: new BigNumber("4.3"),
+          ltv: new BigNumber("0.2"),
         },
         isEstimate: false,
       });
@@ -705,7 +718,7 @@ describe("BorrowPositions", () => {
         collateral: "1",
         debt: "400",
         positionState: { ...anchoredPositionState, healthFactor: null },
-      }).riskFor(usdcMarket);
+      }).riskFor(usdcMarket)!;
 
       expect(
         risk.propose([
@@ -810,7 +823,7 @@ describe("BorrowPositions", () => {
           { accountSnapshot: snapshot, integration },
         ],
         markets: [usdcMarket],
-      }).riskFor(usdcMarket).current
+      }).riskFor(usdcMarket)!.current
     ).toMatchObject({
       ltv: new BigNumber("0.9"),
       maxLtv: new BigNumber("0.8"),

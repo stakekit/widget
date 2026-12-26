@@ -61,6 +61,18 @@ describe("Pending Action urgency", () => {
     expect(attention.requiredAction).toBeNull();
   });
 
+  it("needs nothing of a staked position offering to wrap or unwrap it", () => {
+    const attention = getPositionAttention({
+      balanceTypes: ["active"],
+      pendingActions: [
+        pendingAction("WRAP", "active"),
+        pendingAction("UNWRAP", "active"),
+      ],
+    });
+
+    expect(attention.requiredAction).toBeNull();
+  });
+
   it("calls out the jailed validator a required Redelegation moves away from", () => {
     const attention = getPositionAttention({
       balanceTypes: ["active", "claimable"],

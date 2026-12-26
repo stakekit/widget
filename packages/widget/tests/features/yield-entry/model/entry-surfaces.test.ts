@@ -216,6 +216,72 @@ describe("Yield Entry across Earn and an existing position", () => {
     }
   });
 
+  it("blocks a top-up into more validators than the network takes", () => {
+    const { mechanics } = yieldApiYieldDtoFixture();
+    const tron = yieldApiYieldFixture({
+      id: "tron-trx-native-staking",
+      token: { name: "Tron", symbol: "TRX", decimals: 6, network: "tron" },
+      mechanics: {
+        ...mechanics,
+        requiresValidatorSelection: true,
+        arguments: {
+          ...mechanics.arguments,
+          enter: {
+            fields: [
+              { name: "amount", label: "Amount", type: "string" },
+              {
+                name: "validatorAddresses",
+                label: "Validators",
+                type: "string",
+                required: true,
+                isArray: true,
+              },
+            ],
+          },
+        },
+      },
+    });
+    const topUp = (votes: number) => {
+      const [held] = Schema.decodeSync(EarnPosition)({
+        yieldId: tron.id,
+        balances: [
+          yieldBalanceFixture({
+            token: tron.token,
+            validators: Array.from({ length: votes }, (_, index) =>
+              yieldApiValidatorFixture({ address: `validator-${index}` })
+            ),
+          }),
+        ],
+      }).balances;
+      return positionEnter({
+        wallet: walletShare({ ...connectedWallet(), network: "tron" }),
+        configuration: { hideGasFee: false },
+        kyc: { blocking: false, loading: false },
+        campaign: null,
+        queries: {},
+        integration: tron,
+        form: { ...emptyPositionEnterForm, amount: "2" },
+        balances: [held!],
+        tokenBalances: AsyncResult.success([
+          Schema.decodeUnknownSync(TokenBalance)({
+            amount: "4",
+            token: tron.token,
+            availableYields: [tron.id],
+          }),
+        ]),
+      }).entry;
+    };
+
+    expect(topUp(5).form.submission._tag).toBe("StartYieldFlow");
+    const over = topUp(6);
+    expect(over.form.cta).toMatchObject({
+      blocker: "TooManyValidators",
+      disabled: true,
+    });
+    expect(over.form.submission._tag).toBe("Unavailable");
+    expect(over.simulations).toEqual({ fee: null, reserve: null });
+  });
+
   describe("into a yield the API couldn't check", () => {
     const limited = yieldApiYieldFixture({
       ...yieldApiYieldDtoFixture(),

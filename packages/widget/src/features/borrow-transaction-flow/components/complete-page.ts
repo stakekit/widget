@@ -35,7 +35,9 @@ import { tokenLogo, WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageIntent, PageIntentKey } from "../../widget-shell/index.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
 import {
+  borrowCompleteTitle,
   getBorrowCompletionLogos,
+  getExpectedRepayment,
   projectBorrowCompletion,
   settleBorrowPosition,
 } from "../model/completion.ts";
@@ -117,7 +119,7 @@ export const BorrowCompletePage = Html.component({
     /** The first read after the action ended, whether it succeeded or not. */
     refreshed: Schema.Boolean,
     /**
-     * A read since then succeeded, so whatever the positions show from now
+     * A read of the action's integration since then succeeded, so whatever the positions show from now
      * on, through a refetch or a failed one, is from after the action.
      */
     settled: Schema.Boolean,
@@ -144,12 +146,18 @@ export const BorrowCompletePage = Html.component({
     Refreshed: ($) =>
       $.evolve({
         refreshed: true,
-        settled: borrowPositionsAreFresh($.queries),
+        settled: borrowPositionsAreFresh(
+          $.queries,
+          $.props.intake.review.command.integrationId
+        ),
       }),
     ChangedPositions: ($) =>
       $.model.refreshed &&
       !$.model.settled &&
-      borrowPositionsAreFresh($.queries)
+      borrowPositionsAreFresh(
+        $.queries,
+        $.props.intake.review.command.integrationId
+      )
         ? $.evolve({ settled: true })
         : $.model,
     PressedDone: ($) => $.emit(CompleteEvents.Done()),
@@ -214,18 +222,19 @@ export const BorrowCompletePage = Html.component({
     // A position's flow ends on the position, so Done is its way back; a
     // new loan offers its position beside Done.
     const offersPosition = positionOpen && !isPositionFlow;
+    // A repayment that sent more than was owed took about the debt.
+    const expectedRepayment = getExpectedRepayment(summary);
+    const moved = expectedRepayment ?? headline;
     const rows = [
-      ...(headline.amount === null
+      ...(moved.amount === null
         ? []
         : [
             {
               label: amountLabel,
               testId: "borrow-complete-amount",
-              value: `${formatTokenAmount(headline.amount, locale, "down")} ${headline.symbol}`,
+              value: `${expectedRepayment === null ? "" : "≈ "}${formatTokenAmount(moved.amount, locale, "down")} ${moved.symbol}`,
               caption:
-                headline.usd === null
-                  ? undefined
-                  : formatUsd(headline.usd, locale),
+                moved.usd === null ? undefined : formatUsd(moved.usd, locale),
             },
           ]),
       ...(collateralSupplied === null
@@ -258,9 +267,7 @@ export const BorrowCompletePage = Html.component({
             tokenSrc: logo?.src,
             providerSrc: logos.providerSrc ?? undefined,
           },
-          title: t(`borrow.success_page.titles.${summary.action}`, {
-            symbol: headline.symbol,
-          }),
+          title: borrowCompleteTitle(summary, result.metadata, t),
           detail: borrowFlowDestination(review),
           rows,
           sections:

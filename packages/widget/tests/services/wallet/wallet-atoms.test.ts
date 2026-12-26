@@ -1,26 +1,22 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import type { Connector, createConfig } from "@wagmi/core";
-import { Cause, Effect, Exit, Schema } from "effect";
+import {
+  type Adapter,
+  type WalletName,
+  WalletReadyState,
+} from "@solana/wallet-adapter-base";
+import { Connection } from "@solana/web3.js";
+import { Cause, Effect, Exit, Option, Schema } from "effect";
 
 import { EnabledWalletNetworksResponse } from "../../../src/domain/wallet/models.ts";
 import { InitParams } from "../../../src/services/config/init-params.ts";
 import { getConfig as getEvmConfig } from "../../../src/services/wallet/internal/adapters/evm/config.ts";
 import { StellarWalletsKitPlatform } from "../../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts";
-import {
-  WagmiOperations,
-  WagmiOperationsError,
-  type WagmiOperationsService,
-  wagmiOperations,
-} from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
+import { WagmiOperations } from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
 import {
   type WalletConnectPresentation,
   WalletConnectPresentationPlatform,
 } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";
 import { WalletConnectProtocolPlatform } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
-import {
-  makeInitializeWallet,
-  type WalletInitialConnectionInput,
-} from "../../../src/services/wallet/internal/runtime/initial-connection.ts";
 import { makeWagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions.ts";
 import {
   buildWagmiConfig,
@@ -51,41 +47,6 @@ const unusedWalletConnectPresentation = {
   connect: () =>
     Effect.die(new Error("Wallet topology must not open a QR dialog")),
 } satisfies WalletConnectPresentation;
-
-type InitialConnectionOperations = Pick<
-  WagmiOperationsService,
-  "connect" | "reconnect" | "switchChain"
->;
-
-const operationFailure = (cause: unknown) =>
-  new WagmiOperationsError({ cause, operation: "reconnect" });
-
-const makeInitializer = (operations: InitialConnectionOperations) =>
-  makeInitializeWallet.pipe(
-    Effect.provideService(
-      WagmiOperations,
-      WagmiOperations.of({ ...wagmiOperations, ...operations })
-    )
-  );
-
-const initialize = (
-  operations: InitialConnectionOperations,
-  input: Omit<
-    WalletInitialConnectionInput,
-    "isLedgerDappBrowser" | "isMobileWallet"
-  > & {
-    readonly isLedgerDappBrowser?: boolean;
-    readonly isMobileWallet?: boolean;
-  }
-) =>
-  Effect.gen(function* () {
-    const run = yield* makeInitializer(operations);
-    return yield* run({
-      ...input,
-      isLedgerDappBrowser: input.isLedgerDappBrowser ?? false,
-      isMobileWallet: input.isMobileWallet ?? false,
-    });
-  });
 
 describe("wallet Effect Atom boundaries", () => {
   it("reconciles cumulative MIPD snapshots without duplicating providers", () => {
@@ -224,124 +185,6 @@ describe("wallet Effect Atom boundaries", () => {
       })
   );
 
-  it.effect(
-    "runs reconnect, mobile fallback, and requested chain switching in order",
-    () =>
-      Effect.gen(function* () {
-        const calls: string[] = [];
-        const injectedConnector = { id: "injected" } as Connector;
-        const wagmiConfig = {
-          connectors: [injectedConnector],
-          state: { chainId: 1 },
-        } as unknown as ReturnType<typeof createConfig>;
-        const operations: InitialConnectionOperations = {
-          reconnect: vi.fn(() =>
-            Effect.sync(() => {
-              calls.push("reconnect");
-              return [];
-            })
-          ),
-          connect: vi.fn(() =>
-            Effect.sync(() => {
-              calls.push("connect");
-              return { accounts: [], chainId: 1 };
-            })
-          ),
-          switchChain: vi.fn(() =>
-            Effect.sync(() => {
-              calls.push("switch");
-              return { id: 2 };
-            })
-          ),
-        };
-
-        const initializeWallet = yield* makeInitializer(operations);
-        yield* initializeWallet({
-          hasExternalProvider: false,
-          isLedgerDappBrowser: false,
-          isMobileWallet: true,
-          queryParamsInitChainId: 2,
-          wagmiConfig,
-        });
-
-        expect(calls).toEqual(["reconnect", "connect", "switch"]);
-        expect(operations.reconnect).toHaveBeenCalledOnce();
-        expect(operations.connect).toHaveBeenCalledOnce();
-        expect(operations.switchChain).toHaveBeenCalledOnce();
-      })
-  );
-
-  it.effect(
-    "continues after reconnect, fallback connect, and initial switch failures",
-    () =>
-      Effect.gen(function* () {
-        const injectedConnector = { id: "injected" } as Connector;
-        const wagmiConfig = {
-          connectors: [injectedConnector],
-          state: { chainId: 1 },
-        } as unknown as ReturnType<typeof createConfig>;
-        const cause = new Error("initialization failed");
-        const baseOperations: InitialConnectionOperations = {
-          connect: vi.fn(() => Effect.succeed({ accounts: [], chainId: 1 })),
-          reconnect: vi.fn(() => Effect.succeed([{} as never])),
-          switchChain: vi.fn(() => Effect.succeed({ id: 2 })),
-        };
-        const run = (
-          operations: InitialConnectionOperations,
-          isMobileWallet = false
-        ) =>
-          initialize(operations, {
-            hasExternalProvider: false,
-            isMobileWallet,
-            queryParamsInitChainId: 2,
-            wagmiConfig,
-          });
-
-        const reconnectFailure = vi.fn(() =>
-          Effect.fail(operationFailure(cause))
-        );
-        const reconnectConnect = vi.fn(() =>
-          Effect.succeed({ accounts: [], chainId: 1 })
-        );
-        const reconnectSwitch = vi.fn(() => Effect.succeed({ id: 2 }));
-        yield* run(
-          {
-            ...baseOperations,
-            connect: reconnectConnect,
-            reconnect: reconnectFailure,
-            switchChain: reconnectSwitch,
-          },
-          true
-        );
-        const fallbackConnectFailure = vi.fn(() =>
-          Effect.fail(operationFailure(cause))
-        );
-        yield* run(
-          {
-            ...baseOperations,
-            connect: fallbackConnectFailure,
-            reconnect: vi.fn(() => Effect.succeed([])),
-          },
-          true
-        );
-        const switchFailure = vi.fn(() => Effect.fail(operationFailure(cause)));
-        yield* run({
-          ...baseOperations,
-          switchChain: switchFailure,
-        });
-
-        expect(reconnectFailure).toHaveBeenCalledOnce();
-        expect(reconnectSwitch).toHaveBeenCalledOnce();
-        expect(reconnectConnect).toHaveBeenCalledOnce();
-        expect(reconnectConnect).toHaveBeenCalledWith(wagmiConfig, {
-          chainId: 2,
-          connector: injectedConnector,
-        });
-        expect(fallbackConnectFailure).toHaveBeenCalledOnce();
-        expect(switchFailure).toHaveBeenCalledOnce();
-      })
-  );
-
   it.effect("keeps wallet configuration construction failures fatal", () =>
     Effect.gen(function* () {
       const cause = new Error("connector construction failed");
@@ -388,6 +231,55 @@ describe("wallet Effect Atom boundaries", () => {
       expect(() => {
         throw Cause.squash(exit.cause);
       }).toThrow(cause.message);
+    })
+  );
+
+  it.effect("makes no connector for a Solana wallet the policy filters", () =>
+    Effect.gen(function* () {
+      const queryParams =
+        yield* Schema.decodeEffect(InitParams)(emptyInitParams);
+      const connection = new Connection("https://api.mainnet-beta.solana.com");
+      const wallet = (name: string) => ({
+        adapter: { icon: "", name: name as WalletName } as Adapter,
+        isPresent: () => true,
+        readyState: WalletReadyState.Installed,
+        source: "standard" as const,
+      });
+      const [denied, allowed] = yield* Effect.gen(function* () {
+        const buildActions = yield* makeWagmiActions;
+        const { createSolanaConnector } = yield* buildWagmiConfig(
+          {
+            chainIconMapping: undefined,
+            disableInjectedProviderDiscovery: true,
+            enabledNetworks: new Set(["solana"]),
+            institutionalWallets: false,
+            isLedgerLive: false,
+            isSafe: false,
+            persistPublicKey: () => Effect.void,
+            queryParams,
+            solana: null,
+            tonConnectManifestUrl: undefined,
+            walletCatalogue: "default",
+            walletPolicy: { deny: ["Phantom"] },
+          },
+          buildActions,
+          unusedStellarWalletsKitPlatform,
+          WalletConnectPresentationPlatform.of({
+            make: Effect.succeed(unusedWalletConnectPresentation),
+          }),
+          WalletConnectProtocolPlatform.of({
+            make: Effect.succeed(unusedWalletConnectProtocol),
+          }),
+          stubWalletModal()
+        );
+        return yield* Effect.all([
+          createSolanaConnector(wallet("Phantom"), connection),
+          createSolanaConnector(wallet("Solflare"), connection),
+        ]);
+      }).pipe(Effect.scoped, Effect.provide(WagmiOperations.layer));
+
+      expect(Option.isNone(denied)).toBe(true);
+      expect(Option.isSome(allowed)).toBe(true);
     })
   );
 

@@ -1,3 +1,4 @@
+import type BigNumber from "bignumber.js";
 import type { DateTime } from "effect";
 
 import type {
@@ -16,6 +17,8 @@ export type ReadyCampaignRewardsView = {
   readonly campaign: YieldCampaign | null;
   readonly rewards: WalletCampaignRewards;
   readonly stage: CampaignRewardsStage;
+  /** What the wallet holds in the yield now, counted by the campaign or not. */
+  readonly liveBalance: BigNumber;
   /** The latest reload failed; `rewards` is the last one that loaded. */
   readonly stale: boolean;
   readonly timeZone: DateTime.TimeZone;

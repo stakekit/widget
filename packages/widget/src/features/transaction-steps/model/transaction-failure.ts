@@ -36,13 +36,15 @@ const plain = (message: string): TransactionFailure => ({
   message,
 });
 
-const declined = (t: TFunction): TransactionFailure => ({
+const declined = (t: TFunction, expired: boolean): TransactionFailure => ({
   cancelled: true,
   detail: null,
-  message: t("steps.failure.rejected"),
+  message: t(
+    expired ? "steps.failure.rejected_expired" : "steps.failure.rejected"
+  ),
 });
 
-/** A failed transaction, named by its reason when the reason is short. */
+/** A transaction that failed for good, named by its reason when that is short. */
 const describeOnChainFailure = (
   t: TFunction,
   reason: string | null
@@ -73,13 +75,32 @@ export const describeTransactionFailure = (
     ConfirmationFailed: ({ outcome, reason }) =>
       Match.value(outcome).pipe(
         Match.when("Failed", () => describeOnChainFailure(t, reason)),
+        Match.when("Reverted", () => plain(t("steps.failure.reverted"))),
+        Match.when("ApprovedTooLittle", () =>
+          plain(t("steps.failure.approved_too_little"))
+        ),
         Match.when("Dropped", () => plain(t("steps.failure.dropped"))),
         Match.when("Unconfirmed", () => plain(t("steps.failure.unconfirmed"))),
         Match.exhaustive
       ),
     PreparationFailed: () => plain(t("steps.failure.prepare_failed")),
+    PreparationRefused: ({ refusal }) => {
+      const refused = t("review.action_refused");
+      return plain(
+        refusal === null
+          ? refused
+          : t(`errors.${refusal}.title`, { defaultValue: refused })
+      );
+    },
     PreparationRejected: () => plain(t("steps.prepare_rejected")),
     NotSent: () => plain(t("steps.failure.not_sent")),
+    OutcomeUnknown: () => plain(t("steps.failure.outcome_unknown")),
+    SubmissionExpired: () => plain(t("steps.failure.submission_expired")),
+    SubmissionEnded: ({ reason }) => ({
+      cancelled: false,
+      detail: reason,
+      message: t("steps.failure.submission_ended"),
+    }),
     NotRegistered: () => plain(t("steps.failure.external_not_registered")),
     // The host's outcome, not the chain's: nothing reached the network.
     ExternalRequestEnded: ({ outcome }) =>
@@ -89,7 +110,9 @@ export const describeTransactionFailure = (
     NextStepExpired: () => plain(t("steps.failure.next_step_expired")),
     Unsignable: () => plain(t("steps.failure.unsignable")),
     EstimateFailed: () => plain(t("steps.failure.estimate_failed")),
-    Cancelled: () => declined(t),
+    Cancelled: ({ expired }) => declined(t, expired),
+    WalletOutcomeUnknown: () =>
+      plain(t("steps.failure.wallet_outcome_unknown")),
     WalletFailed: ({ detail }) => ({
       cancelled: false,
       detail,

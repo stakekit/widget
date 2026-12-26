@@ -40,7 +40,7 @@ export const borrowAmountField = <M>(
     focusRequest?: number | undefined;
     label: string;
     onAmountChange: (amount: BigNumber) => M;
-    max?: M | undefined;
+    max?: Readonly<{ onPress: M; disabled?: boolean }> | undefined;
     testId?: string | undefined;
     usdValue?: BigNumber | undefined;
     warning?: string | null | undefined;
@@ -71,6 +71,6 @@ export const borrowAmountField = <M>(
     max:
       options.max === undefined
         ? undefined
-        : { label: t("shared.max"), onPress: options.max },
+        : { label: t("shared.max"), ...options.max },
   });
 };

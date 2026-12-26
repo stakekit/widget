@@ -28,8 +28,10 @@ import {
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
+import { pricesOf, scanOf } from "../../../support/earn-reads.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
-import { walletShare } from "../../../support/wallet.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
+import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
 /** The Dashboard Layout's arrangement: the form beside the details. */
 const split = { arrangement: "split", category: null } as const;
@@ -166,13 +168,17 @@ describe("Split Earn page validator sheet", () => {
           validator("0xa", "Kiln"),
           validator("0xb", "P2P"),
         ])
-          .loaded("directoryValidators", [{ items: [], next: null }])
+          .loaded("directoryValidators", [
+            { yieldId: severalValidators.id, items: [], next: null },
+          ])
           .expect(Locator.text("Kiln", { exact: true }))
           .toExist()
           .click(HtmlLocator.role("button", { name: "Manage validators" }))
           .resolve(TrackEvent, Component.noop)
           .type(searchInput, "missing validator")
-          .loaded("searchedValidators", [{ items: [], next: null }])
+          .loaded("searchedValidators", [
+            { yieldId: severalValidators.id, items: [], next: null },
+          ])
           .expect(searchInput)
           .toHaveValue("missing validator")
           .expect(Locator.text("No validators found"))
@@ -207,7 +213,11 @@ describe("Split Earn page validator sheet", () => {
         return s
           .loaded("preferredValidators", [apiPreferred])
           .loaded("directoryValidators", [
-            { items: [hostFirst, hostSecond, other], next: null },
+            {
+              yieldId: severalValidators.id,
+              items: [hostFirst, hostSecond, other],
+              next: null,
+            },
           ])
           .loaded("namedValidators", batch, [hostFirst, hostSecond])
           .click(HtmlLocator.role("button", { name: "Manage validators" }))
@@ -241,6 +251,57 @@ describe("Split Earn page validator sheet", () => {
     );
   });
 
+  describe("pages the host's policy leaves empty", () => {
+    const blocking = (...blocked: ReadonlyArray<string>): HostInput => ({
+      apiKey: "key",
+      validatorsConfig: { ethereum: { blocked } },
+    });
+    const page = (address: string, more = true) => ({
+      yieldId: severalValidators.id,
+      items: [rated(address, 0.05)],
+      next: more ? { list: 100, name: null, address: null } : null,
+    });
+    /** The whole list asked for, its second page still loading. */
+    const viewingAll = (host: HostInput) =>
+      Effect.map(scene(severalValidators, host), (s) =>
+        s
+          .loaded("preferredValidators", [])
+          .loaded("directoryValidators", [page("first")])
+          .click(HtmlLocator.role("button", { name: "Manage validators" }))
+          .resolve(TrackEvent, Component.noop)
+          .click(HtmlLocator.role("button", { name: "View all" }))
+          .resolve(TrackEvent, Component.noop)
+      );
+
+    it.effect("are read past once a search that held them up is cleared", () =>
+      Effect.gen(function* () {
+        const s = yield* viewingAll(blocking("first", "second"));
+        s.keepPending("directoryValidators")
+          .type(searchInput, "kiln")
+          .loadedMore("directoryValidators", page("second"))
+          .loaded("searchedValidators", [
+            { yieldId: severalValidators.id, items: [], next: null },
+          ])
+          .type(searchInput, "")
+          .loadedMore("directoryValidators", page("third", false));
+        assert.deepStrictEqual(listedOptions(s), ["third"]);
+      })
+    );
+
+    it.effect("are read past once the policy changes", () =>
+      Effect.gen(function* () {
+        const s = yield* viewingAll({ apiKey: "key" });
+        s.loadedMore("directoryValidators", page("second"))
+          .shared(
+            WidgetInstanceKey,
+            yield* instanceShare(blocking("first", "second"))
+          )
+          .loadedMore("directoryValidators", page("third", false));
+        assert.deepStrictEqual(listedOptions(s), ["third"]);
+      })
+    );
+  });
+
   describe("search under a Validator Policy", () => {
     const directory = Array.from({ length: 150 }, (_, index) =>
       rated(`validator-${index}`, 0.05)
@@ -263,13 +324,16 @@ describe("Split Earn page validator sheet", () => {
         return s
           .keepPending("namedValidators")
           .loaded("preferredValidators", [])
-          .loaded("directoryValidators", [{ items: [], next: null }])
+          .loaded("directoryValidators", [
+            { yieldId: severalValidators.id, items: [], next: null },
+          ])
           .click(HtmlLocator.role("button", { name: "Manage validators" }))
           .resolve(TrackEvent, Component.noop)
           .type(searchInput, search)
           .loaded(
             "searchedValidators",
             pages.map((start, index) => ({
+              yieldId: severalValidators.id,
               items: found.slice(start, pages[index + 1]),
               next: null,
             }))
@@ -298,6 +362,82 @@ describe("Split Earn page validator sheet", () => {
         ]);
       })
     );
+
+    /** The two ways Earn orders validators: condensed ranks by rate. */
+    const orders = {
+      full: { apiKey: "key" },
+      condensed: { apiKey: "key", layout: "dashboard", yieldGrouping: "flat" },
+    } as const satisfies Record<string, HostInput>;
+    /** What the sheet lists for a search under `policy` that finds `found`. */
+    const foundUnder = (
+      host: HostInput,
+      policy: Readonly<Record<string, unknown>> | undefined,
+      found: ReadonlyArray<EarnValidator>,
+      selected = severalValidators
+    ) =>
+      Effect.gen(function* () {
+        const s = yield* scene(selected, {
+          ...host,
+          validatorsConfig: policy ? { ethereum: policy } : {},
+        });
+        // The lookup of the validators a policy names never answers here.
+        if (policy?.preferred) s.keepPending("namedValidators");
+        return s
+          .loaded("preferredValidators", [rated("listed-yuma", 0.01, true)])
+          .loaded("directoryValidators", [
+            { yieldId: severalValidators.id, items: [], next: null },
+          ])
+          .click(HtmlLocator.role("button", { name: "Manage validators" }))
+          .resolve(TrackEvent, Component.noop)
+          .type(searchInput, "kiln")
+          .loaded("searchedValidators", [
+            { yieldId: selected.id, items: found, next: null },
+          ]);
+      });
+
+    for (const [order, host] of Object.entries(orders)) {
+      it.effect(`leaves a blocked validator out of a ${order} search`, () =>
+        Effect.gen(function* () {
+          const s = yield* foundUnder(host, { blocked: ["kiln-blocked"] }, [
+            rated("kiln-blocked", 0.09),
+            rated("kiln", 0.05),
+          ]);
+          assert.deepStrictEqual(listedOptions(s), ["kiln"]);
+        })
+      );
+
+      it.effect(`marks the policy's own preferred in a ${order} search`, () =>
+        Effect.gen(function* () {
+          const s = yield* foundUnder(
+            host,
+            {
+              preferred: ["kiln-host"],
+              mergePreferredWithDefault: false,
+            },
+            [rated("kiln-api", 0.09, true), rated("kiln-host", 0.05)]
+          );
+          assert.deepStrictEqual(listedOptions(s), ["kiln-host", "kiln-api"]);
+        })
+      );
+
+      it.effect.each(["bittensor-native-staking", "bittensor-subnet-staking"])(
+        `lists only Yuma's subnets in a ${order} search of %s`,
+        (id) =>
+          Effect.gen(function* () {
+            const s = yield* foundUnder(
+              host,
+              undefined,
+              [rated("kiln", 0.09), rated("kiln-yuma", 0.05)],
+              yieldEntering(id, {
+                name: "validatorAddresses",
+                required: true,
+                isArray: true,
+              })
+            );
+            assert.deepStrictEqual(listedOptions(s), ["kiln-yuma"]);
+          })
+      );
+    }
   });
 
   it.effect(
@@ -310,7 +450,11 @@ describe("Split Earn page validator sheet", () => {
         s.loaded("preferredValidators", [catalog])
           // The directory holds more past its first page.
           .loaded("directoryValidators", [
-            { items: [], next: { list: 100, name: null, address: null } },
+            {
+              yieldId: severalValidators.id,
+              items: [],
+              next: { list: 100, name: null, address: null },
+            },
           ])
           .click(HtmlLocator.role("button", { name: "Manage validators" }))
           .resolve(TrackEvent, Component.noop)
@@ -320,7 +464,9 @@ describe("Split Earn page validator sheet", () => {
 
         s.type(searchInput, "Beta");
         assert.include(searchArgs(s), { search: "Beta" });
-        s.loaded("searchedValidators", [{ items: [beta], next: null }]);
+        s.loaded("searchedValidators", [
+          { yieldId: severalValidators.id, items: [beta], next: null },
+        ]);
         assert.deepStrictEqual(listedOptions(s), ["beta"]);
 
         s.click(Locator.testId("beta")).expectExact(
@@ -418,5 +564,76 @@ describe("Split Earn page provider options", () => {
           .expect(Locator.testId("select-provider-option-unlisted-operator"))
           .toHaveText(/unlisted-operator/);
       })
+  );
+});
+
+describe("Split Earn page token choice", () => {
+  it.effect("holds the button until the chosen token's yields answer", () =>
+    Effect.gen(function* () {
+      const token = yieldApiYieldFixture().token;
+      const own = yieldApiYieldFixture({
+        id: "ethereum-usdc-own-staking",
+        token: { ...token, address: "0xusdc", symbol: "USDC" },
+      });
+      const shared = yieldApiYieldFixture({
+        id: "ethereum-eth-shared-staking",
+        inputTokens: [token, own.token],
+      });
+      const s = yield* HtmlScene.make(Page, split);
+      const busy = Locator.and(
+        HtmlLocator.role("button"),
+        Locator.attr("aria-busy", "true")
+      );
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(connectedWallet()))
+        .shared(EarnEntryKey, null)
+        .shared(MountAnimationKey, { finished: true, revealReady: true })
+        .loaded("providers", new Map())
+        .loaded("campaigns", [])
+        .loaded("positions", walletPositions([]))
+        .loaded(
+          "balances",
+          scanOf([
+            { token, amount: "5" },
+            { token: own.token, amount: "5" },
+          ])
+        )
+        .loaded("tokenOffers", [])
+        .loaded("tokenCatalog", [
+          { token, availableYields: [shared.id] },
+          { token: own.token, availableYields: [own.id, shared.id] },
+        ])
+        .loaded("balancePrices", pricesOf({}, [token, own.token]))
+        .emitted(EarnPageEvents.TokensReady())
+        .loaded("tokenYields", { items: [shared], missingYieldIds: [] })
+        .keepPending("entryPrices")
+        .keepPending("reserveSimulation")
+        .expect(busy)
+        .toBeAbsent()
+        .click(
+          Locator.inside(
+            Locator.testId("stake-token-section"),
+            HtmlLocator.role("button", { name: "ETH" })
+          )
+        )
+        .resolve(TrackEvent, Component.noop)
+        .click(HtmlLocator.role("option", { name: /USDC/ }));
+      const entry = sentEntry(s);
+      s.resolve(TrackEvent, Component.noop)
+        .shared(EarnEntryKey, entry)
+        .keepPending("tokenYields")
+        .keepPending("entryPrices")
+        .expect(busy)
+        .toExist()
+        // Whatever else settles meanwhile says nothing about them.
+        .shared(WidgetInstanceKey, yield* instanceShare())
+        .expect(busy)
+        .toExist()
+        .loaded("tokenYields", { items: [own, shared], missingYieldIds: [] })
+        .keepPending("entryPrices")
+        .keepPending("reserveSimulation")
+        .expect(busy)
+        .toBeAbsent();
+    })
   );
 });

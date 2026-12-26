@@ -22,12 +22,15 @@ import { YieldId } from "../../../domain/identity/identifiers.ts";
 import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
+import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
 import { opaque } from "../../../shared/effect/held-schema.ts";
 import { Stack, Tabs, Text } from "../../../ui/index.ts";
 import type { KycStatusResult } from "../../kyc/index.ts";
 import { trackEvent } from "../../tracking/views.ts";
-import type { PositionValidatorQueries } from "../../validator-selection/index.ts";
-import { positionValidatorPicker } from "../../validator-selection/views.ts";
+import {
+  positionValidatorPicker,
+  RetryValidatorReads,
+} from "../../validator-selection/views.ts";
 import type { WalletShare } from "../../wallet/index.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import {
@@ -46,6 +49,7 @@ import {
   deepLinkedValidatorSelection,
   enterPendingActionAmount,
   type PositionPendingAction,
+  stakedValidators,
   toggleValidator,
   ValidatorSelection,
 } from "../model/pending-actions.ts";
@@ -65,6 +69,11 @@ import {
   type AmountView,
 } from "./position-amount.ts";
 import {
+  chosenValidatorQueries,
+  type ChosenValidatorQueries,
+  chosenValidatorRecords,
+} from "./position-chosen-validators.ts";
+import {
   walletScope,
   type PositionActionFacts,
 } from "./position-details-source.ts";
@@ -78,6 +87,8 @@ import {
   initialEnter,
   enterOf,
   enterQueries,
+  enterSupport,
+  RetryTokenBalances,
   selectEnterToken,
   type EntryQueries,
 } from "./position-enter-state.ts";
@@ -110,6 +121,8 @@ const PositionActionRoute = Route.union({
 const PositionActionsEvents = UiSchema.TaggedEnum({
   /** A confidential position's balances are to be revealed to exit. */
   PressedReveal: {},
+  /** The position and its Yield are to be loaded again. */
+  PressedRetry: {},
 });
 
 const PositionActionsModel = Schema.Struct({
@@ -147,12 +160,33 @@ type Current = Readonly<{
   model: PositionActionsModel;
   reads: Readonly<{ wallet: WalletShare; instance: WidgetInstanceShare }>;
   queries: EntryQueries &
-    PositionValidatorQueries &
+    ChosenValidatorQueries &
     Readonly<{ kycStatus?: KycStatusResult; exitFee?: ExitFee }>;
 }>;
 
-const offersOf = ({ props, model }: Current) =>
-  offersFor(props.position, model.pendingAmounts);
+const offersOf = ({ props, model, reads }: Current) =>
+  offersFor(props.position, model.pendingAmounts, reads.wallet);
+
+/** Whether the wallet can't sign something the position would offer. */
+const isLimitedByWallet = (
+  { position }: Props,
+  wallet: WalletShare
+): boolean => {
+  const { balances, integration } = position;
+  if (integration === null) return false;
+  const support = yieldActionSupport(wallet.connection);
+  return (
+    enterSupport(position, wallet) === "WalletUnsupported" ||
+    (integration.status.exit &&
+      !support.exit(integration) &&
+      balances.some(({ type }) => type === "active")) ||
+    balances.some(({ pendingActions }) =>
+      pendingActions.some(
+        ({ type }) => !support.pendingAction(integration, type)
+      )
+    )
+  );
+};
 
 /** The selection showing: the user's, else a deep-linked one. */
 const selectionOf = (
@@ -166,31 +200,51 @@ const selectionOf = (
     : deepLinkedValidatorSelection(offers ?? offersOf(current), type);
 };
 
-const picker = positionValidatorPicker<Current>(
-  (current) => {
-    const { integration } = current.props.position;
-    return integration &&
-      isYieldValidatorSelectionRequired(integration) &&
-      selectionOf(current) !== null
-      ? {
-          yieldDto: integration,
-          validatorsConfig:
-            current.reads.instance.configuration.validatorsConfig,
-        }
-      : null;
-  },
-  (current) => current.model.validatorSearch
-);
+/** The Exit Source the exit form shows, which an amount entered is in. */
+const shownExitSource = (current: Current) =>
+  exitOf(current)?.source?.exitSource ?? null;
 
-const listedValidators = (current: Current, selection: ValidatorSelection) => {
-  const listed = picker.resolve(current);
-  if (!selection.excluded.length) return listed;
-  const excluded = new Set(selection.excluded);
-  return {
-    ...listed,
-    items: listed.items.filter((item) => !excluded.has(item.key)),
-  };
+/** The open selection, with the Yield it chooses validators of. */
+const choosingOf = (current: Current) => {
+  const { integration } = current.props.position;
+  if (!integration || !isYieldValidatorSelectionRequired(integration)) {
+    return null;
+  }
+  const offers = offersOf(current);
+  const selection = selectionOf(current, offers);
+  return (
+    selection && {
+      integration,
+      selection,
+      staked: stakedValidators(offers, selection),
+    }
+  );
 };
+
+const picker = positionValidatorPicker(
+  (current: Current) => {
+    const choosing = choosingOf(current);
+    return (
+      choosing && {
+        yieldDto: choosing.integration,
+        validatorsConfig: current.reads.instance.configuration.validatorsConfig,
+        excluded: choosing.selection.excluded,
+        // Read only to list them: the lookup's own args wait on the lists.
+        get kept() {
+          return [
+            ...choosing.staked,
+            ...chosenValidatorRecords(current.queries, choosing),
+          ];
+        },
+      }
+    );
+  },
+  ({ model }) => ({
+    search: model.validatorSearch,
+    viewMore: model.validatorsViewMore,
+  }),
+  () => Msg.SettledValidators()
+);
 
 const positionActions = Html.component({
   name: "PositionActions",
@@ -198,12 +252,19 @@ const positionActions = Html.component({
   model: PositionActionsModel,
   message: Msg,
   events: PositionActionsEvents,
-  reads: { wallet: WalletKey, instance: WidgetInstanceKey },
+  reads: {
+    wallet: WalletKey,
+    instance: {
+      provider: WidgetInstanceKey,
+      onChange: () => Msg.SettledValidators(),
+    },
+  },
   queries: {
     ...positionKyc.queries,
     ...exitQueries,
     ...enterQueries,
     ...picker.queries,
+    ...chosenValidatorQueries(choosingOf),
   },
 });
 
@@ -257,6 +318,19 @@ const positionActionsUpdate = positionActions.update(($, message) => {
     );
   };
 
+  /** Loads the page the list, as now browsed, has nothing to offer without. */
+  const browse = (
+    to: Partial<
+      Pick<PositionActionsModel, "validatorSearch" | "validatorsViewMore">
+    >
+  ) => {
+    const next = $.evolve(to);
+    // What a search read so far is an earlier one's: its own answer settles.
+    if (to.validatorSearch?.trim()) return next;
+    const { missingPage } = picker.resolve({ ...current, model: next.model });
+    return missingPage ? next.loadMore(missingPage) : next;
+  };
+
   const rememberValidators = ({ offerId, chosen }: ValidatorSelection) =>
     changeForm({
       validators: [
@@ -280,7 +354,6 @@ const positionActionsUpdate = positionActions.update(($, message) => {
     const tracked = $.run(track);
     if (integration === null) return tracked;
     const decision = pendingActionDecision({
-      amounts: $.model.pendingAmounts,
       integration,
       offer,
       validators: selection?.chosen.map(({ address }) => address) ?? null,
@@ -354,14 +427,43 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       return $.send(PageIntentKey, message);
     case "ChangedExitAmount":
       return changeForm({
-        exit: { ...$.model.exit, amount: message.value, useMax: false },
+        exit: {
+          ...$.model.exit,
+          amount: message.value,
+          useMax: false,
+          exitSource: shownExitSource(current),
+        },
       });
     case "PressedExitMax":
-      return changeForm({ exit: { ...$.model.exit, useMax: true } }).run(
+      return changeForm({
+        exit: {
+          ...$.model.exit,
+          useMax: true,
+          exitSource: shownExitSource(current),
+        },
+      }).run(
         trackEvent("Position details page max clicked", {
           yieldId: $.props.integrationId,
         })
       );
+    case "ToggledExitBalancePrecision":
+      return $.evolve({ exitBalanceExpanded: !$.model.exitBalanceExpanded });
+    case "OpenedExitSources":
+      return $.evolve({ exitSourcesOpen: true });
+    case "ClosedExitSources":
+      return $.evolve({ exitSourcesOpen: false });
+    case "SelectedExitSource":
+      return message.exitSource === shownExitSource(current)
+        ? $.evolve({ exitSourcesOpen: false })
+        : changeForm({
+            exit: {
+              ...$.model.exit,
+              // An amount in one token means nothing in another.
+              amount: "",
+              useMax: false,
+              exitSource: message.exitSource,
+            },
+          }).evolve({ exitSourcesOpen: false });
     case "PressedExit": {
       const exit = exitOf(current);
       const wallet = connectedWallet(current.reads.wallet);
@@ -373,6 +475,7 @@ const positionActionsUpdate = positionActions.update(($, message) => {
         return $.evolve({ exit: { ...$.model.exit, submitted: true } });
       }
       const intake = exitReviewIntake({
+        balances: $.props.position.balancesByType?.get("active") ?? [],
         network: wallet.network,
         receiveToken: exit.receiveToken,
         request: exit.submission.prepared.request,
@@ -398,6 +501,8 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       }).evolve(closedReceiveTokens);
     case "PressedReveal":
       return $.emit(PositionActionsEvents.PressedReveal());
+    case "PressedRetryPosition":
+      return $.emit(PositionActionsEvents.PressedRetry());
     case "ChangedEnterAmount":
       return changeForm({
         enter: { ...$.model.enter, amount: message.value, useMax: false },
@@ -463,6 +568,12 @@ const positionActionsUpdate = positionActions.update(($, message) => {
         : $.model;
     case "ToggledBalancePrecision":
       return $.evolve({ balanceExpanded: !$.model.balanceExpanded });
+    case "PressedRetryBalance": {
+      const owner = walletScope($.reads.wallet);
+      return owner === null
+        ? $.model
+        : $.run(RetryTokenBalances.make(walletScopeOwnerArgs(owner)));
+    }
     case "ToggledPendingAmount":
       return changeForm({
         openedOffer:
@@ -496,7 +607,8 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       const selection = selectionOf(current);
       // A start under way: Review replaces the page next.
       if (selection === null || $.model.starting) return $.model;
-      const validator = listedValidators(current, selection).items.find(
+      const { items, kept } = picker.resolve(current);
+      const validator = [...kept, ...items].find(
         (candidate) => candidate.key === message.key
       );
       const offer = offersOf(current).find(
@@ -527,9 +639,21 @@ const positionActionsUpdate = positionActions.update(($, message) => {
         validatorsViewMore: false,
       });
     case "SearchedValidators":
-      return $.evolve({ validatorSearch: message.value });
+      return browse({ validatorSearch: message.value });
     case "PressedViewAllValidators":
-      return $.evolve({ validatorsViewMore: true });
+      return browse({ validatorsViewMore: true });
+    case "SettledValidators":
+      return browse({});
+    case "PressedRetryValidators": {
+      const { failed } = picker.resolve(current);
+      if (!failed) return $.model;
+      const retried = failed.page ? $.loadMore(failed.page) : $.evolve({});
+      return failed.reads
+        ? retried.run(
+            RetryValidatorReads.make(failed.reads).pipe(Command.asNoop)
+          )
+        : retried;
+    }
     case "ReachedValidatorsEnd": {
       const { nextPage } = picker.resolve(current);
       return nextPage ? $.loadMore(nextPage) : $.model;
@@ -559,14 +683,20 @@ const positionActionsView = (h: H, current: Current) => {
   const gate = positionKyc.resolve(current);
   const exit = exitOf(current, gate);
   const actions = resolvePositionDetailsAmountActions({
-    canEnter: integration.status.enter,
-    canExit:
-      integration.status.exit &&
-      (exit !== null || position.revealState === "hidden"),
+    canEnter: enterSupport(position, current.reads.wallet) === "Open",
+    canExit: integration.status.exit && exit !== null,
   });
+  const walletLimit =
+    isLimitedByWallet(current.props, current.reads.wallet) &&
+    Text(h, { variant: "caption", tone: "muted", icon: "InfoIcon" }).children(
+      t("position_details.wallet_limited", {
+        wallet: current.reads.wallet.connection.connector?.name,
+      })
+    );
   if (actions.length === 0 && offers.length === 0) {
-    return Text(h, { tone: "muted" }).children(
-      t("position_details.no_actions")
+    return (
+      walletLimit ||
+      Text(h, { tone: "muted" }).children(t("position_details.no_actions"))
     );
   }
   const action =
@@ -626,6 +756,7 @@ const positionActionsView = (h: H, current: Current) => {
       translator,
       shrink: !configuration.disableResizingInputFontSize,
     }),
+    walletLimit,
     offers.length > 0 && actions.length > 0
       ? Stack(h, { gap: 8, grow: true }).children(
           Text(h, { variant: "label", tone: "muted" }).children(
@@ -640,7 +771,7 @@ const positionActionsView = (h: H, current: Current) => {
         selection,
         controls: model,
         translator,
-        listed: listedValidators(current, selection),
+        listed: picker.resolve(current),
       })
   );
 };
@@ -661,5 +792,9 @@ export const PositionActions = Component.provide(
         model,
       }),
   }),
-  [EntryAmountPanel.layer] as const
+  [
+    EntryAmountPanel.layer,
+    RetryTokenBalances.layer,
+    RetryValidatorReads.layer,
+  ] as const
 );

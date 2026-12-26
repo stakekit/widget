@@ -1,3 +1,4 @@
+import { onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { focusedElement } from "../../support/focus.ts";
@@ -36,6 +37,32 @@ const renderFooter = async () => {
   help.addEventListener("click", () => void app.openHelp("whatIsStakeKit"));
   return app;
 };
+
+describe("The host's footer", () => {
+  it("keeps the page's text styles, which the Widget does not take", async () => {
+    const page = document.createElement("div");
+    page.style.cssText =
+      "color: rgb(1, 2, 3); font: italic 25px/40px serif; text-align: center";
+    document.body.append(page);
+    onTestFinished(() => page.remove());
+    const footer = document.createElement("p");
+    footer.textContent = "Support";
+
+    const app = await mountWidget({}, { container: page, slots: { footer } });
+
+    const footerStyle = getComputedStyle(footer);
+    expect(footerStyle.color).toBe("rgb(1, 2, 3)");
+    expect(footerStyle.fontFamily).toBe("serif");
+    expect(footerStyle.fontSize).toBe("25px");
+    expect(footerStyle.lineHeight).toBe("40px");
+    const frame = app.frame();
+    if (frame === null) throw new Error("The Widget frame is missing.");
+    const frameStyle = getComputedStyle(frame);
+    expect(frameStyle.fontSize).toBe("14px");
+    expect(frameStyle.fontStyle).toBe("normal");
+    expect(frameStyle.textAlign).toBe("start");
+  });
+});
 
 describe("Help dialog opened from the host's footer", () => {
   it("themes and translates the dialog while the host's footer stays", async () => {

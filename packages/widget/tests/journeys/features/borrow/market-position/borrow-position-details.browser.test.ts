@@ -104,7 +104,8 @@ const openManage = async () => {
     { borrowEnabled: true, layout: "dashboard" },
     { wallets: mockWalletListFactory({ accounts: [account] }) }
   );
-  await userEvent.click(app.getByText("Manage"));
+  // The tab's name also counts the positions that ask for attention.
+  await userEvent.click(app.getByRole("tab", { name: /^Manage/ }));
   return app;
 };
 
@@ -128,6 +129,85 @@ describe("Borrow position details", () => {
 
     await expect.element(app.getByText("WETH/USDC")).toBeVisible();
     await expect.element(retry).not.toBeInTheDocument();
+  });
+
+  it("keeps Aave's position, alert and Repay while Morpho fails, until a retry", async ({
+    worker,
+  }) => {
+    const atRisk = { ...position, healthFactor: "1.05" };
+    const morpho = {
+      integration: makeBorrowIntegrationDto({
+        id: "morpho-blue",
+        name: "Morpho Blue Borrow",
+      }),
+      market: makeBorrowMarketDto({
+        id: "morpho-blue-ethereum-weth-usdc",
+        integrationId: "morpho-blue",
+        type: "isolated",
+      }),
+    };
+    let morphoUp = false;
+    worker.use(
+      http.get(borrowApiRoute("/v1/integrations"), () =>
+        HttpResponse.json([integration, morpho.integration])
+      ),
+      http.get(borrowApiRoute("/v1/markets"), () =>
+        HttpResponse.json({
+          items: [market, morpho.market],
+          limit: 100,
+          offset: 0,
+          total: 2,
+        })
+      ),
+      http.get(borrowApiRoute("/v1/positions"), ({ request }) => {
+        const id = new URL(request.url).searchParams.get("integrationId");
+        if (id !== morpho.integration.id) return HttpResponse.json(atRisk);
+        return morphoUp
+          ? HttpResponse.json(
+              makeBorrowAccountSnapshotDto({
+                debtBalances: [
+                  makeBorrowDebtBalanceDto({
+                    balance: "75",
+                    balanceUsd: "75",
+                    marketId: morpho.market.id,
+                  }),
+                ],
+                integrationId: morpho.integration.id,
+                totalBorrowedUsd: "75",
+              })
+            )
+          : HttpResponse.json(
+              { message: "Service unavailable" },
+              { status: 503 }
+            );
+      })
+    );
+    const app = await openManage();
+    const notice = app.getByTestId("borrow-positions-unchecked");
+    await expect
+      .element(notice.getByText("We couldn't check Morpho Blue"))
+      .toBeVisible();
+
+    await userEvent.click(app.getByText("WETH/USDC"));
+    const alert = app.getByTestId("borrow-position-risk-alert");
+    await expect
+      .element(alert.getByText("High liquidation risk"))
+      .toBeVisible();
+    await userEvent.click(alert.getByRole("button", { name: "Repay" }));
+    await userEvent.keyboard("25");
+    await userEvent.click(
+      app.getByRole("button", { name: "Review repayment" })
+    );
+    await expect
+      .element(app.getByTestId("borrow-review").getByText("Repay USDC"))
+      .toBeVisible();
+
+    await userEvent.click(app.getByTestId("transaction-flow-back"));
+    await userEvent.click(app.getByTestId("position-page-back"));
+    morphoUp = true;
+    await userEvent.click(notice.getByRole("button", { name: "Try again" }));
+    await expect.element(app.getByText("75 USDC")).toBeVisible();
+    await expect.element(notice).not.toBeInTheDocument();
   });
 
   it("renders borrow positions in Manage and opens borrow details", async ({
@@ -296,6 +376,43 @@ describe("Borrow position details", () => {
     await expect.element(app.getByText("Total value")).toBeInTheDocument();
 
     await app.unmount();
+  });
+
+  it("keeps an open loan and its alert when a later read of it is unreadable", async ({
+    worker,
+  }) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const atRisk = { ...position, healthFactor: "1.05" };
+    let readable = true;
+    worker.use(
+      http.get(borrowApiRoute("/v1/positions"), () =>
+        HttpResponse.json(
+          readable ? atRisk : { ...atRisk, totalBorrowedUsd: "NaN" }
+        )
+      ),
+      ...positionHandlers()
+    );
+    const app = await openManage();
+    await userEvent.click(app.getByText("WETH/USDC"));
+    const alert = app.getByTestId("borrow-position-risk-alert");
+    await expect.element(alert).toBeVisible();
+
+    readable = false;
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    const notice = app.getByTestId("borrow-position-not-up-to-date");
+    await expect.element(notice).toBeVisible();
+    await expect.element(alert).toBeVisible();
+    await expect
+      .element(app.getByTestId("borrow-position-summary").getByText("$400.00"))
+      .toBeVisible();
+
+    readable = true;
+    await userEvent.click(notice.getByRole("button", { name: "Try again" }));
+    await expect.element(notice).not.toBeInTheDocument();
   });
 
   it("refreshes an open position every minute without touching what is being typed", async ({
@@ -836,7 +953,7 @@ describe("Borrow position details", () => {
       .not.toBeInTheDocument();
 
     await expect
-      .element(app.getByText("Withdrawal complete"))
+      .element(app.getByRole("heading", { name: "Withdrawal complete" }))
       .toBeInTheDocument();
     await expect
       .element(app.getByText("No open position in this market."))

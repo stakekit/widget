@@ -1,9 +1,6 @@
-import {
-  coinbaseWallet as createCoinbaseConnector,
-  injected,
-} from "@wagmi/connectors";
+import { coinbaseWallet as createCoinbaseConnector } from "@wagmi/connectors";
 import type { Connector, CreateConnectorFn } from "@wagmi/core";
-import { Effect, Exit, Option, Schema } from "effect";
+import { Duration, Effect, Exit, Option, Schema } from "effect";
 import type { Address } from "viem";
 
 import { evmChainGroup } from "../../../../../services/wallet/evm-chain-group.ts";
@@ -14,6 +11,7 @@ import type {
   WalletDescriptor,
 } from "../../../wallet-descriptors.ts";
 import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import { walletAppOf } from "../../platform/wallet-connect-deep-link.ts";
 import {
   makeWalletConnectConnection,
   type WalletConnectConnection,
@@ -29,10 +27,14 @@ import ledgerWalletIcon from "./icons/ledger-wallet.svg";
 import metaMaskWalletIcon from "./icons/meta-mask.svg";
 import walletConnectIcon from "./icons/wallet-connect.svg";
 import { failWhenProviderMissing } from "./injected-availability.ts";
+import { injectedConnector } from "./injected-connector.ts";
 import {
+  evmAppSession,
+  logoutSettled,
   type ReleasableListeners,
   type WalletConnectConnectorFn,
   type WalletConnectConnectorParameters,
+  type WalletConnectEvmProvider,
   walletConnectConnector,
 } from "./wallet-connect-connector.ts";
 
@@ -58,8 +60,13 @@ export type EvmWallets = {
   readonly walletConnectWallet: CreateWalletDescriptor;
 };
 
+/** How long a connect waits for the last session to end, as a logout does. */
+const logoutLimit = Duration.seconds(5);
+
 type WalletConnectRequest = {
-  readonly connector: Pick<Connector, "connect" | "disconnect">;
+  readonly connector: Pick<Connector, "connect"> & {
+    readonly getProvider: () => Promise<WalletConnectEvmProvider>;
+  };
   readonly emitter: Parameters<CreateConnectorFn>[0]["emitter"];
   readonly parameters: Parameters<Connector["connect"]>[0];
   readonly failure: (cause: unknown) => WalletIntegrationError;
@@ -123,9 +130,24 @@ export const createEvmWallets = (
         const shared: SharedWalletConnectConnection = {
           request,
           connection: makeWalletConnectConnection(
-            Effect.suspend(() => {
+            Effect.gen(function* () {
               const { connector, parameters, failure } = shared.request;
-              return Effect.tryPromise({
+              const provider = yield* Effect.tryPromise({
+                try: () => connector.getProvider(),
+                catch: failure,
+              });
+              // Until it ends the session looks alive, and its end would take
+              // a new one with it.
+              yield* Effect.promise(() => logoutSettled(provider)).pipe(
+                Effect.timeoutOrElse({
+                  duration: logoutLimit,
+                  orElse: () =>
+                    Effect.fail(
+                      failure(new Error("The last session is still ending"))
+                    ),
+                })
+              );
+              return yield* Effect.tryPromise({
                 try: () =>
                   connector.connect({
                     ...parameters,
@@ -228,6 +250,13 @@ const createWalletConnectConnector =
                 (isMobileWalletEnvironment()
                   ? details.walletDetails.mobile?.getUri
                   : details.walletDetails.desktop?.getUri)?.(uri),
+              appSession: () => evmAppSession,
+              app: () => {
+                const { mobile, name } = details.walletDetails;
+                return isMobileWalletEnvironment() && mobile?.getUri
+                  ? walletAppOf(name, mobile.getUri)
+                  : undefined;
+              },
             })
             .pipe(
               Effect.map((result) =>
@@ -258,7 +287,10 @@ export const injectedWallet: CreateWalletDescriptor = () => ({
   chainGroup: evmChainGroup,
   createConnector: (details) =>
     withWalletDetails(
-      failWhenProviderMissing("injected", injected({ shimDisconnect: true })),
+      failWhenProviderMissing(
+        "injected",
+        injectedConnector({ shimDisconnect: true })
+      ),
       details
     ),
   iconBackground: "transparent",
@@ -340,7 +372,7 @@ const createMetaMaskWallet =
   (options) => ({
     chainGroup: evmChainGroup,
     createConnector: (details) => (config) => {
-      const injectedConnector = injected({
+      const extensionConnector = injectedConnector({
         shimDisconnect: true,
         target: {
           id: "metaMask",
@@ -366,22 +398,19 @@ const createMetaMaskWallet =
         presentation,
         getFactory
       )(config);
-      let activeConnector: ReturnType<CreateConnectorFn> = injectedConnector;
+      let activeConnector: ReturnType<CreateConnectorFn> = extensionConnector;
       const selectConnector = async () => {
-        activeConnector = (await injectedConnector.getProvider())
-          ? injectedConnector
+        activeConnector = (await extensionConnector.getProvider())
+          ? extensionConnector
           : remoteConnector;
         return activeConnector;
       };
 
       return {
-        ...injectedConnector,
+        ...extensionConnector,
         rdns: "io.metamask",
         walletDetails: details.walletDetails,
-        async setup() {
-          const connector = await selectConnector();
-          await connector.setup?.();
-        },
+        setup: async () => extensionConnector.setup?.(),
         async connect(parameters) {
           return connectEvmWallet(await selectConnector(), parameters);
         },
@@ -409,7 +438,10 @@ const createMetaMaskWallet =
         onDisconnect: (error) => activeConnector.onDisconnect(error),
         ...asWidgetConnector({
           signer: null,
-          releaseListeners: remoteConnector.releaseListeners,
+          releaseListeners() {
+            extensionConnector.releaseListeners();
+            remoteConnector.releaseListeners();
+          },
         }),
       };
     },
@@ -445,6 +477,11 @@ export const coinbaseWallet: CreateWalletDescriptor = ({
       return {
         ...connector,
         walletDetails: details.walletDetails,
+        // Asking the SDK loads it, for every visitor: only the wallet used
+        // last can have a connection to restore.
+        isAuthorized: async () =>
+          (await config.storage?.getItem("recentConnectorId")) ===
+            connector.id && connector.isAuthorized(),
       };
     }) satisfies ReturnType<WalletDescriptor["createConnector"]>,
   iconBackground: "#0052FF",

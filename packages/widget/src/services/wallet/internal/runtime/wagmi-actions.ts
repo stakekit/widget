@@ -4,7 +4,6 @@ import { Effect } from "effect";
 import type {
   WalletConnectInput,
   WalletDisconnectInput,
-  WalletReconnectInput,
   WalletSignMessageInput,
   WalletSignTypedDataInput,
   WalletSwitchChainInput,
@@ -36,30 +35,8 @@ export const makeWagmiActions = Effect.gen(function* () {
         )
       );
     }),
-    disconnect: Effect.fn("disconnect")(function* (
-      input?: WalletDisconnectInput
-    ) {
-      return yield* operations.disconnect(config, input).pipe(
-        Effect.mapError(
-          (error) =>
-            new WalletConnectionError({
-              cause: error.cause,
-              operation: "disconnect",
-            })
-        )
-      );
-    }),
-    reconnect: Effect.fn("reconnect")(function* (input?: WalletReconnectInput) {
-      return yield* operations.reconnect(config, input).pipe(
-        Effect.mapError(
-          (error) =>
-            new WalletConnectionError({
-              cause: error.cause,
-              operation: "reconnect",
-            })
-        )
-      );
-    }),
+    disconnect: (input?: WalletDisconnectInput) =>
+      operations.disconnect(config, input),
     sendEvmTransaction: Effect.fn("sendEvmTransaction")(function* (
       input: WalletEvmTransactionInput
     ) {

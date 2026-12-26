@@ -1,4 +1,5 @@
-import { Equal, Result } from "effect";
+import { Equal, Result, Struct } from "effect";
+import { dedupe } from "effect/Array";
 
 import {
   mountFixedFields,
@@ -93,7 +94,11 @@ export type ConfigurationCheck =
       host: HostInput;
       /** Dropped values and ignored changes (`yield-config-warning`). */
       warnings: ReadonlyArray<ConfigurationIssue>;
-      /** Changes the widget cannot apply, kept out of `host` (`yield-config-error`). */
+      /**
+       * What the widget cannot apply (`yield-config-error`): adding or
+       * removing the host wallet, kept out of `host`, or a host wallet
+       * without a chain the widget supports.
+       */
       errors: ReadonlyArray<ConfigurationIssue>;
     }>
   | Readonly<{
@@ -114,6 +119,18 @@ const variantWalletsWarning: ConfigurationIssue = {
   path: "variant",
   message:
     "changes the wallets, which are read when the wallets start; replace the element to change them",
+};
+
+const supportedChainsPath = "externalProviders.supportedChainIds";
+
+/**
+ * The host wallet names no chain the widget supports. The wallet still
+ * applies, on an unsupported network: keeping the last one would show, and
+ * ask to sign with, an account the host may have left.
+ */
+const noSupportedChainError: ConfigurationIssue = {
+  path: supportedChainsPath,
+  message: "names no chain the widget supports",
 };
 
 const mountFixedMessage = "is read at mount; replace the element to change it";
@@ -140,9 +157,16 @@ const semanticIssues: Record<SemanticIssue, ConfigurationIssue> = {
   },
 };
 
-/** A decode failure names only the paths; a semantic issue says what is wrong. */
+const missingApiKeyMessage =
+  "not received; set it in the browser, as React sets no properties while hydrating server-rendered HTML";
+
+/**
+ * A decode failure names only the paths, and an API key the host never set; a
+ * semantic issue says what is wrong.
+ */
 const issuesOf = (
-  error: InvalidHostConfiguration
+  error: InvalidHostConfiguration,
+  host: HostInput
 ): ReadonlyArray<ConfigurationIssue> => {
   const semantic = error.issues.flatMap((issue) => {
     switch (issue) {
@@ -159,7 +183,13 @@ const issuesOf = (
     }
   });
   return semantic.length === 0
-    ? error.issuePaths.map((path) => ({ path, message: "invalid value" }))
+    ? error.issuePaths.map((path) => ({
+        path,
+        message:
+          path === "apiKey" && host.apiKey === undefined
+            ? missingApiKeyMessage
+            : "invalid value",
+      }))
     : semantic;
 };
 
@@ -184,6 +214,11 @@ const warningOf = (warning: HostConfigurationWarning): ConfigurationIssue => {
         path: `${warning.field}.${warning.path}`,
         message: "invalid value dropped",
       };
+    case "UnsupportedChain":
+      return {
+        path: supportedChainsPath,
+        message: `${warning.chainId} is not a chain the widget supports; entry dropped`,
+      };
   }
 };
 
@@ -196,7 +231,10 @@ const warningOf = (warning: HostConfigurationWarning): ConfigurationIssue => {
  *   a warning;
  * - adding or removing `externalProviders` is an error, and the last value
  *   stays;
- * - an invalid update is rejected whole; the caller keeps what it applied.
+ * - an `externalProviders` without a chain the widget supports applies, with
+ *   an error;
+ * - an invalid request is rejected whole; the caller keeps what it applied and
+ *   checks the request again with the next write.
  *
  * The first accepted check reads `connect`: Ledger Live mode and the init
  * params (spec §7). Later checks keep the mount's.
@@ -240,7 +278,7 @@ export const checkHostConfiguration = (
   if (Result.isFailure(decoded)) {
     return {
       _tag: "Rejected",
-      issues: [...errors, ...issuesOf(decoded.failure)],
+      issues: [...errors, ...issuesOf(decoded.failure, host)],
     };
   }
   const configuration = normalizeWidgetConfig(
@@ -269,9 +307,25 @@ export const checkHostConfiguration = (
       ...(changesWallets ? [variantWalletsWarning] : []),
       ...decoded.success.warnings.map(warningOf),
     ],
-    errors,
+    errors:
+      configuration.externalProviders?.supportedChainIds?.length === 0
+        ? [...errors, noSupportedChainError]
+        : errors,
   };
 };
+
+/** What a notice shown without a Widget Configuration takes from the host. */
+export type HostPresentation = Pick<
+  WidgetConfig,
+  "appearance" | "hostProfile" | "language" | "layout"
+>;
+
+const presentationFields = [
+  "appearance",
+  "language",
+  "layout",
+  "variant",
+] as const satisfies ReadonlyArray<HostConfigurationField>;
 
 const fixedFields = new Set<HostConfigurationField>([
   ...mountFixedFields,
@@ -287,15 +341,51 @@ type HostConfigurationFlush =
     }>;
 
 /**
- * One element's requested fields survive disconnection. Each Widget Instance
- * gets its own connection context, accepted inputs and warning history.
+ * What makes fields invalid whatever they are applied to: a value that does
+ * not decode, or fields that contradict each other.
+ */
+const ownIssuesOf = (fields: HostInput): ReadonlyArray<ConfigurationIssue> => {
+  const host = { apiKey: "patch", ...fields };
+  const decoded = decodeHostConfiguration(host);
+  return Result.isFailure(decoded) ? issuesOf(decoded.failure, host) : [];
+};
+
+/**
+ * The presentation a rejected request asks for: each of its fields is read
+ * alone, and one that is invalid itself keeps its default.
+ */
+export const rejectedPresentation = (
+  requested: HostInput
+): HostPresentation => {
+  const fields = presentationFields.filter(
+    (field) => ownIssuesOf({ [field]: requested[field] }).length === 0
+  );
+  const { configuration } = Result.getOrThrow(
+    decodeHostConfiguration({
+      apiKey: "presentation",
+      ...Struct.pick(requested, fields),
+    })
+  );
+  return normalizeWidgetConfig(configuration, false);
+};
+
+/**
+ * One element's requested fields: they survive disconnection, and an update
+ * the check rejects. The Widget Instance keeps what it last accepted, and the
+ * next write is checked with everything the host asked for. A write that can
+ * never apply is discarded as it arrives and reported with the next flush.
+ * Each Widget Instance gets its own connection context, accepted inputs and
+ * warning history.
  */
 export class HostConfigurationStore {
-  #requested: RequestedFields = {};
-  #invalidWrite: ConfigurationIssue | undefined;
+  #requested: HostInput = {};
+  /** Why the batch's objects and patches that are invalid as writes are. */
+  #invalidWrites: ReadonlyArray<ConfigurationIssue> = [];
   #connect: ConnectContext | undefined;
   #mounted: MountedConfiguration | undefined;
   readonly #reported = new Set<string>();
+  /** Whether the accepted host wallet has no chain the widget supports. */
+  #noSupportedChain = false;
   readonly #readConnect: () => ConnectContext;
 
   constructor(readConnect: () => ConnectContext) {
@@ -311,66 +401,107 @@ export class HostConfigurationStore {
   }
 
   write(field: HostConfigurationField, value: unknown): void {
-    this.#requested[field] = value;
+    this.#requested = { ...this.#requested, [field]: value };
   }
 
+  /** An object or patch that is invalid as a write leaves nothing behind. */
   writeFields(source: "config" | "update", value: HostInput): void {
-    if (source === "config") {
-      this.#requested = {};
-      this.#invalidWrite = undefined;
-    }
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      this.#invalidWrite = {
-        path: source,
-        message: "expected a configuration object",
-      };
+      this.#discard([
+        { path: source, message: "expected a configuration object" },
+      ]);
       return;
     }
-    for (const field of hostConfigurationFields) {
-      if (!Object.hasOwn(value, field)) continue;
-      if (source === "update" && fixedFields.has(field)) {
-        this.#invalidWrite = {
-          path: field,
-          message: "not a live field; use config instead",
-        };
-        return;
-      }
-      this.#requested[field] = value[field];
+    const fields = hostConfigurationFields.filter((field) =>
+      Object.hasOwn(value, field)
+    );
+    const written: HostInput = Struct.pick(value, fields);
+    if (source === "config") {
+      this.#requested = written;
+      // This object takes the place of one that was not an object.
+      this.#invalidWrites = this.#invalidWrites.filter(
+        ({ path }) => path !== "config"
+      );
+      return;
+    }
+    const fixed = fields.find((field) => fixedFields.has(field));
+    if (fixed !== undefined) {
+      this.#discard([
+        { path: fixed, message: "not a live field; use config instead" },
+      ]);
+      return;
+    }
+    const issues = ownIssuesOf(written);
+    if (issues.length > 0) {
+      this.#discard(issues);
+      return;
+    }
+    this.#requested = { ...this.#requested, ...written };
+  }
+
+  #discard(issues: ReadonlyArray<ConfigurationIssue>): void {
+    this.#invalidWrites = [...this.#invalidWrites, ...issues];
+  }
+
+  /**
+   * A rejected request is kept for the next write to complete, but for adding
+   * or removing the host wallet, which can never apply.
+   */
+  #keepHostWalletPresence(): void {
+    if (this.#mounted === undefined) return;
+    const { externalProviders } = this.#mounted.host;
+    if (
+      (this.#requested.externalProviders === undefined) !==
+      (externalProviders === undefined)
+    ) {
+      this.#requested = { ...this.#requested, externalProviders };
     }
   }
 
   flush(): HostConfigurationFlush {
     // Capture even on an invalid first batch: recovery is not a reconnect.
-    this.#connect ??= this.#readConnect();
-    const check = this.#invalidWrite
-      ? { _tag: "Rejected" as const, issues: [this.#invalidWrite] }
-      : checkHostConfiguration(this.#requested, this.#mounted, this.#connect);
-    this.#invalidWrite = undefined;
+    const connect = (this.#connect ??= this.#readConnect());
+    const discarded = this.#invalidWrites;
+    this.#invalidWrites = [];
+    const check = checkHostConfiguration(
+      this.#requested,
+      this.#mounted,
+      connect
+    );
     if (check._tag === "Rejected") {
-      // Before mount the host can repair its inputs one field at a time.
-      if (this.#mounted) this.#requested = { ...this.#mounted.host };
+      this.#keepHostWalletPresence();
       return {
         _tag: "Rejected",
         initial: this.#mounted === undefined,
-        issues: check.issues,
+        issues: dedupe([...discarded, ...check.issues]),
       };
     }
 
     const { host, configuration, initParams, errors, warnings } = check;
     // Ignored fields still read back as requested. Provider presence is the
     // exception: restore the latest accepted wallet, not the initial one.
-    if (errors.length > 0)
-      this.#requested.externalProviders = host.externalProviders;
+    if (errors.length > 0) {
+      const { externalProviders } = host;
+      this.#requested = { ...this.#requested, externalProviders };
+    }
     this.#mounted = {
       host,
       configuration: this.#mounted?.configuration ?? configuration,
       initParams,
     };
+    // Reported once while it lasts: no later write is at fault.
+    const reportedNoSupportedChain = this.#noSupportedChain;
+    this.#noSupportedChain = errors.includes(noSupportedChainError);
     return {
       _tag: "Accepted",
       configuration,
       initParams,
-      errors,
+      errors: dedupe([
+        ...discarded,
+        ...(reportedNoSupportedChain
+          ? errors.filter((error) => error !== noSupportedChainError)
+          : errors),
+      ]),
       warnings:
         warnings.length === 0
           ? warnings
@@ -389,5 +520,6 @@ export class HostConfigurationStore {
     this.#connect = undefined;
     this.#mounted = undefined;
     this.#reported.clear();
+    this.#noSupportedChain = false;
   }
 }

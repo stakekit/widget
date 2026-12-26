@@ -92,6 +92,21 @@ export const ButtonCases = {
           Text(h).children(pressed(count))
         ),
     },
+    /** Each press is busy until the page finishes it. */
+    saving: {
+      initial: 0,
+      view: (h, count, set) =>
+        Stack(h, { gap: 8 }).children(
+          Button(h, {
+            variant: "primary",
+            loading: count % 2 === 1,
+            label: "Stake",
+            onPress: set(count + 1),
+          }),
+          Button(h, { label: "Finish", onPress: set(count + 1) }),
+          Text(h).children(pressed(count))
+        ),
+    },
     loading: {
       initial: 0,
       view: (h, count, set) =>

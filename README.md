@@ -69,6 +69,22 @@ Only one `<yield-widget>` per document runs at a time: a second one shows a
 notice and dispatches `yield-error`. Remove the first before adding another.
 The widget does not render on the server; load the definition on the client.
 
+**Server-rendered React.** React sets no properties on a custom element while
+it hydrates server-rendered HTML, so the widget receives no configuration and
+reports that the API key was not received. Render the component that holds
+`<yield-widget>` on the client only (in Next.js, `next/dynamic` with
+`ssr: false`), or also assign `config` through a ref in an effect and load
+the definition after it:
+
+```tsx
+useEffect(() => {
+  if (widget.current) widget.current.config = config;
+  void import("@stakekit/widget/define");
+}, [config]);
+
+return <yield-widget ref={widget} config={config} />;
+```
+
 ## Configuration
 
 For TypeScript, assign a complete `widget.config` or use `satisfies
@@ -105,7 +121,12 @@ Common fields:
 Writes made in the same task are checked together as one configuration. An
 invalid initial configuration shows the widget-unavailable notice and
 dispatches `yield-config-error`; an invalid update is rejected whole, with
-`yield-config-error`, and the widget keeps what it applied before. Invalid
+`yield-config-error`, and the widget keeps what it applied before. It
+remembers the rejected update: `config` and the properties read it back, and
+the next write that makes the whole configuration valid applies all of it.
+Until then, each batch of writes is rejected and reported again. An
+`update()` patch that is invalid by itself, such as one with a fixed field or
+an unknown language, leaves nothing behind. Invalid
 values inside `appearance` and some lists are dropped with a
 `yield-config-warning`. Set a property to `undefined`, or remove its
 attribute, to unset it.
@@ -120,6 +141,26 @@ The package exports the supported chain constants, yield categories, wallet
 types, Wallet Policy, transaction metadata types and `SKAppearance`. Prefer
 those exports over copying their shapes into host code.
 
+### URL parameters
+
+The widget reads these query parameters from the page's URL once, when the
+element connects, so a link can open it at a yield, a position or an action.
+Later URL changes have no effect until you replace the element. They share the
+URL with your page: avoid these names for your own parameters. An invalid value
+is ignored.
+
+| Parameter       | Effect                                                                                                                                  |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `embed`         | `true` or `1` runs the widget in Ledger Live mode, with the Ledger Live wallet in place of the wallet list. Any other value is ignored. |
+| `tab`           | The first page: `earn`, `positions` or `manage` (the same page), `activity`, or `borrow` where Borrow is enabled.                       |
+| `token`         | The token to select in Earn: `${network}-${address}` (`${network}-` for a native token), or a symbol together with `network`.           |
+| `network`       | The network to start on. Defaults to the one `token` starts with.                                                                       |
+| `yieldId`       | The yield to select in Earn, with its token and network.                                                                                |
+| `validator`     | The address of the validator to select.                                                                                                 |
+| `balanceId`     | With `yieldId`, opens that position.                                                                                                    |
+| `pendingaction` | With `yieldId`, opens that action of the wallet's position, such as `CLAIM_REWARDS`; `balanceId` and `validator` narrow which one.      |
+| `accountId`     | In Ledger Live mode, the Ledger account to select.                                                                                      |
+
 ## Events, methods and slots
 
 | Event                              | `detail`                                                                                                                         |
@@ -131,7 +172,7 @@ those exports over copying their shapes into host code.
 | `yield-config-error`               | `{ issues }`: the configuration was rejected                                                                                     |
 | `yield-config-warning`             | `{ path, message }`: a value was dropped                                                                                         |
 | `yield-external-request-untracked` | `{ externalId, transactionId, status }`: Yield refused to register a [request your wallet holds](#external-transaction-requests) |
-| `yield-error`                      | `{ message }`: the widget failed or does not run                                                                                 |
+| `yield-error`                      | `{ message }`: the widget or its wallets failed, or it does not run                                                              |
 
 Every event bubbles and crosses shadow roots; `YieldWidgetEventMap` types
 them. Listen before you append the element to catch the first ones.
@@ -154,17 +195,13 @@ provider or a wallet SDK client.
 
 ```ts
 import "@stakekit/widget/define";
-import {
-  EvmChainIds,
-  type SKWallet,
-  type SupportedSKChainIds,
-} from "@stakekit/widget";
+import { EvmChainIds, type SKWallet } from "@stakekit/widget";
 
 export const mountWithHostWallet = (
   container: Element,
   wallet: SKWallet,
   address: string,
-  chainId: SupportedSKChainIds
+  chainId: number
 ) => {
   const widget = document.createElement("yield-widget");
   widget.apiKey = "your-api-key";
@@ -275,6 +312,12 @@ is a `yield-config-error`. While the host wallet is disconnected, keep it and
 set `currentAddress` to `""`, not `null` or `undefined`. Restoring the address
 reconnects the provider.
 
+Right before each request, the widget compares `currentAddress`,
+`currentChain` and `supportedChainIds` with the account and network the request
+is for, and asks your wallet nothing if they differ. Once your `switchChain`
+resolves, the widget uses the new chain until you report another account, or
+another `currentChain` than before; publish the new `currentChain` too.
+
 Deferred signing and transaction operations use the current provider callbacks
 when execution starts. Updating an adapter does not cancel an operation that
 has already started.
@@ -282,23 +325,27 @@ has already started.
 ### Chain selection
 
 - `currentChain` is the host wallet's actual chain, including on initial
-  connection. If omitted, the widget uses the first supported configured chain.
-  Pass it explicitly rather than relying on chain ordering.
+  connection. Always pass the chain ID your wallet reports, even one the
+  widget doesn't support: the widget then shows the account on an unsupported
+  network and asks for no signature until the wallet changes chain. If
+  omitted, the widget uses the first supported configured chain. Pass it
+  explicitly rather than relying on chain ordering.
 - `supportedChainIds` filters the chains the adapter supports. Omitting it
   allows all chains in the widget's configured topology. It does not add chains
-  to that topology.
-- An explicit `[]`, or a list with no chains in the configured topology, is an
-  error, not "disconnected". It stops the widget's wallets, and the widget
-  shows its unavailable notice; replace the element with a valid
-  configuration to recover.
-- A `currentChain` outside the allowed chains is unsupported. The widget
-  preserves the host's chain identity but disables signing and transactions.
-  Update the host chain or the supported list to restore a usable connection.
+  to that topology. A chain ID the widget doesn't support is dropped with a
+  `yield-config-warning`, so you can pass your wallet's whole list.
+- A list that leaves no chain the widget supports, including `[]`, is a
+  `yield-config-error`, not "disconnected". The widget then shows its "Network
+  not supported" notice and asks for no signature. So does a list with no
+  chain enabled for your API key. Pass a list with an enabled chain to recover.
+- A `currentChain` outside the allowed chains is unsupported. The widget keeps
+  showing the host's account, but disables signing and transactions.
+  **Switch network** calls your `switchChain`; you can also update the host
+  chain or the supported list to restore a usable connection.
 
-Use the exported `EvmChainIds`, `MiscChainIds` and `SubstrateChainIds`
-constants. `SupportedSKChainIds` is a union of supported numeric IDs, not an
-arbitrary `number`. Validate IDs from your wallet SDK before passing them to
-the widget rather than casting unknown values to this type.
+`switchChain` only receives chains the widget supports. The exported
+`EvmChainIds`, `MiscChainIds` and `SubstrateChainIds` constants name them, and
+`SupportedSKChainIds` is the union of their values.
 
 ### Borrow support
 
@@ -503,6 +550,50 @@ the public Solana RPC, broadcasts for Solana wallets that only sign. A Safe
 transaction is proposed once: retrying resumes the proposal still waiting for
 the Safe's owners.
 
+`externalProviders.currentChain` and `supportedChainIds` now accept any chain
+ID, typed `number`. `SKExternalProviders.supportedChainIds` is now a
+`ReadonlyArray<number>`: code that changes the array in place, or passes it on
+as a mutable one, must copy it first. Pass the chain your wallet is really on.
+Before, a chain the widget didn't know rejected the whole update, and the
+widget kept showing the previous account and chain. Now it shows the new
+account on an unsupported network and asks for no signature there. If you left
+`currentChain` out for such a chain, pass it. The widget also compares your
+wallet's account and chain right before each request, and asks nothing once
+either has changed. Unknown IDs in `supportedChainIds` are dropped with a
+`yield-config-warning`; a list that leaves no supported chain is a
+`yield-config-error`. When the wallet is on a chain your project doesn't enable
+but supports one it does, the widget shows its pages with **Switch network**
+instead of the full "Network not supported" notice. The translation key
+`help_modals.network_not_supported.switch_network` is gone.
+
+A rejected configuration update is no longer forgotten. The widget still shows
+the last valid configuration, but reading `config` or a property now returns
+what you wrote, and the next write that makes the whole valid applies all of
+it. Before, a wallet change set together with an invalid value was lost, even
+after you fixed that value. If you relied on the rollback, set the field back
+yourself: while the request stays invalid, every later write is rejected too
+and dispatches `yield-config-error` again. An `update()` patch that is invalid
+by itself, and adding or removing `externalProviders`, still leave nothing
+behind.
+
+Only `embed=true` and `embed=1` in the page's URL turn on Ledger Live mode.
+Any other value, such as `embed=false`, used to turn it on too and replaced
+the wallet list. If you open the page from Ledger Live with another value, use
+`embed=true`. The README now lists the
+[URL parameters](#url-parameters) the widget reads.
+
+A missing `apiKey` is now reported as not received instead of "invalid value".
+The usual cause is a `<yield-widget>` that React rendered on the server: see
+[Quick start](#quick-start) for rendering it on the client or assigning
+`config` through a ref.
+
+`txMeta.providersDetails` in `sendTransaction` names who runs the action again,
+as in `0.0.x`. A yield without validators, such as a vault, sends its own
+provider instead of an empty list; a validator with no name or a blank one is
+sent with its address as `name` instead of being left out; and `rewardType` is
+set (`"apr"`, `"apy"`). If your signing screen shows this list, expect an entry
+for every yield.
+
 A wallet connected on a network your project doesn't enable now stays visible.
 The header shows its account and an "Unsupported network" control that opens
 the network picker, with Disconnect where the user can disconnect from the
@@ -538,6 +629,71 @@ list; a position read earlier stays, marked "Not up to date". One line under
 the total says what it excludes. If you translate
 `portfolio.summary.excludes_confidential`, replace it with
 `portfolio.summary.left_out` and the `portfolio.summary.left_out_*` keys.
+Borrow does the same for a lending provider it can't read: positions at the
+others stay usable, and Manage names the provider. A Borrow form whose figures
+come from an earlier read says so, offers a retry, and warns about risk without
+blocking.
+
+The widget no longer waits for a wallet while it loads. A wallet that doesn't
+answer delays the start by five seconds at most, and one that answers later
+still connects unless the user has chosen another. With `?network=` or
+`?yieldId=`, the widget first shows the wallet's current network and moves once
+the wallet switches, so `yield-chain-state` can report the old network first. A
+link never asks a wallet for a network it doesn't offer, such as one missing
+from `externalProviders.supportedChainIds`.
+It keeps one wallet connected at a time: connecting another replaces it, and a
+reload restores only the one used last. **Disconnect** always ends the
+connection in the widget, even when the wallet can't be reached. After it, no
+page load connects a wallet until the user connects one again, even when an
+extension still approves your page; Ledger Live, Safe and `externalProviders`
+wallets still connect by themselves. If the widget can't start, its notice
+offers **Try again**, and it tries by itself when maintenance ends; each failed
+start dispatches `yield-error`. A TON wallet on a test network is refused with
+a message.
+
+The widget has one open wallet request per transaction at a time. A user who
+leaves and comes back while the wallet still asks waits for that request, so
+`sendTransaction` isn't called a second time meanwhile. It is called again when
+the user retries a transaction that was declined, refused or dropped. Before a
+continued or later step, the widget reads the action again: if another tab or
+device already sent the step, the wallet isn't asked. If it can't tell whether
+a transaction was sent, it says so, and **Try again** checks before sending
+anything.
+
+Confirming a Review whose transaction has expired, or a Solana one older than
+60 seconds, prepares it again first. If anything the user saw has changed, they
+confirm once more. This can create a second action through the API; the first
+one is never sent. On the steps page too, a Solana transaction can be signed
+only within 60 seconds of its preview; after that, the user reviews it again.
+
+Activity continues only actions paid to the connected wallet. The details of
+any other action show its receiver in full. If you create exits to another
+address through the API, their remaining steps can't be signed in the widget.
+Activity titles use the past tense only for completed actions, unstaking reads
+"Unstaked", and a failed Borrow history says so and offers a retry.
+
+When the API answers 403 to creating a Yield action, the widget offers no
+retry. It says "This isn't available. It may be restricted in your region."
+unless the API's error has its own copy, which it shows instead. When the API
+blocks the user's region before the wallets start, every page keeps saying so
+after the notice is closed, instead of loading without end.
+After opening an identity verification, users can check its status at once.
+
+Earn now says why its button is disabled when the wallet's balance can't be
+read, and offers a retry. A network without yields says so and leads to another
+network, or to **Connect wallet** without a wallet; in the Dashboard, one
+"Earn" tab replaces the category tabs meanwhile. A token without a price shows
+no fiat value instead of "$0.00". Validator search follows `validatorsConfig`
+in every layout; the Dashboard used to list validators you had blocked. When
+validators can't be loaded, the list says so and offers a retry.
+
+Where the page can't use storage, such as a sandboxed iframe without
+`allow-same-origin`, the widget now starts and keeps its state in memory until
+the page reloads. When storage is full, accepted terms of use count for the
+page, and the widget asks again after a reload. Revealed confidential balances
+are forgotten when the wallet's account changes and when the widget is removed.
+Dialogs keep their content when a phone is rotated, and controls show their
+state in high-contrast (forced colors) mode.
 
 ## Development
 

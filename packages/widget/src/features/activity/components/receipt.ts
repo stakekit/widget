@@ -405,6 +405,14 @@ export const Receipt = <M, R = never>(
                 }
               : undefined,
         }),
+      // In full: the user checks where the action pays.
+      view.receiver !== null &&
+        DetailRow(h, {
+          label: t("activity.details.receiver"),
+          value: view.receiver,
+          wrap: true,
+          testId: "activity-details-receiver",
+        }),
       DetailRow(h, {
         label: t("activity.details.created"),
         value: view.createdAt,

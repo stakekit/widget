@@ -7,10 +7,12 @@ import {
   solana,
   ton,
 } from "../../../../src/services/wallet/internal/adapters/configured-chains.ts";
+import { skSelector } from "../../../../src/ui/sk-attributes.ts";
 import { legacyApiRoute, yieldApiRoute } from "../../../mocks/api-routes.ts";
 import type { network } from "../../../mocks/network.ts";
 import { setup } from "../../external-provider/setup.ts";
 import type { WidgetConfig } from "../../support/contract.ts";
+import { focusedElement } from "../../support/focus.ts";
 import { mockWalletListFactory } from "../../support/mock-connector.ts";
 import { mountWidget } from "../../support/mount-widget.ts";
 import { expect, it, vi } from "../../support/test-extend.ts";
@@ -599,6 +601,73 @@ it("keeps the header wallet summary mounted while switching networks", async ({
   } finally {
     observer.disconnect();
   }
+});
+
+it("disconnects a wallet that cannot be told, and offers to connect again", async ({
+  worker,
+}) => {
+  setup(worker);
+  const app = await mountWidget(
+    {},
+    {
+      wallets: mockWalletListFactory({
+        accounts: ["0xB6c5273e79E2aDD234EBC07d87F3824e0f94B2F7"],
+        connectorParams: {
+          disconnect: async () => {
+            throw new Error("No internet connection detected");
+          },
+        },
+      }),
+    }
+  );
+  await app.getByRole("button", { name: "0xB6…B2F7", exact: true }).click();
+  await page.getByTestId("wallet-account-disconnect").click();
+
+  await expect
+    .element(app.getByRole("button", { name: "Connect wallet" }))
+    .toBeVisible();
+  await expect
+    .element(app.getByRole("button", { name: "0xB6…B2F7", exact: true }))
+    .not.toBeInTheDocument();
+});
+
+it("moves keyboard focus into the page a connection leaves for", async ({
+  worker,
+}) => {
+  setup(worker);
+  const app = await mountWidget(
+    {},
+    { wallets: mockWalletListFactory({ accounts: [accountAddress] }) }
+  );
+  // The mock wallet connects by itself first.
+  await app.getByRole("button", { name: "0xB6…B2F7", exact: true }).click();
+  await page.getByTestId("wallet-account-disconnect").click();
+  const connect = app.getByRole("button", { name: "Connect wallet" });
+  await expect.element(connect).toBeVisible();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+
+  // Dismissed, the picker returns to the button that opened it.
+  connect.element().focus();
+  await userEvent.keyboard("{Enter}");
+  const picker = page.getByTestId("wallet-connect-dialog");
+  await expect.element(picker).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(picker).not.toBeInTheDocument();
+  await expect.element(connect).toHaveFocus();
+
+  await userEvent.keyboard("{Enter}");
+  const wallet = picker.getByRole("button", { name: "Mock Connector" });
+  await expect.element(wallet).toBeVisible();
+  wallet.element().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(connect).not.toBeInTheDocument();
+  await expect.element(picker).not.toBeInTheDocument();
+  await expect
+    .poll(() =>
+      focusedElement()?.contains(app.getByTestId("number-input").element())
+    )
+    .toBe(true);
+  expect(focusedElement()?.closest(skSelector("data-sk-frame"))).not.toBeNull();
 });
 
 /** Opens the `kind` dialog, then the host disconnects and reconnects. */

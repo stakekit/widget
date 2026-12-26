@@ -125,6 +125,37 @@ describe("Review preview", () => {
     })
   );
 
+  it.effect.each([
+    ["without copy of its own", { message: "ActionRefusedError" }, {}],
+    ["without a presentable body", null, {}],
+    [
+      "with an error of its own",
+      { message: "UnauthorizedError" },
+      { refusal: "UnauthorizedError" },
+    ],
+  ] as const)(
+    "fails an action refused %s, never to be retried",
+    ([, body, named]) =>
+      Effect.gen(function* () {
+        const { outcome } = yield* preview(
+          enterFlow(),
+          Effect.fail(
+            new ApiRequestError({
+              cause: new Error("refused"),
+              failure: { _tag: "ErrorStatus", body, status: 403 },
+              operation: "previewAction",
+            })
+          )
+        );
+
+        expect(outcome).toEqual({
+          _tag: "Failed",
+          failure: "Refused",
+          ...named,
+        });
+      })
+  );
+
   it.effect("fails an unavailable preview as a request to retry", () =>
     Effect.gen(function* () {
       const { outcome } = yield* preview(

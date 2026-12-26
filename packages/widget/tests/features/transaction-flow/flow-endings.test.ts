@@ -5,7 +5,7 @@
  * the host is told.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Effect, Layer, Schema } from "effect";
+import { DateTime, Effect, Layer, Schema } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, type Play, TestHost } from "effect/ui/testing";
@@ -29,6 +29,7 @@ import { PreviewYieldAction } from "../../../src/features/yield-transaction-flow
 import { YieldFlowRoute } from "../../../src/features/yield-transaction-flow/views.ts";
 import { YieldOpportunity } from "../../../src/queries/yield-opportunity/yield-opportunity.ts";
 import { YieldPositions } from "../../../src/queries/yield-positions/yield-positions.ts";
+import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
   makeBorrowAccountSnapshot,
   makeBorrowSupplyBalanceDto,
@@ -141,13 +142,18 @@ const wrapPlans = Layer.mergeAll(
   PlanReviewConversion.toLayer(() =>
     Effect.succeed({ pending: ["WRAP" as const], gas: "0" })
   ),
-  PlanConfidentialHandoff.toLayer(({ preparation, prepared }) =>
-    Effect.succeed({
-      _tag: "Prepare" as const,
-      conversion: [wrap],
-      preparation,
-      prepared,
-      plannedStepTypes: ["DEPOSIT" as const],
+  PlanConfidentialHandoff.toLayer(
+    Effect.sync(() => {
+      const ledger = makeDirectTransactionLedger();
+      return ({ preparation, prepared }) =>
+        Effect.succeed({
+          _tag: "Prepare" as const,
+          conversion: [wrap],
+          ledger,
+          preparation,
+          prepared,
+          plannedStepTypes: ["DEPOSIT" as const],
+        });
     })
   )
 );
@@ -189,7 +195,8 @@ const yieldFlow =
           {
             confirms: phase !== "sent and confirming",
             evmRpc: {
-              awaitOutcome: () => Effect.succeed("Confirmed"),
+              awaitOutcome: ({ hash }) =>
+                Effect.succeed({ _tag: "Confirmed", hash }),
               broadcast: () => Effect.void,
               prepare: () => Effect.succeed("unsigned-direct"),
             },
@@ -200,11 +207,12 @@ const yieldFlow =
         const play = yield* HtmlPlay.make(
           earn.app(
             PreviewYieldAction.toLayer(() =>
-              Effect.sync(() => {
+              Effect.map(DateTime.now, (previewedAt) => {
                 made += 1;
                 return {
                   _tag: "Previewed" as const,
                   action: direct ? vaultAction : previewedAction(),
+                  previewedAt,
                 };
               })
             ),
@@ -476,6 +484,45 @@ describe("Leaving a Transaction Flow", () => {
   });
 });
 
+describe("What a Transaction Flow announces", () => {
+  it.effect.each([
+    [
+      "Earn's flow",
+      "signing",
+      "Step 1 of 2 · Approval. Waiting for signature. Check your wallet. Approve the Approval transaction",
+    ],
+    [
+      "Earn's flow",
+      "nothing sent",
+      "Cancelled in wallet. Nothing was sent. Try again",
+    ],
+    ["Earn's flow", "complete", "Successfully staked"],
+    [
+      "the Borrow entry's flow",
+      "signing",
+      "Waiting for signature. Check your wallet.",
+    ],
+    ["the Borrow entry's flow", "complete", "Borrow complete"],
+  ] as const)("%s, %s", ([name, phase, text]) => {
+    const flow = flows[name];
+    if (flow === undefined) throw new Error(`No flow ${name}`);
+    return flow.run(phase, ({ play }) =>
+      Effect.gen(function* () {
+        yield* play
+          .expect(Locator.and(HtmlLocator.role("status"), Locator.text(text)))
+          .toHaveCount(1);
+        if (phase === "complete") {
+          yield* play
+            .expect(
+              HtmlLocator.role("heading", { name: new RegExp(`^${text}`) })
+            )
+            .toHaveCount(1);
+        }
+      })
+    ) as Effect.Effect<void>;
+  });
+});
+
 describe("A flow's page while it leaves", () => {
   it.effect.each([
     ["Steps", "sent and confirming", earn.steps, "Leave"],
@@ -493,6 +540,23 @@ describe("A flow's page while it leaves", () => {
           .toHaveCount(1);
       })
     )
+  );
+});
+
+describe("A request the host holds", () => {
+  it.effect(
+    "stops being run once another page replaces the flow, still drawn",
+    () =>
+      yieldFlow(earn.review, { exiting: true })("held by the host", (world) =>
+        Effect.gen(function* () {
+          assert.strictEqual(yield* world.ended, 0);
+          yield* Router.push(YieldFlowRoute, YieldFlowRoute.Activity()).effect;
+          yield* TestHost.settle;
+
+          yield* world.play.expect(dialog).toBeAbsent();
+          assert.strictEqual(yield* world.ended, 1);
+        })
+      )
   );
 });
 

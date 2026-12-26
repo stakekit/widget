@@ -12,16 +12,17 @@ import { Schema } from "effect";
 import { Command, Component, Route, UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { otherReceiver } from "../../../domain/activity/action-capabilities.ts";
 import { YieldAction } from "../../../domain/earn/action-models.ts";
 import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
-import { makeDirectTransactionLedger } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
-import { Card, PaneTransition, Stack } from "../../../ui/index.ts";
+import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
+import { Card, Notice, Stack } from "../../../ui/index.ts";
 import { PendingApprovalsNotice } from "../../preferences/views.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
 import {
   defineTransactionFlow,
-  TransactionFlowStepsPage,
+  transactionFlowStepsPage,
   TransactionFlowTrail,
   TransactionTerms,
 } from "../../transaction-flow/views.ts";
@@ -35,6 +36,7 @@ import {
   trackedTag,
 } from "../model/continuation.ts";
 import {
+  completeTitle,
   stepsDetails,
   stepsRows,
   stepsSummary,
@@ -42,8 +44,10 @@ import {
 } from "../model/execution-view.ts";
 import {
   getYieldTransactionStepsView,
+  hasExecutionEnded,
   isYieldTransactionWorkflowFinished,
 } from "../model/execution.ts";
+import { ReviewStatusKey } from "../model/review.ts";
 import { plannedStepsOf, workflowInputOf } from "../model/workflow-input.ts";
 import {
   CompletePage,
@@ -58,7 +62,6 @@ import {
   ExecutionSourceSchema,
   ExecutionSubjectSchema,
   ConfidentialPreparationSchema,
-  LedgerSchema,
 } from "./execution-schemas.ts";
 import {
   PreviewYieldAction,
@@ -178,20 +181,24 @@ const YieldFlowModel = Schema.Struct({
   ...flow.fields,
   /** What Review read about the handed-off action. */
   subject: Schema.NullOr(ExecutionSubjectSchema),
+  /** What Review says beside Confirm, for the flow's status region. */
+  reviewStatus: Schema.Array(ReviewStatusKey),
   /** A confidential Handoff is being planned: Confirm is refused meanwhile. */
   planning: Schema.Boolean,
-  /** The Session's broadcast Direct transactions, resumed by a confirmation again. */
-  ledger: LedgerSchema,
 });
 
 export const YieldFlowMessage = UiSchema.TaggedEnum({
   ...flow.messages,
   ConfirmedReview: {
     action: Schema.NullOr(Schema.toType(YieldAction)),
+    previewedAt: Schema.NullOr(Schema.DateTimeUtc),
     preparation: Schema.NullOr(ConfidentialPreparationSchema),
     subject: ExecutionSubjectSchema,
   },
   PlannedHandoff: { source: ExecutionSourceSchema },
+  ChangedReviewStatus: { status: Schema.Array(ReviewStatusKey) },
+  /** Activity read the action on its details again, or its wait ran out. */
+  ChangedContinuation: {},
   PressedContinue: {},
   PressedContinuationTerms: {},
 });
@@ -262,40 +269,54 @@ export const YieldFlowNoDeps = flow.component(
       return $.set({
         ...model,
         subject: null,
+        reviewStatus: [],
         planning: false,
-        ledger: makeDirectTransactionLedger(),
       }).run(...commands);
     },
+    onPropsChange: ({ continuation }, previous) =>
+      continuation === previous.continuation
+        ? undefined
+        : YieldFlowMessage.ChangedContinuation(),
     update: ($, message) => {
       switch (message._tag) {
         case "ChangedRoute": {
           // A different action replaces the entire pane. Its route must not
-          // advance the outgoing action's Session or animate a second exit.
+          // advance the outgoing action's Session or animate a second exit,
+          // but the Execution ends as on any other way out.
           if (
             $.props.placement === "pane" &&
             flow.pageOf(message.route) !== null &&
             continuedActionOf(message.route) !==
               continuedActionOf($.model.shown)
           ) {
-            return $.model;
+            return $.evolve({ handoff: null });
           }
+          // The next Review says its own status, not the one left here.
+          const next =
+            flow.pageOf(message.route) === "Review"
+              ? $
+              : $.evolve({ reviewStatus: [] });
           // A changed intake cannot use the plan for the previous Review.
           return $.model.planning
             ? flow.update(
-                $.evolve({ planning: false }).run(
-                  Command.interrupt(PlanConfidentialHandoff)
-                ),
+                next
+                  .evolve({ planning: false })
+                  .run(Command.interrupt(PlanConfidentialHandoff)),
                 hostOf($.props),
                 message
               )
-            : flow.update($, hostOf($.props), message);
+            : flow.update(next, hostOf($.props), message);
         }
+        case "ChangedReviewStatus":
+          return $.evolve({ reviewStatus: message.status });
         case "ConfirmedReview": {
-          const { action, preparation, subject } = message;
+          const { action, preparation, previewedAt, subject } = message;
+          const { owner } = $.props;
           if (
             $.model.handoff !== null ||
             $.model.planning ||
-            !flow.owns($.props.owner, $.model)
+            owner === null ||
+            !flow.owns(owner, $.model)
           )
             return $.model;
           if (preparation !== null) {
@@ -304,7 +325,7 @@ export const YieldFlowNoDeps = flow.component(
               PlanConfidentialHandoff.make({
                 preparation,
                 prepared: action,
-                ledger: $.model.ledger,
+                owner,
               }).pipe(
                 Command.map((source) =>
                   YieldFlowMessage.PlannedHandoff({ source })
@@ -315,9 +336,10 @@ export const YieldFlowNoDeps = flow.component(
           // Only a confidential vault's Steps prepare an action Review had not.
           return action === null
             ? $.model
-            : flow.handOff($.evolve({ subject }), $.props.owner, {
+            : flow.handOff($.evolve({ subject }), owner, {
                 _tag: "Action",
                 action,
+                previewedAt,
               });
         }
         case "PlannedHandoff":
@@ -326,13 +348,29 @@ export const YieldFlowNoDeps = flow.component(
             $.props.owner,
             message.source
           );
+        // An action's details follow it as Activity shows it now, until it is
+        // handed off.
+        case "ChangedContinuation": {
+          const { handoff, route } = $.model;
+          return handoff === null && route._tag === "ActivityAction"
+            ? $.evolve({ intake: hostOf($.props).intakeOf(route) })
+            : $.model;
+        }
         // A continuation hands off the action itself: nothing is previewed.
+        // Only an action that pays its owner, and whose steps the wallet can
+        // sign, reaches signing.
         case "PressedContinue": {
           const { intake } = $.model;
           if (intake?._tag !== "Continue" || $.model.handoff !== null) {
             return $.model;
           }
-          const { action, yieldDto, validators } = intake.intake;
+          const { action, yieldDto, validators, owner } = intake.intake;
+          if (
+            otherReceiver(action, owner) !== null ||
+            !yieldActionSupport($.reads.wallet.connection).continuation(action)
+          ) {
+            return $.model;
+          }
           return flow.handOff(
             $.evolve({
               subject: {
@@ -344,7 +382,7 @@ export const YieldFlowNoDeps = flow.component(
               },
             }),
             $.props.owner,
-            { _tag: "Action", action }
+            { _tag: "Action", action, previewedAt: null }
           );
         }
         case "PressedContinuationTerms":
@@ -366,8 +404,7 @@ export const YieldFlowNoDeps = flow.component(
                   flow: intake,
                   source,
                   owner,
-                  validators: subject.validators,
-                  ledger: model.ledger,
+                  subject,
                 })
         ),
         flow.pageOf(model.route) === "Steps" &&
@@ -382,7 +419,7 @@ export const YieldFlowNoDeps = flow.component(
       const { owner } = h.props;
       const pane = h.props.placement === "pane";
       const { subject } = model;
-      const content = flow.page(h, model, {
+      return flow.page(h, model, {
         owner,
         stepsTestId: "yield-steps",
         trail: h.props.trail ?? null,
@@ -393,58 +430,83 @@ export const YieldFlowNoDeps = flow.component(
           // A mismatched link is being replaced. Never paint that wallet's
           // submitted amount or start its preview while navigation catches up.
           if (intake === null || owner === null || !flow.owns(owner, model)) {
-            return pane && model.shown._tag === "ActivityAction"
-              ? ReceiptPane(h, { receipt: h.slots.receipt })
-              : PageContainer(h);
+            return {
+              content:
+                pane && model.shown._tag === "ActivityAction"
+                  ? ReceiptPane(h, { receipt: h.slots.receipt })
+                  : PageContainer(h),
+              status: "",
+            };
           }
           // A continuation's Review is the action's receipt, which Activity
-          // draws: the flow adds its call to continue under it.
+          // draws: the flow adds its call to continue under it, or why the
+          // wallet can't.
           if (intake._tag === "Continue") {
+            const { connection } = wallet;
             const label = t("activity.review.continue");
-            const actions = Stack(h, { gap: 12 }).children(
-              PageCtaButton(h, {
-                cta: {
-                  label,
-                  disabled: false,
-                  loading: model.handoff !== null,
-                  onPress: YieldFlowMessage.PressedContinue(),
-                },
-              }),
-              TransactionTerms(h, {
-                action: label,
-                onTermsPress: YieldFlowMessage.PressedContinuationTerms(),
-                translator,
-              })
-            );
-            return pane
-              ? ReceiptPane(h, { receipt: h.slots.receipt, actions })
-              : actions;
-          }
-          return underHeader(
-            h,
-            header,
-            ReviewPage(h, {
-              key: YieldFlowRoute.print(model.shown),
-              props: { flow: intake, owner, ledger: model.ledger },
-              onEmit: {
-                Confirmed: ({ action, preparation, subject }) =>
-                  YieldFlowMessage.ConfirmedReview({
-                    action,
-                    preparation,
-                    subject,
+            const actions = yieldActionSupport(connection).continuation(
+              intake.intake.action
+            )
+              ? Stack(h, { gap: 12 }).children(
+                  PageCtaButton(h, {
+                    cta: {
+                      label,
+                      disabled: false,
+                      loading: model.handoff !== null,
+                      onPress: YieldFlowMessage.PressedContinue(),
+                    },
                   }),
-              },
-            })
-          );
+                  TransactionTerms(h, {
+                    action: label,
+                    onTermsPress: YieldFlowMessage.PressedContinuationTerms(),
+                    translator,
+                  })
+                )
+              : Notice(h, {
+                  tone: "neutral",
+                  body: t("activity.details.continuation_wallet_unsupported", {
+                    wallet: connection.connector?.name,
+                  }),
+                });
+            return {
+              content: pane
+                ? ReceiptPane(h, { receipt: h.slots.receipt, actions })
+                : actions,
+              status: "",
+            };
+          }
+          return {
+            content: underHeader(
+              h,
+              header,
+              ReviewPage(h, {
+                key: YieldFlowRoute.print(model.shown),
+                props: { flow: intake, owner },
+                onEmit: {
+                  Confirmed: ({ action, preparation, previewedAt, subject }) =>
+                    YieldFlowMessage.ConfirmedReview({
+                      action,
+                      previewedAt,
+                      preparation,
+                      subject,
+                    }),
+                  ChangedStatus: ({ status }) =>
+                    YieldFlowMessage.ChangedReviewStatus({ status }),
+                },
+              })
+            ),
+            status: model.reviewStatus.map((key) => t(key)).join(" "),
+          };
         },
         steps: ({ intake, source, state, session, leave }) => {
-          if (subject === null) return PageContainer(h);
+          if (subject === null)
+            return { content: PageContainer(h), status: "" };
           const steps = getYieldTransactionStepsView(state, {
             plannedStepTypes: plannedStepsOf(source),
             yieldId: subject.yieldDto.id,
           });
           const presentation = { t, locale: translator.language };
-          return TransactionFlowStepsPage(h, {
+          return transactionFlowStepsPage(h, {
             ...session,
             translator,
             title: t(
@@ -453,7 +515,7 @@ export const YieldFlowNoDeps = flow.component(
                 : "steps.title"
             ),
             notice:
-              state.phase === "awaiting"
+              state.phase === "awaiting" || hasExecutionEnded(state)
                 ? null
                 : PendingApprovalsNotice(h, {
                     translator,
@@ -478,46 +540,43 @@ export const YieldFlowNoDeps = flow.component(
             leave: { ...leave, resumable: steps.resumable },
           });
         },
-        complete: ({ header, intake, state, owner }) =>
-          subject === null
-            ? PageContainer(h)
-            : underHeader(
-                h,
-                header,
-                CompletePage(h, {
-                  key: "complete",
-                  props: {
-                    flow: intake,
-                    subject,
-                    state,
-                    completedAt: model.completedAt,
-                    position:
-                      "balanceId" in model.shown.params
-                        ? model.shown.params.balanceId
-                        : null,
-                    owner,
-                  },
-                  onEmit: {
-                    Done: () => YieldFlowMessage.FinishedFlow({}),
-                    ViewPosition: ({ balanceId }) =>
-                      YieldFlowMessage.FinishedFlow({
-                        open: YieldFlowRoute.PositionDetails({
-                          params: {
-                            integrationId: subject.yieldDto.id,
-                            balanceId,
-                          },
-                        }),
-                      }),
-                  },
-                })
-              ),
+        complete: ({ header, intake, state, owner }) => {
+          if (subject === null)
+            return { content: PageContainer(h), status: "" };
+          const page = CompletePage(h, {
+            key: "complete",
+            props: {
+              flow: intake,
+              subject,
+              state,
+              completedAt: model.completedAt,
+              position:
+                "balanceId" in model.shown.params
+                  ? model.shown.params.balanceId
+                  : null,
+              owner,
+            },
+            onEmit: {
+              Done: () => YieldFlowMessage.FinishedFlow({}),
+              ViewPosition: ({ balanceId }) =>
+                YieldFlowMessage.FinishedFlow({
+                  open: YieldFlowRoute.PositionDetails({
+                    params: { integrationId: subject.yieldDto.id, balanceId },
+                  }),
+                }),
+            },
+          });
+          return {
+            content: underHeader(h, header, page),
+            status: completeTitle({
+              flow: intake,
+              subject,
+              t,
+              locale: translator.language,
+            }),
+          };
+        },
       });
-      return pane
-        ? PaneTransition(h, {
-            pageKey: flow.pageOf(model.shown) ?? "",
-            content,
-          })
-        : content;
     },
   })
 );

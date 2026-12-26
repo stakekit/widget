@@ -2,7 +2,11 @@ import type BigNumber from "bignumber.js";
 import { DateTime, Duration, Schema, SchemaGetter, Struct } from "effect";
 
 import * as YieldApi from "../../generated/api/yield-schema.ts";
-import { TolerantArray, TolerantNullOr } from "../decoding/response-schema.ts";
+import {
+  OpenLiterals,
+  TolerantArray,
+  TolerantNullOr,
+} from "../decoding/response-schema.ts";
 import { exactDecimal, exactZero } from "../finance/exact.ts";
 import {
   ExactDecimal,
@@ -56,6 +60,17 @@ export const YieldCampaign = Schema.Struct({
     field: "rewardMode",
   }),
   rewardRate: TolerantNullOr(CampaignRate, { operation, field: "rewardRate" }),
+  // The most the campaign's rate may reach, alone ("incentive") or with the
+  // yield's own rate ("combined"). An unknown mode caps nothing.
+  apyCeiling: Schema.optionalKey(
+    TolerantNullOr(NonNegativeExactDecimal, { operation, field: "apyCeiling" })
+  ),
+  apyCeilingMode: Schema.optionalKey(
+    TolerantNullOr(OpenLiterals(Schema.Literals(["incentive", "combined"])), {
+      operation,
+      field: "apyCeilingMode",
+    })
+  ),
   rewardToken: Token,
   qualificationConfig: TolerantNullOr(CampaignQualification, {
     operation,

@@ -20,7 +20,10 @@ import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts
 import { getYieldActionArg } from "../../../domain/earn/yield.ts";
 import { toBaseUnits } from "../../../domain/finance/base-units.ts";
 import { truncateToTokenDecimals } from "../../../domain/finance/exact.ts";
-import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
+import type {
+  TokenAddress,
+  WalletAddress,
+} from "../../../domain/identity/identifiers.ts";
 import type { Token } from "../../../domain/token/token.ts";
 import type { AdditionalAddresses } from "../../../domain/wallet/address.ts";
 
@@ -31,10 +34,28 @@ export const pendingActionNeedsValidatorSelection = (
   isPendingActionValidatorAddressesRequired(pendingAction) ||
   isPendingActionValidatorAddressRequired(pendingAction);
 
+/**
+ * `Unavailable` when something an exit has to name isn't known, whatever its
+ * amount, such as the staked token it takes or the validator it leaves.
+ */
+type PositionExitSubmission =
+  | Readonly<{
+      _tag: "Start";
+      prepared: Readonly<{
+        gasFeeToken: Token;
+        request: typeof ActionCommand.Type;
+      }>;
+      token: Token;
+    }>
+  | Readonly<{ _tag: "Invalid" }>
+  | Readonly<{ _tag: "Unavailable" }>;
+
 type PositionDetailsExitFacts = Readonly<{
   readonly additionalAddresses: AdditionalAddresses | null;
   readonly address: WalletAddress;
   readonly amount: BigNumber;
+  /** The staked token the exit takes, for a yield that has it named. */
+  readonly inputToken: TokenAddress | null;
   readonly integration: EarnYieldWithProvider;
   readonly receiveToken: ExitReceiveToken | null;
   readonly stakedOrLiquidBalances: ReadonlyArray<EarnBalance>;
@@ -42,11 +63,31 @@ type PositionDetailsExitFacts = Readonly<{
   readonly useMaxAmount: boolean;
 }>;
 
-const preparePositionDetailsExitAction = (facts: PositionDetailsExitFacts) => {
+/** What an exit names besides its amount. */
+type ResolvedExit = Readonly<{
+  arguments: Partial<NonNullable<ActionCommand["arguments"]>>;
+  /** The balances an exit in Shares redeems, and their share token. */
+  shareBalances: ReadonlyArray<EarnBalance>;
+  shareToken: Token | undefined;
+}>;
+
+/** Null while something the exit requires isn't known. */
+const resolveExitArguments = (
+  facts: Pick<
+    PositionDetailsExitFacts,
+    "inputToken" | "integration" | "receiveToken" | "stakedOrLiquidBalances"
+  >
+): ResolvedExit | null => {
   const outputToken = facts.receiveToken?.address;
   if (
     getYieldActionArg(facts.integration, "exit", "outputToken")?.required &&
     !outputToken
+  ) {
+    return null;
+  }
+  if (
+    getYieldActionArg(facts.integration, "exit", "inputToken")?.required &&
+    !facts.inputToken
   ) {
     return null;
   }
@@ -149,6 +190,23 @@ const preparePositionDetailsExitAction = (facts: PositionDetailsExitFacts) => {
   ) {
     return null;
   }
+
+  return {
+    shareBalances,
+    shareToken,
+    arguments: {
+      ...(facts.inputToken ? { inputToken: facts.inputToken } : {}),
+      ...(outputToken ? { outputToken } : {}),
+      ...optionArguments,
+      ...validatorArguments,
+    },
+  };
+};
+
+const preparePositionDetailsExitAction = (
+  facts: PositionDetailsExitFacts,
+  { arguments: named, shareBalances, shareToken }: ResolvedExit
+) => {
   const getShareAmountRaw = () => {
     if (!shareToken) return null;
     // Exact share count; converting back could leave dust.
@@ -179,11 +237,9 @@ const preparePositionDetailsExitAction = (facts: PositionDetailsExitFacts) => {
           facts.amount,
           facts.token.decimals
         ).toFixed(),
-        ...(outputToken ? { outputToken } : {}),
         ...(facts.useMaxAmount ? { useMaxAmount: true } : {}),
         ...confidentialArguments,
-        ...optionArguments,
-        ...validatorArguments,
+        ...named,
         ...facts.additionalAddresses,
       },
       yieldId: facts.integration.id,
@@ -203,9 +259,12 @@ export const resolvePositionDetailsExitSubmission = ({
   readonly facts: PositionDetailsExitFacts | null;
   readonly kycBlocking: boolean;
   readonly token: Token | null;
-}) => {
-  const prepared = facts ? preparePositionDetailsExitAction(facts) : null;
+}): PositionExitSubmission => {
+  if (!facts) return { _tag: "Invalid" };
+  const resolved = resolveExitArguments(facts);
+  if (!resolved) return { _tag: "Unavailable" };
+  const prepared = preparePositionDetailsExitAction(facts, resolved);
   return amountValid && canMount && !kycBlocking && prepared && token
-    ? ({ _tag: "Start", prepared, token } as const)
-    : ({ _tag: "Invalid" } as const);
+    ? { _tag: "Start", prepared, token }
+    : { _tag: "Invalid" };
 };

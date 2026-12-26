@@ -1,31 +1,21 @@
 import type BigNumber from "bignumber.js";
 
 import type { Token } from "../token/token.ts";
-import { exactZero } from "./exact.ts";
 import type { Prices } from "./prices.ts";
 
-type PriceLookupToken = Pick<Token, "network" | "address">;
-
+/**
+ * A token amount's USD value; null without a price. The API prices a token it
+ * does not support at zero.
+ */
 export const getTokenPriceInUSD = ({
   token,
-  baseToken,
   amount,
   prices,
-  pricePerShare,
 }: {
-  token: PriceLookupToken;
-  baseToken: PriceLookupToken | null;
+  token: Pick<Token, "network" | "address">;
   amount: BigNumber;
-  pricePerShare: BigNumber | null;
   prices: Prices;
-}): BigNumber => {
-  if (pricePerShare && baseToken) {
-    const baseTokenPrice = prices.getByToken(baseToken)?.price ?? exactZero();
-
-    return amount.times(baseTokenPrice).times(pricePerShare);
-  }
-
-  const tokenPrice = prices.getByToken(token)?.price ?? exactZero();
-
-  return amount.times(tokenPrice);
+}): BigNumber | null => {
+  const price = prices.getByToken(token)?.price;
+  return price?.isGreaterThan(0) ? amount.times(price) : null;
 };

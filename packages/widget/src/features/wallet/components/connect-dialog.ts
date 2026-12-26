@@ -10,17 +10,16 @@ import { WalletService } from "../../../services/wallet/wallet-service.ts";
 import { opaque } from "../../../shared/effect/held-schema.ts";
 import {
   Badge,
-  Box,
   ChipGroup,
   ListGroup,
   Modal,
-  Notice,
   Spinner,
   Stack,
   VisuallyHidden,
 } from "../../../ui/index.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import {
+  connectDialogId,
   type ConnectPickerEcosystem,
   type ConnectPickerRow,
   type ConnectPickerSection,
@@ -29,6 +28,7 @@ import {
   connectPickerSections,
   connectPickerSessions,
 } from "../model/connect-picker.ts";
+import { WalletAlert } from "./wallet-alert.ts";
 import { WalletIcon } from "./wallet-icon.ts";
 
 const ConnectorSchema = opaque(
@@ -49,6 +49,7 @@ const ConnectionAttempt = Schema.Literals([
   "Pending",
   "Failed",
   "WalletNotAvailable",
+  "TestnetWallet",
 ]);
 
 export const ConnectDialogMessage = UiSchema.TaggedEnum({
@@ -89,7 +90,9 @@ export class ConnectWallet extends Command.Service<ConnectWallet>()(
   static readonly layer = this.toLayer(
     Effect.map(
       WalletService,
-      (wallet) => (request) => wallet.connect(request).pipe(Effect.orDie)
+      (wallet) => (request) =>
+        // Only a broken Wallet Runtime fails it, which the page shows as such.
+        wallet.connect(request).pipe(Effect.ignore({ log: true }))
     )
   );
 }
@@ -220,13 +223,9 @@ const ConnectDialogNoDeps = Html.component({
     const filter =
       ecosystems.find(({ chainGroup }) => chainGroup.id === model.ecosystemId)
         ?.chainGroup.id ?? allEcosystems;
-    const alert = (text: string) =>
-      Box(h)
-        .attr("role", "alert")
-        .children(Notice(h, { tone: "danger", body: text }));
-
     return Modal(h, {
       props: {
+        id: connectDialogId,
         open: model.open,
         title: t("wallet_modal.connect_wallet"),
         closeLabel: t("wallet_modal.close"),
@@ -258,9 +257,11 @@ const ConnectDialogNoDeps = Html.component({
                 ConnectDialogMessage.ChangedEcosystems({ ids }),
             }),
           model.attempt === "Failed" &&
-            alert(t("wallet_modal.connection_error")),
+            WalletAlert(h, t("wallet_modal.connection_error")),
           model.attempt === "WalletNotAvailable" &&
-            alert(t("wallet_modal.wallet_not_available")),
+            WalletAlert(h, t("wallet_modal.wallet_not_available")),
+          model.attempt === "TestnetWallet" &&
+            WalletAlert(h, t("wallet_modal.testnet_wallet")),
           walletSections(h, translator, sections)
         ),
       },

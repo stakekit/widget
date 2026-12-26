@@ -1,5 +1,5 @@
 import type BigNumber from "bignumber.js";
-import { Data, Match, Ref, type Schema } from "effect";
+import { Data, type DateTime, Match, Ref, type Schema } from "effect";
 
 import type { DirectTransaction } from "../../domain/action/direct-transaction.ts";
 import type { Action as BorrowAction } from "../../domain/borrow/action.ts";
@@ -14,16 +14,18 @@ import type { UnsuccessfulExternalStatus } from "../../domain/earn/external-requ
 import { toRepresentationNumber } from "../../domain/finance/exact.ts";
 import type {
   TransactionHash,
+  TransactionId,
   TransactionWorkflowId,
 } from "../../domain/identity/identifiers.ts";
 import type { Network } from "../../domain/network/network.ts";
 import { WalletScopeKey } from "../../domain/wallet/wallet-scope.ts";
-import type { EvmRpcError } from "../evm-rpc/evm-rpc.ts";
+import type { EvmRpcError, EvmSender } from "../evm-rpc/evm-rpc.ts";
 import { ExternalProviderError } from "../wallet/external-provider.ts";
 import type {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
   WalletDecodeError,
+  WalletOutcomeUnknownError,
   WalletRequestCancelledError,
   WalletRuntimeInvariantError,
   WalletSigningError,
@@ -33,27 +35,50 @@ import type { YieldActionMeta } from "../wallet/wallet-transactions.ts";
 export type DirectTransactionRecord = Readonly<{
   readonly _tag: "Confirmed" | "Sent";
   readonly hash: TransactionHash;
+  /** Who sent it, to follow it when the user replaced it; missing if unread. */
+  readonly sender?: EvmSender | undefined;
   /** What was sent, so a later confirm can resume it without planning again. */
   readonly transaction: DirectTransaction;
 }>;
 
 /**
- * The Direct transactions a Flow Session already broadcast. It outlives each
+ * The Direct transactions already broadcast for one Review. It outlives each
  * workflow, so confirming again resumes them instead of signing them again.
  */
 export type DirectTransactionLedger = Ref.Ref<
   ReadonlyMap<DirectTransaction["id"], DirectTransactionRecord>
->;
+> & {
+  /**
+   * What a host wallet, which may deduplicate requests by ID, knows each
+   * send by whose outcome is still open.
+   */
+  readonly requestIds: Ref.Ref<
+    ReadonlyMap<DirectTransaction["id"], TransactionId>
+  >;
+};
 
 export const makeDirectTransactionLedger = (): DirectTransactionLedger =>
-  Ref.makeUnsafe<ReadonlyMap<DirectTransaction["id"], DirectTransactionRecord>>(
-    new Map()
+  Object.assign(
+    Ref.makeUnsafe<
+      ReadonlyMap<DirectTransaction["id"], DirectTransactionRecord>
+    >(new Map()),
+    {
+      requestIds: Ref.makeUnsafe<
+        ReadonlyMap<DirectTransaction["id"], TransactionId>
+      >(new Map()),
+    }
   );
 
 type YieldTransactionWorkflowInputFields = {
   readonly actionMeta: YieldActionMeta;
   /** An action resumed from Activity, even if no prior step is in the list. */
   readonly continuation?: boolean;
+  /**
+   * When this device asked for the action's preview, just before its payloads
+   * were made; null for one that was only listed, which is read before it is
+   * signed.
+   */
+  readonly previewedAt?: DateTime.Utc | null;
   readonly transactions: YieldAction["transactions"];
   readonly walletScope: WalletScopeKey;
   readonly yieldId: YieldAction["yieldId"];
@@ -66,6 +91,7 @@ export class YieldTransactionWorkflowInput extends Data.TaggedClass(
     super({
       actionMeta: { ...input.actionMeta },
       continuation: input.continuation ?? false,
+      previewedAt: input.previewedAt ?? null,
       transactions: [...input.transactions],
       walletScope: new WalletScopeKey(input.walletScope),
       yieldId: input.yieldId,
@@ -73,7 +99,7 @@ export class YieldTransactionWorkflowInput extends Data.TaggedClass(
   }
 }
 
-export type YieldTransactionWorkflowProviderDetail = {
+type YieldTransactionWorkflowProviderDetail = {
   readonly address?: string | undefined;
   readonly logo?: string | undefined;
   readonly name: string;
@@ -93,10 +119,12 @@ type YieldActionFacts = {
 export const makeYieldTransactionWorkflowInput = ({
   action,
   inputToken,
+  previewedAt,
   providersDetails,
   walletScope,
 }: YieldActionFacts & {
   readonly action: YieldAction;
+  readonly previewedAt: DateTime.Utc | null;
   readonly walletScope: WalletScopeKey;
 }) =>
   new YieldTransactionWorkflowInput({
@@ -123,6 +151,7 @@ export const makeYieldTransactionWorkflowInput = ({
         })) ?? [],
     },
     continuation: action.status === "WAITING_FOR_NEXT",
+    previewedAt,
     transactions: action.transactions,
     walletScope,
     yieldId: action.yieldId,
@@ -207,7 +236,12 @@ export class TransactionPrepareError extends Data.TaggedError(
 )<{
   readonly cause: unknown;
   readonly message: string;
-  /** False when the request itself is invalid, so retrying cannot help. */
+  /**
+   * Set when the API refused to create the action: the Rich Error Identity of
+   * an error of its own, whose copy the error dialog shows, or null.
+   */
+  readonly refused: Readonly<{ readonly refusal: string | null }> | null;
+  /** False when the request itself is invalid or refused. */
   readonly retryable: boolean;
   readonly workflowId: TransactionWorkflowId;
 }> {}
@@ -252,11 +286,15 @@ export type TransactionSignFailureReason =
       >;
     }
   | { readonly _tag: "DecodeFailed"; readonly cause: Schema.SchemaError }
+  /** The step, or its payload, is for another account or chain. */
+  | { readonly _tag: "OutsideWalletScope" }
   /** A Direct transaction's gas or fees could not be estimated. */
   | { readonly _tag: "EstimateFailed"; readonly cause: EvmRpcError }
   /** The user declined in the wallet; nothing was signed or sent. */
   | {
       readonly _tag: "WalletRequestCancelled";
+      /** Its payload expired meanwhile, so asking again cannot help. */
+      readonly expired: boolean;
       readonly operation: "message" | "transaction" | "typed-data";
     }
   | {
@@ -264,14 +302,19 @@ export type TransactionSignFailureReason =
       readonly cause: TransactionSignWalletOperationCause;
       readonly operation: "message" | "transaction" | "typed-data";
     }
+  /** The wallet may have sent it and can't say, so it is never asked again. */
+  | {
+      readonly _tag: "WalletOutcomeUnknown";
+      readonly cause: WalletOutcomeUnknownError;
+    }
   /**
-   * The action an External Request executed could not be read again before
-   * its next step is signed; retrying reads it again, never signs unread.
+   * The action could not be read again before its next step is signed;
+   * retrying reads it again, never signs unread.
    */
   | { readonly _tag: "NextStepUnavailable"; readonly cause: unknown }
   /**
-   * The action an External Request executed no longer offers this step to
-   * sign, or offers a changed payload: only a fresh Review can replace it.
+   * The action no longer offers this step to sign, or offers a changed
+   * payload: only a fresh Review can replace it.
    */
   | { readonly _tag: "NextStepInvalid" }
   /** The step's payload expired while it waited: a fresh Review rebuilds it. */
@@ -307,8 +350,12 @@ const transactionSignFailureMessage = (
     UnsupportedBorrowSigningFormat: () =>
       "This borrow transaction requires an unsupported signing method.",
     DecodeFailed: () => "The transaction payload could not be decoded.",
+    OutsideWalletScope: () =>
+      "The transaction is outside its captured wallet scope.",
     EstimateFailed: () => "The transaction could not be estimated.",
     WalletRequestCancelled: () => "The request was cancelled in the wallet.",
+    WalletOutcomeUnknown: () =>
+      "The wallet may have sent the transaction without saying so.",
     NextStepUnavailable: () => "The action could not be read before signing.",
     NextStepInvalid: () => "The action's next step can no longer be signed.",
     NextStepExpired: () => "The action's next step payload expired.",
@@ -364,13 +411,30 @@ export const getTransactionSignCustomMessage = (
   return null;
 };
 
+/**
+ * What is known of a submission that failed. `NotSent`: nothing reached the
+ * network. `Unknown`: it may have, such as when the response was lost or the
+ * wallet broadcast it before the API recorded it. `Expired`: that is still
+ * unknown, and its payload can no longer land. `Ended`: the API ended the
+ * transaction, so nothing can be submitted for it again. `NotRegistered`:
+ * Yield did not acknowledge an External Request the host accepted.
+ */
+export type TransactionSubmissionOutcome =
+  | "Ended"
+  | "Expired"
+  | "NotRegistered"
+  | "NotSent"
+  | "Unknown";
+
 export class TransactionSubmissionError extends Data.TaggedError(
   "TransactionSubmissionError"
 )<
   WorkflowErrorFields & {
-    readonly broadcasted: boolean;
-    /** Yield did not acknowledge an External Request the host accepted. */
-    readonly external: boolean;
+    readonly outcome: TransactionSubmissionOutcome;
+    /** Why the API ended the transaction, when it says. */
+    readonly reason: string | null;
+    /** The API refused the signed payload itself: only a new one can pass. */
+    readonly refused: boolean;
   }
 > {}
 
@@ -380,14 +444,20 @@ export class TransactionExternalRequestError extends Data.TaggedError(
 )<WorkflowErrorFields & { readonly outcome: UnsuccessfulExternalStatus }> {}
 
 /**
- * The transaction did not confirm. `Failed`: the chain or the API says it
- * failed. `Dropped`: the network dropped it unspent, so retrying signs it
- * again. `Unconfirmed`: its outcome could not be learned, such as when
- * polling ran out or the status could not be read.
+ * The transaction did not confirm. `Failed`: the API says it failed, for good.
+ * `Unconfirmed`: its outcome could not be learned, such as when polling ran
+ * out or the status could not be read.
+ *
+ * Retrying signs a Direct Transaction again after the others. `Reverted`: it
+ * failed on chain. `Dropped`: the network lost it, or the user replaced it in
+ * the wallet. `ApprovedTooLittle`: it confirmed, but the user lowered the
+ * amount in the wallet, so what follows it cannot succeed.
  */
 export type TransactionConfirmationOutcome =
+  | "ApprovedTooLittle"
   | "Dropped"
   | "Failed"
+  | "Reverted"
   | "Unconfirmed";
 
 export class TransactionConfirmationError extends Data.TaggedError(

@@ -680,10 +680,10 @@ const gitOutput = (...args: ReadonlyArray<string>) =>
 const intro = `# Performance
 
 \`mise run perf:compare -- --label "<run>"\` writes this file (spec §8,
-\`scripts/perf/compare.ts\`); edit only the sign-offs. It builds the package,
-serves the widget with the journeys' MSW fixtures and a 500-token wallet
-(\`scripts/perf/scenario.ts\`), and drives Chromium with ${cpuThrottling}× CPU
-throttling over the DevTools Protocol.
+\`scripts/perf/compare.ts\`); edit only the sign-offs. The task builds the
+package; the script serves that build with the journeys' MSW fixtures and a
+500-token wallet (\`scripts/perf/scenario.ts\`), and drives Chromium with
+${cpuThrottling}× CPU throttling over the DevTools Protocol.
 
 - **Earn ready:** the compact playground without a wallet, from navigation
   start until Earn's call-to-action ("Connect wallet") is enabled with a token

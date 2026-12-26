@@ -7,7 +7,7 @@ import {
   http,
 } from "@wagmi/core";
 import { getConnection } from "@wagmi/core/actions";
-import { Effect, Fiber } from "effect";
+import { Effect, Exit, Fiber } from "effect";
 import type { Address } from "viem";
 import { mainnet } from "viem/chains";
 
@@ -152,6 +152,30 @@ describe("Wagmi connection ownership", () => {
           status: "connected",
         });
       })
+  );
+
+  it.effect("ends a connect the wallet left open once another one starts", () =>
+    Effect.gen(function* () {
+      const silent = pendingConnector("silent", firstAddress);
+      const config = makeConfig(
+        silent.connector,
+        mock({ accounts: [secondAddress] })
+      );
+      const first = yield* wagmiOperations
+        .connect(config, { connector: config.connectors[0]! })
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Effect.promise(() => silent.started.promise);
+
+      yield* wagmiOperations.connect(config, {
+        connector: config.connectors[1]!,
+      });
+
+      expect(Exit.hasInterrupts(yield* Fiber.await(first))).toBe(true);
+      expect(getConnection(config)).toMatchObject({
+        address: secondAddress,
+        status: "connected",
+      });
+    })
   );
 
   it.effect(

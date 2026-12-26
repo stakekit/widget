@@ -12,7 +12,6 @@ import {
   UtcDateTimeFromString,
 } from "../finance/scalars.ts";
 import { ActionMetadata } from "./action.ts";
-import { BorrowAccountSnapshot } from "./borrow-account-snapshot.ts";
 import {
   ActionId,
   IntegrationId,
@@ -24,17 +23,39 @@ import { Integration } from "./integration.ts";
 import { Market } from "./market.ts";
 import { Transaction } from "./transaction.ts";
 
-const itemIdentifier = (id: typeof IntegrationId | typeof ActionId) =>
-  Schema.Struct({ id }).pipe(
-    Schema.decodeTo(Schema.String, {
-      decode: SchemaGetter.transform((value) => value.id),
-      encode: SchemaGetter.forbidden(() => "Item identifier is decode-only"),
-    })
-  );
+const actionIdentifier = Schema.Struct({ id: ActionId }).pipe(
+  Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transform((value) => value.id),
+    encode: SchemaGetter.forbidden(() => "Action identifier is decode-only"),
+  })
+);
 
-export const BorrowIntegrationsResponse = TolerantArray(Integration, {
+const IntegrationIdentifier = Schema.Struct({ id: IntegrationId }).pipe(
+  Schema.decodeTo(Schema.String, {
+    decode: SchemaGetter.transform(({ id }) => id),
+    encode: SchemaGetter.forbidden(
+      () => "Integration identifier is decode-only"
+    ),
+  })
+);
+
+/** A listed integration the widget can't read, as far as it can. */
+export const RejectedIntegration = Schema.Struct({
+  id: IntegrationId,
+  /** Null or missing when unreadable: it can then be on any network. */
+  networks: Schema.optionalKey(
+    TolerantNullOr(Schema.Array(Schema.String), {
+      operation: "borrow-integrations",
+      field: "networks",
+    })
+  ),
+});
+
+/** Integrations, and those listed that the widget can't read. */
+export const BorrowIntegrationsResponse = PartitionedArray(Integration, {
   operation: "borrow-integrations",
-  identifier: itemIdentifier(IntegrationId),
+  identifier: IntegrationIdentifier,
+  rejected: RejectedIntegration,
 });
 
 const MarketIdentifier = Schema.Struct({ id: MarketId }).pipe(
@@ -48,6 +69,7 @@ const MarketIdentifier = Schema.Struct({ id: MarketId }).pipe(
 const BorrowMarketItems = PartitionedArray(Market, {
   operation: "borrow-markets",
   identifier: MarketIdentifier,
+  rejected: MarketIdentifier,
 });
 
 export const BorrowMarketsResponse = Schema.Struct({
@@ -59,16 +81,6 @@ export const BorrowMarketsResponse = Schema.Struct({
   ]),
   items: Schema.optionalKey(BorrowMarketItems),
 });
-
-const IntegrationPositionResponse = Schema.Struct({
-  integration: Schema.toType(Integration),
-  position: BorrowAccountSnapshot,
-});
-
-export const BorrowIntegrationPositionsResponse = TolerantArray(
-  IntegrationPositionResponse,
-  { operation: "borrow-positions" }
-);
 
 const BorrowActivityRawArguments = Schema.Struct({
   marketId: MarketId,
@@ -126,7 +138,7 @@ export const BorrowActionsPage = Schema.Struct({
   items: Schema.optionalKey(
     TolerantArray(BorrowActivityAction, {
       operation: "borrow-actions",
-      identifier: itemIdentifier(ActionId),
+      identifier: actionIdentifier,
     })
   ),
 });

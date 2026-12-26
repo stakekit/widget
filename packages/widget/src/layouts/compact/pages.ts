@@ -2,7 +2,6 @@ import { Record as Records } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { WalletScopeKey } from "../../domain/wallet/wallet-scope.ts";
 import { ExternalRequestsBanner } from "../../features/activity/pages.ts";
 import { CompactEarnPage } from "../../features/earn/pages.ts";
 import {
@@ -10,10 +9,11 @@ import {
   detailsTabOf,
 } from "../../features/navigation/index.ts";
 import { PendingActionsCount } from "../../features/portfolio/pages.ts";
+import { type GeoBlock, RegionGate } from "../../features/preferences/pages.ts";
 import type { WidgetInstanceShare } from "../../features/widget-instance/index.ts";
 import { CompactTabs } from "../../features/widget-shell/pages.ts";
 import { MountAnimatedPage } from "../../features/widget-shell/views.ts";
-import { canTrackExternalRequests } from "../../services/wallet/external-provider.ts";
+import { type LayoutProps, pendingActionsCountFor } from "../layout-frame.ts";
 import {
   ActivityActionPage,
   ActivityPage,
@@ -57,18 +57,23 @@ export const tabRoutes = {
   activity: CompactRoute.Activity(),
 } as const satisfies Record<DetailsTab, CompactRoute>;
 
+/** The page each tab reports as its page view. */
+const tabPageViews = {
+  earn: "Earn",
+  positions: "Positions",
+  activity: "Activity",
+} as const satisfies Record<DetailsTab, string>;
+
 export const drawCompactPage = (
   h: Html.H<CompactMessage>,
-  {
-    route,
-    firstTab,
-    pendingActionsCount,
-    pageRoutes,
-    retries,
-    saved,
-  }: CompactModel,
+  { route, firstTab, pendingActions, pageRoutes, retries, saved }: CompactModel,
   { configuration, translator }: WidgetInstanceShare,
-  owner: WalletScopeKey | null
+  {
+    walletScope: owner,
+    tracksExternalRequests,
+  }: Pick<typeof LayoutProps.Type, "walletScope" | "tracksExternalRequests">,
+  /** The block that left the Widget without a wallet; null without one. */
+  regionBlock: GeoBlock | null
 ) => {
   const pageOptions = lazyPageOptions(h, translator, retries, (slot) =>
     CompactMessage.RetriedPage({ slot })
@@ -76,6 +81,22 @@ export const drawCompactPage = (
   const tabPage = (shown: CompactRoute, selected: DetailsTab) => {
     const first =
       firstTab === shown._tag && !configuration.mountAnimationStartsFinished;
+    const page = (() => {
+      switch (selected) {
+        case "earn":
+          return CompactEarnPage(h, {
+            onTokensReady: CompactMessage.EarnTokensReady(),
+          });
+        case "positions":
+          return CompactPositionsPage(h, {
+            ...pageOptions(positionsPageKey(saved.owner), "positions.loading"),
+            props: { visit: saved.visit },
+            onEmit: { OpenedPosition: CompactMessage.OpenedPosition },
+          });
+        case "activity":
+          return ActivityPage(h, pageOptions("activity", "activity.loading"));
+      }
+    })();
     return MountAnimatedPage(h, {
       mountAnimationFinished: !first,
       still: configuration.disableInitLayoutAnimation,
@@ -84,24 +105,11 @@ export const drawCompactPage = (
     })
       .key(selected)
       .children(
-        selected === "earn"
-          ? CompactEarnPage(h, {
-              onTokensReady: CompactMessage.EarnTokensReady(),
-            })
-          : null,
-        selected === "positions"
-          ? CompactPositionsPage(h, {
-              ...pageOptions(
-                positionsPageKey(saved.owner),
-                "positions.loading"
-              ),
-              props: { visit: saved.visit },
-              onEmit: { OpenedPosition: CompactMessage.OpenedPosition },
-            })
-          : null,
-        selected === "activity"
-          ? ActivityPage(h, pageOptions("activity", "activity.loading"))
-          : null
+        RegionGate(h, {
+          key: "region",
+          props: { blocked: regionBlock, page: tabPageViews[selected] },
+          slots: { page },
+        })
       );
   };
   const tabsPage = (shown: CompactRoute) => {
@@ -111,12 +119,12 @@ export const drawCompactPage = (
         PendingActionsCount(h, {
           key: "pending-actions",
           onEmit: {
-            Counted: ({ count }) =>
-              CompactMessage.CountedPendingActions({ count }),
+            Counted: ({ scope, count }) =>
+              CompactMessage.CountedPendingActions({ scope, count }),
           },
         }),
         // Only a host wallet that tracks its requests has any.
-        canTrackExternalRequests(configuration.externalProviders) &&
+        tracksExternalRequests &&
           ExternalRequestsBanner(h, {
             key: "external-requests",
             props: { onActivity: shownTab === "activity" },
@@ -124,7 +132,7 @@ export const drawCompactPage = (
         CompactTabs(h, {
           translator,
           selected: shownTab,
-          pendingActionsCount,
+          pendingActionsCount: pendingActionsCountFor(pendingActions, owner),
           onSelect: (selected) => CompactMessage.SelectedTab({ tab: selected }),
           onIntent: (target) =>
             target === "earn"

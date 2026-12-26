@@ -82,7 +82,6 @@ export const workflowRequestLayers = ({
       ExternalRequests,
       externalRequests ??
         ExternalRequests.of({
-          enabled: Effect.succeed(false),
           awaitOutcome: () =>
             unexpectedWorkflowCall("ExternalRequests.awaitOutcome"),
           refresh: unexpectedWorkflowCall("ExternalRequests.refresh"),
@@ -130,6 +129,10 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
       return {
         layer: Layer.succeed(WalletService, options.walletService),
         service: options.walletService,
+        setState: () =>
+          unexpectedWorkflowCall<void>(
+            "setState of a wallet service it was given"
+          ),
         walletState: options.walletService.state,
       } as const;
     }
@@ -147,6 +150,7 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
         broadcast: () => unexpectedWorkflowCall("EvmRpc.broadcast"),
         estimateFee: () => unexpectedWorkflowCall("EvmRpc.estimateFee"),
         explorerUrl: () => null,
+        findSender: () => Effect.succeed(null),
         prepare: () => unexpectedWorkflowCall("EvmRpc.prepare"),
         readAllowance: () => unexpectedWorkflowCall("EvmRpc.readAllowance"),
         ...options.evmRpc,

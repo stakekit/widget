@@ -27,8 +27,6 @@ export type TimeSeriesChartOptions =
       Readonly<{
         /** Tells two charts under one parent apart. */
         key?: string;
-        /** Names the chart, such as "Reward rate history". */
-        label: string;
         /**
          * A note under the plot, such as "Data to Sep 16" when the data stops
          * before the time axis ends.
@@ -47,8 +45,9 @@ export type TimeSeriesChartOptions =
  * A line over a soft area for values sampled through time, such as a
  * reward-rate or TVL history, with round value ticks, a time axis over the
  * whole selected range, the latest point marked and labelled, and a hint for
- * the hovered point. A skeleton holds the plot's exact height until it
- * loads. With too few points it collapses; the caller offers another range.
+ * the hovered point, which arrow keys move once the plot has focus. A skeleton
+ * holds the plot's exact height until it loads. With too few points it
+ * collapses; the caller offers another range.
  */
 export const TimeSeriesChart = <M>(
   h: Html.H<M>,
@@ -88,7 +87,7 @@ export const TimeSeriesChart = <M>(
             view: ({ shown }) =>
               h.div
                 .attrs({
-                  role: "img",
+                  role: "group",
                   "aria-label": label,
                   "aria-busy": shown ? "true" : "false",
                 })
@@ -100,6 +99,7 @@ export const TimeSeriesChart = <M>(
                       TimeSeriesPlot(h, {
                         key,
                         props: {
+                          label: options.label,
                           data,
                           valueAxis,
                           timeAxis,

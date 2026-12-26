@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
-import { Schema } from "effect";
+import { Effect, Queue, Schema, Stream } from "effect";
 import { memoize } from "effect/Function";
-import { UiSchema, type View } from "effect/ui";
+import { Mount, UiSchema, type View } from "effect/ui";
 import { Html, HtmlSubscription } from "effect/ui/html";
 
 import { TokenAvatar } from "../components/avatar.ts";
@@ -169,6 +169,11 @@ export type SelectSheetOptions<M> = OptionsOrGroups<M> &
           clearLabel: string;
           /** A control at the end of the field's row, such as a sort `Select`. */
           action?: View.Content<M>;
+          /**
+           * Names the options' order when `action` sets it: a new one shows
+           * from the top, as a new query does.
+           */
+          order?: string;
         }>
       | undefined;
     /**
@@ -223,17 +228,23 @@ const SheetOption = Schema.Struct({
 const SheetProps = Schema.Struct({
   options: Schema.Array(SheetOption),
   selectedIds: Schema.Array(Schema.String),
+  /** Takes several choices, none of which is the current one. */
+  multiple: Schema.Boolean,
   open: Schema.Boolean,
   query: Schema.String,
+  /** Names the options' order. */
+  order: Schema.String,
   /** Whether the options show, so Enter can choose one. */
   expanded: Schema.Boolean,
 });
 
 const SheetModel = Schema.Struct({
-  /** Whether the keys or the query moved the active option off the choice. */
+  /** Whether the keys, the query or the order moved the keys' place off the choice. */
   moved: Schema.Boolean,
   /** The option the keys reached, by id, so it stays as the options reorder. */
   activeId: Schema.NullOr(Schema.String),
+  /** The option at the keys' place was in view and the list scrolled it out. */
+  scrolledAway: Schema.Boolean,
   coarsePointer: Schema.Boolean,
 });
 
@@ -241,7 +252,8 @@ const SelectSheetMessage = UiSchema.TaggedEnum({
   PressedKey: { key: ListboxKey },
   PressedEscape: {},
   ChangedOpen: { open: Schema.Boolean },
-  ChangedQuery: {},
+  ChangedResults: {},
+  ScrolledOption: { away: Schema.Boolean },
   ChangedPointer: { coarse: Schema.Boolean },
 });
 
@@ -251,10 +263,10 @@ const SelectSheetEvents = UiSchema.TaggedEnum({
 });
 
 /**
- * The active option's index: the one the keys reached, or until they move,
- * the current choice; -1 for none, such as after a query.
+ * Where the keys move from: the option they reached, or until they move, the
+ * first choice; -1 for none, such as after a query.
  */
-const activeIndex = (
+const keysIndex = (
   props: typeof SheetProps.Type,
   model: typeof SheetModel.Type
 ) =>
@@ -263,6 +275,20 @@ const activeIndex = (
     : props.options.findIndex(
         (option) => props.selectedIds.includes(option.id) && !option.disabled
       );
+
+/**
+ * The option Enter chooses, which the user sees marked: the one the keys
+ * reached, or until they move, the current choice. -1 for none, such as
+ * while it is scrolled out of view, or among several choices, where Enter
+ * would drop one.
+ */
+const activeIndex = (
+  props: typeof SheetProps.Type,
+  model: typeof SheetModel.Type
+) =>
+  model.scrolledAway || (props.multiple && !model.moved)
+    ? -1
+    : keysIndex(props, model);
 
 /** The next option from `from` in `direction` that is not disabled. */
 const nextEnabled = (
@@ -280,6 +306,64 @@ const nextEnabled = (
 };
 
 /**
+ * Reports whether the list scrolled the option with `id` out of view, once it
+ * has been in view: until then the list may still be scrolling to it. An
+ * option is in view while its middle is.
+ */
+const TrackOption = Mount.makeStream(
+  "TrackOption",
+  { args: { id: Schema.NullOr(Schema.String) } },
+  (list: HTMLElement, _args, changes) =>
+    changes.pipe(
+      Stream.switchMap(({ id }) =>
+        id === null
+          ? Stream.empty
+          : Stream.callback<boolean>((queue) =>
+              Effect.acquireRelease(
+                Effect.sync(() => {
+                  const selector = `[data-key="${CSS.escape(id)}"]`;
+                  let away: boolean | undefined;
+                  const check = () => {
+                    const bounds = list.getBoundingClientRect();
+                    const option = list
+                      .querySelector(selector)
+                      ?.getBoundingClientRect();
+                    const middle =
+                      option === undefined
+                        ? Number.NaN
+                        : option.top + option.height / 2;
+                    const next = !(
+                      middle >= bounds.top && middle <= bounds.bottom
+                    );
+                    if (next === away || (next && away === undefined)) return;
+                    away = next;
+                    Queue.offerUnsafe(queue, next);
+                  };
+                  // The region that scrolls is inside; its scroll doesn't bubble.
+                  list.addEventListener("scroll", check, {
+                    capture: true,
+                    passive: true,
+                  });
+                  // After a jump the rows there render once it has scrolled.
+                  const rows = new MutationObserver(check);
+                  rows.observe(list, { childList: true, subtree: true });
+                  check();
+                  return { check, rows };
+                }),
+                ({ check, rows }) =>
+                  Effect.sync(() => {
+                    list.removeEventListener("scroll", check, {
+                      capture: true,
+                    });
+                    rows.disconnect();
+                  })
+              )
+            )
+      )
+    )
+);
+
+/**
  * What a select sheet owns apart from its caller's state: the option its
  * keys reached and whether the pointer is a touch. Headless: `SelectSheet`
  * draws it.
@@ -291,38 +375,54 @@ const SelectSheetKeys = Html.component({
   message: SelectSheetMessage,
   events: SelectSheetEvents,
 }).make({
-  init: () => ({ moved: false, activeId: null, coarsePointer: false }),
+  init: () => ({
+    moved: false,
+    activeId: null,
+    scrolledAway: false,
+    coarsePointer: false,
+  }),
   onPropsChange: (props, previous) => {
     if (props.open !== previous.open) {
       return SelectSheetMessage.ChangedOpen({ open: props.open });
     }
-    return props.query === previous.query
+    return props.query === previous.query && props.order === previous.order
       ? undefined
-      : SelectSheetMessage.ChangedQuery();
+      : SelectSheetMessage.ChangedResults();
   },
   update: {
     PressedKey: ($, { key }) => {
       const { options, expanded } = $.props;
-      const index = activeIndex($.props, $.model);
       if (key === "Enter") {
-        const option = options[index];
+        const option = options[activeIndex($.props, $.model)];
         return expanded && option !== undefined && !option.disabled
           ? $.emit(SelectSheetEvents.Chose({ id: option.id }))
           : $.model;
       }
+      const index = keysIndex($.props, $.model);
       const next = nextEnabled(options, index, key === "ArrowDown" ? 1 : -1);
-      return $.evolve({ moved: true, activeId: options[next]?.id ?? null });
+      return $.evolve({
+        moved: true,
+        activeId: options[next]?.id ?? null,
+        // The list scrolls to another option, and leaves the same one be.
+        scrolledAway: next === index && $.model.scrolledAway,
+      });
     },
     PressedEscape: ($) => $.emit(SelectSheetEvents.ClearedQuery()),
     // A sheet reopens on the current choice, and with every option listed
     // however it closed.
     ChangedOpen: ($, { open }) => {
-      const reset = $.evolve({ moved: false, activeId: null });
+      const reset = $.evolve({
+        moved: false,
+        activeId: null,
+        scrolledAway: false,
+      });
       return !open && $.props.query !== ""
         ? reset.emit(SelectSheetEvents.ClearedQuery())
         : reset;
     },
-    ChangedQuery: ($) => $.evolve({ moved: true, activeId: null }),
+    ChangedResults: ($) =>
+      $.evolve({ moved: true, activeId: null, scrolledAway: false }),
+    ScrolledOption: ($, { away }) => $.evolve({ scrolledAway: away }),
     ChangedPointer: ($, { coarse }) => $.evolve({ coarsePointer: coarse }),
   },
   subscriptions: () => [
@@ -332,9 +432,21 @@ const SelectSheetKeys = Html.component({
   ],
   parts: (p, model) => ({
     active: activeIndex(p.props, model),
-    /** The keys moved: the active option shows the focus ring. */
+    /** Where the keys move from, in view or not. */
+    place: keysIndex(p.props, model),
+    /** The keys moved: the option at their place shows the focus ring. */
     moved: model.moved,
     coarsePointer: model.coarsePointer,
+    /** Around the listbox, to tell when the option at the keys' place leaves view. */
+    listbox: p.part("div", (b) =>
+      b.onMount(
+        TrackOption({
+          id: p.props.options[keysIndex(p.props, model)]?.id ?? null,
+        }).pipe(
+          Mount.map((away) => SelectSheetMessage.ScrolledOption({ away }))
+        )
+      )
+    ),
     /**
      * On the search field: the arrow keys and Enter move through and choose
      * the options; Escape clears a query, and only then reaches the sheet.
@@ -467,7 +579,8 @@ const keyOptionsOf = memoize(
  * A sheet to choose one of many options, such as a token, a yield or a
  * validator: a `Modal` with a search field over a virtualized list of rows.
  * With a search field, focus stays in it while the arrow keys move through
- * the options and Enter chooses one; Escape clears the query, then closes.
+ * the options and Enter chooses the active one while it is in view; Escape
+ * clears the query, then closes.
  * It holds its height then, so the field stays put as the matches change,
  * and a search with no match shows its empty state where the options were.
  * It opens on the current choice, scrolled into view. Its rows are `flat`.
@@ -537,8 +650,10 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
       props: {
         options: pending ? [] : keyOptionsOf(flat),
         selectedIds,
+        multiple,
         open,
         query,
+        order: search?.order ?? "",
         expanded: showsOptions,
       },
       onEmit: {
@@ -591,8 +706,15 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
           estimateSize: condensed
             ? Number.parseFloat(listRowHeight.condensed)
             : 64,
+          // It opens on the current choice, then follows the keys alone, so
+          // a pointer changing the choices leaves the list where it is.
+          initialIndex:
+            selectSheet.place === -1 ? undefined : selectSheet.place,
           activeIndex:
-            selectSheet.active === -1 ? undefined : selectSheet.active,
+            selectSheet.moved && selectSheet.place !== -1
+              ? selectSheet.place
+              : undefined,
+          resultsKey: `${search?.order ?? ""}:${query}`,
           listId,
           hasMore,
           loadingMore,
@@ -646,7 +768,7 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
                   // choice reads by its selection ring alone, so the search
                   // field's is the only focus ring.
                   const reached =
-                    index === selectSheet.active && selectSheet.moved;
+                    index === selectSheet.place && selectSheet.moved;
                   return ListRow(h, {
                     ...rowOf(option, reached),
                     option: {
@@ -670,11 +792,11 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
                                 key: `${key}:${option.id}:copy:${detail.label}`,
                                 props: {
                                   ...detail.copy,
-                                  // One tab stop: the active option's (the
-                                  // current choice until the keys move), else
-                                  // the first option's.
+                                  // One tab stop: that of the option at the
+                                  // keys' place (the first choice until they
+                                  // move), else the first option's.
                                   tabbable:
-                                    index === Math.max(selectSheet.active, 0),
+                                    index === Math.max(selectSheet.place, 0),
                                 },
                               }),
                             ]
@@ -729,9 +851,12 @@ export const SelectSheet = <M>(h: Html.H<M>, sheet: SelectSheetOptions<M>) => {
                 );
           }
           // The options' badge hints open as a group, sooner than a lone one.
-          return h.div
-            .pipe(sx([styles.list, revealed && loadingStyles.reveal]))
-            .children(TooltipGroup(h, list));
+          const region = h.div.pipe(
+            sx([styles.list, revealed && loadingStyles.reveal])
+          );
+          return (
+            search === undefined ? region : selectSheet.listbox(region)
+          ).children(TooltipGroup(h, list));
         };
 
         const searchField =

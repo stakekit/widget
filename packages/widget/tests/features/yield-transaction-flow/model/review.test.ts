@@ -1,8 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import { AsyncResult } from "effect/reactivity";
 
+import { addressOnlyValidator } from "../../../../src/domain/earn/validator.ts";
 import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
 import { Prices } from "../../../../src/domain/finance/prices.ts";
+import { ValidatorAddress } from "../../../../src/domain/identity/identifiers.ts";
 import { yieldKycGate } from "../../../../src/features/kyc/model/kyc-gate.ts";
 import {
   reviewReadiness,
@@ -17,8 +19,10 @@ import {
   address,
   claimFlow,
   enterFlow,
+  enterIntake,
   exitFlow,
   previewedAction,
+  receiptStake,
   stake,
   vault,
   vaultAction,
@@ -53,6 +57,7 @@ const input = (overrides: Partial<ReviewInput> = {}): ReviewInput => ({
   flow: enterFlow(),
   yieldDto: stake,
   validators: [],
+  redelegatesTo: [],
   provider: null,
   preview: { _tag: "Loaded", action: previewedAction() },
   conversion: null,
@@ -62,6 +67,7 @@ const input = (overrides: Partial<ReviewInput> = {}): ReviewInput => ({
   prices: new Prices(new Map()),
   campaign: null,
   hideGasFee: false,
+  showsAdditionalInfo: false,
   locale: "en",
   t,
   tokenLogo: (token) => ({ name: token.name }),
@@ -125,8 +131,7 @@ describe("Yield review fees", () => {
 
     expect(view.fees?.rows[0]).toMatchObject({ loading: true });
     expect(view.cta).toMatchObject({ disabled: true, loading: true });
-    expect(view.status?.text).toBe("Checking transaction details…");
-    expect(view.gasWarning).toBe(false);
+    expect(view.status?.key).toBe("review.checking_details");
   });
 
   it("hides the gas estimate but keeps protocol fees when the host hides it", () => {
@@ -158,7 +163,7 @@ describe("Yield review fees", () => {
       input({ hideGasFee: true, gasBalances: balance("0.001") })
     );
 
-    expect(view.gasWarning).toBe(true);
+    expect(view.status?.key).toBe("review.gas_warning");
   });
 
   it("lists an exit's withdrawal fee beside the gas fee, explained", () => {
@@ -190,22 +195,20 @@ describe("Yield review gas warning", () => {
     for (const gasBalances of [[], [other]]) {
       const view = reviewView(input({ gasBalances }));
       expect(view.status?.retry).toBe("gas");
-      expect(view.gasWarning).toBe(false);
       expect(view.cta).toMatchObject({ label: "Confirm", disabled: false });
     }
     const funded = reviewView(input({ gasBalances: [other, ...balance("2")] }));
     expect(funded.status).toBeNull();
-    expect(funded.gasWarning).toBe(false);
     const empty = reviewView(input({ gasBalances: balance("0") }));
     expect(empty.cta.label).toBe("Confirm anyway");
-    expect(empty.gasWarning).toBe(true);
+    expect(empty.status?.key).toBe("review.gas_warning");
   });
 
   it("warns when staking the gas token leaves too little of it for gas", () => {
     // Enough for the 0.002 ETH of gas alone, not once 1 ETH is staked.
     const view = reviewView(input({ gasBalances: balance("1.0015") }));
 
-    expect(view.gasWarning).toBe(true);
+    expect(view.status?.key).toBe("review.gas_warning");
     expect(view.cta).toMatchObject({
       label: "Confirm anyway",
       variant: "secondary",
@@ -267,6 +270,25 @@ describe("Yield review header", () => {
     expect(view.destination).toBeUndefined();
   });
 
+  it("shows the symbol's initials for a receive token the yield does not list", () => {
+    const exit = exitFlow();
+    const { facts } = reviewView(
+      input({
+        flow: {
+          ...exit,
+          intake: {
+            ...exit.intake,
+            receiveToken: { address: vault.token.address!, symbol: "USDC" },
+          },
+        },
+      })
+    );
+
+    expect(
+      facts.find((fact) => fact.testId === "review-receive")
+    ).toMatchObject({ value: "USDC", logo: { name: "USDC" } });
+  });
+
   it("doesn't invent a claim amount or expose a hidden one on a failed load", () => {
     const claim = claimFlow();
     expect(pendingReviewView({ ...cold, flow: claim }).amount).toBe("ETH");
@@ -298,6 +320,76 @@ describe("Yield review header", () => {
   });
 });
 
+describe("What an entry's Review says it receives", () => {
+  const received = (overrides: Partial<ReviewInput>) =>
+    reviewView(input({ flow: enterFlow("6"), ...overrides })).facts.find(
+      ({ testId }) => testId === "review-receive"
+    )?.value;
+  const priced = receiptStake(1.2);
+  const cbEthEntry = {
+    _tag: "Enter",
+    intake: {
+      ...enterIntake("6"),
+      selectedToken: {
+        ...stake.token,
+        address: vault.token.address!,
+        symbol: "cbETH",
+      },
+    },
+  } as const;
+
+  it("divides the amount by the price of a share, one for a 1:1 receipt", () => {
+    expect(received({ yieldDto: priced })).toBe("5 sETH");
+    expect(received({ yieldDto: receiptStake(1) })).toBe("6 sETH");
+  });
+
+  it.each<[string, Partial<ReviewInput>]>([
+    ["the API prices no share", { yieldDto: receiptStake() }],
+    ["another token is entered", { yieldDto: priced, flow: cbEthEntry }],
+    [
+      "the price is of another share",
+      { yieldDto: { ...priced, outputToken: vault.token } },
+    ],
+    [
+      "a fee is taken from the deposit",
+      {
+        yieldDto: {
+          ...priced,
+          mechanics: withFees({ deposit: exactDecimal("0.5") }).mechanics,
+        },
+      },
+    ],
+  ])("names no amount when %s", (_, overrides) => {
+    expect(received(overrides)).toBeUndefined();
+  });
+});
+
+describe("Who runs the reviewed action", () => {
+  it("is named by address without a name, never as the yield's provider", () => {
+    const view = reviewView(
+      input({
+        validators: [
+          addressOnlyValidator(ValidatorAddress.make("5Hotkey-long-address")),
+        ],
+      })
+    );
+
+    expect(view.attribution?.name).toBe("5Hot…ress");
+    expect(view.destination).toMatch(/5Hot…ress/);
+  });
+
+  it("is awaited with what the entry earns, by Confirm too", () => {
+    const view = reviewView(input({ validators: null }));
+
+    expect(view.attribution).toBeNull();
+    expect(view.destination).toBeUndefined();
+    expect(
+      view.facts.filter(({ loading }) => loading).map(({ label }) => label)
+    ).toEqual(["Estimated yearly rewards", "Estimated monthly rewards"]);
+    expect(view.cta).toMatchObject({ disabled: true, loading: true });
+  });
+});
+
 describe("Yield review KYC", () => {
   it("adds the card only when KYC needs attention", () => {
     expect(reviewView(input()).kyc).toBeNull();
@@ -313,12 +405,13 @@ describe("Yield review KYC", () => {
     ).toBe("start_kyc");
   });
 
-  it("shows the card while a passed gate is being re-checked", () => {
-    expect(
-      reviewView(
-        input({ kyc: yieldKycGate(kycSubject, AsyncResult.waiting(approved)) })
-      ).kyc
-    ).toMatchObject({ state: "checking" });
+  it("waits without a card while a passed gate is being re-checked", () => {
+    const view = reviewView(
+      input({ kyc: yieldKycGate(kycSubject, AsyncResult.waiting(approved)) })
+    );
+
+    expect(view.kyc).toBeNull();
+    expect(view.cta).toMatchObject({ disabled: true, loading: true });
   });
 
   it("disables Confirm while KYC blocks, without a busy button", () => {
@@ -374,6 +467,58 @@ describe("Confirm", () => {
   });
 });
 
+/** The approve and wrap a deposit of the underlying token still signs. */
+const plannedConversion: ReviewInput["conversion"] = {
+  _tag: "Planned",
+  pending: ["APPROVAL", "WRAP"],
+  gas: exactDecimal("0.002"),
+};
+
+describe("a refused action", () => {
+  it.each([
+    ["any yield", {}],
+    [
+      "a confidential vault",
+      {
+        flow: vaultEnterFlow("underlying"),
+        yieldDto: vault,
+        conversion: plannedConversion,
+      },
+    ],
+  ] as const)("says so, without a retry or a handoff, for %s", (_, flow) => {
+    const refused = input({
+      ...flow,
+      preview: { _tag: "Failed", failure: "Refused" },
+    });
+
+    expect(reviewView(refused)).toMatchObject({
+      status: {
+        key: "review.action_refused",
+      },
+      cta: { disabled: true },
+    });
+    expect(reviewView(refused).status?.retry).toBeUndefined();
+    expect(reviewReadiness(refused).decision).toEqual({ _tag: "Rejected" });
+  });
+
+  it("keeps the words of the API's own error", () => {
+    const { status } = reviewView(
+      input({
+        preview: {
+          _tag: "Failed",
+          failure: "Refused",
+          refusal: "UnauthorizedError",
+        },
+      })
+    );
+
+    expect(status).toEqual({
+      key: "errors.UnauthorizedError.title",
+      tone: "danger",
+    });
+  });
+});
+
 describe("Confidential vault Review", () => {
   /** A deposit of USDC into the vault, which wraps it first. */
   const deposit = (overrides: Partial<ReviewInput> = {}) =>
@@ -381,11 +526,7 @@ describe("Confidential vault Review", () => {
       flow: vaultEnterFlow("underlying"),
       yieldDto: vault,
       preview: { _tag: "Loaded", action: vaultAction },
-      conversion: {
-        _tag: "Planned",
-        pending: ["APPROVAL", "WRAP"],
-        gas: exactDecimal("0.002"),
-      },
+      conversion: plannedConversion,
       ...overrides,
     });
   const signatures = (view: ReviewView) =>

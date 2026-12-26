@@ -171,9 +171,9 @@ describe("getPendingActionOffers", () => {
     const prepared = preparePendingActionCommand({
       additionalAddresses: null,
       address: Schema.decodeSync(WalletAddress)("0xWallet"),
+      amount: offers[0]!.amount,
       integration: selectedYield,
       pendingAction: offers[0]!.pendingAction,
-      pendingActionsState: enteredAmounts,
       selectedValidators: [],
       yieldBalance: offers[0]!.yieldBalance,
     });

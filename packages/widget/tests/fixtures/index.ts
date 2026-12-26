@@ -455,7 +455,7 @@ export const yieldApiActionFixture = (
   return transactions ? { ...action, transactions } : action;
 };
 
-const getYieldActionIntent = (type: YieldAction["type"]) => {
+const getYieldActionIntent = (type: string) => {
   if (type === "STAKE") return "enter" as const;
   if (type === "UNSTAKE") return "exit" as const;
   return "manage" as const;

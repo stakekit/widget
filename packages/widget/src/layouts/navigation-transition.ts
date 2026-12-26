@@ -87,6 +87,14 @@ export const navigationFor = <R extends DashboardRoute>({
   guardOf: (tag: R["_tag"]) => WalletGuardedRoute<R> | undefined;
   resetWithinPage: boolean;
 }>) => {
+  /**
+   * The page a Layout starts on: `route`, or, for a wallet's page without its
+   * wallet, which can have left while no Layout was shown, where its guard
+   * leads. The Router follows once the Layout hears its location.
+   */
+  const startOn = (route: R, scope: WalletScopeKey | null): R =>
+    guardWalletScope(guardOf(route._tag), null, scope).leaveFor ?? route;
+
   const initial = (
     route: R,
     scope: WalletScopeKey | null,
@@ -94,7 +102,7 @@ export const navigationFor = <R extends DashboardRoute>({
   ): Navigation<R> => ({
     route,
     pageRoutes: { [key]: route },
-    walletOwner: null,
+    walletOwner: guardWalletScope(guardOf(route._tag), null, scope).owner,
     saved: emptyScroll(scope),
     scroll: "idle",
   });
@@ -205,6 +213,7 @@ export const navigationFor = <R extends DashboardRoute>({
   };
 
   return {
+    startOn,
     initial,
     change,
     openedPosition,

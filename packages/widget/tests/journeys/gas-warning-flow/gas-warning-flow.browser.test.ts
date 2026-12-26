@@ -71,9 +71,9 @@ describe("Gas warning flow", () => {
       .poll(() => estimatedGasFee.element().closest('[aria-busy="true"]'))
       .toBeNull();
 
-    const warning = app.getByText("This action is unlikely to succeed", {
-      exact: false,
-    });
+    const warning = app
+      .getByTestId("yield-review")
+      .getByText("This action is unlikely to succeed", { exact: false });
     await expect.element(warning).toBeVisible();
     const terms = app.getByText("By selecting Confirm anyway", {
       exact: false,

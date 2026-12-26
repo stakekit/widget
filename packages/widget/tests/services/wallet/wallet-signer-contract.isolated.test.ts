@@ -18,7 +18,16 @@ import {
   getConnectors,
   watchConnection,
 } from "@wagmi/core/actions";
-import { Effect, Exit, Layer, Option, Queue, Scope, Stream } from "effect";
+import {
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Queue,
+  Scope,
+  Stream,
+} from "effect";
 import { vi } from "vitest";
 
 import type { WalletScopeOwner } from "../../../src/domain/wallet/wallet-scope.ts";
@@ -33,6 +42,7 @@ import type {
 } from "../../../src/services/wallet/internal/platform/wagmi-platform.ts";
 import { routeWalletTransaction } from "../../../src/services/wallet/internal/runtime/router.ts";
 import { makeWagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions.ts";
+import { isWalletRejection } from "../../../src/services/wallet/wallet-cancellation.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../src/services/wallet/wallet-service.ts";
 import type {
@@ -51,7 +61,8 @@ vi.mock("@safe-global/safe-apps-sdk", async (original) => ({
 
 vi.mock("@tonconnect/ui", async (original) => ({
   ...(await original<object>()),
-  TonConnect: class {},
+  TonConnect: (await import("../../support/wallet-sdk-fakes.ts"))
+    .FakeTonConnect,
   TonConnectUI: (await import("../../support/wallet-sdk-fakes.ts"))
     .FakeTonConnectUi,
 }));
@@ -123,7 +134,7 @@ const wagmiPlatform = (
         wagmiConfig,
       });
     }),
-  initialize: () => Effect.void,
+  initialize: () => Effect.succeed(Effect.void),
   observeCore: (controller) =>
     Effect.succeed(observeCore(controller.wagmiConfig)),
 });
@@ -220,14 +231,14 @@ type ContractRow = Readonly<{
   declines: Readonly<Record<string, unknown>>;
   /** How it ends a connect the user declined or dismissed. */
   connectDeclines?: Readonly<Record<string, unknown>>;
+  /** It sends by itself, so another error can follow a send. */
+  mayHaveSent?: true;
   /** Its failures worded much like a decline. */
   failures?: Readonly<Record<string, unknown>>;
   /** Why the wallet reports no account change. */
   noAccountChange?: string;
   /** Why the wallet reports no disconnect. */
   noDisconnect?: string;
-  /** Why the widget releases nothing of the connector's. */
-  noRelease?: string;
 }>;
 
 /** What wallets send for a decline without the code that names one. */
@@ -264,6 +275,7 @@ const ledgerRefusal = Object.assign(
 const rows: Readonly<Record<string, ContractRow>> = {
   "an EVM extension": {
     wallet: wallets.evmExtension,
+    mayHaveSent: true,
     declines: {
       "EIP-1193": { code: 4001, message: "User denied transaction signature." },
       ...wordedDeclines,
@@ -272,10 +284,10 @@ const rows: Readonly<Record<string, ContractRow>> = {
       "EIP-1193": { code: 4001, message: "User rejected the request." },
       ...wordedDeclines,
     },
-    noRelease: "the connector and its listeners are wagmi's own",
   },
   "EVM WalletConnect": {
     wallet: wallets.evmWalletConnect,
+    mayHaveSent: true,
     declines: walletConnectDeclines,
     connectDeclines: {
       ...walletConnectDeclines,
@@ -365,6 +377,25 @@ const rows: Readonly<Record<string, ContractRow>> = {
         message: "User rejected the request.",
       },
     },
+  },
+  "Solana Mobile Wallet Adapter": {
+    wallet: wallets.solanaMobileWallet,
+    declines: {
+      ...wordedDeclines,
+      "the protocol's ERROR_NOT_SIGNED": {
+        code: -3,
+        message: "sign request declined",
+      },
+    },
+    connectDeclines: {
+      ...wordedDeclines,
+      "the protocol's ERROR_AUTHORIZATION_FAILED": {
+        code: -1,
+        message: "authorization request declined",
+      },
+    },
+    noAccountChange: "the app answers only while it is asked",
+    noDisconnect: "the app says so only when it is asked to sign",
   },
   "Solana WalletConnect": {
     wallet: wallets.solanaWalletConnect,
@@ -568,7 +599,9 @@ describe.each(Object.entries(rows))("Wallet Signer of %s", (_name, row) => {
       wallet.decline(new Error("The network rejected the fee"));
 
       expect((yield* Effect.flip(wallet.sign()))._tag).toMatch(
-        /^Wallet(Broadcast|Signing)Error$/
+        row.mayHaveSent
+          ? /^WalletOutcomeUnknownError$/
+          : /^Wallet(Broadcast|Signing)Error$/
       );
     }).pipe(Effect.scoped)
   );
@@ -635,26 +668,24 @@ describe.each(Object.entries(rows))("Wallet Signer of %s", (_name, row) => {
       }).pipe(Effect.scoped)
   );
 
-  it.live.skipIf(row.noRelease !== undefined)(
-    `releases its listeners with the Widget Instance (${row.noRelease ?? "released"})`,
-    () =>
-      Effect.gen(function* () {
-        const wallet = yield* connected(row.wallet);
-        yield* wallet.unmount;
-        const reported = vi.fn();
-        wallet.connector.emitter.on("change", reported);
-        wallet.connector.emitter.on("disconnect", reported);
+  it.live("releases its listeners with the Widget Instance", () =>
+    Effect.gen(function* () {
+      const wallet = yield* connected(row.wallet);
+      yield* wallet.unmount;
+      const reported = vi.fn();
+      wallet.connector.emitter.on("change", reported);
+      wallet.connector.emitter.on("disconnect", reported);
 
-        wallet.switchAccount?.();
-        wallet.disconnect?.();
+      wallet.switchAccount?.();
+      wallet.disconnect?.();
 
-        expect(reported).not.toHaveBeenCalled();
-        expect(wallet.listeners()).toBe(0);
-      }).pipe(Effect.scoped)
+      expect(reported).not.toHaveBeenCalled();
+      expect(wallet.listeners()).toBe(0);
+    }).pipe(Effect.scoped)
   );
 
-  it.live.skipIf(row.noRelease !== undefined)(
-    `attaches no listener for a connect that outlives the Widget Instance (${row.noRelease ?? "released"})`,
+  it.live(
+    "attaches no listener for a connect that outlives the Widget Instance",
     () =>
       Effect.gen(function* () {
         const wallet = yield* mounted(row.wallet);
@@ -679,6 +710,155 @@ describe.each(Object.entries(rows))("Wallet Signer of %s", (_name, row) => {
       }).pipe(Effect.scoped)
   );
 });
+
+it.live(
+  "ends a request the Mobile Wallet Adapter's app no longer authorizes",
+  () =>
+    Effect.gen(function* () {
+      const wallet = yield* connected(wallets.solanaMobileWallet);
+      wallet.disconnect?.();
+
+      expect(
+        yield* Effect.flip(wallet.sign()).pipe(Effect.timeout("2 seconds"))
+      ).toMatchObject({
+        _tag: "WalletOwnerMismatchError",
+        reason: "disconnected",
+      });
+      expect(wallet.requests?.()).toBe(0);
+      yield* wallet.connection(({ status }) => status === "disconnected");
+    }).pipe(Effect.scoped)
+);
+
+type MobileApp = Effect.Success<typeof wallets.makeSolanaMobile>["app"];
+
+describe.each<[string, (app: MobileApp) => void]>([
+  ["whose overlay the user dismissed", (app) => app.dismissOverlay()],
+  ["whose session dropped", (app) => app.dropSession()],
+])("A Mobile Wallet Adapter request %s", (_name, end) => {
+  /** How a request ends that the app has, but never answers. */
+  const unanswered = Effect.fnUntraced(function* (
+    prepare: (app: MobileApp) => void
+  ) {
+    const mobile = Promise.withResolvers<MobileApp>();
+    const wallet = yield* connected(
+      Effect.map(wallets.makeSolanaMobile, ({ app, wallet }) => {
+        prepare(app);
+        mobile.resolve(app);
+        return wallet;
+      })
+    );
+    const app = yield* Effect.promise(() => mobile.promise);
+    const { asked } = app.answer.hold();
+    const signing = yield* Effect.flip(wallet.sign()).pipe(
+      Effect.forkScoped({ startImmediately: true })
+    );
+    yield* Effect.promise(() => asked);
+    end(app);
+    return yield* Fiber.join(signing).pipe(Effect.timeout("2 seconds"));
+  }, Effect.scoped);
+
+  it.live("may have been sent by the app", () =>
+    Effect.gen(function* () {
+      expect(yield* unanswered(() => {})).toMatchObject({
+        _tag: "WalletOutcomeUnknownError",
+      });
+    })
+  );
+
+  it.live("was not sent by an app that only signs", () =>
+    Effect.gen(function* () {
+      expect(yield* unanswered((app) => app.signOnly())).toMatchObject({
+        _tag: "WalletBroadcastError",
+      });
+    })
+  );
+});
+
+it.live("stops watching the page once the Mobile Wallet Adapter answered", () =>
+  Effect.gen(function* () {
+    const wallet = yield* connected(
+      Effect.map(wallets.makeSolanaMobile, ({ app, wallet }) => ({
+        ...wallet,
+        listeners: app.overlayObservers,
+      }))
+    );
+    yield* wallet.sign();
+
+    expect(wallet.listeners()).toBe(0);
+  }).pipe(Effect.scoped)
+);
+
+/**
+ * `@walletconnect/sign-client`'s rejection of a request nobody answered for
+ * five minutes, also when the answer waited for a suspended page.
+ */
+const expiredRequest = Object.assign(
+  new Error("Request expired. Please try again."),
+  { code: 6 }
+);
+
+it.live(
+  "cannot say what became of a WalletConnect send whose request expired",
+  () =>
+    Effect.gen(function* () {
+      const wallet = yield* connected(wallets.evmWalletConnect);
+      wallet.decline(expiredRequest);
+
+      expect(yield* Effect.flip(wallet.sign())).toMatchObject({
+        _tag: "WalletOutcomeUnknownError",
+      });
+    }).pipe(Effect.scoped)
+);
+
+it.live.each([
+  ["Cosmos", wallets.cosmosWalletConnect],
+  ["Solana", wallets.solanaWalletConnect],
+  ["Stellar", wallets.stellarWalletConnect],
+  ["Substrate", wallets.substrateWalletConnect],
+  ["Tron", wallets.tronWalletConnect],
+] as const)(
+  "sent nothing when a %s WalletConnect request to sign expired",
+  ([, make]) =>
+    Effect.gen(function* () {
+      const wallet = yield* connected(make);
+      wallet.decline(expiredRequest);
+
+      expect((yield* Effect.flip(wallet.sign()))._tag).toMatch(
+        /^Wallet(Broadcast|Signing)Error$/
+      );
+    }).pipe(Effect.scoped)
+);
+
+it.live(
+  "connects again after the user dismissed the Mobile Wallet Adapter's overlay",
+  () =>
+    Effect.gen(function* () {
+      const wallet = yield* mounted(
+        Effect.map(wallets.makeSolanaMobile, ({ app, wallet }) => ({
+          ...wallet,
+          disconnect: app.dismissOverlay,
+        }))
+      );
+      const prompt = wallet.holdConnect?.();
+      const connecting = wallet.connector.connect().then(
+        () => "connected",
+        (error: unknown) => (isWalletRejection(error) ? "cancelled" : "failed")
+      );
+      yield* Effect.promise(async () => prompt?.asked);
+      wallet.disconnect?.();
+      expect(
+        yield* Effect.promise(() => connecting).pipe(
+          Effect.timeout("2 seconds")
+        )
+      ).toBe("cancelled");
+
+      prompt?.approve();
+      const { accounts } = yield* Effect.promise(() =>
+        wallet.connector.connect()
+      );
+      expect(accounts).toHaveLength(1);
+    }).pipe(Effect.scoped)
+);
 
 it.live("leaves no listener on a TronLink found after the Widget ended", () =>
   Effect.gen(function* () {

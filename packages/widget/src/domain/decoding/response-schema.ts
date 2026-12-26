@@ -91,22 +91,22 @@ export const TolerantArray = <Item extends Schema.ConstraintDecoder<unknown>>(
   );
 
 /**
- * A `TolerantArray` that also says which entries it rejected, by the
- * identifier each still names; one without a readable identifier is only
- * logged.
+ * A `TolerantArray` that also says which entries it rejected, by what
+ * `rejected` still reads of each, such as its id; one it can't read is
+ * only logged.
  */
 export const PartitionedArray = <
   Item extends Schema.ConstraintDecoder<unknown>,
-  Identifier extends Schema.ConstraintDecoder<PropertyKey>,
+  Rejected extends Schema.ConstraintDecoder<unknown>,
 >(
   item: Item,
-  options: ArrayResponseSchemaOptions & { readonly identifier: Identifier }
+  options: ArrayResponseSchemaOptions & { readonly rejected: Rejected }
 ) =>
   Schema.Array(Schema.Unknown).pipe(
     Schema.decodeTo(
       Schema.Struct({
         items: Schema.Array(Schema.toType(item)),
-        rejected: Schema.Array(Schema.toType(options.identifier)),
+        rejected: Schema.Array(Schema.toType(options.rejected)),
       }),
       {
         decode: SchemaGetter.transformEffect((inputs) =>
@@ -117,7 +117,7 @@ export const PartitionedArray = <
                 items,
                 rejected: EArray.getSuccesses(
                   rejected.map((input) =>
-                    Schema.decodeUnknownResult(options.identifier)(input)
+                    Schema.decodeUnknownResult(options.rejected)(input)
                   )
                 ),
               };

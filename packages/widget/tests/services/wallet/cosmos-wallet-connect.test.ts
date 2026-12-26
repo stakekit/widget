@@ -4,12 +4,14 @@ import { Effect, Fiber, Option, Queue, Result, Schema, Stream } from "effect";
 import { Base64, Hex } from "effect/encoding";
 import { vi } from "vitest";
 
+import { WidgetPersistence } from "../../../src/services/persistence/widget-persistence.ts";
 import type { CosmosChainsMap } from "../../../src/services/wallet/internal/adapters/cosmos/chains.ts";
 import type { KeplrChainInfo } from "../../../src/services/wallet/internal/adapters/cosmos/chains/keplr-chain-info.ts";
 import type { CosmosConnector } from "../../../src/services/wallet/internal/adapters/cosmos/cosmos-connector-meta.ts";
 import { createCosmosConnector } from "../../../src/services/wallet/internal/adapters/cosmos/cosmos-connector.ts";
 import {
   keplrExtension,
+  leapExtension,
   makeExtensionWallet,
 } from "../../../src/services/wallet/internal/adapters/cosmos/extension-wallet.ts";
 import { makeCosmosWalletConnectWallet } from "../../../src/services/wallet/internal/adapters/cosmos/wallet-connect.ts";
@@ -176,14 +178,25 @@ const makeFixture = Effect.fn("makeCosmosWalletConnectFixture")(function* (
     readonly sessions?: ReadonlyArray<unknown>;
     readonly request?: FakeSignClient["state"]["respond"];
     readonly storage?: ReturnType<typeof makeStorage>;
+    /** Every disconnect fails, as without a relay. */
+    readonly relayDown?: boolean;
   } = {}
 ) {
   const storage = options.storage ?? makeStorage();
+  const fake = makeFakeSignClient({
+    sessions: options.sessions,
+    request: options.request ?? respondAccounts,
+  });
   const { modal, protocol, signClient } = yield* makeTestWalletConnect(
-    makeFakeSignClient({
-      sessions: options.sessions,
-      request: options.request ?? respondAccounts,
-    })
+    options.relayDown
+      ? {
+          ...fake,
+          client: {
+            ...fake.client,
+            disconnect: () => Promise.reject(new Error("Relay unreachable")),
+          },
+        }
+      : fake
   );
   return {
     ...makeConnector({
@@ -483,6 +496,43 @@ describe("Cosmos WalletConnect connector", () => {
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
+  it.live("forgets every chain's session when the relay is unreachable", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture({
+        relayDown: true,
+        request: async (input) =>
+          input.chainId === `cosmos:${osmosisChainId}`
+            ? [{ address: osmosisAddress, pubkey: Base64.encode(pubkey) }]
+            : respondAccounts(input),
+      });
+      yield* connectApproved(fixture);
+      const switching = yield* Effect.promise(async () =>
+        fixture.connector.switchChain?.({
+          chainId: osmosisChainId as unknown as number,
+        })
+      ).pipe(Effect.forkScoped);
+      yield* Queue.take(fixture.opened);
+      fixture.signClient.approve(
+        cosmosSession({
+          topic: "osmosis-session",
+          accounts: [`cosmos:${osmosisChainId}:${osmosisAddress}`],
+        })
+      );
+      yield* Fiber.join(switching);
+
+      yield* Effect.promise(() => fixture.connector.disconnect());
+
+      // Neither chain's session connects again without the user's approval.
+      for (const [index, chain] of [chainId, osmosisChainId].entries()) {
+        yield* Effect.tryPromise(() =>
+          fixture.connector.connect({ chainId: chain as unknown as number })
+        ).pipe(Effect.ignore, Effect.forkScoped);
+        yield* Queue.take(fixture.opened);
+        expect(fixture.signClient.state.proposals).toHaveLength(3 + index);
+      }
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
   it.live(
     "stays disconnected when the wallet ends the session while it is being saved",
     () =>
@@ -666,6 +716,8 @@ describe("Cosmos extension wallets", () => {
       readonly chainsMap?: Partial<CosmosChainsMap>;
       /** Runs before each public-key save, which waits for it. */
       readonly beforePersist?: () => Promise<void>;
+      readonly persistence?: WidgetPersistence["Service"];
+      readonly extension?: typeof keplrExtension;
     } = {}
   ) => {
     const persisted: Array<{ address: string; publicKey: string }> = [];
@@ -675,7 +727,7 @@ describe("Cosmos extension wallets", () => {
       (entry) => entry.wagmiChain
     );
     const descriptor = createCosmosConnector({
-      wallet: makeExtensionWallet(keplrExtension, {
+      wallet: makeExtensionWallet(options.extension ?? keplrExtension, {
         chainInfos: { [osmosisChainId]: osmosisChainInfo },
         runWalletEffect,
       }),
@@ -683,6 +735,11 @@ describe("Cosmos extension wallets", () => {
       cosmosWagmiChains: wagmiChains,
       persistPublicKey: async (input) => {
         await options.beforePersist?.();
+        if (options.persistence) {
+          await runWalletEffect(
+            options.persistence.upsertStoredPublicKey(input)
+          );
+        }
         persisted.push(input);
       },
       runWalletEffect,
@@ -721,6 +778,33 @@ describe("Cosmos extension wallets", () => {
       expect(persisted).toEqual([
         { address: osmosisAddress, publicKey: Base64.encode(pubkey) },
       ]);
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect.each([
+    { storage: "corrupt JSON", stored: "{oops" },
+    { storage: "a value of another shape", stored: "[1]" },
+    { storage: "a full quota", stored: null, full: true },
+  ])("connects over a storage holding $storage", ({ stored, full }) =>
+    Effect.gen(function* () {
+      yield* makeKeplr();
+      vi.stubGlobal("localStorage", {
+        getItem: () => stored,
+        setItem: () => {
+          if (full) throw new DOMException("", "QuotaExceededError");
+        },
+      });
+      const persistence = yield* WidgetPersistence.pipe(
+        Effect.provide(WidgetPersistence.layer)
+      );
+      const { connector } = makeExtensionConnector(makeStorage(), {
+        persistence,
+      });
+
+      expect(yield* Effect.promise(() => connector.connect())).toEqual({
+        accounts: [address],
+        chainId,
+      });
     }).pipe(Effect.scoped)
   );
 
@@ -814,6 +898,31 @@ describe("Cosmos extension wallets", () => {
           accounts: [osmosisAddress],
           chainId: osmosisChainId,
         });
+      }).pipe(Effect.scoped)
+  );
+
+  it.effect(
+    "keeps the connected wallet restorable when an abandoned connect is approved later",
+    () =>
+      Effect.gen(function* () {
+        const keplr = yield* makeKeplr();
+        const approval = Promise.withResolvers<void>();
+        Object.assign(keplr.page, {
+          leap: { ...keplr.provider, enable: () => approval.promise },
+        });
+        const { connector, storage } = makeExtensionConnector();
+        const leap = makeExtensionConnector(storage, {
+          extension: leapExtension,
+        });
+        const abandoned = leap.connector.connect();
+        yield* Effect.promise(() => connector.connect());
+
+        approval.resolve();
+        yield* Effect.promise(() => abandoned);
+
+        expect(yield* Effect.promise(() => connector.isAuthorized())).toBe(
+          true
+        );
       }).pipe(Effect.scoped)
   );
 
@@ -1061,10 +1170,12 @@ describe("Cosmos extension wallets", () => {
           })
         ).pipe(Effect.flip);
 
-        expect(storage.items.get("cosmos.extensionChain")).toEqual({
-          connectorId: keplrExtension.id,
-          chainId,
-        });
+        const reloaded = makeExtensionConnector(storage);
+        expect(
+          yield* Effect.promise(() =>
+            reloaded.connector.connect({ isReconnecting: true })
+          )
+        ).toMatchObject({ chainId });
         switchAccount(keplr, chainId, otherAddress);
         yield* Effect.promise(() =>
           vi.waitFor(() => {

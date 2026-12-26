@@ -138,9 +138,9 @@ const makeHarness = ({
         states: Stream.never,
       },
       externalProviders: { current: snapshot },
+      prompts: Effect.void,
       snapshot: {
         browser: {
-          href: "https://widget.test/",
           isLedgerDappBrowser: false,
           isMobileWallet: false,
         },
@@ -170,6 +170,7 @@ describe("external-provider synchronization", () => {
         const supportedChanged = vi.fn();
         const notified = Promise.withResolvers<void>();
         const connector = {
+          hostChainFor: (reported: number | undefined) => reported,
           id: "externalProviderConnector",
           name: "External",
           onAccountsChanged: (accounts: readonly string[]) => {
@@ -233,6 +234,7 @@ describe("external-provider synchronization", () => {
           })
         );
         const connector = {
+          hostChainFor: (reported: number | undefined) => reported,
           id: "externalProviderConnector",
           name: "External",
           onAccountsChanged: () => undefined,
@@ -293,6 +295,7 @@ describe("external-provider synchronization", () => {
       Effect.gen(function* () {
         const notified = Promise.withResolvers<void>();
         const connector = {
+          hostChainFor: (reported: number | undefined) => reported,
           id: "externalProviderConnector",
           name: "External",
           onAccountsChanged: () => {

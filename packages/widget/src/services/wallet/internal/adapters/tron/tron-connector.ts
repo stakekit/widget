@@ -60,7 +60,7 @@ const TronLinkProvider = Schema.Union([
 /** The provider the Bitget adapter accepts (its `supportBitgetWallet` check). */
 const BitgetProvider = Schema.Struct({
   isBitKeep: Schema.Literal(true),
-  tronLink: Schema.Struct({}),
+  bitkeep: Schema.Struct({ tronLink: Schema.Struct({}) }),
 });
 
 /**
@@ -263,13 +263,16 @@ export const getTronConnectors = ({
       readonly makeAdapter: () => TronAdapter;
     }): WalletList[number]["wallets"][number] =>
     () => {
-      let adapter = makeAdapter();
-      // The adapters stop discovery after their first timeout, so one that
-      // gave up never sees an extension installed or enabled later.
+      // Made on first use: a new adapter listens to the page's provider, and
+      // only a connector releases it. Wallets are described more than once.
+      let adapter: TronAdapter | undefined;
       const currentAdapter = () => {
+        // The adapters stop discovery after their first timeout, so one that
+        // gave up never sees an extension installed or enabled later.
         if (
-          adapter.readyState === WalletReadyState.NotFound &&
-          isInjected(globalThis)
+          !adapter ||
+          (adapter.readyState === WalletReadyState.NotFound &&
+            isInjected(globalThis))
         ) {
           adapter = makeAdapter();
         }
@@ -285,7 +288,7 @@ export const getTronConnectors = ({
           _tag: "Injected",
           detect: Effect.sync(
             () =>
-              adapter.readyState === WalletReadyState.Found ||
+              currentAdapter().readyState === WalletReadyState.Found ||
               isInjected(globalThis)
           ),
           installUrl,

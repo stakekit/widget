@@ -129,7 +129,8 @@ export const pasteAmount = (
  * The native caret ends the inserted text. Everything to its right is the
  * old suffix; the common prefix to its left tells us what was replaced.
  * A decimal key is always intentional, including on a keyboard whose
- * language differs from the Widget's.
+ * language differs from the Widget's. An undo or redo restores text the field
+ * already formatted, and may select it, so its whole text is read instead.
  */
 export const typeAmount = (
   previous: string,
@@ -146,6 +147,10 @@ export const typeAmount = (
   },
   separators: AmountSeparators
 ) => {
+  if (inputType.startsWith("history")) {
+    const restored = plainText(value, separators);
+    return replaceAmount(previous, 0, previous.length, restored, separators);
+  }
   const end = previous.length - (value.length - caret);
   if (end < 0 || !previous.endsWith(value.slice(caret))) return null;
   if (inputType.startsWith("delete")) {

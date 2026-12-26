@@ -17,17 +17,23 @@ import {
 } from "../../../../src/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "../../../../src/domain/wallet/wallet-scope.ts";
 import { getYieldTransactionStepsView } from "../../../../src/features/yield-transaction-flow/model/execution.ts";
+import { TransactionDto } from "../../../../src/generated/api/yield-schema.ts";
 import type { TransactionExecution } from "../../../../src/services/transaction-workflow/transaction-execution.ts";
 import {
   ConfidentialTransactionWorkflowInput,
   makeDirectTransactionLedger,
   makeYieldTransactionWorkflowInput,
 } from "../../../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import translationEN from "../../../../src/services/translation/English/translations.json" with { type: "json" };
+import translationFR from "../../../../src/services/translation/French/translations.json" with { type: "json" };
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,
 } from "../../../fixtures/index.ts";
-import { confidentialExecutionFixture } from "../../../support/transaction-workflow.ts";
+import {
+  confidentialExecutionFixture,
+  executionFailures,
+} from "../../../support/transaction-workflow.ts";
 
 const address = Schema.decodeSync(WalletAddress)(
   "0x0000000000000000000000000000000000000001"
@@ -98,12 +104,12 @@ const rows = (state: TransactionExecution) => {
   return {
     numbered,
     retryable,
-    rows: txStates.map(({ done, phases, rejected = false, type }) => [
+    rows: txStates.map(({ done, failure, phases, type }) => [
       type,
       phases.sign,
       phases.confirm,
       done,
-      rejected,
+      failure?._tag === "PreparationRejected",
     ]),
   };
 };
@@ -117,6 +123,7 @@ const deposit = yieldApiTransactionFixture({
 
 const preparedAction = (transactions = [deposit]) =>
   makeYieldTransactionWorkflowInput({
+    previewedAt: null,
     action: yieldApiActionFixture({ address, transactions, yieldId }),
     inputToken: undefined,
     providersDetails: [],
@@ -133,6 +140,17 @@ const recorded = new Map([
     },
   ],
 ]);
+
+describe("Transaction type labels", () => {
+  it.each([
+    ["English", translationEN],
+    ["French", translationFR],
+  ])("name every type the API sends in %s", (_language, translations) => {
+    expect(Object.keys(translations.steps.tx_type)).toEqual(
+      expect.arrayContaining([...TransactionDto.fields.type.literals])
+    );
+  });
+});
 
 describe("Yield Steps view", () => {
   it("lists the reset, approval, wrap and an idle deposit as soon as Steps opens", () => {
@@ -232,6 +250,25 @@ describe("Yield Steps view", () => {
         (execution) => view(execution).resumable
       )
     ).toEqual([false, false, true]);
+  });
+
+  it("is not resumable once its next step expired", () => {
+    const execution = {
+      ...confidentialExecutionFixture(makeInput([]), {
+        prepared: preparedAction([
+          yieldApiTransactionFixture({
+            id: "approve",
+            status: "CONFIRMED",
+            stepIndex: 0,
+          }),
+          { ...deposit, stepIndex: 1 },
+        ]),
+      }),
+      failure: executionFailures.sign({ _tag: "NextStepExpired" }),
+    };
+
+    expect(view({ ...execution, retryable: true }).resumable).toBe(true);
+    expect(view({ ...execution, retryable: false }).resumable).toBe(false);
   });
 
   it("links a transaction once it is broadcast, and no longer offers to cancel", () => {

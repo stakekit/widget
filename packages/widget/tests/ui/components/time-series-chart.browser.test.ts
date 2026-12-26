@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { userEvent } from "vitest/browser";
+import { cdp, userEvent } from "vitest/browser";
 
 import { TimeSeriesChartCases } from "../../../src/ui/components/time-series-chart.cases.ts";
 import { mountCase } from "../../support/mount-view.ts";
@@ -9,11 +9,24 @@ import { step } from "../../support/overlay-stage.ts";
 const plot = (root: Element) =>
   root.querySelector<SVGSVGElement>("[data-testid=time-series-plot]");
 
+/** Taps an element's center with a finger. */
+const tap = async (element: Element) => {
+  const box = element.getBoundingClientRect();
+  await cdp().send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+  });
+  await cdp().send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+};
+
 describe("TimeSeriesChart", () => {
   it.live("draws the line across its width, inside its fixed height", () =>
     Effect.gen(function* () {
       const root = yield* mountCase(TimeSeriesChartCases.history);
-      const chart = root.querySelector<HTMLElement>('[role="img"]');
+      const chart = root.querySelector<HTMLElement>('[role="group"]');
       expect(chart?.getAttribute("aria-label")).toBe("Reward rate history");
       // Shown only once its value labels are measured and placed.
       yield* step(() =>
@@ -57,13 +70,62 @@ describe("TimeSeriesChart", () => {
     })
   );
 
+  it.live("closes a tapped point's hint once the finger lifts", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(TimeSeriesChartCases.history);
+      yield* step(() => expect.poll(() => plot(root)).not.toBeNull());
+      const slider = root.querySelector('[role="slider"]');
+      if (slider === null) throw new Error("No plot frame");
+      const touched: Array<string> = [];
+      slider.addEventListener("pointerdown", (event) => {
+        if (event instanceof PointerEvent) touched.push(event.pointerType);
+      });
+
+      yield* step(() => tap(slider));
+      // The tap focuses the plot after the finger lifts.
+      yield* step(() => expect.poll(() => slider.matches(":focus")).toBe(true));
+      expect(touched).toEqual(["touch"]);
+      yield* step(() =>
+        expect
+          .poll(() => root.querySelector("[data-testid=time-series-hint]"))
+          .toBeNull()
+      );
+      expect(slider.getAttribute("aria-valuetext")).toBe("1.74%, Day 91 of 90");
+    })
+  );
+
+  it.live("reads its points by keyboard, from the latest", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(TimeSeriesChartCases.history);
+      yield* step(() => expect.poll(() => plot(root)).not.toBeNull());
+      const slider = root.querySelector('[role="slider"]');
+      const hint = () =>
+        root.querySelector("[data-testid=time-series-hint]")?.textContent;
+      const value = () => slider?.getAttribute("aria-valuetext");
+      expect(slider?.getAttribute("aria-label")).toBe("Reward rate history");
+      expect(value()).toBe("1.74%, Day 91 of 90");
+
+      yield* step(() => userEvent.tab());
+      expect(slider?.matches(":focus")).toBe(true);
+      yield* step(() => expect.poll(hint).toBe("1.74%Day 91 of 90"));
+      yield* step(() => userEvent.keyboard("{ArrowLeft}"));
+      yield* step(() => expect.poll(value).toMatch(/, Day 88 of 90$/u));
+      yield* step(() => userEvent.keyboard("{Home}"));
+      yield* step(() => expect.poll(value).toBe("1.60%, Day 1 of 90"));
+      yield* step(() => expect.poll(hint).toBe("1.60%Day 1 of 90"));
+
+      yield* step(() => userEvent.tab());
+      yield* step(() => expect.poll(hint).toBeUndefined());
+    })
+  );
+
   it.live(
     "leaves the metric without a plot-sized gap for a single sample",
     () =>
       Effect.gen(function* () {
         const root = yield* mountCase(TimeSeriesChartCases.empty);
         expect(root.textContent).toContain("1.72%");
-        expect(root.querySelector('[role="img"]')).toBeNull();
+        expect(root.querySelector('[role="group"]')).toBeNull();
         expect(
           root.firstElementChild?.getBoundingClientRect().height
         ).toBeLessThan(160);

@@ -3,8 +3,9 @@
  *
  * Run via `pnpm gen:api [SpecName…]`; without names every spec regenerates.
  * Fetches StakeKit specs, prunes them to the allowlisted operations, applies
- * patches, runs openapigen, formats the output, then runs the generated schema
- * safety check. Adding an operation means adding its `operationId` to the
+ * patches, runs openapigen, drops the documentation from the schemas'
+ * annotations, formats the output, then runs the generated schema safety
+ * check. Adding an operation means adding its `operationId` to the
  * spec's `prune.operations` and regenerating.
  */
 import { spawn } from "node:child_process";
@@ -23,12 +24,15 @@ import {
   normalizeGeneratedTypeOnlySource,
   normalizeOpenApiUnionObjects,
 } from "./generated-schema-safety.ts";
+import { isJsonObject, visitJsonObjects } from "./json-document.ts";
 import {
   type OpenApiPruneConfig,
   pruneOpenApiDocument,
   stripExtraSchemaRoots,
   withExtraSchemaRoots,
 } from "./prune-openapi-document.ts";
+import { stripAnnotationDocs } from "./strip-annotation-docs.ts";
+import { addWrapActionTypes } from "./wrap-action-types.ts";
 
 type JsonPatchOperation = {
   op: "replace";
@@ -69,6 +73,7 @@ type SpecConfig = {
   networksOutputPath?: string;
   outputs: ReadonlyArray<SpecOutputConfig>;
   patches: JsonPatchOperation[];
+  prepareDocument?: (document: unknown) => void;
   prepareSpec?: (contents: string) => string;
   /** Operations used by `services/api`; everything else is pruned. */
   prune: OpenApiPruneConfig;
@@ -157,6 +162,8 @@ const specs: SpecConfig[] = [
     // generates stable client method and DTO names without `V1` suffixes.
     prepareSpec: (contents) =>
       contents.replace(/operationId:\s*(.+?)_v\d+\b/g, "operationId: $1"),
+    // Temporary: `wrap-action-types.ts` says for which branch and until when.
+    prepareDocument: addWrapActionTypes,
     prune: {
       operations: [
         "ActionsController_enterYield",
@@ -478,16 +485,7 @@ const fetchSpec = async (spec: SpecConfig) => {
  * `.fields` access across widget domain models.
  */
 const closeOpenApiObjectSchemas = (document: unknown): void => {
-  const isJsonObject = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-
-  const visit = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item);
-      return;
-    }
-    if (!isJsonObject(value)) return;
-
+  visitJsonObjects(document, (value) => {
     if (
       value.type === "object" &&
       value.additionalProperties === undefined &&
@@ -495,15 +493,12 @@ const closeOpenApiObjectSchemas = (document: unknown): void => {
     ) {
       value.additionalProperties = false;
     }
-
-    for (const child of Object.values(value)) visit(child);
-  };
-
-  visit(document);
+  });
 };
 
 const prepareSpecDocument = (spec: SpecConfig, contents: string) => {
   const document = parse(spec.prepareSpec?.(contents) ?? contents) as unknown;
+  spec.prepareDocument?.(document);
   pruneOpenApiDocument(document, spec.prune);
   normalizeOpenApiUnionObjects(document);
   closeOpenApiObjectSchemas(document);
@@ -605,9 +600,12 @@ const generateSpec = async (api: API, spec: SpecConfig, tempDir: string) => {
     }
 
     const generatedOutput = output.schemaOnly
-      ? stripExtraSchemaRoots(
-          extractSchemaOnlyOutput(stdout, spec.name),
-          extraSchemas
+      ? stripAnnotationDocs(
+          api,
+          stripExtraSchemaRoots(
+            extractSchemaOnlyOutput(stdout, spec.name),
+            extraSchemas
+          )
         )
       : normalizeGeneratedTypeOnlySource(stdout);
 

@@ -137,18 +137,20 @@ it("clears only the widget's wallet storage when the wallet disconnects", async 
     await expect
       .poll(() => localStorage.getItem(widgetRecentConnectorKey))
       .toBeNull();
-    const walletConnectKeys = await databaseKeys(
-      walletConnectDatabase,
-      walletConnectStore
-    );
-    expect(walletConnectKeys).toEqual(
+    const walletConnectKeys = () =>
+      databaseKeys(walletConnectDatabase, walletConnectStore);
+    await expect
+      .poll(async () =>
+        (await walletConnectKeys()).filter(
+          (key) => key in idleWidgetWalletConnect
+        )
+      )
+      .toEqual([]);
+    expect(await walletConnectKeys()).toEqual(
       expect.arrayContaining(
         Object.keys({ ...hostWalletConnect, ...liveWidgetWalletConnect })
       )
     );
-    expect(
-      walletConnectKeys.filter((key) => key in idleWidgetWalletConnect)
-    ).toEqual([]);
     expect(await databaseKeys(hostDatabase, hostStore)).toEqual(["user"]);
     expect(
       Object.fromEntries(

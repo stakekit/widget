@@ -144,6 +144,57 @@ describe("Earn application models", () => {
     })
   );
 
+  it.effect("reads a null balance date as none, without a warning", () =>
+    Effect.gen(function* () {
+      const logged: Array<unknown> = [];
+      const balance = yield* Schema.decodeEffect(EarnBalance)({
+        address: "wallet-1",
+        type: "locked",
+        amount: "1",
+        amountRaw: "1",
+        date: null,
+        pendingActions: [],
+        token,
+      }).pipe(
+        Effect.provide(
+          Logger.layer([
+            Logger.make<unknown, void>(({ message }) => {
+              logged.push(message);
+            }),
+          ])
+        )
+      );
+
+      expect(balance.date).toBeUndefined();
+      expect(logged).toEqual([]);
+    })
+  );
+
+  it.effect(
+    "offers a Lido balance's Unwrap, and no action of an unknown type",
+    () =>
+      Effect.gen(function* () {
+        const action = { intent: "manage", passthrough: "owner" } as const;
+        const balance = yield* Schema.decodeUnknownEffect(EarnBalance)({
+          address: "wallet-1",
+          type: "active",
+          amount: "1",
+          amountRaw: "1",
+          pendingActions: [
+            { ...action, type: "UNWRAP" },
+            { ...action, type: "WRAP" },
+            { ...action, type: "ADDED_LATER" },
+          ],
+          token,
+        }).pipe(Effect.provide(Logger.layer([])));
+
+        expect(balance.pendingActions.map(({ type }) => type)).toEqual([
+          "UNWRAP",
+          "WRAP",
+        ]);
+      })
+  );
+
   it("decodes a position whose balances carry null validator metadata", () => {
     const balance = {
       address: "wallet-1",

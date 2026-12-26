@@ -17,7 +17,10 @@ import {
 import type { Network } from "../../domain/network/network.ts";
 import type { Token } from "../../domain/token/token.ts";
 import * as LegacyApi from "../../generated/api/legacy-schema.ts";
-import { WalletBroadcastError, WalletSigningError } from "./wallet-errors.ts";
+import {
+  WalletOutcomeUnknownError,
+  WalletSigningError,
+} from "./wallet-errors.ts";
 
 type YieldProviderDetail = {
   readonly name: string;
@@ -160,15 +163,17 @@ export type WalletBroadcastResult = {
   readonly signedTx: TransactionHash;
 };
 
-/** What a wallet answered for a transaction it signed and broadcast. */
+/**
+ * What a wallet answered for a transaction it signed and broadcast. Without
+ * a hash it can't be followed, but it may have been sent all the same.
+ */
 export const decodeWalletBroadcastResult = (
   hash: unknown
-): Effect.Effect<WalletBroadcastResult, WalletBroadcastError> =>
+): Effect.Effect<WalletBroadcastResult, WalletOutcomeUnknownError> =>
   Schema.decodeUnknownEffect(TransactionHash)(hash).pipe(
     Effect.mapBoth({
       onSuccess: (signedTx) => ({ broadcasted: true, signedTx }) as const,
-      onFailure: (cause) =>
-        new WalletBroadcastError({ cause, customMessage: null }),
+      onFailure: (cause) => new WalletOutcomeUnknownError({ cause }),
     })
   );
 

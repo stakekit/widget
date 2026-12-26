@@ -1,6 +1,4 @@
 export {
-  validatorListing,
-  type ValidatorListing,
   type PositionValidatorQueries,
   listedValidators,
   namedValidators,

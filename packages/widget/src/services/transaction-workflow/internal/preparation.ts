@@ -1,4 +1,4 @@
-import { Data, Duration, Effect, Result, Schedule } from "effect";
+import { Data, DateTime, Duration, Effect, Result, Schedule } from "effect";
 import { isHex, keccak256 } from "viem";
 
 import { getValidStakeSessionTx } from "../../../domain/action/rules.ts";
@@ -11,9 +11,11 @@ import type { ConfidentialChainId } from "../../../domain/earn/confidential.ts";
 import { TransactionHash } from "../../../domain/identity/identifiers.ts";
 import {
   type ActionPreviewRequest,
+  isActionRefused,
   isTransientApiFailure,
   YieldOperations,
 } from "../../api/operations.ts";
+import { actionRefusedRichError } from "../../api/resource-sources.ts";
 import {
   type ConfidentialPreparationError,
   prepareConfidentialCommand,
@@ -38,6 +40,20 @@ class UnwrapNotListedError extends Data.TaggedError("UnwrapNotListedError") {}
 const listingPoll = { interval: Duration.seconds(5), times: 23 } as const;
 const decryptionPoll = { interval: Duration.seconds(5), times: 5 } as const;
 
+/** How the API refused to create the action; null for any other failure. */
+const refusalOf = (
+  cause: Effect.Error<ReturnType<YieldOperations["Service"]["previewAction"]>>
+): TransactionPrepareError["refused"] => {
+  if (cause._tag !== "ApiRequestError" || !isActionRefused(cause)) return null;
+  const identity = cause.richError?.message;
+  return {
+    refusal:
+      identity === undefined || identity === actionRefusedRichError.message
+        ? null
+        : identity,
+  };
+};
+
 /**
  * Creates a confidential workflow's action: its amount encrypted, or its
  * withdrawal decrypted, then previewed, unless Review already created it. A
@@ -54,8 +70,19 @@ export const makePrepareAction = Effect.gen(function* () {
 
   const failFor = (context: TransactionWorkflowContext) => {
     const workflowId = getTransactionWorkflowId(context.domain);
-    return (message: string, cause: unknown, retryable: boolean) =>
-      new TransactionPrepareError({ cause, message, retryable, workflowId });
+    return (
+      message: string,
+      cause: unknown,
+      retryable: boolean,
+      refused: TransactionPrepareError["refused"] = null
+    ) =>
+      new TransactionPrepareError({
+        cause,
+        message,
+        refused,
+        retryable,
+        workflowId,
+      });
   };
 
   /** Joins an action created for `input` to the workflow, once it is executable. */
@@ -64,8 +91,11 @@ export const makePrepareAction = Effect.gen(function* () {
       action,
       context,
       input,
+      previewedAt,
     }: {
       readonly action: YieldAction;
+      /** Null for one Review previewed: a vault's EVM payloads date themselves. */
+      readonly previewedAt: DateTime.Utc | null;
       readonly context: TransactionWorkflowContext;
       readonly input: ConfidentialTransactionWorkflowInput;
     }) {
@@ -81,6 +111,7 @@ export const makePrepareAction = Effect.gen(function* () {
       const prepared = makeYieldTransactionWorkflowInput({
         action: validation.success,
         inputToken: input.inputToken,
+        previewedAt,
         providersDetails: input.providersDetails,
         walletScope: input.walletScope,
       });
@@ -102,18 +133,19 @@ export const makePrepareAction = Effect.gen(function* () {
       readonly request: ActionPreviewRequest;
     }) {
       const fail = failFor(context);
-      const action = yield* yieldOperations
-        .previewAction(request)
-        .pipe(
-          Effect.mapError((cause) =>
-            fail(
-              "The action preview failed.",
-              cause,
-              cause._tag !== "InputValidationError"
-            )
-          )
-        );
-      return yield* attachAction({ action, context, input });
+      const previewedAt = yield* DateTime.now;
+      const action = yield* yieldOperations.previewAction(request).pipe(
+        Effect.mapError((cause) => {
+          const refused = refusalOf(cause);
+          return fail(
+            "The action preview failed.",
+            cause,
+            cause._tag !== "InputValidationError" && refused === null,
+            refused
+          );
+        })
+      );
+      return yield* attachAction({ action, context, input, previewedAt });
     }
   );
 
@@ -135,7 +167,12 @@ export const makePrepareAction = Effect.gen(function* () {
         yield* zama.checkConfidentialBalance(preparation).pipe(failPreparation);
       }
       if (prepared) {
-        return yield* attachAction({ action: prepared, context, input });
+        return yield* attachAction({
+          action: prepared,
+          context,
+          input,
+          previewedAt: null,
+        });
       }
       const request = yield* prepareConfidentialCommand(zama, preparation).pipe(
         failPreparation

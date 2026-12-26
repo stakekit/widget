@@ -2,14 +2,16 @@ import { Effect, Equal, Layer, Schema, Stream, Predicate } from "effect";
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { CheckKycStatus, KycVerifications } from "../features/kyc/pages.ts";
 import { ConnectDialog, WalletState } from "../features/wallet/pages.ts";
-import { WalletChainPicker, WalletKey } from "../features/wallet/views.ts";
+import { WalletKey } from "../features/wallet/views.ts";
 import {
   WidgetInstanceKey,
   type WidgetInstanceShare,
   WidgetInstanceShareSchema,
 } from "../features/widget-instance/index.ts";
 import { GlobalModals } from "../features/widget-shell/pages.ts";
+import { pathInLayout } from "../layouts/layout-path.ts";
 import { CompactLayout, DashboardLayout } from "../layouts/layouts.ts";
 import { CompactRoute, initialRoutePath } from "../layouts/routes.ts";
 import { ProjectCampaigns } from "../queries/project-campaigns/project-campaigns.ts";
@@ -22,11 +24,13 @@ import type { InitParams } from "../services/config/init-params.ts";
 import type { WidgetConfig } from "../services/config/widget-config-model.ts";
 import { WidgetConfigService } from "../services/config/widget-config.ts";
 import { GeoBlockService, GeoBlockState } from "../services/geoblocking.ts";
+import { WidgetHistory } from "../services/navigation/router.ts";
 import { TransactionWorkflowService } from "../services/transaction-workflow/transaction-workflow-service.ts";
 import {
   type Translator,
   WidgetTranslation,
 } from "../services/translation/widget-translation.ts";
+import { canTrackExternalRequests } from "../services/wallet/external-provider.ts";
 import { WalletModal } from "../services/wallet/wallet-modal.ts";
 import { walletScopeFromState } from "../services/wallet/wallet-scope-adapter.ts";
 import { WalletService } from "../services/wallet/wallet-service.ts";
@@ -34,7 +38,7 @@ import { held, opaque } from "../shared/effect/held-schema.ts";
 import { WalletModalKey } from "../ui/composition.ts";
 import { Box } from "../ui/index.ts";
 import { instanceLayer, walletLayer } from "./instance-layer.ts";
-import { ShellNotice } from "./shell-notice.ts";
+import { ShellNotice, unavailableNotice } from "./shell-notice.ts";
 import { transactionWorkflowResourceEventProjection } from "./transaction-workflow-event-projection.ts";
 
 /** What the element hands a new Widget Instance (spec §4, §7). */
@@ -80,13 +84,19 @@ const SwitchRequestSchema = Schema.NullOr(
 );
 
 const walletScopeEvents = {
-  /** Something the widget cannot recover from: the root shows the notice. */
+  /** A failure the widget reports to the host (`yield-error`). */
   Failed: { message: Schema.String },
   /** The wallet's chain state (`yield-chain-state`); null without one. */
   ChangedChainState: { chainState: Schema.NullOr(ChainStateSchema) },
 };
 
-const WalletScopeEvents = UiSchema.TaggedEnum(walletScopeEvents);
+export const WalletScopeEvents = UiSchema.TaggedEnum({
+  ...walletScopeEvents,
+  /** The wallets could not start: this start is over. */
+  FailedStart: {},
+  /** The user asked for another start. */
+  RequestedStart: {},
+});
 
 export const InstanceEvents = UiSchema.TaggedEnum({
   ...walletScopeEvents,
@@ -97,10 +107,9 @@ export const InstanceEvents = UiSchema.TaggedEnum({
 export const WalletScopeMessage = UiSchema.TaggedEnum({
   FailedWallets: {},
   FailedLayout: {},
+  PressedTryAgain: {},
   ChangedWallet: { chainState: Schema.NullOr(ChainStateSchema) },
   RequestedSwitchChain: { chainId: Schema.Number },
-  PressedSwitchNetwork: {},
-  ClosedNetworkPicker: {},
 });
 
 /**
@@ -131,12 +140,12 @@ export const unexpectedFailure = "The widget failed unexpectedly";
  * Builds the wallets and the Transaction Workflow for the pages below it,
  * owns the wallet's shared state (`WalletKey`), and shows the Layout with
  * the wallet picker beside it, or a notice in its place: while the API
- * enables no network the wallets can use, or while the host's External
- * Provider is on a chain the Widget does not enable, with the networks it
- * can switch to. It reports the wallet's chain state and runs the host's
- * `switchChain`. The wallets failing to start is a widget failure, as today:
- * the widget-unavailable notice in place of the Layout, and so is a defect in
- * the Layout. When the API refused the user's region, the wallet layer goes on
+ * enables no network the wallets can use, or none the host's External
+ * Provider supports. It reports the wallet's chain state and runs the host's
+ * `switchChain`. The wallets failing to start is a widget failure: the
+ * widget-unavailable notice in place of the Layout, which offers another
+ * start. So is a defect in the Layout, without that offer: the wallets
+ * started, and their Wallet Topology is fixed. When the API refused the user's region, the wallet layer goes on
  * without a wallet instead, and the Layout keeps working behind the geo-block
  * notice. A `layout` the host changes while an Execution runs waits until the
  * user leaves it, on Steps or Complete. Under maintenance it draws nothing,
@@ -153,9 +162,9 @@ export const WalletScopeNoDeps = Html.component({
     underMaintenance: Schema.Boolean,
   }),
   model: Schema.Struct({
-    failed: Schema.Boolean,
+    /** What failed: the wallets' start or the Layout. */
+    failed: Schema.NullOr(Schema.Literals(["Start", "Layout"])),
     chainState: Schema.NullOr(ChainStateSchema),
-    networkPickerOpen: Schema.Boolean,
   }),
   message: WalletScopeMessage,
   events: WalletScopeEvents,
@@ -168,7 +177,7 @@ export const WalletScopeNoDeps = Html.component({
     },
   },
 }).make({
-  init: () => ({ failed: false, chainState: null, networkPickerOpen: false }),
+  init: () => ({ failed: null, chainState: null }),
   onPropsChange: (props, previous) =>
     props.switchRequest !== null &&
     props.switchRequest.id !== previous.switchRequest?.id
@@ -200,13 +209,17 @@ export const WalletScopeNoDeps = Html.component({
   ],
   update: {
     FailedWallets: ($) =>
-      $.evolve({ failed: true }).emit(
-        WalletScopeEvents.Failed({ message: walletFailure })
-      ),
+      $.evolve({ failed: "Start" })
+        .emit(WalletScopeEvents.FailedStart())
+        .emit(WalletScopeEvents.Failed({ message: walletFailure })),
+    // The Layout fails with the services it waits for: that is one failure.
     FailedLayout: ($) =>
-      $.evolve({ failed: true }).emit(
-        WalletScopeEvents.Failed({ message: unexpectedFailure })
-      ),
+      $.model.failed === null
+        ? $.evolve({ failed: "Layout" }).emit(
+            WalletScopeEvents.Failed({ message: unexpectedFailure })
+          )
+        : $.model,
+    PressedTryAgain: ($) => $.emit(WalletScopeEvents.RequestedStart()),
     ChangedWallet: ($, { chainState }) =>
       Equal.equals(chainState, $.model.chainState)
         ? $.model
@@ -215,24 +228,19 @@ export const WalletScopeNoDeps = Html.component({
           ),
     RequestedSwitchChain: ($, { chainId }) =>
       $.run(SwitchChainForHost.make({ chainId })),
-    PressedSwitchNetwork: ($) => $.evolve({ networkPickerOpen: true }),
-    ClosedNetworkPicker: ($) => $.evolve({ networkPickerOpen: false }),
   },
-  view: (h, { failed, networkPickerOpen }) => {
+  view: (h, { failed }) => {
     const { configuration, translator } = h.reads.instance;
     const wallet = h.reads.wallet;
     const { t } = translator;
     const { layout } = h.props;
     if (h.props.underMaintenance) return Box(h).attr("hidden", "");
-    if (failed) {
-      return ShellNotice(h, {
+    if (failed !== null) {
+      return unavailableNotice(h, {
         translator,
         layout,
-        testId: "widget-unavailable",
-        failure: true,
-        icon: "WarningIcon",
-        title: t("help_modals.widget_unavailable.title"),
-        description: t("help_modals.widget_unavailable.description"),
+        retry:
+          failed === "Start" ? WalletScopeMessage.PressedTryAgain() : undefined,
       });
     }
     if (wallet.noEnabledNetworks) {
@@ -246,32 +254,14 @@ export const WalletScopeNoDeps = Html.component({
       });
     }
     if (!wallet.externalProviderChainsEnabled) {
-      // "Switch network" opens the picker over the networks the wallet can
-      // switch to; once it lands on one, the Layout shows again.
-      const { chains } = wallet.choices;
-      return Box(h).children(
-        ShellNotice(h, {
-          translator,
-          layout,
-          testId: "network-not-supported",
-          icon: "ArrowsLeftRightIcon",
-          title: t("help_modals.network_not_supported.title"),
-          description: t("help_modals.network_not_supported.description"),
-          action:
-            chains.length > 0
-              ? {
-                  label: t("help_modals.network_not_supported.switch_network"),
-                  onPress: WalletScopeMessage.PressedSwitchNetwork(),
-                }
-              : undefined,
-        }),
-        networkPickerOpen &&
-          WalletChainPicker(h, {
-            key: "network-picker",
-            props: { chains },
-            onEmit: { Closed: () => WalletScopeMessage.ClosedNetworkPicker() },
-          })
-      );
+      return ShellNotice(h, {
+        translator,
+        layout,
+        testId: "network-not-supported",
+        icon: "ArrowsLeftRightIcon",
+        title: t("help_modals.network_not_supported.title"),
+        description: t("help_modals.network_not_supported.description"),
+      });
     }
     const layoutOptions = {
       props: {
@@ -285,6 +275,9 @@ export const WalletScopeNoDeps = Html.component({
         brandName: t("shared.stake_kit"),
         walletScope: walletScopeFromState(wallet.connection),
         borrowEnabled: configuration.borrowEnabled,
+        tracksExternalRequests: canTrackExternalRequests(
+          configuration.externalProviders
+        ),
       },
       onFailure: () => WalletScopeMessage.FailedLayout(),
     };
@@ -419,9 +412,13 @@ export const WalletModalState = Component.define({
 
 export const WidgetInstanceMessage = UiSchema.TaggedEnum({
   PressedCheckHealth: {},
-  FailedWallets: { message: Schema.String },
+  ChangedHealth: { underMaintenance: Schema.Boolean },
+  Failed: { message: Schema.String },
+  FailedWalletStart: {},
+  RequestedWalletStart: {},
   ChangedChainState: { chainState: Schema.NullOr(ChainStateSchema) },
   ChangedLayout: { layout: WidgetLayoutSchema },
+  ChangedPath: { path: Schema.String },
 });
 
 const initialPath = ({
@@ -443,6 +440,13 @@ const prefetchEarn = Subscription.make(
   ).pipe(Stream.drain)
 );
 
+const nextWalletStart = ({
+  walletStart,
+}: Readonly<{ walletStart: number }>) => ({
+  walletStart: walletStart + 1,
+  walletStartFailed: false,
+});
+
 /** Checks the API's health again now, from the maintenance notice. */
 export class CheckHealth extends Command.Service<CheckHealth>()(
   "@stakekit/widget/app/CheckHealth",
@@ -456,7 +460,9 @@ export class CheckHealth extends Command.Service<CheckHealth>()(
  * polls the API's health, and shows the under-maintenance screen in place
  * of the Layout while the API is down. The wallet scope stays mounted under
  * it, so a wallet request in flight still ends in the Transaction Workflow
- * that asked for it.
+ * that asked for it. A start of the wallets that failed can be repeated, from
+ * the unavailable notice or as maintenance ends: each start is a wallet scope
+ * of its own, and a failed one releases what it acquired as it fails.
  */
 export const WidgetInstanceNoDeps = Html.component({
   name: "WidgetInstanceRoot",
@@ -468,6 +474,12 @@ export const WidgetInstanceNoDeps = Html.component({
   model: Schema.Struct({
     /** The Layout the root knows of: the mounted one, then each reported. */
     layout: WidgetLayoutSchema,
+    /** The page shown, which the next Layout starts on. */
+    path: Schema.String,
+    underMaintenance: Schema.Boolean,
+    /** Which start of the wallets this is; it keys the wallet scope. */
+    walletStart: Schema.Number,
+    walletStartFailed: Schema.Boolean,
   }),
   message: WidgetInstanceMessage,
   events: InstanceEvents,
@@ -478,66 +490,95 @@ export const WidgetInstanceNoDeps = Html.component({
         WidgetInstanceMessage.ChangedLayout({ layout }),
     },
   },
-  queries: { health: { query: WidgetHealth, args: () => ({}) } },
+  queries: {
+    health: {
+      query: WidgetHealth,
+      args: () => ({}),
+      onChange: (health) =>
+        WidgetInstanceMessage.ChangedHealth({
+          underMaintenance: isUnderMaintenance(health),
+        }),
+    },
+  },
 }).make({
-  init: ($) => ({ layout: $.props.seed.configuration.layout }),
+  init: ($) => ({
+    layout: $.props.seed.configuration.layout,
+    path: initialPath($.props.seed),
+    underMaintenance: false,
+    walletStart: 0,
+    walletStartFailed: false,
+  }),
   update: {
     ChangedLayout: ($, { layout }) =>
       layout === $.model.layout
         ? $.model
         : $.evolve({ layout }).emit(InstanceEvents.ChangedLayout({ layout })),
+    ChangedPath: ($, { path }) => $.evolve({ path }),
     PressedCheckHealth: ($) => $.run(CheckHealth.make().pipe(Command.asNoop)),
-    FailedWallets: ($, { message }) =>
-      $.emit(InstanceEvents.Failed({ message })),
+    // An outage that failed the wallets' start is over with the maintenance.
+    ChangedHealth: ($, { underMaintenance }) =>
+      $.model.underMaintenance && !underMaintenance && $.model.walletStartFailed
+        ? $.evolve({ underMaintenance, ...nextWalletStart($.model) })
+        : $.evolve({ underMaintenance }),
+    Failed: ($, { message }) => $.emit(InstanceEvents.Failed({ message })),
+    FailedWalletStart: ($) => $.evolve({ walletStartFailed: true }),
+    RequestedWalletStart: ($) => $.evolve(nextWalletStart($.model)),
     ChangedChainState: ($, { chainState }) =>
       $.emit(InstanceEvents.ChangedChainState({ chainState })),
   },
-  subscriptions: ({ props, queries }) => [
-    !isUnderMaintenance(queries.health) &&
+  subscriptions: ({ props, model }) => [
+    !model.underMaintenance &&
       initialPath(props.seed) === CompactRoute.Earn.href() &&
       prefetchEarn,
+    Subscription.make(
+      "path",
+      Stream.unwrap(WidgetHistory.useSync((history) => history.current)).pipe(
+        Stream.map((path) => WidgetInstanceMessage.ChangedPath({ path }))
+      )
+    ),
   ],
-  view: (h) => {
+  view: (h, { path, underMaintenance, walletStart }) => {
     const { configuration, translator } = h.reads.instance;
     const { t } = translator;
-    const underMaintenance = isUnderMaintenance(h.queries.health);
     return Box(h).children(
       WalletScope(h, {
-        key: "wallets",
+        key: `wallets:${walletStart}`,
         props: {
           layout: configuration.layout,
-          initialPath: initialPath(h.reads.instance),
+          initialPath: pathInLayout(configuration.layout, path),
           switchRequest: h.props.switchRequest,
           underMaintenance,
         },
         onEmit: {
-          Failed: ({ message }) =>
-            WidgetInstanceMessage.FailedWallets({ message }),
+          Failed: ({ message }) => WidgetInstanceMessage.Failed({ message }),
+          FailedStart: () => WidgetInstanceMessage.FailedWalletStart(),
+          RequestedStart: () => WidgetInstanceMessage.RequestedWalletStart(),
           ChangedChainState: ({ chainState }) =>
             WidgetInstanceMessage.ChangedChainState({ chainState }),
         },
         // A wallet failure after the wallets started, such as a broken
         // Wallet Runtime invariant, is a widget failure, as today.
         onFailure: () =>
-          WidgetInstanceMessage.FailedWallets({ message: walletFailure }),
+          WidgetInstanceMessage.Failed({ message: walletFailure }),
       }),
-      underMaintenance
-        ? ShellNotice(h, {
-            translator,
-            layout: configuration.layout,
-            testId: "under-maintenance",
-            icon: "WrenchIcon",
-            title: t("help_modals.under_maintenance.title"),
-            description: t("help_modals.under_maintenance.description"),
-            action: {
-              label: t("shared.retry"),
-              onPress: WidgetInstanceMessage.PressedCheckHealth(),
-            },
-          })
-        : // Beside the wallet scope, whose services build in the background
-          // and may fail, as when the API refuses the user's region: the
-          // geo-block notice, help and rich errors work meanwhile.
-          GlobalModals(h, { key: "global-modals" })
+      underMaintenance &&
+        ShellNotice(h, {
+          translator,
+          layout: configuration.layout,
+          testId: "under-maintenance",
+          icon: "WrenchIcon",
+          title: t("help_modals.under_maintenance.title"),
+          description: t("help_modals.under_maintenance.description"),
+          action: {
+            label: t("shared.retry"),
+            onPress: WidgetInstanceMessage.PressedCheckHealth(),
+          },
+        }),
+      // Beside the wallet scope, whose services build in the background and
+      // may fail, as when the API refuses the user's region: the geo-block
+      // notice, help and rich errors work meanwhile. It stays through
+      // maintenance, which opens help too, and remembers what was dismissed.
+      GlobalModals(h, { key: "global-modals", props: { underMaintenance } })
     );
   },
 });
@@ -553,9 +594,16 @@ export const WidgetInstance = Component.provide(
       }),
     },
     WalletModalState,
+    KycVerifications,
   ]),
   ({ seed }) =>
-    Layer.mergeAll(instanceLayer, CheckHealth.layer).pipe(
-      Layer.provideMerge(Layer.succeed(WidgetConfigService, seed.service))
+    Layer.mergeAll(CheckKycStatus.layer, CheckHealth.layer).pipe(
+      Layer.provideMerge(instanceLayer),
+      Layer.provideMerge(
+        Layer.merge(
+          Layer.succeed(WidgetConfigService, seed.service),
+          WidgetHistory.layer(initialPath(seed))
+        )
+      )
     )
 );

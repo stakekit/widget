@@ -39,6 +39,7 @@ export const makeBorrowIntegrationDto = (
   },
   name: "Aave V3",
   networks: ["ethereum"],
+  providerId: "aave",
   ...overrides,
 });
 
@@ -154,6 +155,12 @@ export const makeBorrowMarket = (
   overrides: Partial<BorrowMarketDto> = {}
 ): Market => Schema.decodeSync(Market)(makeBorrowMarketDto(overrides));
 
+/** Integrations as their query answers, every one of them readable. */
+export const borrowIntegrations = (...items: ReadonlyArray<Integration>) => ({
+  items,
+  rejected: [],
+});
+
 /** Markets as their query answers, every one of them readable. */
 export const borrowMarkets = (...items: ReadonlyArray<Market>) => ({
   items,
@@ -166,3 +173,24 @@ export const makeBorrowAccountSnapshot = (
   Schema.decodeSync(BorrowAccountSnapshot)(
     makeBorrowAccountSnapshotDto(overrides)
   );
+
+/** A wallet's account in an integration as its query reads it now. */
+export const readBorrowAccount = (
+  position: BorrowAccountSnapshot = makeBorrowAccountSnapshot(),
+  integration: Integration = makeBorrowIntegration()
+) => ({ _tag: "Read" as const, integration, position });
+
+/** The account of a wallet that holds nothing in an integration. */
+export const emptyBorrowAccount = (
+  overrides: Partial<BorrowAccountSnapshotDto> = {}
+): BorrowAccountSnapshot =>
+  makeBorrowAccountSnapshot({
+    availableToBorrowUsd: null,
+    currentLtv: "0",
+    debtBalances: [],
+    healthFactor: null,
+    netApy: "0",
+    netWorthUsd: "0",
+    totalBorrowedUsd: "0",
+    ...overrides,
+  });

@@ -29,17 +29,17 @@ const rows = ["row"];
 
 const getState = ({
   connection = "connected",
-  earnComplete = true,
+  complete = true,
   reportsPartialFailure = true,
   ...sources
 }: Partial<PositionsPageSources> & {
   readonly connection?: WalletConnection;
-  readonly earnComplete?: boolean;
+  readonly complete?: boolean;
   readonly reportsPartialFailure?: boolean;
 } = {}) =>
   derivePositionsPageState({
     connection,
-    earnComplete,
+    complete,
     reportsPartialFailure,
     rows,
     sources: { borrow: ready(), earn: ready(), ...sources },
@@ -120,9 +120,9 @@ describe("positions page state", () => {
   });
 
   it("is not empty while a yield went unchecked", () => {
-    expect(
-      getState({ borrow: null, earn: ready(0), earnComplete: false })
-    ).toEqual({ _tag: "Ready", partialFailure: false, rows, total: 0 });
+    expect(getState({ borrow: null, earn: ready(0), complete: false })).toEqual(
+      { _tag: "Ready", partialFailure: false, rows, total: 0 }
+    );
   });
 
   it("fails when every active source failed", () => {

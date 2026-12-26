@@ -328,6 +328,38 @@ describe("withCampaignRate", () => {
     });
   });
 
+  // The API's rule: a combined ceiling caps the yield's own rate plus the
+  // campaign's, an incentive one the campaign's alone.
+  it.each([
+    { mode: "combined", ceiling: 0.12, added: 0.042 },
+    { mode: "combined", ceiling: 0.08, added: 0.022 },
+    { mode: "combined", ceiling: 0.0579, added: null },
+    { mode: "combined", ceiling: 0.03, added: null },
+    { mode: "combined", ceiling: null, added: 0.042 },
+    { mode: "incentive", ceiling: 0.08, added: 0.042 },
+    { mode: "incentive", ceiling: 0.03, added: 0.03 },
+    { mode: "a later mode", ceiling: 0.03, added: 0.042 },
+  ])(
+    "adds $added to a 5.8% rate under a $mode ceiling of $ceiling",
+    ({ mode, ceiling, added }) => {
+      const capped = campaign({
+        yieldId: "campaign-vault",
+        apyCeiling: ceiling,
+        apyCeilingMode: mode,
+      });
+      const plain = vaultYield([vaultRate]);
+      const planned = getRateComposition(plain.rewardRate, {
+        campaign: capped,
+        lifecycle: "upcoming",
+      }).campaign;
+
+      expect(planned?.rate.toNumber() ?? null).toBe(added);
+      expect(
+        rates(withCampaignRate(plain, capped)).components.slice(1)
+      ).toEqual(added === null ? [] : [["campaign_incentive", "APR", added]]);
+    }
+  );
+
   it("keeps the campaign part the yield's rate already lists", () => {
     const listed = vaultYield([
       vaultRate,

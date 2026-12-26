@@ -17,6 +17,7 @@ import { elevation } from "../tokens/elevation.stylex.ts";
 import { radius } from "../tokens/radius.stylex.ts";
 import { space } from "../tokens/space.stylex.ts";
 import { font, fontSize, fontWeight } from "../tokens/typography.stylex.ts";
+import { focusRingStyles } from "./focus-ring.ts";
 
 /**
  * One sample: `time` in epoch milliseconds, and how the hint over it reads,
@@ -41,6 +42,8 @@ const TimeSeriesAxis = Schema.Struct({
 type TimeSeriesAxis = typeof TimeSeriesAxis.Type;
 
 export const TimeSeriesPlotProps = Schema.Struct({
+  /** Names the plot, such as "Reward rate history". */
+  label: Schema.String,
   data: Schema.Array(TimeSeriesPoint),
   /**
    * The value axis, such as "1.5% / 1.6% / 1.7%": round ticks the Feature
@@ -167,9 +170,22 @@ const nearestIndex = (xs: ReadonlyArray<number>, x: number) =>
     0
   );
 
+/** Where each key moves the hovered point, from `at` among `last` + 1. */
+const keyMoves: Readonly<Record<string, (at: number, last: number) => number>> =
+  {
+    ArrowLeft: (at) => Math.max(0, at - 1),
+    ArrowDown: (at) => Math.max(0, at - 1),
+    ArrowRight: (at, last) => Math.min(last, at + 1),
+    ArrowUp: (at, last) => Math.min(last, at + 1),
+    Home: () => 0,
+    End: (_, last) => last,
+  };
+
 /**
  * Follows the frame's size and the pointer over it: the point whose time is
- * nearest the pointer is hovered, none once it leaves. A touch hovers too.
+ * nearest the pointer is hovered, none once it leaves. A touch hovers too,
+ * until the finger lifts: the focus that follows a tap opens no point. The
+ * keyboard starts on the latest point and moves through the rest.
  */
 const TrackPlot = Mount.makeStream(
   "TrackTimeSeriesPlot",
@@ -197,16 +213,31 @@ const TrackPlot = Mount.makeStream(
                   ),
             hovered,
           });
-        const onMove = (event: PointerEvent) => {
-          const left = frame.getBoundingClientRect().left;
-          const next = nearestIndex(xs, event.clientX - left);
+        const hover = (next: number | null) => {
           if (next === hovered) return;
           hovered = next;
           report();
         };
-        const onLeave = () => {
-          hovered = null;
-          report();
+        const onMove = (event: PointerEvent) => {
+          const left = frame.getBoundingClientRect().left;
+          hover(nearestIndex(xs, event.clientX - left));
+        };
+        const onLeave = () => hover(null);
+        const onFocus = () => {
+          if (frame.matches(":focus-visible")) hover(hovered ?? xs.length - 1);
+        };
+        const onKey = (event: KeyboardEvent) => {
+          const move = keyMoves[event.key];
+          if (
+            move === undefined ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey
+          )
+            return;
+          event.preventDefault();
+          const last = xs.length - 1;
+          hover(move(Math.min(hovered ?? last, last), last));
         };
         const resizes = new ResizeObserver(report);
         // The value labels, once drawn, set the room the plot leaves them.
@@ -216,6 +247,9 @@ const TrackPlot = Mount.makeStream(
             frame.addEventListener("pointermove", onMove);
             frame.addEventListener("pointerdown", onMove);
             frame.addEventListener("pointerleave", onLeave);
+            frame.addEventListener("focus", onFocus);
+            frame.addEventListener("blur", onLeave);
+            frame.addEventListener("keydown", onKey);
             resizes.observe(frame);
             drawn.observe(frame, { childList: true, subtree: true });
           }),
@@ -224,6 +258,9 @@ const TrackPlot = Mount.makeStream(
               frame.removeEventListener("pointermove", onMove);
               frame.removeEventListener("pointerdown", onMove);
               frame.removeEventListener("pointerleave", onLeave);
+              frame.removeEventListener("focus", onFocus);
+              frame.removeEventListener("blur", onLeave);
+              frame.removeEventListener("keydown", onKey);
               resizes.disconnect();
               drawn.disconnect();
             })
@@ -247,7 +284,8 @@ const TimeSeriesPlotMessage = UiSchema.TaggedEnum({
  * under it (the edge ones aligned to the edges), the latest point marked
  * and labelled, and a hint for the hovered point. It takes its frame's size,
  * and shows once its value labels are measured, so the plot never shows
- * running under them.
+ * running under them. To the keyboard and assistive technology it is a slider
+ * over its points, whose value reads as the hint does.
  */
 export const TimeSeriesPlot = Html.component({
   name: "TimeSeriesPlot",
@@ -270,6 +308,7 @@ export const TimeSeriesPlot = Html.component({
     const last = timeAxis.ticks.at(-1);
     const latest = data.at(-1);
     const hovered = frame.hovered === null ? undefined : data[frame.hovered];
+    const read = hovered ?? latest;
     const lineOf = line<TimeSeriesPoint>()
       .x(({ time }) => geometry.x(time))
       .y(({ value }) => geometry.y(value))
@@ -290,7 +329,18 @@ export const TimeSeriesPlot = Html.component({
           });
     const drawn = width > 0 && height > 0;
     return h.div
-      .pipe(sx(styles.frame))
+      .attrs({
+        role: "slider",
+        tabindex: "0",
+        "aria-label": props.label,
+        "aria-valuemin": "0",
+        "aria-valuemax": String(data.length - 1),
+        "aria-valuenow": String(
+          hovered === undefined ? data.length - 1 : frame.hovered
+        ),
+        "aria-valuetext": read && `${read.valueText}, ${read.timeText}`,
+      })
+      .pipe(sx([styles.frame, focusRingStyles.visible]))
       .onMount(
         TrackPlot({ xs }).pipe(
           Mount.map((next) =>

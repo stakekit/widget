@@ -5,7 +5,7 @@
  * and a wallet whose answers each scenario scripts.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect } from "effect";
+import { DateTime, Deferred, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
@@ -54,7 +54,11 @@ const withWorkflows = Effect.fn("withWorkflows")(function* (
       const play = yield* HtmlPlay.make(
         app(
           PreviewYieldAction.toLayer(() =>
-            Effect.succeed({ _tag: "Previewed" as const, action })
+            Effect.map(DateTime.now, (previewedAt) => ({
+              _tag: "Previewed" as const,
+              action,
+              previewedAt,
+            }))
           ),
           seed
         ),

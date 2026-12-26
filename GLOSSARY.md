@@ -111,15 +111,16 @@ hash.
 **Wallet Routing ID**: The identifier wallet integrations use to select a
 Wallet Network. It may be protocol-native or assigned by the Widget.
 
-**External Provider Chain ID**: A numeric Wallet Routing ID accepted by an
-External Provider. It exists only for the External Provider's supported Wallet
-Networks.
+**External Provider Chain ID**: A numeric chain ID an External Provider reports
+or accepts. The Widget only asks for ones that are the Wallet Routing ID of a
+supported Wallet Network; a host wallet can report being on any other.
 
 **Wallet Runtime**: Wallet capabilities and state belonging to one Application
 Runtime Generation.
 
-**Wallet Bootstrap**: The one-time establishment of Wallet Topology and initial
-Wallet State. The Wallet Runtime is unavailable until it completes.
+**Wallet Bootstrap**: The establishment of Wallet Topology and initial Wallet
+State. The Wallet Runtime is unavailable until it completes. It never waits for
+the user, and only one that failed can run again.
 
 **Wallet Bootstrap Snapshot**: The immutable inputs captured together when
 Wallet Bootstrap begins.
@@ -215,7 +216,8 @@ Wallet Scope Owner, and Earn Catalog.
 **Earn Initialization**: The one-time capture of host or deep-link parameters
 for the first Earn Selection after Wallet Bootstrap settles. Connecting a
 wallet where none was connected keeps what it selected, as far as the
-wallet's Network offers it.
+wallet's Network offers it, and so does moving to another Network, until the
+user chose something.
 
 **Earn Readiness**: The condition in which every authoritative fact required by
 the resolved Earn path has a usable value.
@@ -444,8 +446,9 @@ with its presentable body, or unreadable response. Consumers read that outcome,
 never the client's original error.
 
 **Rich Error**: A schema-validated, presentable failure detail: the API's body
-for an error status, or the widget's no-answer detail when the API never
-answered. Other API Request Failures are not presented.
+for an error status, or the widget's own detail when the API never answered or
+refused to create an action without Error Copy of its own. Other API Request
+Failures are not presented.
 
 **Rich Error Identity**: A stable error name used to find Error Copy; it is not
 user-facing text.
@@ -462,13 +465,22 @@ Catalog lacks an identity.
 ### Portfolio
 
 **Portfolio Completeness**: Whether every position source active for the current
-Wallet Scope, and every yield those sources cover, has usable data. An
-incomplete portfolio may retain positions but is neither empty nor fully known.
+Wallet Scope, and every yield and Borrow integration those sources cover, has
+usable data. An incomplete portfolio may retain positions but is neither empty
+nor fully known.
 
 **Unchecked Yield**: A yield whose balance the API could not read, so whether
 the **Wallet Scope Owner** holds it now is unknown. It leaves **Portfolio
 Completeness** unmet; it is never a zero balance.
 _Avoid_: failed position, missing position
+
+**Unchecked Integration**: A Borrow integration whose account the last read
+could not give, also because its listing was unreadable or it left
+the list with a supply or a debt in it. Its **Borrow Account Snapshot** as last read stands in for it,
+if there is one; without one, what the **Wallet Scope Owner** holds and owes
+there is unknown. It leaves **Portfolio Completeness** unmet; it is never an
+account without debt.
+_Avoid_: empty account, failed integration
 
 **Pending Action**: An action a position balance currently offers, such as
 claiming rewards, withdrawing, or cancelling a pending deposit.
@@ -585,8 +597,9 @@ authoritative balances and positions after a Transaction Workflow ends.
 details.
 
 **Continuable Yield Action**: A **Yield Action** waiting for a valid next
-step. An action with a prior **External Transaction Request** can continue
-regardless of its age; other actions must still be recent enough.
+step, whose proceeds go to its **Wallet Scope Owner**. An action with a prior
+**External Transaction Request** can continue regardless of its age; other
+actions must still be recent enough.
 
 **Yield Action Continuation**: A Yield Transaction Flow confirmed from an
 Activity details Review for a Continuable Yield Action. It executes the existing

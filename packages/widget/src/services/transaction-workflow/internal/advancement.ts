@@ -5,10 +5,12 @@ import {
   isUnsuccessfulBorrowActionStatus,
 } from "../../../domain/borrow/action.ts";
 import type { TransactionWorkflowId } from "../../../domain/identity/identifiers.ts";
+import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import { BorrowOperations } from "../../api/operations.ts";
 import { TransactionAdvanceError } from "../transaction-workflow-model.ts";
 import {
   appendTransactionWorkflowBatch,
+  describeBorrowActionMismatch,
   getTransactionWorkflowId,
   makeBorrowTransactionWorkflowBatch,
   reconcileBorrowTransactionWorkflowBatch,
@@ -125,9 +127,11 @@ export const makeAdvanceBatch = Effect.gen(function* () {
 
   return Effect.fn("TransactionWorkflow.advanceBatch")(function* ({
     context,
+    expectedOwner,
     reconcile,
   }: {
     readonly context: TransactionWorkflowContext;
+    readonly expectedOwner: WalletScopeOwner;
     readonly reconcile: boolean;
   }): Effect.fn.Return<AdvanceResult, TransactionAdvanceError> {
     const batch = getCurrentTransactionWorkflowBatch(context);
@@ -157,6 +161,12 @@ export const makeAdvanceBatch = Effect.gen(function* () {
       reconcile,
       workflowId,
     });
+
+    const mismatch = describeBorrowActionMismatch(
+      resolution.action,
+      expectedOwner
+    );
+    if (mismatch !== null) return yield* fail(mismatch);
 
     return yield* Match.value(resolution).pipe(
       Match.tag("Complete", ({ action }) =>

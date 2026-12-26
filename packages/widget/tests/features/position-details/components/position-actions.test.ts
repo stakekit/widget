@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
+import BigNumber from "bignumber.js";
 import { DateTime, Effect, HashMap, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Route, Router } from "effect/ui";
@@ -11,10 +12,14 @@ import { ConfidentialTokenBalanceKey } from "../../../../src/domain/earn/confide
 import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import { TokenBalance } from "../../../../src/domain/finance/models.ts";
 import {
+  TokenAddress,
   ValidatorAddress,
   WalletAddress,
 } from "../../../../src/domain/identity/identifiers.ts";
-import { BalanceDataKey } from "../../../../src/domain/portfolio/positions.ts";
+import {
+  BalanceDataKey,
+  getPositionBalanceDataKey,
+} from "../../../../src/domain/portfolio/positions.ts";
 import { Token, tokenString } from "../../../../src/domain/token/token.ts";
 import { EvmChainIds } from "../../../../src/domain/wallet/chain-ids.ts";
 import { PositionActionsMessage as Msg } from "../../../../src/features/position-details/components/position-action-message.ts";
@@ -24,7 +29,11 @@ import {
   PositionDraftKey,
   ChangedPositionDraft,
 } from "../../../../src/features/position-details/components/position-draft-key.ts";
+import { RetryTokenBalances } from "../../../../src/features/position-details/components/position-enter-state.ts";
+import { emptyPositionEnterForm } from "../../../../src/features/position-details/model/position-enter.ts";
+import { emptyPositionExitForm } from "../../../../src/features/position-details/model/position-exit.ts";
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
+import { RetryValidatorReads } from "../../../../src/features/validator-selection/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { ConfidentialEntryBalance } from "../../../../src/features/yield-entry/components/confidential-entry-balance.ts";
@@ -42,6 +51,19 @@ import {
   yieldRewardRateFixture,
 } from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
+import { unreachable } from "../../../support/queries.ts";
+import {
+  ledgerLiveTron,
+  lockedBalance,
+  otherTronWallet,
+  rewardsBalance,
+  tronBalance,
+  tronLiquidStaking,
+  tronPosition,
+  tronStaking,
+  votedBalance,
+  withdrawableBalance,
+} from "../../../support/tron-wallets.ts";
 import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
@@ -327,7 +349,13 @@ describe("PositionActions", () => {
         assert.deepStrictEqual(s.model.selection?.chosen, []);
         s.expectExact(TrackEvent)
           .resolve(TrackEvent, Component.noop)
-          .loaded("validators", [{ items: [jailed, everstake], next: null }])
+          .loaded("validators", [
+            {
+              yieldId: validatorYield.id,
+              items: [jailed, everstake],
+              next: null,
+            },
+          ])
           .send(Msg.ChoseValidator({ key: everstake.key }));
         const intake = manageIntake(s);
         assert.deepStrictEqual(intake?.redelegatesTo, [everstake.address]);
@@ -356,7 +384,9 @@ describe("PositionActions", () => {
         );
         // The selection reads its validators as soon as it shows.
         s.keepPending("exitFee")
-          .loaded("validators", [{ items: [everstake], next: null }])
+          .loaded("validators", [
+            { yieldId: validatorYield.id, items: [everstake], next: null },
+          ])
           .send(Msg.ClosedValidators());
         assert.isTrue(s.model.explicit);
         assert.isNull(s.model.selection);
@@ -396,10 +426,56 @@ describe("PositionActions", () => {
             },
             unstakeToken: token,
             receiveToken: null,
+            validatorAddresses: [],
             network: "ethereum",
           }
         );
         s.expectExact(Router.Push).resolve(Router.Push, "navigated");
+      })
+  );
+
+  it.effect(
+    "hands Review the validators an exit by amount alone leaves, not those already left",
+    () =>
+      Effect.gen(function* () {
+        const position = Schema.decodeSync(EarnPosition)({
+          balances: [
+            yieldBalanceFixture({
+              amount: "2",
+              token,
+              type: "active",
+              validator: jailedValidator,
+            }),
+            yieldBalanceFixture({
+              amount: "1",
+              token,
+              type: "exiting",
+              validators: [
+                yieldApiValidatorFixture({ address: everstake.address }),
+              ],
+            }),
+          ],
+          outputTokenBalance: null,
+          yieldId: stakingYield.id,
+        });
+        const s = yield* actions(
+          {
+            ...props,
+            balanceId: BalanceDataKey.make(`validator::${jailed.key}`),
+          },
+          stakingYield,
+          position
+        );
+        s.send(Msg.ChangedExitAmount({ value: "1" }))
+          .pipe(savedDraft)
+          .keepPending("exitFee")
+          .send(Msg.PressedExit());
+        const route = pushed(s);
+        const intake =
+          route?._tag === "PositionExitReview" ? route.search.intake : null;
+        assert.deepStrictEqual(intake?.request.arguments, { amount: "1" });
+        assert.deepStrictEqual(intake?.validatorAddresses, [jailed.address]);
+        s.resolve(Router.Push, "navigated");
       })
   );
 
@@ -592,6 +668,23 @@ const wrapperVault = confidentialYieldFixture({
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 
+/** The forms with an amount typed to exit, as Review hands them back. */
+const typedToExit = (
+  amount: string,
+  exitSource: string | null = null
+): NonNullable<Input["draft"]> => ({
+  chosen: null,
+  enter: emptyPositionEnterForm,
+  exit: {
+    ...emptyPositionExitForm,
+    amount,
+    exitSource: exitSource === null ? null : TokenAddress.make(exitSource),
+  },
+  openedOffer: null,
+  pendingAmounts: [],
+  validators: [],
+});
+
 describe("PositionActions view", () => {
   it.effect("holds the actions' place while the position loads", () =>
     Effect.gen(function* () {
@@ -657,11 +750,196 @@ describe("PositionActions view", () => {
           Locator.text("Your balance is encrypted. Decrypt it to withdraw.")
         )
           .toExist()
-          .expect(Locator.text("Could not reveal the balance. Try again."))
-          .toExist()
+          .expect(HtmlLocator.role("alert"))
+          .toHaveText("Could not reveal the balance. Try again.")
           .click(button("Decrypt"))
           .emitted({ _tag: "PressedReveal" });
       })
+  );
+
+  it.effect(
+    "opens a deposit still settling on entering further, with nothing to decrypt or withdraw",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* view(
+          { ...props, integrationId: vault.id },
+          vault,
+          Schema.decodeSync(EarnPosition)({
+            balances: [
+              yieldBalanceFixture({
+                amount: "0",
+                amountRaw: "0",
+                isEncrypted: true,
+                shareAmount: "0",
+                shareAmountRaw: `0x${"ab".repeat(32)}`,
+                shareToken: confidentialFixture.cShare,
+                token: confidentialFixture.cUsdc,
+                type: "entering",
+              }),
+            ],
+            outputTokenBalance: null,
+            yieldId: vault.id,
+          })
+        );
+        s.keepPending("tokenBalances")
+          .keepPending("entryPrices")
+          .expect(button("Decrypt"))
+          .toBeAbsent()
+          .expect(Locator.testId("position-details-enter-amount"))
+          .toExist();
+      })
+  );
+
+  it.effect(
+    "offers no further stake while none of the position's balances names a validator",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* view(
+          props,
+          validatorYield,
+          Schema.decodeSync(EarnPosition)({
+            balances: [yieldBalanceFixture({ token, type: "exiting" })],
+            outputTokenBalance: null,
+            yieldId: validatorYield.id,
+          })
+        );
+        s.expect(button("Select a validator"))
+          .toBeAbsent()
+          .expect(Locator.text("No actions available"))
+          .toExist();
+      })
+  );
+
+  /** The staking yield open to exits alone: one form, without tabs. */
+  const exitOnly = {
+    ...stakingYield,
+    status: { ...stakingYield.status, enter: false },
+  };
+
+  it.effect("drops the fee estimated for an earlier exit amount", () =>
+    Effect.gen(function* () {
+      const s = yield* view(
+        { ...props, draft: typedToExit("1") },
+        exitOnly,
+        claimablePosition
+      );
+      const fee = Locator.text("0.0042 ETH");
+      s.loaded("exitFee", {
+        gas: { amount: new BigNumber("0.0042"), token },
+      })
+        .expect(fee)
+        .toExist()
+        .click(button("Max"))
+        .pipe(savedDraft)
+        .keepPending("exitFee")
+        .expectExact(TrackEvent)
+        .resolve(TrackEvent, Component.noop)
+        .expect(fee)
+        .toBeAbsent();
+    })
+  );
+
+  it.effect("states the exit's limits, and a missed one, in full", () =>
+    Effect.gen(function* () {
+      const limited = yieldApiYieldFixture({
+        id: stakingYield.id,
+        status: { enter: false, exit: true },
+        mechanics: {
+          ...yieldApiYieldDtoFixture().mechanics,
+          arguments: {
+            exit: {
+              fields: [
+                {
+                  name: "amount",
+                  label: "Amount",
+                  required: true,
+                  type: "string",
+                  minimum: "0.12345678",
+                  maximum: "1234567.891",
+                },
+              ],
+            },
+          },
+        },
+      });
+      const s = yield* view(
+        { ...props, draft: typedToExit("0.1") },
+        limited,
+        claimablePosition
+      );
+      s.expect(Locator.text("Min 0.12345678 ETH"))
+        .toExist()
+        .expect(Locator.text("Max 1,234,567.891 ETH"))
+        .toExist()
+        .expect(Locator.text("Enter at least 0.12345678 ETH"))
+        .toExist();
+    })
+  );
+
+  it.effect(
+    "explains an exit whose validator isn't known, and loads the position again",
+    () =>
+      Effect.gen(function* () {
+        const fromValidator = yieldApiYieldFixture({
+          id: stakingYield.id,
+          status: { enter: false, exit: true },
+          mechanics: {
+            ...yieldApiYieldDtoFixture().mechanics,
+            arguments: {
+              exit: {
+                fields: [
+                  {
+                    name: "validatorAddress",
+                    label: "Validator",
+                    required: true,
+                    type: "string",
+                  },
+                ],
+              },
+            },
+          },
+        });
+        const s = yield* view(
+          { ...props, draft: typedToExit("1") },
+          fromValidator,
+          claimablePosition
+        );
+        s.expect(Locator.text("Couldn't load withdrawal details"))
+          .toExist()
+          .expect(button("Unstake"))
+          .toBeAbsent()
+          .click(button("Try again"))
+          .emitted({ _tag: "PressedRetry" });
+      })
+  );
+
+  it.effect("shows the exact balance to exit on a tap, and back", () =>
+    Effect.gen(function* () {
+      const s = yield* view(
+        props,
+        exitOnly,
+        Schema.decodeSync(EarnPosition)({
+          balances: [
+            yieldBalanceFixture({
+              amount: "2.123456789012345678",
+              token,
+              type: "active",
+            }),
+          ],
+          outputTokenBalance: null,
+          yieldId: stakingYield.id,
+        })
+      );
+      const exact = button("2.123456789012345678 ETH available");
+      s.expect(exact)
+        .toBeAbsent()
+        .click(button(/^2\.12\d* ETH available$/))
+        .expect(exact)
+        .toExist()
+        .click(exact)
+        .expect(exact)
+        .toBeAbsent();
+    })
   );
 
   it.effect(
@@ -734,6 +1012,73 @@ describe("PositionActions view", () => {
       })
   );
 
+  for (const amountUsd of [null, "0"]) {
+    it.effect(`shows no value for an exit priced at ${amountUsd}`, () =>
+      Effect.gen(function* () {
+        const s = yield* view(
+          props,
+          {
+            ...stakingYield,
+            status: { ...stakingYield.status, enter: false },
+          },
+          Schema.decodeSync(EarnPosition)({
+            balances: [
+              yieldBalanceFixture({
+                amount: "2",
+                amountUsd,
+                token,
+                type: "active",
+              }),
+            ],
+            outputTokenBalance: null,
+            yieldId: stakingYield.id,
+          })
+        );
+        const usd = Locator.text("$");
+        s.expect(usd)
+          .toBeAbsent()
+          .click(button("Max"))
+          .pipe(savedDraft)
+          .keepPending("exitFee")
+          .expectExact(TrackEvent)
+          .resolve(TrackEvent, Component.noop)
+          .expect(usd)
+          .toBeAbsent();
+      })
+    );
+  }
+
+  it.effect("says the balance can't be read, and reads it again on Retry", () =>
+    Effect.gen(function* () {
+      const s = yield* view(
+        props,
+        {
+          ...stakingYield,
+          status: { ...stakingYield.status, exit: false },
+        },
+        claimablePosition
+      );
+      s.keepPending("entryPrices")
+        .loadFailed("tokenBalances", unreachable("token-balances-scan"))
+        .expect(button("Couldn't load your balance"))
+        .toBeDisabled()
+        .click(button("Try again"))
+        .expectExact(
+          RetryTokenBalances.make({
+            address: owner.toLowerCase(),
+            network: "ethereum",
+          } as never)
+        )
+        .resolve(RetryTokenBalances, Component.noop)
+        .loaded("tokenBalances", tenOfYieldToken)
+        .keepPending("reserveSimulation")
+        .expect(button("Try again"))
+        .toBeAbsent()
+        .expect(Locator.text("10 ETH available"))
+        .toExist();
+    })
+  );
+
   it.effect("notes the yield's campaign among the entry's notes", () =>
     Effect.gen(function* () {
       const entryOnly = {
@@ -751,6 +1096,154 @@ describe("PositionActions view", () => {
         .keepPending("reserveSimulation")
         .expect(Locator.text("Extra campaign rewards"))
         .toExist();
+    })
+  );
+});
+
+describe("PositionActions the wallet signs wrongly", () => {
+  const limited = Locator.text(
+    "Some actions aren't available in Ledger Live yet. You can do them with the same account in another wallet app."
+  );
+  const enterAmount = Locator.testId("position-details-enter-amount");
+  /** What an empty exit form's button says. */
+  const exitForm = button("Enter an amount");
+
+  const tronActions = (
+    wallet: typeof ledgerLiveTron,
+    position: EarnPosition,
+    {
+      balanceId = "default",
+      integration = tronStaking,
+      selectValidator = null,
+    }: Partial<Pick<Input, "balanceId" | "selectValidator">> &
+      Readonly<{ integration?: typeof stakingYield }> = {}
+  ) =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(
+        PositionActions,
+        actionProps(
+          {
+            ...props,
+            integrationId: integration.id,
+            balanceId,
+            selectValidator,
+          },
+          integration,
+          position
+        )
+      );
+      return s
+        .shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, wallet);
+    });
+
+  /** Votes and what the wallet can still do with them, apart from the rest. */
+  const voted = tronPosition([votedBalance]);
+  const votedId = getPositionBalanceDataKey(voted.balances[0]!);
+  const unvoted = tronPosition([
+    lockedBalance("25"),
+    withdrawableBalance,
+    rewardsBalance,
+  ]);
+
+  it.effect("keeps only Revote on a Tron stake in Ledger Live", () =>
+    Effect.gen(function* () {
+      const s = yield* tronActions(ledgerLiveTron, voted, {
+        balanceId: votedId,
+      });
+      s.expect(button("Revote"))
+        .toExist()
+        .expect(HtmlLocator.role("tab"))
+        .toBeAbsent()
+        .expect(exitForm)
+        .toBeAbsent()
+        .expect(enterAmount)
+        .toBeAbsent()
+        .expect(limited)
+        .toExist();
+    })
+  );
+
+  it.effect("offers the same stake in full in another wallet", () =>
+    Effect.gen(function* () {
+      const exits = yield* tronActions(otherTronWallet, voted, {
+        balanceId: votedId,
+        integration: { ...tronStaking, status: { enter: false, exit: true } },
+      });
+      exits
+        .expect(button("Revote"))
+        .toExist()
+        .expect(exitForm)
+        .toExist()
+        .expect(limited)
+        .toBeAbsent();
+      const enters = yield* tronActions(otherTronWallet, voted, {
+        balanceId: votedId,
+        integration: { ...tronStaking, status: { enter: true, exit: false } },
+      });
+      enters
+        .keepPending("tokenBalances")
+        .keepPending("entryPrices")
+        .expect(enterAmount)
+        .toExist()
+        .expect(limited)
+        .toBeAbsent();
+    })
+  );
+
+  it.effect("keeps claiming and voting, not unlocking and withdrawing", () =>
+    Effect.gen(function* () {
+      const s = yield* tronActions(ledgerLiveTron, unvoted);
+      s.expect(button("Claim"))
+        .toExist()
+        .expect(button("Vote locked"))
+        .toExist()
+        .expect(button("Unlock"))
+        .toBeAbsent()
+        .expect(button("Withdraw"))
+        .toBeAbsent()
+        .expect(limited)
+        .toExist();
+
+      const other = yield* tronActions(otherTronWallet, unvoted);
+      other
+        .expect(button("Unlock"))
+        .toExist()
+        .expect(button("Withdraw"))
+        .toExist()
+        .expect(limited)
+        .toBeAbsent();
+    })
+  );
+
+  it.effect("says nothing when every action offered works", () =>
+    Effect.gen(function* () {
+      const s = yield* tronActions(
+        ledgerLiveTron,
+        tronPosition([rewardsBalance])
+      );
+      s.expect(button("Claim")).toExist().expect(limited).toBeAbsent();
+    })
+  );
+
+  it.effect("explains a Tron contract's position without any action", () =>
+    Effect.gen(function* () {
+      const s = yield* tronActions(
+        ledgerLiveTron,
+        tronPosition(
+          [tronBalance({ amount: "10", type: "active" })],
+          tronLiquidStaking.id
+        ),
+        { integration: tronLiquidStaking }
+      );
+      s.expect(limited)
+        .toExist()
+        .expect(Locator.text("No actions available"))
+        .toBeAbsent()
+        .expect(exitForm)
+        .toBeAbsent()
+        .expect(enterAmount)
+        .toBeAbsent();
     })
   );
 });
@@ -835,6 +1328,301 @@ describe("PositionActions Exit Receive Token", () => {
   );
 });
 
+describe("PositionActions Exit Source", () => {
+  const eth = stakingYield.token;
+  const steth = {
+    ...eth,
+    address: "0xae7ab96520de3a18e5e111b5eaab095312d7fe84",
+    symbol: "stETH",
+  };
+  const wsteth = {
+    ...eth,
+    address: "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0",
+    symbol: "wstETH",
+  };
+  const lido = yieldApiYieldFixture({
+    id: "ethereum-eth-lido-staking",
+    token: steth,
+    tokens: [steth, wsteth],
+    status: { enter: false, exit: true },
+    mechanics: {
+      ...yieldApiYieldDtoFixture().mechanics,
+      arguments: {
+        exit: {
+          fields: [
+            { label: "Amount", name: "amount", required: true, type: "string" },
+            {
+              label: "Input Token",
+              name: "inputToken",
+              options: [steth.address, wsteth.address],
+              required: false,
+              type: "string",
+            },
+          ],
+        },
+      },
+    },
+  });
+  const holding = (
+    held: ReadonlyArray<readonly [typeof steth, string, string]>
+  ) =>
+    Schema.decodeSync(EarnPosition)({
+      balances: held.map(([shareToken, shareAmount, amount]) =>
+        yieldBalanceFixture({
+          amount,
+          shareAmount,
+          shareToken,
+          token: eth,
+          type: "active",
+        })
+      ),
+      outputTokenBalance: null,
+      yieldId: lido.id,
+    });
+
+  it.effect(
+    "exits the staked token chosen, clearing the amount typed for the other",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* view(
+          { ...props, draft: typedToExit("1.5", steth.address) },
+          lido,
+          holding([
+            [steth, "2", "2"],
+            [wsteth, "1", "1.2"],
+          ])
+        );
+        const source = Locator.testId("position-details-exit-source");
+        s.keepPending("exitFee")
+          .expect(source)
+          .toHaveText(/^stETH/)
+          .click(source)
+          .click(button(/^wstETH/))
+          .pipe(savedDraft)
+          .expect(source)
+          .toHaveText(/^wstETH/)
+          .expect(button("Enter an amount"))
+          .toBeDisabled()
+          .click(button("Max"))
+          .pipe(savedDraft)
+          .keepPending("exitFee")
+          .expectExact(TrackEvent)
+          .resolve(TrackEvent, Component.noop)
+          // What stays staked, both tokens counted at their value.
+          .expect(Locator.text("3.2 → 2.0 ETH"))
+          .toExist()
+          .click(button("Unstake"));
+        const route = pushed(s);
+        assert.deepInclude(
+          route?._tag === "PositionExitReview"
+            ? route.search.intake?.request.arguments
+            : undefined,
+          { amount: "1", inputToken: wsteth.address }
+        );
+        s.expectExact(Router.Push).resolve(Router.Push, "navigated");
+      })
+  );
+
+  it.effect("keeps an amount in the token it was typed in", () =>
+    Effect.gen(function* () {
+      const s = yield* actions(
+        props,
+        { ...lido, status: { ...lido.status, enter: true } },
+        holding([
+          [steth, "2", "2"],
+          [wsteth, "1", "1.2"],
+        ])
+      );
+      s.send(Msg.ChangedExitAmount({ value: "0.5" }))
+        .pipe(savedDraft)
+        .keepPending("exitFee")
+        // A refresh finds the wstETH worth more.
+        .props(
+          actionProps(
+            props,
+            { ...lido, status: { ...lido.status, enter: true } },
+            holding([
+              [steth, "2", "2"],
+              [wsteth, "5", "6"],
+            ])
+          )
+        )
+        .send(Msg.PressedExit());
+      const route = pushed(s);
+      assert.deepInclude(
+        route?._tag === "PositionExitReview"
+          ? route.search.intake?.request.arguments
+          : undefined,
+        { amount: "0.5", inputToken: steth.address }
+      );
+      s.expectExact(Router.Push).resolve(Router.Push, "navigated");
+    })
+  );
+});
+
+describe("PositionActions choosing again what a position votes for", () => {
+  const idle = yieldApiValidatorFixture({
+    address: "0x3333333333333333333333333333333333333333",
+    name: "Idle Rep",
+    status: "inactive",
+  });
+  const blocked = yieldApiValidatorFixture({
+    address: "0x4444444444444444444444444444444444444444",
+    name: "Blocked Rep",
+  });
+  const position = Schema.decodeSync(EarnPosition)({
+    balances: [
+      yieldBalanceFixture({
+        token,
+        type: "active",
+        validators: [idle, blocked],
+        pendingActions: [
+          {
+            intent: "manage",
+            passthrough: "revote",
+            type: "REVOTE",
+            arguments: {
+              fields: [
+                {
+                  name: "validatorAddresses",
+                  label: "Validators",
+                  type: "string",
+                  required: true,
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    ],
+    outputTokenBalance: null,
+    yieldId: validatorYield.id,
+  });
+  const option = (name: RegExp) => HtmlLocator.role("option", { name });
+
+  it.effect(
+    "lists the validators voted for that the directory or the host leaves out, so they can be dropped",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* view(
+          { ...props, balanceId: "validators", selectValidator: "REVOTE" },
+          { ...validatorYield, status: { enter: false, exit: false } },
+          position,
+          [],
+          {
+            apiKey: "key",
+            validatorsConfig: { ethereum: { blocked: [blocked.address] } },
+          }
+        );
+        s.keepPending("exitFee")
+          .loaded("validators", [
+            { yieldId: validatorYield.id, items: [everstake], next: null },
+          ])
+          .expect(option(/Idle Rep.*Inactive/))
+          .toExist()
+          .click(option(/Everstake/))
+          .pipe(savedDraft)
+          .click(option(/Idle Rep/))
+          .pipe(savedDraft)
+          .click(option(/Blocked Rep/))
+          .pipe(savedDraft)
+          // Dropped, one stays listed to be chosen again.
+          .expect(option(/Idle Rep/))
+          .toExist()
+          .click(button("Submit"));
+        savedDraft(s);
+        assert.deepStrictEqual(
+          manageIntake(s)?.request.arguments?.validatorAddresses,
+          [everstake.address]
+        );
+        s.expectExact(TrackEvent, Router.Push)
+          .resolve(TrackEvent, Component.noop)
+          .resolve(Router.Push, "navigated");
+      })
+  );
+
+  it.effect(
+    "reads a restored choice again, showing its address until it is found",
+    () =>
+      Effect.gen(function* () {
+        const chosen = Schema.decodeSync(EarnValidator)(
+          yieldApiValidatorFixture({
+            address: "0x5555555555555555555555555555555555555555",
+            name: "Renamed Rep",
+          })
+        );
+        const { address, key } = chosen;
+        const s = yield* view(
+          {
+            ...props,
+            balanceId: "validators",
+            draft: {
+              ...typedToExit(""),
+              validators: [
+                { offerId: "REVOTE-revote", chosen: [{ address, key }] },
+              ],
+            },
+          },
+          { ...validatorYield, status: { enter: false, exit: false } },
+          position
+        );
+        const [batch] = validatorsAtAddressesArgs({
+          addresses: [address],
+          status: null,
+          yieldId: validatorYield.id,
+        });
+        if (batch === undefined) throw new Error("No lookup batch");
+        s.keepPending("exitFee")
+          .click(button("Revote"))
+          .expectExact(TrackEvent)
+          .resolve(TrackEvent, Component.noop)
+          .loaded("validators", [
+            { yieldId: validatorYield.id, items: [everstake], next: null },
+          ])
+          .expect(option(/0x5555/))
+          .toExist()
+          .loaded("chosenValidators", batch, [chosen])
+          .expect(option(/Renamed Rep/))
+          .toExist()
+          // Those voted for stay listed, though no longer chosen.
+          .expect(option(/Idle Rep/))
+          .toExist();
+      })
+  );
+
+  it.effect(
+    "submits a Tron revote only once it is down to the five votes the network takes",
+    () =>
+      Effect.gen(function* () {
+        const votes = Array.from({ length: 6 }, (_, index) =>
+          yieldApiValidatorFixture({
+            address: `TSuperRepresentative${index + 1}`,
+            name: `Super Rep ${index + 1}`,
+          })
+        );
+        const s = yield* view(
+          {
+            ...props,
+            integrationId: tronStaking.id,
+            balanceId: "validators",
+            selectValidator: "REVOTE",
+          },
+          { ...tronStaking, status: { enter: false, exit: false } },
+          tronPosition([{ ...votedBalance, validators: votes }])
+        );
+        s.loaded("validators", [
+          { yieldId: tronStaking.id, items: [], next: null },
+        ])
+          .expect(button("Too many validators"))
+          .toBeDisabled()
+          .click(option(/Super Rep 6/))
+          .pipe(savedDraft)
+          .expect(button("Submit"))
+          .toBeDisabled(false);
+      })
+  );
+});
+
 describe("PositionActions validators under a Validator Policy", () => {
   const apiPreferred = Schema.decodeSync(EarnValidator)(
     yieldApiValidatorFixture({ address: "api-preferred", preferred: true })
@@ -900,10 +1688,15 @@ describe("PositionActions validators under a Validator Policy", () => {
         s.loaded("namedValidators", batch, [others[120]!, others[3]!])
           .loaded("validators", [
             {
+              yieldId: validatorYield.id,
               items: [apiPreferred, ...others.slice(0, 100)],
               next: { list: 100, name: null, address: null },
             },
-            { items: others.slice(100), next: null },
+            {
+              yieldId: validatorYield.id,
+              items: others.slice(100),
+              next: null,
+            },
           ])
           .click(button("View all"));
 
@@ -935,6 +1728,217 @@ describe("PositionActions validators under a Validator Policy", () => {
       s.loaded("namedValidators", batch, [others[7]!, others[120]!]);
 
       assert.deepStrictEqual(listed(s), allowed);
+    })
+  );
+
+  it.effect(
+    "reads a search on past pages holding only validators it can't offer",
+    () =>
+      Effect.gen(function* () {
+        const page = (offset: number) => ({
+          list: null,
+          name: offset,
+          address: null,
+        });
+        const s = yield* moving({ ethereum: { blocked: ["validator-1"] } });
+        const nothingFound = Locator.text("No validators found");
+        s.loaded("validators", [
+          { yieldId: validatorYield.id, items: others.slice(2, 5), next: null },
+        ])
+          .type(
+            HtmlLocator.role("combobox", {
+              name: "Search for validators by address or name",
+            }),
+            "chainflow"
+          )
+          // The validator the stake leaves, then one the host blocks.
+          .loaded("searchedValidators", [
+            { yieldId: validatorYield.id, items: [jailed], next: page(1) },
+          ])
+          .expect(nothingFound)
+          .toBeAbsent()
+          .loadedMore("searchedValidators", {
+            yieldId: validatorYield.id,
+            items: [others[1]!],
+            next: page(2),
+          })
+          .expect(nothingFound)
+          .toBeAbsent()
+          .loadedMore("searchedValidators", {
+            yieldId: validatorYield.id,
+            items: [others[7]!],
+            next: null,
+          });
+        assert.deepStrictEqual(listed(s), ["validator-7"]);
+      })
+  );
+
+  it.effect("reads the whole list on past a page it can't offer", () =>
+    Effect.gen(function* () {
+      const s = yield* moving({ ethereum: { blocked: ["validator-1"] } });
+      s.loaded("validators", [
+        {
+          yieldId: validatorYield.id,
+          items: [others[1]!],
+          next: { list: 100, name: null, address: null },
+        },
+      ])
+        .click(button("View all"))
+        .loadedMore("validators", {
+          yieldId: validatorYield.id,
+          items: [others[7]!],
+          next: null,
+        });
+      assert.deepStrictEqual(listed(s), ["validator-7"]);
+    })
+  );
+
+  const retry = button("Try again");
+  const page = (offset: number) => ({
+    list: offset,
+    name: null,
+    address: null,
+  });
+
+  it.effect("says the whole list couldn't be loaded, with Retry", () =>
+    Effect.gen(function* () {
+      const s = yield* moving({ ethereum: { blocked: ["validator-1"] } });
+      s.loaded("validators", [
+        { yieldId: validatorYield.id, items: [others[1]!], next: page(100) },
+      ])
+        .click(button("View all"))
+        .loadMoreFailed("validators", unreachable("validators"))
+        .expect(Locator.text("Couldn't load validators"))
+        .toExist()
+        .expect(Locator.text("No validators available"))
+        .toBeAbsent()
+        .click(retry)
+        .expect(retry)
+        .toBeAbsent()
+        .loadedMore("validators", {
+          yieldId: validatorYield.id,
+          items: [others[7]!],
+          next: null,
+        });
+      assert.deepStrictEqual(listed(s), ["validator-7"]);
+    })
+  );
+
+  it.effect("keeps the validators it has when the rest fail to load", () =>
+    Effect.gen(function* () {
+      const preferred = ["validator-2"];
+      const s = yield* moving({ ethereum: { preferred } });
+      const [batch] = named(preferred);
+      if (batch === undefined) throw new Error("No lookup batch");
+      s.loaded("namedValidators", batch, [others[2]!])
+        .loadFailed("validators", unreachable("validators"))
+        .expect(Locator.text("Couldn't load more validators"))
+        .toExist();
+      assert.deepStrictEqual(listed(s), ["validator-2"]);
+
+      s.click(retry)
+        .loaded("validators", [
+          { yieldId: validatorYield.id, items: [others[7]!], next: null },
+        ])
+        .expect(retry)
+        .toBeAbsent()
+        .click(button("View all"));
+      assert.deepStrictEqual(listed(s), ["validator-2", "validator-7"]);
+    })
+  );
+
+  it.effect("says the validators the host names couldn't be loaded", () =>
+    Effect.gen(function* () {
+      const allowed = ["validator-7"];
+      const s = yield* moving({ ethereum: { allowed } });
+      const [batch] = named(allowed);
+      if (batch === undefined) throw new Error("No lookup batch");
+      s.loadFailed("namedValidators", batch, unreachable("validators"))
+        .expect(Locator.text("Couldn't load validators"))
+        .toExist()
+        .expect(Locator.text("No validators available"))
+        .toBeAbsent()
+        .click(retry)
+        .expectExact(
+          RetryValidatorReads.make({
+            lookups: [batch],
+            preferredOf: null,
+            requested: null,
+          })
+        )
+        .resolve(RetryValidatorReads, Component.noop)
+        .loaded("namedValidators", batch, [others[7]!])
+        .expect(retry)
+        .toBeAbsent();
+      assert.deepStrictEqual(listed(s), allowed);
+    })
+  );
+
+  it.effect("keeps the directory's beside named ones that fail to load", () =>
+    Effect.gen(function* () {
+      const preferred = ["validator-120"];
+      const s = yield* moving({ ethereum: { preferred } });
+      const [batch] = named(preferred);
+      if (batch === undefined) throw new Error("No lookup batch");
+      s.loaded("validators", [
+        { yieldId: validatorYield.id, items: [others[2]!], next: null },
+      ])
+        .loadFailed("namedValidators", batch, unreachable("validators"))
+        .expect(Locator.text("Couldn't load more validators"))
+        .toExist();
+      assert.deepStrictEqual(listed(s), ["validator-2"]);
+    })
+  );
+
+  it.effect("reads the list on once a search that held it up is cleared", () =>
+    Effect.gen(function* () {
+      const s = yield* moving({ ethereum: { blocked: ["validator-1"] } });
+      const search = HtmlLocator.role("combobox", {
+        name: "Search for validators by address or name",
+      });
+      const blockedPage = {
+        yieldId: validatorYield.id,
+        items: [others[1]!],
+        next: page(100),
+      };
+      s.loaded("validators", [blockedPage])
+        .click(button("View all"))
+        .keepPending("validators")
+        .type(search, "chainflow")
+        .loadedMore("validators", blockedPage)
+        .loaded("searchedValidators", [
+          { yieldId: validatorYield.id, items: [], next: null },
+        ])
+        .type(search, "")
+        .loadedMore("validators", {
+          yieldId: validatorYield.id,
+          items: [others[7]!],
+          next: null,
+        });
+      assert.deepStrictEqual(listed(s), ["validator-7"]);
+    })
+  );
+
+  it.effect("reads the list on once the host blocks every one it holds", () =>
+    Effect.gen(function* () {
+      const s = yield* moving({});
+      s.loaded("validators", [
+        { yieldId: validatorYield.id, items: [others[1]!], next: page(100) },
+      ])
+        .click(button("View all"))
+        .shared(
+          WidgetInstanceKey,
+          yield* instanceShare({
+            apiKey: "key",
+            validatorsConfig: { ethereum: { blocked: ["validator-1"] } },
+          })
+        )
+        .loadedMore("validators", {
+          yieldId: validatorYield.id,
+          items: [others[7]!],
+          next: null,
+        });
+      assert.deepStrictEqual(listed(s), ["validator-7"]);
     })
   );
 });

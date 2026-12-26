@@ -32,10 +32,6 @@ export type WalletDisconnectInput = {
   readonly connector?: Connector;
 };
 
-export type WalletReconnectInput = {
-  readonly connectors?: ReadonlyArray<Connector>;
-};
-
 export type WalletSwitchChainInput = {
   readonly chainId: number;
   readonly connector?: Connector;

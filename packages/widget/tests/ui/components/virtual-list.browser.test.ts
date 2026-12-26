@@ -4,7 +4,7 @@ import { userEvent } from "vitest/browser";
 
 import { VirtualListCases } from "../../../src/ui/components/virtual-list.cases.ts";
 import { frames, rowsCover, settles } from "../../support/list-rows.ts";
-import { mountCase } from "../../support/mount-view.ts";
+import { byTestId, mountCase } from "../../support/mount-view.ts";
 import { focusedElement, step } from "../../support/overlay-stage.ts";
 
 const region = (root: Element, name: string) => {
@@ -14,6 +14,9 @@ const region = (root: Element, name: string) => {
   if (element === null) throw new Error(`No ${name} region`);
   return element;
 };
+
+const pressed = (root: Element) =>
+  root.querySelector('[data-testid="pressed"]')?.textContent;
 
 const rendered = (root: Element) =>
   [...root.querySelectorAll('[role="listitem"]')].map((row) => row.textContent);
@@ -120,6 +123,24 @@ describe("VirtualList", () => {
     })
   );
 
+  it.live(
+    "asks again when a page added no rows and the end is still in view, but not once one fails",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* mountCase(VirtualListCases.emptyPages);
+        yield* step(() => expect.poll(() => pressed(root)).toBe("end"));
+
+        yield* step(() => userEvent.click(byTestId(root, "loaded")));
+        yield* step(() =>
+          expect.poll(() => pressed(root)).toBe("end, loaded, end")
+        );
+
+        yield* step(() => userEvent.click(byTestId(root, "failed")));
+        yield* Effect.sleep("300 millis");
+        expect(pressed(root)).toBe("end, loaded, end, failed");
+      })
+  );
+
   it.live("as a listbox leaves the keyboard to its owner", () =>
     Effect.gen(function* () {
       const root = yield* mountCase(VirtualListCases.listbox);
@@ -219,6 +240,24 @@ describe("VirtualList", () => {
           (row) => row.textContent === "Ethereum"
         );
         expect(title?.getAttribute("aria-hidden")).toBe("true");
+
+        // Placed among the options alone, over both groups' titles.
+        const place = (name: string) => {
+          const option = options().find(
+            (each) => each.textContent?.startsWith(name) === true
+          );
+          return [
+            option?.getAttribute("aria-posinset"),
+            option?.getAttribute("aria-setsize"),
+          ];
+        };
+        expect(place("Ethereum 1")).toEqual(["1", "40"]);
+        const scroller = root.querySelector('[role="listbox"]')?.parentElement;
+        if (scroller == null) throw new Error("No list");
+        scroller.scrollTop = scroller.scrollHeight;
+        yield* step(() =>
+          expect.poll(() => place("Solana 20")).toEqual(["40", "40"])
+        );
       })
   );
 });

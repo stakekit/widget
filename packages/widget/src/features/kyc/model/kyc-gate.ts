@@ -3,7 +3,6 @@ import { AsyncResult } from "effect/reactivity";
 
 import {
   getKycProviderName,
-  isKycGateBlocking,
   type KycStatus,
   mapKycStatusToGate,
 } from "../../../domain/earn/kyc.ts";
@@ -12,7 +11,11 @@ import {
   WalletAddress,
   YieldId,
 } from "../../../domain/identity/identifiers.ts";
-import type { ApiReadError } from "../../../queries/conventions.ts";
+import { isWalletNetwork } from "../../../domain/wallet/network.ts";
+import {
+  type ApiReadError,
+  walletScopeOwnerArgs,
+} from "../../../queries/conventions.ts";
 
 export type KycStatusResult = AsyncResult.AsyncResult<KycStatus, ApiReadError>;
 
@@ -22,21 +25,30 @@ export type KycSubject = Readonly<{
   yieldDto: EarnYieldWithProvider | null;
 }>;
 
-export const kycStatusArgs = ({ address, yieldDto }: KycSubject) =>
-  address && yieldDto?.mechanics.requirements?.kycRequired === true
-    ? { address, yieldId: yieldDto.id }
-    : undefined;
+/** The status query's args: one entry per wallet and yield, whatever the EVM
+ * address's casing. An opened verification is remembered by the same ones. */
+export const kycStatusArgs = ({ address, yieldDto }: KycSubject) => {
+  if (!address || yieldDto?.mechanics.requirements?.kycRequired !== true) {
+    return undefined;
+  }
+  const { id: yieldId, network } = yieldDto;
+  return {
+    address: isWalletNetwork(network)
+      ? walletScopeOwnerArgs({ address, network }).address
+      : address,
+    yieldId,
+  };
+};
 
 export const KycNoticeProps = Schema.Struct({
   address: WalletAddress,
   yieldId: YieldId,
-  state: Schema.Literals([
-    "checking",
-    "start_kyc",
-    "pending",
-    "rejected",
-    "unknown",
-  ]),
+  /** Where the last read left the wallet; null before the first. */
+  state: Schema.NullOr(
+    Schema.Literals(["start_kyc", "pending", "rejected", "unknown"])
+  ),
+  /** The status is loading or refreshing. */
+  checking: Schema.Boolean,
   providerName: Schema.NullOr(Schema.String),
   url: Schema.NullOr(Schema.String),
   embedded: Schema.Boolean,
@@ -74,17 +86,18 @@ export const yieldKycGate = (
   const gate = mapKycStatusToGate({ status, yieldDto });
   const loading = !result || AsyncResult.isInitial(result);
   const checking = loading || result.waiting;
-  const state = checking ? "checking" : gate.state;
-  if (state === "pass") return passed;
+  // An approved wallet read again in the background isn't told.
+  if (gate.state === "pass") return { ...passed, checking };
   return {
     notice: {
       ...args,
-      state,
+      state: loading ? null : gate.state,
+      checking,
       providerName: getKycProviderName(yieldDto),
-      url: gate.state === "pass" ? null : (gate.kycUrl ?? null),
-      embedded: gate.state !== "pass" && gate.iframeAllowed === true,
+      url: gate.kycUrl ?? null,
+      embedded: gate.iframeAllowed === true,
     },
-    blocking: loading || isKycGateBlocking(gate),
+    blocking: true,
     checking,
     loading,
   };

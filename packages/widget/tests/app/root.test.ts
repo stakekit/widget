@@ -13,7 +13,10 @@ import {
   InstanceEvents,
   WidgetInstance,
 } from "../../src/app/widget-instance.ts";
-import type { HostInput } from "../../src/services/config/host-configuration.ts";
+import {
+  type HostInput,
+  rejectedPresentation,
+} from "../../src/services/config/host-configuration.ts";
 import { instanceSeed } from "../support/instance-seed.ts";
 
 const ready = (host: HostInput) =>
@@ -22,6 +25,12 @@ const ready = (host: HostInput) =>
     seed,
     configuration: seed.configuration,
   }));
+
+/** The root's state once `host`, still without an API key, was rejected. */
+const unavailable = (host: HostInput): RootState => ({
+  _tag: "Unavailable",
+  presentation: rejectedPresentation(host),
+});
 
 const chainState = { selectedChainId: 1, chainIds: [1, 10] };
 
@@ -85,23 +94,44 @@ describe("Root", () => {
     })
   );
 
-  it.effect("keeps each help request the host makes, the same topic too", () =>
+  it.effect("keeps each help request the host makes until it is closed", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(Root, {
         state: yield* ready({ apiKey: "key" }),
       });
+      const topic = "whatIsStakeKit" as const;
 
-      s.send(RootMessage.RequestedHelp({ type: "whatIsStakeKit" }));
-      assert.deepStrictEqual(s.model.help, {
-        topic: "whatIsStakeKit",
-        request: 1,
-      });
+      s.send(RootMessage.RequestedHelp({ type: topic }));
+      assert.deepStrictEqual(s.model.help, { topic, request: 1, open: true });
 
-      s.send(RootMessage.RequestedHelp({ type: "whatIsStakeKit" }));
-      assert.deepStrictEqual(s.model.help, {
-        topic: "whatIsStakeKit",
-        request: 2,
+      s.send(RootMessage.ClosedHelp({ request: 1 }));
+      assert.deepStrictEqual(s.model.help, { topic, request: 1, open: false });
+
+      s.send(RootMessage.RequestedHelp({ type: topic }));
+      assert.deepStrictEqual(s.model.help, { topic, request: 2, open: true });
+
+      // The first request's dialog closing late leaves the second open.
+      s.send(RootMessage.ClosedHelp({ request: 1 }));
+      assert.deepStrictEqual(s.model.help, { topic, request: 2, open: true });
+    })
+  );
+
+  it.effect("opens help itself once the Widget Instance is lost", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(Root, {
+        state: yield* ready({ apiKey: "key" }),
       });
+      const request = RootMessage.RequestedHelp({ type: "getInTouch" });
+
+      // The instance's own dialog records it.
+      s.send(request).expectNone();
+
+      s.send(RootMessage.LostInstance())
+        .emitted(
+          RootEvents.Failed({ message: "The widget failed unexpectedly" })
+        )
+        .send(request)
+        .emitted(RootEvents.OpenedHelp({ modal: "Need help?" }));
     })
   );
 
@@ -203,13 +233,53 @@ describe("Root view", () => {
     })
   );
 
-  it.effect("shows the widget-unavailable notice without a configuration", () =>
+  it.effect("shows the widget-unavailable notice in the host's Layout", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(Root, {
-        state: { _tag: "Unavailable", language: undefined },
+        // An invalid field leaves the others as the host asked.
+        state: unavailable({ language: "de", layout: "dashboard" }),
       });
 
-      s.expect(notice("widget-unavailable")).toExist();
+      s.expect(notice("widget-unavailable"))
+        .toExist()
+        .expect(Locator.attr("data-layout", "Dashboard"))
+        .toExist()
+        .expect(Locator.attr("data-sk-tabs-indicator", "pill"))
+        .toExist()
+        .expect(Locator.attr("lang", "de"))
+        .toBeAbsent();
+    })
+  );
+
+  it.effect("writes the notice in the host's language, as it changes", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Root, {
+        state: unavailable({ language: "fr" }),
+      });
+      s.expect(notice("widget-unavailable"))
+        .toHaveText(/Une erreur s'est produite/)
+        .expect(Locator.attr("lang", "fr"))
+        .toExist();
+
+      s.props({ state: unavailable({ language: "en" }) })
+        .expect(notice("widget-unavailable"))
+        .toHaveText(/Something went wrong/)
+        .expect(Locator.attr("lang", "en"))
+        .toExist();
+    })
+  );
+
+  it.effect("writes a failed instance's notice in the host's language", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(Root, {
+        state: yield* ready({ apiKey: "key", language: "fr" }),
+      });
+      s.childFailure(WidgetInstance, "instance", Cause.die("no services"))
+        .emitted(
+          RootEvents.Failed({ message: "The widget failed unexpectedly" })
+        )
+        .expect(notice("widget-unavailable"))
+        .toHaveText(/Une erreur s'est produite/);
     })
   );
 

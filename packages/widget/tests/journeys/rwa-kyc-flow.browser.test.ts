@@ -2,6 +2,7 @@ import { createConfig, createConnector, http as wagmiHttp } from "@wagmi/core";
 import { connect, reconnect } from "@wagmi/core/actions";
 import { HttpResponse, http } from "msw";
 import { mainnet } from "viem/chains";
+import { onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { formatAddress } from "../../src/shared/lib/general.ts";
@@ -11,6 +12,7 @@ import { mockDelay } from "../mocks/delay.ts";
 import { setup as setupStakingFlow } from "./staking-flow/setup.ts";
 import type { WidgetConfig } from "./support/contract.ts";
 import { mountWidget } from "./support/mount-widget.ts";
+import { returnToPage } from "./support/page-visibility.ts";
 import { describe, expect, it, vi } from "./support/test-extend.ts";
 import { setup as setupTrustPosition } from "./trust-incentive-apy/setup.ts";
 
@@ -228,7 +230,9 @@ describe("RWA KYC flow", () => {
             timeout: 5_000,
           })
           .toBeInTheDocument();
-        await expect.poll(kycStatus.getRequestedAddress).toBe(account);
+        await expect
+          .poll(kycStatus.getRequestedAddress)
+          .toBe(account.toLowerCase());
       } finally {
         await app.unmount();
       }
@@ -254,7 +258,9 @@ describe("RWA KYC flow", () => {
     await expect
       .element(app.getByText("Identity verification required"))
       .toBeInTheDocument();
-    await expect.poll(kycStatus.getRequestedAddress).toBe(account);
+    await expect
+      .poll(kycStatus.getRequestedAddress)
+      .toBe(account.toLowerCase());
 
     await app.unmount();
   });
@@ -286,7 +292,7 @@ describe("RWA KYC flow", () => {
     await app.unmount();
   });
 
-  it("opens verification externally when iframe is not allowed", async ({
+  it("opens verification externally when iframe is not allowed, and reads the status again on return", async ({
     worker,
   }) => {
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
@@ -309,6 +315,23 @@ describe("RWA KYC flow", () => {
     );
     await expect
       .poll(() => app.getByTestId("kyc-verification-modal").elements().length)
+      .toBe(0);
+
+    // Verified, but not yet known here: the wallet can ask right away.
+    const checkStatus = app.getByTestId("kyc-gate-check-status");
+    await expect.element(checkStatus).toBeVisible();
+    kycStatus.setStatus("rejected");
+    await userEvent.click(checkStatus);
+    await expect
+      .element(app.getByTestId("kyc-gate-card-rejected"))
+      .toHaveAttribute("role", "status");
+    await expect.element(checkStatus).toBeVisible();
+
+    // Back from the provider's tab, moments after the last read.
+    kycStatus.setStatus("approved");
+    returnToPage();
+    await expect
+      .poll(() => app.getByTestId(/^kyc-gate-card/).elements().length)
       .toBe(0);
 
     openSpy.mockRestore();
@@ -352,6 +375,103 @@ describe("RWA KYC flow", () => {
       .poll(() => app.getByTestId(/^kyc-gate-card/).elements().length)
       .toBe(0);
 
+    await app.unmount();
+  });
+
+  it("reads the status again on return once the verification dialog was closed while pending", async ({
+    worker,
+  }) => {
+    const kycStatus = mockKycStatus({ status: "not_started" });
+    worker.use(
+      ...mockKycRequiredDefaultYield({ iframeAllowed: true }),
+      kycStatus.handler
+    );
+    const app = await mountWidget(config);
+    await userEvent.click(app.getByTestId("kyc-gate-verify"));
+    await expect
+      .element(app.getByTestId("kyc-verification-modal"))
+      .toBeVisible();
+
+    // The provider still shows its page: nothing is read under it.
+    const readsBefore = kycStatus.getCalls();
+    returnToPage();
+    kycStatus.setStatus("pending");
+    await userEvent.click(app.getByTestId("kyc-verification-close"));
+    await expect
+      .element(app.getByTestId("kyc-gate-card-pending"))
+      .toBeInTheDocument();
+    expect(kycStatus.getCalls()).toBe(readsBefore + 1);
+
+    // The user finishes elsewhere, such as from a link in an email.
+    kycStatus.setStatus("approved");
+    returnToPage();
+    await expect
+      .poll(() => app.getByTestId(/^kyc-gate-card/).elements().length)
+      .toBe(0);
+    await app.unmount();
+  });
+
+  it("remembers an opened verification while the user is on another page of the Widget", async ({
+    worker,
+  }) => {
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    onTestFinished(() => openSpy.mockRestore());
+    const kycStatus = mockKycStatus({ status: "not_started" });
+    worker.use(...mockKycRequiredDefaultYield(), kycStatus.handler);
+    const app = await mountWidget(config);
+    await userEvent.click(app.getByTestId("kyc-gate-verify"));
+
+    const card = app.getByTestId(/^kyc-gate-card/);
+    const manage = app.getByRole("tab", { name: "Manage", exact: true });
+    const earn = app.getByRole("tab", { name: "Earn", exact: true });
+    await manage.click();
+    await expect.element(card).not.toBeInTheDocument();
+    await earn.click();
+    await expect
+      .element(app.getByTestId("kyc-gate-check-status"))
+      .toBeVisible();
+
+    // Verified, and back in the tab while the Widget shows another page.
+    await manage.click();
+    await expect.element(card).not.toBeInTheDocument();
+    kycStatus.setStatus("approved");
+    const readsBefore = kycStatus.getCalls();
+    returnToPage();
+    await expect.poll(kycStatus.getCalls).toBe(readsBefore + 1);
+    await earn.click();
+    await expect.element(app.getByTestId("select-opportunity")).toBeVisible();
+    await expect.element(card).not.toBeInTheDocument();
+    await app.unmount();
+  });
+
+  it("keeps an opened verification when the host reports the same address in lowercase", async ({
+    worker,
+  }) => {
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    onTestFinished(() => openSpy.mockRestore());
+    const kycStatus = mockKycStatus({ status: "not_started" });
+    worker.use(...mockKycRequiredDefaultYield(), kycStatus.handler);
+    const app = await mountWidget(config);
+    await userEvent.click(app.getByTestId("kyc-gate-verify"));
+    const checkStatus = app.getByTestId("kyc-gate-check-status");
+    await expect.element(checkStatus).toBeVisible();
+
+    await app.update({
+      externalProviders: {
+        ...config.externalProviders,
+        currentAddress: account.toLowerCase(),
+      },
+    });
+    await expect
+      .element(app.getByText(formatAddress(account.toLowerCase())))
+      .toBeInTheDocument();
+    await expect.element(checkStatus).toBeVisible();
+
+    kycStatus.setStatus("approved");
+    returnToPage();
+    await expect
+      .poll(() => app.getByTestId(/^kyc-gate-card/).elements().length)
+      .toBe(0);
     await app.unmount();
   });
 

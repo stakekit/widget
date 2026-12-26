@@ -127,6 +127,39 @@ describe("Zerion chain picker", () => {
     await expect.poll(() => states.at(-1)?.selectedChainId).toBe(mainnet.id);
   });
 
+  it.for([
+    { picker: "with", hasHostPicker: true },
+    { picker: "without", hasHostPicker: false },
+  ])(
+    "opens one network dialog from the Manage tabs' pill $picker a host picker",
+    async ({ hasHostPicker }, { worker }) => {
+      setup(worker);
+      const wallet = switchingWallet({ canSwitch: true });
+      const app = await mountWidget(
+        { variant: "zerion", layout: "dashboard" },
+        {
+          wallets: wallet.wallets,
+          slots: hasHostPicker ? { "chain-picker": hostChainPicker() } : {},
+        }
+      );
+      await app.getByRole("tab", { name: "Manage", exact: true }).click();
+
+      await app
+        .getByTestId("header")
+        .getByTestId("wallet-chain-trigger")
+        .click();
+      await expect
+        .poll(() => app.getByTestId("wallet-chain-dialog").elements().length)
+        .toBe(1);
+      await app.getByTestId(`wallet-chain-${avalanche.id}`).click();
+
+      await expect.poll(() => wallet.switches).toEqual([avalanche.id]);
+      await expect
+        .poll(() => app.getByTestId("wallet-chain-dialog").elements().length)
+        .toBe(0);
+    }
+  );
+
   it("leaves the slot empty for other Host Profiles", async ({ worker }) => {
     setup(worker);
     const { app, picker } = await mountZerion({ variant: "default" });

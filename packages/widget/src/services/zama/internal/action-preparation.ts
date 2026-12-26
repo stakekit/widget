@@ -1,9 +1,9 @@
-import { Effect, HashMap, Option } from "effect";
+import { Effect, Option } from "effect";
 import { isHex } from "viem";
 
-import { ConfidentialTokenBalanceKey } from "../../../domain/earn/confidential-balance.ts";
 import type { ConfidentialEncryptPreparation } from "../../../domain/earn/confidential-vault.ts";
 import {
+  getConfidentialChainId,
   planConfidentialEncryption,
   toConfidentialArguments,
 } from "../../../domain/earn/confidential.ts";
@@ -12,14 +12,16 @@ import {
   type ConfidentialPreparationApi,
   ConfidentialPreparationError,
 } from "../confidential-preparation.ts";
-import { RevealedBalances } from "../revealed-balances.ts";
 import {
   findUnwrapRequest,
   readUnwrapReceipt,
   readWrappedAmount,
 } from "./confidential-contracts.ts";
 import type { ZamaSdkAdapter } from "./sdk.ts";
-import { toEvmAddress, type ZamaError } from "./zama-error.ts";
+import { toEvmAddress, tryZama, type ZamaError } from "./zama-error.ts";
+
+/** What an EIP-7702 delegated account's code starts with. */
+const delegationPrefix = "0xef0100";
 
 const retryableFailure = (error: ZamaError) =>
   new ConfidentialPreparationError({
@@ -45,9 +47,26 @@ export const makeConfidentialPreparation = Effect.fn(
   readonly sdk: ZamaSdkAdapter;
 }) {
   const wallet = yield* WalletService;
-  const values = yield* RevealedBalances;
 
-  /** A deposit the wallet could never reveal again is not prepared. */
+  const isContractAccount = Effect.fn("ZamaService.isContractAccount")(
+    function* ({ command, yieldDto }: ConfidentialEncryptPreparation) {
+      const chainId = getConfidentialChainId(yieldDto);
+      if (chainId === null) return false;
+      const client = yield* sdk.getPublicClient(chainId);
+      const address = yield* toEvmAddress(command.address, "read-code");
+      const code = yield* tryZama("read-code", () =>
+        client.getCode({ address })
+      );
+      return code !== undefined && !code.startsWith(delegationPrefix);
+    },
+    Effect.mapError(retryableFailure)
+  );
+
+  /**
+   * A deposit the wallet could never reveal again is not prepared: Zama takes
+   * a permit only by the owner's own key, which a contract account has none
+   * of. An EIP-7702 delegated account keeps its key.
+   */
   const requirePermitSigner = Effect.fn("ZamaService.requirePermitSigner")(
     function* (preparation: ConfidentialEncryptPreparation) {
       if (!preparation.requiresPermitSigner) return;
@@ -61,7 +80,7 @@ export const makeConfidentialPreparation = Effect.fn(
             })
         )
       );
-      if (!canSignPermit) {
+      if (!canSignPermit || (yield* isContractAccount(preparation))) {
         return yield* unpreparable(
           "This wallet cannot reveal confidential balances."
         );
@@ -73,23 +92,14 @@ export const makeConfidentialPreparation = Effect.fn(
     Effect.fn("ZamaService.checkConfidentialBalance")(function* (preparation) {
       const { amount, balance: spent, command } = preparation;
       if (!spent) return;
-      const owner = command.address;
-      const revealed = HashMap.get(
-        (yield* values.current).tokenBalances,
-        new ConfidentialTokenBalanceKey({ owner, token: spent.token })
-      );
-      // Only revealing it asks the wallet for a permit.
-      const balance = Option.isSome(revealed)
-        ? revealed.value
-        : yield* requirePermitSigner(preparation).pipe(
-            Effect.andThen(
-              revealTokenBalance({
-                chainId: spent.chainId,
-                owner,
-                token: spent.token,
-              }).pipe(Effect.mapError(retryableFailure))
-            )
-          );
+      yield* requirePermitSigner(preparation);
+      // The balance may have changed since it was revealed. The SDK keeps the
+      // owner's permit, so reading it again asks the wallet for nothing.
+      const balance = yield* revealTokenBalance({
+        chainId: spent.chainId,
+        owner: command.address,
+        token: spent.token,
+      }).pipe(Effect.mapError(retryableFailure));
       if (balance < amount) {
         return yield* unpreparable("Amount exceeds the confidential balance.", {
           amount,
@@ -109,6 +119,14 @@ export const makeConfidentialPreparation = Effect.fn(
             conversion: preparation.conversion,
           }).pipe(Effect.mapError(retryableFailure))
         : amount;
+      // Below one unit of the wrapper, the approve, wrap and deposit would
+      // cost gas and move nothing.
+      if (preparation.conversion && value === 0n) {
+        return yield* unpreparable(
+          "Amount is below the smallest confidential amount.",
+          { amount }
+        );
+      }
       const plan = planConfidentialEncryption({
         instant: preparation.instant,
         intent: preparation.intent,

@@ -11,7 +11,11 @@ import {
 } from "../../../domain/action/pending-action.ts";
 import type { PendingAction } from "../../../domain/earn/action-models.ts";
 import type { EarnBalance } from "../../../domain/earn/balance.ts";
-import { type EarnValidator } from "../../../domain/earn/validator.ts";
+import {
+  type EarnValidator,
+  EarnValidatorKey,
+  exceedsMaxSelectedValidators,
+} from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import { getTokenPriceInUSD } from "../../../domain/finance/price.ts";
 import type { Prices } from "../../../domain/finance/prices.ts";
@@ -86,8 +90,6 @@ export const positionPendingActions = ({
       prices && offer.amount
         ? getTokenPriceInUSD({
             amount: offer.amount,
-            baseToken: integration.token,
-            pricePerShare: null,
             prices,
             token:
               confidentialEntryUnderlying(
@@ -123,15 +125,16 @@ export const enterPendingActionAmount = ({
     ? [...amounts.filter((entry) => entry.key !== key), { key, amount }]
     : amounts;
 
+/** Which validator is chosen; what is known of it stays with its Resource. */
 const ChosenValidator = Schema.Struct({
-  key: Schema.String,
+  key: EarnValidatorKey,
   address: ValidatorAddress,
 });
 
 /**
  * The validator selection of a pending action, open over the position's
- * page: the action it is for, whether several may be chosen, which
- * validators it leaves out (a Redelegation's own) and which are chosen.
+ * page: the action it is for, whether several may be chosen, the keys of the
+ * validators it leaves out (a Redelegation's own), and which are chosen.
  */
 export const ValidatorSelection = Schema.Struct({
   offerId: Schema.String,
@@ -141,10 +144,26 @@ export const ValidatorSelection = Schema.Struct({
 });
 export type ValidatorSelection = typeof ValidatorSelection.Type;
 
-const chosenOf = (validator: EarnValidator) => ({
-  key: validator.key,
-  address: validator.address,
-});
+const toChosen = ({
+  key,
+  address,
+}: EarnValidator): typeof ChosenValidator.Type => ({ key, address });
+
+/**
+ * The validators the selection's balance is staked with now, but those it
+ * leaves out. The directory may not list them.
+ */
+export const stakedValidators = (
+  offers: ReadonlyArray<PositionPendingAction>,
+  { offerId, excluded }: ValidatorSelection
+): ReadonlyArray<EarnValidator> => {
+  const offer = offers.find(({ id }) => id === offerId);
+  return offer
+    ? getBalanceValidators(offer.yieldBalance).filter(
+        ({ key }) => !excluded.includes(key)
+      )
+    : [];
+};
 
 /**
  * The selection opens on the validators the balance is staked with, chosen;
@@ -154,7 +173,7 @@ const chosenOf = (validator: EarnValidator) => ({
 const openValidatorSelection = (
   offer: Pick<PositionPendingAction, "id" | "pendingAction" | "yieldBalance">
 ): ValidatorSelection => {
-  const stakedWith = getBalanceValidators(offer.yieldBalance);
+  const own = getBalanceValidators(offer.yieldBalance);
   const movesAway = isRedelegation(
     offer.pendingAction.type,
     offer.yieldBalance.type
@@ -162,8 +181,8 @@ const openValidatorSelection = (
   return {
     offerId: offer.id,
     multiSelect: isPendingActionValidatorAddressesRequired(offer.pendingAction),
-    excluded: movesAway ? stakedWith.map((validator) => validator.key) : [],
-    chosen: movesAway ? [] : stakedWith.map(chosenOf),
+    excluded: movesAway ? own.map((validator) => validator.key) : [],
+    chosen: movesAway ? [] : own.map(toChosen),
   };
 };
 
@@ -198,7 +217,7 @@ export const toggleValidator = ({
 }): ValidatorSelection => {
   const chosen = chooseValidator(
     selection.chosen,
-    chosenOf(validator),
+    toChosen(validator),
     selection.multiSelect,
     network
   );
@@ -215,16 +234,15 @@ type PendingActionWallet = Readonly<{
  * What running a pending action does: open its validator selection when it
  * needs one chosen and none was, start it once its command is prepared, or
  * nothing when the position no longer offers it as it stands (an amount out
- * of range included) or no wallet is connected.
+ * of range included), more validators are chosen than its network takes, or no
+ * wallet is connected.
  */
 export const pendingActionDecision = ({
-  amounts,
   integration,
   offer,
   validators,
   wallet,
 }: {
-  readonly amounts: ReadonlyArray<PendingActionAmount>;
   readonly integration: EarnYieldWithProvider;
   readonly offer: PositionPendingAction | undefined;
   /** The validators chosen in its selection; null when none was opened. */
@@ -238,14 +256,20 @@ export const pendingActionDecision = ({
   ) {
     return { _tag: "Open", selection: openValidatorSelection(offer) } as const;
   }
-  if (wallet === null) return { _tag: "Unavailable" } as const;
+  const selectedValidators = [...new Set(validators ?? [])];
+  if (
+    wallet === null ||
+    exceedsMaxSelectedValidators(integration.network, selectedValidators.length)
+  ) {
+    return { _tag: "Unavailable" } as const;
+  }
   const prepared = preparePendingActionCommand({
     additionalAddresses: wallet.additionalAddresses,
     address: wallet.address,
+    amount: offer.amount,
     integration,
     pendingAction: offer.pendingAction,
-    pendingActionsState: enteredAmounts(amounts),
-    selectedValidators: [...new Set(validators ?? [])],
+    selectedValidators,
     yieldBalance: offer.yieldBalance,
   });
   return Result.isFailure(prepared)
@@ -259,7 +283,7 @@ export const pendingActionDecision = ({
           offer.pendingAction.type,
           offer.yieldBalance.type
         )
-          ? [...new Set(validators ?? [])]
+          ? selectedValidators
           : [],
       } as const);
 };

@@ -11,7 +11,10 @@ import {
 } from "../../../domain/borrow/token.ts";
 import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
 import { hasEncryptedBalance } from "../../../domain/earn/confidential-vault.ts";
-import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import {
+  type EarnValidator,
+  validatorDisplayName,
+} from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getPositionCallout,
@@ -21,6 +24,7 @@ import {
 } from "../../../domain/portfolio/position-callout.ts";
 import type { Token } from "../../../domain/token/token.ts";
 import type { PositionYield } from "../../../queries/earn-positions/earn-positions.ts";
+import { formatViaProviders } from "../../../shared/lib/formatters.ts";
 import {
   formatPercent,
   formatRewardRatePercent,
@@ -68,7 +72,7 @@ const positionRowProviders = (
     ];
   }
   return values.map((validator) => ({
-    name: validator.name ?? validator.address,
+    name: validatorDisplayName(validator),
     status: validator.status,
   }));
 };
@@ -165,7 +169,6 @@ export const earnPositionRow = ({
   const inactiveValidator: InactiveValidatorStatus | null =
     toInactiveValidatorStatus(providers);
   const callout = getPositionCallout({ attention: item, inactiveValidator });
-  const provider = providers[0];
   const campaign =
     campaignRow && integrationData
       ? getCampaignRowModel(campaignRow, integrationData.token, t, locale)
@@ -203,15 +206,13 @@ export const earnPositionRow = ({
     locale,
   });
 
-  const subtitle = (() => {
-    if (integrationData === null) return t("positions.details_unavailable");
-    return provider
-      ? t("positions.via", {
-          providerName: provider.name,
-          count: Math.max(providers.length - 1, 1),
-        })
-      : undefined;
-  })();
+  const subtitle =
+    integrationData === null
+      ? t("positions.details_unavailable")
+      : formatViaProviders(
+          providers.map(({ name }) => name),
+          t
+        );
 
   return {
     title:
@@ -245,7 +246,8 @@ export const earnPositionRow = ({
  * The row's figures: the total and its USD estimate, or a placeholder. A
  * row is narrow: from 1,000,000 the amount shows compactly, as its USD value
  * does; Position Details shows it in full. Several tokens show their USD
- * total as the amount itself, while all of them have a price.
+ * total as the amount itself, while all of them have a price. A balance still
+ * hidden counts zero, so a position reads as hidden only when all of it is.
  */
 const earnPositionValues = ({
   item,
@@ -258,10 +260,14 @@ const earnPositionValues = ({
   t: TFunction;
   locale: string;
 }>): Readonly<{ value: string | undefined; subvalue: string | undefined }> => {
-  if (hasEncryptedBalance(item.balancesWithAmount)) {
+  const sums = item.total.filter((sum) => sum.amount.isGreaterThan(0));
+  if (sums.length === 0 && hasEncryptedBalance(item.balancesWithAmount)) {
     return { value: t("shared.confidential.hidden"), subvalue: undefined };
   }
-  const total = toPositionTotalDisplay(item);
+  const total = toPositionTotalDisplay({
+    balancesWithAmount: item.balancesWithAmount,
+    total: sums,
+  });
   if (total.amounts.length > 0) {
     return {
       value: total.amounts
@@ -301,6 +307,8 @@ export type BorrowPositionRow = Readonly<{
   borrowApy: string;
   value: string;
   subvalue: string;
+  /** Says the figures are as last read; none for a position read now. */
+  notUpToDate: string | undefined;
 }>;
 
 export const borrowPositionRow = ({
@@ -337,7 +345,6 @@ export const borrowPositionRow = ({
     title: overview.title,
     subtitle: t("positions.via", {
       providerName: borrowProviderName(position.integration.name),
-      count: 1,
     }),
     headerToken: toBorrowNetworkToken({
       network: position.market.network,
@@ -356,12 +363,13 @@ export const borrowPositionRow = ({
           locale
         )} ${t("borrow.position_details.debt").toLowerCase()}`
       : t("borrow.position_details.supplied"),
+    notUpToDate: position.upToDate ? undefined : t("positions.not_up_to_date"),
   };
 };
 
 /** A balance without its market, as its row shows it. */
 export const unmanagedBalanceRow = ({
-  unmanaged: { balance, integration, market, side },
+  unmanaged: { balance, integration, market, side, upToDate },
   t,
   locale,
 }: Readonly<{
@@ -372,7 +380,6 @@ export const unmanagedBalanceRow = ({
   title: balance.tokenSymbol,
   subtitle: t("positions.via", {
     providerName: borrowProviderName(integration.name),
-    count: 1,
   }),
   value: `${formatTokenAmount(balance.balance, locale, side === "debt" ? "up" : "down")} ${balance.tokenSymbol}`,
   subvalue: `${formatUsd(balance.balanceUsd.toString(), locale)} ${t(
@@ -381,4 +388,5 @@ export const unmanagedBalanceRow = ({
       : "borrow.position_details.supplied"
   ).toLowerCase()}`,
   note: t(`positions.market_${market}`),
+  notUpToDate: upToDate ? undefined : t("positions.not_up_to_date"),
 });

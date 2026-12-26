@@ -8,14 +8,18 @@ import { Token } from "../../../domain/token/token.ts";
 import { EvmChainIds } from "../../../domain/wallet/chain-ids.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { RevealedBalances } from "../../../services/zama/revealed-balances.ts";
-import { ZamaService } from "../../../services/zama/zama-service.ts";
+import {
+  isAccountChange,
+  ZamaService,
+} from "../../../services/zama/zama-service.ts";
 import type { AmountPanelBalance } from "../../../ui/index.ts";
 import type { EntryBalanceReveal } from "../model/confidential-token-balance.ts";
 
 /**
  * Reveals the owner's balance of a confidential entry token, which only the
  * owner can decrypt, or forgets it again (`chainId: null`). Hiding
- * interrupts a reveal still running. Declining the permit isn't an error.
+ * interrupts a reveal still running. Declining the permit isn't an error, nor
+ * is the wallet changing account meanwhile, which leaves the balance hidden.
  * The balance itself arrives through the `RevealedValues` query.
  */
 export class ConfidentialEntryBalance extends Command.Service<ConfidentialEntryBalance>()(
@@ -45,8 +49,12 @@ export class ConfidentialEntryBalance extends Command.Service<ConfidentialEntryB
               )
               .pipe(Effect.as("hidden" as const))
           : zama.revealTokenBalance({ chainId, owner, token }).pipe(
+              Effect.as("revealed" as const),
+              Effect.catchIf(isAccountChange, () =>
+                Effect.succeed("hidden" as const)
+              ),
               Effect.match({
-                onSuccess: () => "revealed" as const,
+                onSuccess: (outcome) => outcome,
                 onFailure: ({ cause }) =>
                   Predicate.isTagged(cause, "WalletRequestCancelledError")
                     ? ("declined" as const)

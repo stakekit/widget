@@ -1,11 +1,7 @@
 import { Effect, Schema } from "effect";
-import { Command, Component, type Query, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import {
-  WalletAddress,
-  YieldId,
-} from "../../../domain/identity/identifiers.ts";
 import { YieldKycStatus } from "../../../queries/yield-insights/yield-insights.ts";
 import { ExternalNavigation } from "../../../services/navigation/external-navigation.ts";
 import {
@@ -24,21 +20,12 @@ import {
   type YieldKycGate,
   yieldKycGate,
 } from "../model/kyc-gate.ts";
-
-/** Reads the wallet's KYC status for a yield again. */
-class CheckKycStatus extends Command.Service<CheckKycStatus>()(
-  "@stakekit/widget/features/kyc/CheckKycStatus",
-  { args: { address: WalletAddress, yieldId: YieldId } }
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      // The Widget Instance's query cache, where the entry refreshes.
-      const cache = yield* Effect.context<Query.Cache>();
-      return (args) =>
-        YieldKycStatus.invalidate(args).pipe(Effect.provide(cache));
-    })
-  );
-}
+import {
+  CheckKycStatus,
+  isSameVerification,
+  KycVerificationsMessage,
+  KycVerifications,
+} from "./kyc-verifications.ts";
 
 /** Opens a KYC provider's verification in a new tab. */
 class OpenKycVerification extends Command.Service<OpenKycVerification>()(
@@ -55,7 +42,7 @@ class OpenKycVerification extends Command.Service<OpenKycVerification>()(
   );
 }
 
-type CardState = typeof KycNoticeProps.Type.state;
+type CardState = "checking" | NonNullable<typeof KycNoticeProps.Type.state>;
 
 const cardTones = {
   checking: "neutral",
@@ -115,56 +102,89 @@ const Msg = UiSchema.TaggedEnum({
 const GateCard = Html.component({
   name: "KycGateCard",
   props: KycNoticeProps,
-  model: Schema.Struct({ open: Schema.Boolean }),
+  model: Schema.Struct({
+    /** The embedded verification shows. */
+    open: Schema.Boolean,
+    /** The user asked for the status: the notice answers. */
+    checked: Schema.Boolean,
+  }),
   message: Msg,
-  reads: { instance: WidgetInstanceKey },
+  reads: {
+    instance: WidgetInstanceKey,
+    verifications: {
+      provider: KycVerifications,
+      // The dialog that shows reads the status itself, as it closes.
+      report: ({ open }, { address, yieldId }) =>
+        open ? { address, yieldId } : null,
+    },
+  },
 }).make({
-  init: () => ({ open: false }),
+  init: () => ({ open: false, checked: false }),
   update: ($, message) => {
     const { address, yieldId, url, embedded } = $.props;
     switch (message._tag) {
       case "PressedVerify":
         if (!url) return $.model;
-        return embedded
-          ? $.evolve({ open: true })
-          : $.run(OpenKycVerification.make({ url }).pipe(Command.asNoop));
+        return (
+          embedded
+            ? $.evolve({ open: true })
+            : $.run(OpenKycVerification.make({ url }).pipe(Command.asNoop))
+        ).send(
+          KycVerifications,
+          KycVerificationsMessage.OpenedVerification({
+            verification: { address, yieldId },
+          })
+        );
       case "PressedCheckStatus":
       case "ClosedVerification":
-        return $.evolve({ open: false }).run(
-          CheckKycStatus.make({ address, yieldId }).pipe(Command.asNoop)
+        return $.evolve({ open: false, checked: true }).run(
+          CheckKycStatus.make({ verifications: [{ address, yieldId }] }).pipe(
+            Command.asNoop
+          )
         );
     }
   },
   view: (h, model) => {
-    const { state, url, embedded, providerName } = h.props;
+    const { state, checking, url, embedded, providerName } = h.props;
+    // The status may have changed since the user opened the verification or
+    // asked for it, and the notice tells them.
+    const asked =
+      model.checked || h.reads.verifications.some(isSameVerification(h.props));
     const { t } = h.reads.instance.translator;
-    const copy = copyKeys[state];
+    const shown = checking || state === null ? "checking" : state;
+    const copy = copyKeys[shown];
+    // The last state's actions stay while it is read again, with their focus.
+    const verifyLabel =
+      state !== null && url !== null ? copyKeys[state].cta : null;
     return Notice(h, {
-      tone: cardTones[state],
+      tone: cardTones[shown],
+      role: asked ? "status" : undefined,
       title: t(copy.title),
-      busy: state === "checking",
-      testId: `kyc-gate-card-${state}`,
+      busy: checking,
+      testId: `kyc-gate-card-${shown}`,
       body: providerName
         ? t(copy.body, { providerName })
         : t(copy.bodyFallback, { providerName: "" }),
       actions: [
-        copy.cta !== null &&
-          url !== null &&
+        verifyLabel !== null &&
           Button(h, {
-            label: t(copy.cta),
+            label: t(verifyLabel),
             variant: "primary",
             size: "sm",
+            loading: checking,
             testId: "kyc-gate-verify",
             onPress: Msg.PressedVerify(),
-          }),
-        (state === "pending" || state === "unknown") &&
+          }).key("verify"),
+        state !== null &&
+          (state === "pending" || state === "unknown" || asked) &&
           Button(h, {
             label: t("details.kyc_gate.check_status"),
-            variant: "primary",
+            variant: verifyLabel === null ? "primary" : "secondary",
             size: "sm",
+            loading: checking,
             testId: "kyc-gate-check-status",
             onPress: Msg.PressedCheckStatus(),
-          }),
+          }).key("check-status"),
         embedded &&
           url !== null &&
           Modal(h, {
