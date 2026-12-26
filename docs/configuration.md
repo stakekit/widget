@@ -116,8 +116,9 @@ exact shapes:
 
 ## URL parameters
 
-The widget reads the document URL once when it connects. Avoid these names
-for unrelated page parameters. Invalid values are ignored.
+The widget reads the document URL once, right after the task that connects it:
+set the URL you want in that same task. Later changes have no effect. Avoid
+these names for unrelated page parameters. Invalid values are ignored.
 
 | Parameter       | Effect                                                                                                                              |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------- |

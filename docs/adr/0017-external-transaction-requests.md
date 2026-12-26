@@ -39,9 +39,11 @@ Yield transaction ID, and no step is reserved in the Yield API before calling
 the wallet. The cost is a gap: if the Widget Instance disappears between host
 acceptance and registration, the Yield API may never learn which request to
 track. Leave Confirmation therefore stays until the API acknowledges the ID,
-and a failed registration retries with the same ID, never by sending the
-transaction again. If the API still refuses it after the user left, the host is
-told, as it holds a request the API won't track.
+and a registration that failed transiently retries with the same ID, never by
+sending the transaction again. If the API refuses the ID (409 or 412) after the
+user left, the host is told, as it holds a request the API won't track. Any
+other failure, such as an expired key, may follow a success, so it is only
+logged.
 
 After registration, leaving ends the Execution, not the request. The host
 can report the outcome directly to the Yield API by External Request ID. Without
