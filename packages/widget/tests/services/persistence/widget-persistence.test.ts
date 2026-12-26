@@ -3,6 +3,10 @@ import { Effect, Layer } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
 import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import {
+  MemoryStorage,
+  pageStoreLayer,
+} from "../../../src/services/persistence/page-storage.ts";
 import { WidgetPersistence } from "../../../src/services/persistence/widget-persistence.ts";
 
 const publicKeys = "sk-widget@1//skPubKeys";
@@ -50,6 +54,34 @@ it.effect.each(["{oops", "[1]"])(
         [first]: "key",
       });
     }).pipe(Effect.provide(persistenceOver(items)));
+  }
+);
+
+it.effect(
+  "keeps the terms answer in memory where storage refuses reads",
+  () => {
+    const unreadable = new MemoryStorage();
+    unreadable.getItem = () => {
+      throw new DOMException("", "SecurityError");
+    };
+    const memory = new MemoryStorage();
+    /** The answer a mount on this page starts with, before it accepts. */
+    const mount = Effect.gen(function* () {
+      const persistence = yield* WidgetPersistence;
+      const answer = yield* persistence.tosAcknowledgement.current;
+      yield* persistence.acknowledgeTos;
+      return answer;
+    }).pipe(
+      Effect.provide(
+        Layer.effect(WidgetPersistence, WidgetPersistence.make).pipe(
+          Layer.provide(pageStoreLayer(() => unreadable, memory))
+        )
+      )
+    );
+    return Effect.gen(function* () {
+      expect(yield* mount).toEqual({ _tag: "Available", acknowledged: false });
+      expect(yield* mount).toEqual({ _tag: "Available", acknowledged: true });
+    });
   }
 );
 

@@ -24,6 +24,7 @@ import {
   normalizeGeneratedTypeOnlySource,
   normalizeOpenApiUnionObjects,
 } from "./generated-schema-safety.ts";
+import { isJsonObject, visitJsonObjects } from "./json-document.ts";
 import {
   type OpenApiPruneConfig,
   pruneOpenApiDocument,
@@ -484,16 +485,7 @@ const fetchSpec = async (spec: SpecConfig) => {
  * `.fields` access across widget domain models.
  */
 const closeOpenApiObjectSchemas = (document: unknown): void => {
-  const isJsonObject = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
-
-  const visit = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item);
-      return;
-    }
-    if (!isJsonObject(value)) return;
-
+  visitJsonObjects(document, (value) => {
     if (
       value.type === "object" &&
       value.additionalProperties === undefined &&
@@ -501,11 +493,7 @@ const closeOpenApiObjectSchemas = (document: unknown): void => {
     ) {
       value.additionalProperties = false;
     }
-
-    for (const child of Object.values(value)) visit(child);
-  };
-
-  visit(document);
+  });
 };
 
 const prepareSpecDocument = (spec: SpecConfig, contents: string) => {

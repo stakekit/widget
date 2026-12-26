@@ -32,6 +32,7 @@ import {
   configMeta,
   connectedChainStorageKey,
   type ExtraProps,
+  NoSharedAccountError,
   type StorageItem,
   substrateSigningError,
   type SubstrateWallet,
@@ -112,8 +113,13 @@ const createSubstrateConnector = ({
         await wallet
           .connect({ isReconnecting: args?.isReconnecting ?? false })
           .catch(async (error: unknown) => {
-            // The extension asked, as it no longer allows the site: only once.
-            if (args?.isReconnecting && isWalletRejection(error))
+            // The extension asked, as it no longer allows the site or shares
+            // no account with it: only once.
+            if (
+              args?.isReconnecting &&
+              (isWalletRejection(error) ||
+                error instanceof NoSharedAccountError)
+            )
               await config.storage?.removeItem(storageKey);
             throw error;
           });

@@ -15,6 +15,7 @@ import { asWalletRejection, isWordedDecline } from "../wallet-decline.ts";
 import subwalletIcon from "./icons/subwallet.svg";
 import talismanIcon from "./icons/talisman.svg";
 import {
+  NoSharedAccountError,
   substrateSigningError,
   type SubstrateWallet,
 } from "./substrate-connector-meta.ts";
@@ -150,9 +151,8 @@ const enable = (extension: SubstrateExtension, appName: string) =>
       catch: (cause) => extensionError("substrate-accounts", cause),
     }).pipe(Effect.flatMap(decodeAccounts));
     if (accounts.length === 0) {
-      return yield* new WalletIntegrationError({
+      return yield* new NoSharedAccountError({
         message: `No accounts found in ${extension.name}. Make sure accounts are visible and access is granted.`,
-        operation: "substrate-connect",
       });
     }
     return { injected, accounts };

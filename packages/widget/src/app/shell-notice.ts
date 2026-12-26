@@ -54,3 +54,37 @@ export const ShellNotice = <M>(
       action,
     }),
   });
+
+/**
+ * The widget-unavailable notice: the initial Host Configuration was rejected,
+ * or the Widget Instance failed. With `retry` it offers another start.
+ */
+export const unavailableNotice = <M>(
+  h: Html.H<M>,
+  {
+    translator,
+    layout,
+    retry,
+  }: Readonly<{
+    translator: Translator;
+    layout?: WidgetLayout | undefined;
+    retry?: NoInfer<M> | undefined;
+  }>
+) =>
+  ShellNotice(h, {
+    translator,
+    layout,
+    testId: "widget-unavailable",
+    failure: true,
+    icon: "WarningIcon",
+    title: translator.t("help_modals.widget_unavailable.title"),
+    description: translator.t(
+      retry === undefined
+        ? "help_modals.widget_unavailable.description"
+        : "help_modals.widget_unavailable.try_again_description"
+    ),
+    action:
+      retry === undefined
+        ? undefined
+        : { label: translator.t("shared.retry"), onPress: retry },
+  });

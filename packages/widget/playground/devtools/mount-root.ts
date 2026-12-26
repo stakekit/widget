@@ -18,7 +18,8 @@ import {
   shadowSheet,
 } from "../../src/app/element/stylesheets.ts";
 import { escapeGuard } from "../../src/app/element/yield-widget-element.ts";
-import { type RootState, Root, unavailableNotice } from "../../src/app/root.ts";
+import { type RootState, Root } from "../../src/app/root.ts";
+import { unavailableNotice } from "../../src/app/shell-notice.ts";
 import {
   checkHostConfiguration,
   type HostInput,
@@ -136,7 +137,7 @@ export const mountRoot = (
         dispatchHostEvent(host, "yield-error", {
           message: "The widget failed unexpectedly",
         });
-        return unavailableNotice(h, standaloneTranslator());
+        return unavailableNotice(h, { translator: standaloneTranslator() });
       },
     }).pipe(
       Layer.provide(

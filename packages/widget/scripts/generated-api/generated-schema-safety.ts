@@ -17,17 +17,17 @@ import {
 import type { API } from "typescript/sync";
 
 import { packageRoot } from "../paths.ts";
-
-type JsonObject = Record<string, unknown>;
+import {
+  isJsonObject,
+  type JsonObject,
+  visitJsonObjects,
+} from "./json-document.ts";
 
 type GeneratedSchemaIssue = {
   readonly column: number;
   readonly line: number;
   readonly message: string;
 };
-
-const isJsonObject = (value: unknown): value is JsonObject =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isUnboundedObjectSchema = (value: unknown): value is JsonObject => {
   if (!isJsonObject(value) || value.type !== "object") return false;
@@ -48,13 +48,7 @@ const isUnboundedObjectSchema = (value: unknown): value is JsonObject => {
 export const normalizeOpenApiUnionObjects = (document: unknown): number => {
   let normalizedCount = 0;
 
-  const visit = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item);
-      return;
-    }
-    if (!isJsonObject(value)) return;
-
+  visitJsonObjects(document, (value) => {
     for (const unionKeyword of ["oneOf", "anyOf"] as const) {
       const members = value[unionKeyword];
       if (!Array.isArray(members)) continue;
@@ -65,11 +59,7 @@ export const normalizeOpenApiUnionObjects = (document: unknown): number => {
         normalizedCount += 1;
       }
     }
-
-    for (const child of Object.values(value)) visit(child);
-  };
-
-  visit(document);
+  });
   return normalizedCount;
 };
 

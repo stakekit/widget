@@ -16,6 +16,7 @@ import {
 } from "./connection-settings.ts";
 import { hostValue } from "./host-fields.ts";
 import type { PlaygroundSetup } from "./playground-setup.ts";
+import type { WalletConnection } from "./wallet/playground-wallet.ts";
 
 /** Fields the link must not set: the connection's, and the wallet mode's. */
 const notFromLink: ReadonlyArray<string> = [
@@ -50,12 +51,6 @@ export const toHostInput = (
   return Object.fromEntries([...fromLink, ...stored]);
 };
 
-/** A host wallet's account and chain, as the playground wallet reports them. */
-export type HostWalletConnection = Readonly<{
-  address: string;
-  chainId: number;
-}>;
-
 /** The chains the playground host wallet offers the widget's `switchChain`. */
 const hostWalletChainIds: ReadonlyArray<number> = [
   1, 10, 137, 8453, 42161, 43114,
@@ -72,7 +67,7 @@ const lastExternalProviders = new WeakMap<
  */
 export const externalProvidersFor = (
   provider: SKBorrowWallet,
-  { address, chainId }: HostWalletConnection
+  { address, chainId }: WalletConnection
 ): SKBorrowExternalProviders => {
   const key = `${address}:${chainId}`;
   const last = lastExternalProviders.get(provider);

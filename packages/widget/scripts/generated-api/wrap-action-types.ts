@@ -8,12 +8,9 @@
  * file, its test and its use once that branch is merged and the live spec
  * lists `TransactionsController_reportExternalTransaction`.
  */
-type JsonObject = Record<string, unknown>;
+import { isJsonObject, visitJsonObjects } from "./json-document.ts";
 
 const wrapActionTypes = ["WRAP", "UNWRAP"];
-
-const isJsonObject = (value: unknown): value is JsonObject =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const valueAt = (value: unknown, path: ReadonlyArray<string>): unknown =>
   path.reduce<unknown>(
@@ -44,13 +41,7 @@ export const addWrapActionTypes = (document: unknown): void => {
   const missing = wrapActionTypes.filter((type) => !actionTypes.includes(type));
   if (missing.length === 0) return;
 
-  const visit = (value: unknown): void => {
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item);
-      return;
-    }
-    if (!isJsonObject(value)) return;
-    const { enum: types } = value;
+  visitJsonObjects(document, ({ enum: types }) => {
     if (
       Array.isArray(types) &&
       types.length === actionTypes.length &&
@@ -58,8 +49,5 @@ export const addWrapActionTypes = (document: unknown): void => {
     ) {
       types.push(...missing);
     }
-    for (const child of Object.values(value)) visit(child);
-  };
-
-  visit(document);
+  });
 };

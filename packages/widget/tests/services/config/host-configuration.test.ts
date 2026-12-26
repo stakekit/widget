@@ -127,10 +127,25 @@ describe("HostConfigurationStore", () => {
     });
     expect(store.snapshot()).toEqual(configuration);
 
-    // A later patch of the same batch replaces the invalid value.
+    // A later write of the same batch corrects the value, not the patch.
+    store.writeFields("update", { language: "de", hideGasFee: true });
+    store.write("language", "fr");
+    expect(store.flush()).toMatchObject({
+      configuration: { language: "fr", hideGasFee: false },
+      errors: [{ path: "language" }],
+    });
+    expect(store.snapshot()).toEqual({ apiKey: "key", language: "fr" });
+  });
+
+  it("reports an invalid patch that a config replaces, but not an invalid config", () => {
+    const store = new HostConfigurationStore(() => connect);
+    store.writeFields("config", null as never);
     store.writeFields("update", { language: "de" });
-    store.writeFields("update", { language: "fr" });
-    expect(store.flush()).toMatchObject({ configuration: { language: "fr" } });
+    store.writeFields("config", { apiKey: "key" });
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      errors: [{ path: "language" }],
+    });
   });
 
   it.each(["write", "update"] as const)(

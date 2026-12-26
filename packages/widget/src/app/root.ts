@@ -13,10 +13,7 @@ import type { HostPresentation } from "../services/config/host-configuration.ts"
 import type { HostProfile } from "../services/config/host-profile.ts";
 import type { WidgetLayout } from "../services/config/widget-config-model.ts";
 import type { WidgetConfig } from "../services/config/widget-config-model.ts";
-import {
-  standaloneTranslator,
-  type Translator,
-} from "../services/translation/widget-translation.ts";
+import { standaloneTranslator } from "../services/translation/widget-translation.ts";
 import { opaque } from "../shared/effect/held-schema.ts";
 import {
   DisplayPreferences,
@@ -26,7 +23,7 @@ import {
 } from "../ui/composition.ts";
 import { Box, HostSlot } from "../ui/index.ts";
 import { MountAnimation } from "./mount-animation.ts";
-import { ShellNotice } from "./shell-notice.ts";
+import { ShellNotice, unavailableNotice } from "./shell-notice.ts";
 import {
   type InstanceSeed,
   InstanceSeedSchema,
@@ -156,25 +153,6 @@ export const chainStateOf = (
   model: Pick<RootModel, "chainState">
 ): ChainState | undefined =>
   state._tag === "Ready" ? (model.chainState ?? undefined) : undefined;
-
-/**
- * The widget-unavailable notice: the initial Host Configuration was
- * rejected, or the Widget Instance failed.
- */
-export const unavailableNotice = <M>(
-  h: Html.H<M>,
-  translator: Translator,
-  layout?: WidgetLayout
-) =>
-  ShellNotice(h, {
-    translator,
-    layout,
-    testId: "widget-unavailable",
-    failure: true,
-    icon: "WarningIcon",
-    title: translator.t("help_modals.widget_unavailable.title"),
-    description: translator.t("help_modals.widget_unavailable.description"),
-  });
 
 /**
  * Each Layout's Presentation Settings, before the Host Profile's overrides.
@@ -411,18 +389,20 @@ const RootNoDeps = Html.component({
                     // frame opens from no height once they are ready.
                     fallback: (result) =>
                       result._tag === "Failure"
-                        ? unavailableNotice(
-                            h,
+                        ? unavailableNotice(h, {
                             translator,
-                            shownLayoutOf(state, model)
-                          )
+                            layout: shownLayoutOf(state, model),
+                          })
                         : Box(h),
                   }),
               }),
           });
         }
         case "Unavailable":
-          return unavailableNotice(h, translator, shownLayoutOf(state, model));
+          return unavailableNotice(h, {
+            translator,
+            layout: shownLayoutOf(state, model),
+          });
         case "Refused":
           return ShellNotice(h, {
             translator,

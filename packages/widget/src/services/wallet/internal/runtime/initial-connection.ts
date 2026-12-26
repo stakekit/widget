@@ -1,5 +1,5 @@
 import type { createConfig } from "@wagmi/core";
-import { Effect, Schema } from "effect";
+import { Cause, Effect, Schema } from "effect";
 import type { Chain } from "viem";
 
 import { connectorChains } from "../../wallet-connectors.ts";
@@ -52,7 +52,7 @@ export const makeInitializeWallet = Effect.gen(function* () {
     queryParamsInitChainId,
     wagmiConfig,
   }: WalletInitialConnectionInput) {
-    const { connected, offered, settled } = yield* operations.restore(
+    const { offered, settled } = yield* operations.restore(
       wagmiConfig,
       lateListing
     );
@@ -87,7 +87,7 @@ export const makeInitializeWallet = Effect.gen(function* () {
     return Effect.gen(function* () {
       // A wallet app's browser or a Safe holds one wallet: the user's.
       const ownConnector =
-        !connected &&
+        wagmiConfig.state.current === null &&
         !hasExternalProvider &&
         !isLedgerDappBrowser &&
         isMobileWallet
@@ -109,12 +109,8 @@ export const makeInitializeWallet = Effect.gen(function* () {
                 })
               ),
               Effect.catch(recover),
-              // The wallet used last can still answer first.
-              Effect.raceFirst(
-                settled.pipe(
-                  Effect.flatMap((late) => (late ? Effect.void : Effect.never))
-                )
-              )
+              // The wallet used last can still answer first, and ends this one.
+              Effect.catchCauseIf(Cause.hasInterruptsOnly, () => Effect.void)
             )
         );
       }

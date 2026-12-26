@@ -47,8 +47,8 @@ export const pageStorage = (): Storage => {
 
 /**
  * `storage` as a `KeyValueStore` whose items stay in `memory` when it refuses
- * to keep them, as with a full quota. They are read back from there until a
- * later write is kept.
+ * to keep them, as with a full quota, or to give them back. They are read from
+ * there until a later write is kept.
  */
 export const pageStoreLayer = (storage: () => Storage, memory: Storage) =>
   Layer.effect(
@@ -61,11 +61,24 @@ export const pageStoreLayer = (storage: () => Storage, memory: Storage) =>
         get: (key) =>
           Effect.suspend(() => {
             const kept = memory.getItem(key);
-            return kept === null ? stored.get(key) : Effect.succeed(kept);
+            if (kept !== null) return Effect.succeed(kept);
+            return stored
+              .get(key)
+              .pipe(
+                Effect.catch((cause) =>
+                  Effect.logWarning("Could not read a stored item").pipe(
+                    Effect.annotateLogs({ cause, key }),
+                    Effect.as(undefined)
+                  )
+                )
+              );
           }),
         set: (key, value) =>
           forget(key).pipe(
             Effect.andThen(stored.set(key, value)),
+            // Kept only if it can be read back.
+            Effect.andThen(stored.get(key)),
+            Effect.asVoid,
             Effect.catch((cause) =>
               Effect.logWarning(
                 "Could not store an item; it stays in memory for the page"

@@ -340,9 +340,6 @@ type HostConfigurationFlush =
       issues: ReadonlyArray<ConfigurationIssue>;
     }>;
 
-/** One write: a property's or attribute's, or an `update()` patch. */
-type Write = Readonly<{ fields: HostInput; patch: boolean }>;
-
 /**
  * What makes fields invalid whatever they are applied to: a value that does
  * not decode, or fields that contradict each other.
@@ -376,17 +373,14 @@ export const rejectedPresentation = (
  * One element's requested fields: they survive disconnection, and an update
  * the check rejects. The Widget Instance keeps what it last accepted, and the
  * next write is checked with everything the host asked for. A write that can
- * never apply is discarded and reported, and the rest is checked without it.
+ * never apply is discarded as it arrives and reported with the next flush.
  * Each Widget Instance gets its own connection context, accepted inputs and
  * warning history.
  */
 export class HostConfigurationStore {
   #requested: HostInput = {};
   /** Why the batch's objects and patches that are invalid as writes are. */
-  #invalidWrites: Array<ConfigurationIssue> = [];
-  /** The request before the batch's first patch, and the writes from it on. */
-  #beforeWrites: HostInput = {};
-  #writes: Array<Write> = [];
+  #invalidWrites: ReadonlyArray<ConfigurationIssue> = [];
   #connect: ConnectContext | undefined;
   #mounted: MountedConfiguration | undefined;
   readonly #reported = new Set<string>();
@@ -407,24 +401,15 @@ export class HostConfigurationStore {
   }
 
   write(field: HostConfigurationField, value: unknown): void {
-    this.#apply({ fields: { [field]: value }, patch: false });
-  }
-
-  #apply(write: Write): void {
-    if (write.patch || this.#writes.length > 0) {
-      if (this.#writes.length === 0) this.#beforeWrites = this.#requested;
-      this.#writes.push(write);
-    }
-    this.#requested = { ...this.#requested, ...write.fields };
+    this.#requested = { ...this.#requested, [field]: value };
   }
 
   /** An object or patch that is invalid as a write leaves nothing behind. */
   writeFields(source: "config" | "update", value: HostInput): void {
     if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      this.#invalidWrites.push({
-        path: source,
-        message: "expected a configuration object",
-      });
+      this.#discard([
+        { path: source, message: "expected a configuration object" },
+      ]);
       return;
     }
     const fields = hostConfigurationFields.filter((field) =>
@@ -433,40 +418,29 @@ export class HostConfigurationStore {
     const written: HostInput = Struct.pick(value, fields);
     if (source === "config") {
       this.#requested = written;
-      this.#invalidWrites = [];
-      this.#writes = [];
+      // This object takes the place of one that was not an object.
+      this.#invalidWrites = this.#invalidWrites.filter(
+        ({ path }) => path !== "config"
+      );
       return;
     }
     const fixed = fields.find((field) => fixedFields.has(field));
     if (fixed !== undefined) {
-      this.#invalidWrites.push({
-        path: fixed,
-        message: "not a live field; use config instead",
-      });
+      this.#discard([
+        { path: fixed, message: "not a live field; use config instead" },
+      ]);
       return;
     }
-    this.#apply({ fields: written, patch: true });
+    const issues = ownIssuesOf(written);
+    if (issues.length > 0) {
+      this.#discard(issues);
+      return;
+    }
+    this.#requested = { ...this.#requested, ...written };
   }
 
-  /** Takes the patches invalid by themselves out of the request: their issues. */
-  #discardInvalidPatches(
-    writes: ReadonlyArray<Write>
-  ): ReadonlyArray<ConfigurationIssue> {
-    const checked = writes.map((write) => ({
-      fields: write.fields,
-      issues: write.patch ? ownIssuesOf(write.fields) : [],
-    }));
-    const issues = checked.flatMap((write) => write.issues);
-    if (issues.length > 0) {
-      this.#requested = checked.reduce<HostInput>(
-        (requested, write) =>
-          write.issues.length > 0
-            ? requested
-            : { ...requested, ...write.fields },
-        this.#beforeWrites
-      );
-    }
-    return issues;
+  #discard(issues: ReadonlyArray<ConfigurationIssue>): void {
+    this.#invalidWrites = [...this.#invalidWrites, ...issues];
   }
 
   /**
@@ -487,22 +461,13 @@ export class HostConfigurationStore {
   flush(): HostConfigurationFlush {
     // Capture even on an invalid first batch: recovery is not a reconnect.
     const connect = (this.#connect ??= this.#readConnect());
-    const invalidWrites = this.#invalidWrites;
+    const discarded = this.#invalidWrites;
     this.#invalidWrites = [];
-    const writes = this.#writes;
-    this.#writes = [];
-    const whole = checkHostConfiguration(
+    const check = checkHostConfiguration(
       this.#requested,
       this.#mounted,
       connect
     );
-    const invalidPatches =
-      whole._tag === "Rejected" ? this.#discardInvalidPatches(writes) : [];
-    const check =
-      invalidPatches.length === 0
-        ? whole
-        : checkHostConfiguration(this.#requested, this.#mounted, connect);
-    const discarded = [...invalidWrites, ...invalidPatches];
     if (check._tag === "Rejected") {
       this.#keepHostWalletPresence();
       return {

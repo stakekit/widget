@@ -1,5 +1,5 @@
 import type { SignerPayloadJSON } from "@polkadot/types/types";
-import type { Effect } from "effect";
+import { Data, type Effect } from "effect";
 
 import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
 import { WalletIntegrationError } from "../../../wallet-errors.ts";
@@ -13,6 +13,11 @@ export const substrateSigningError = (cause: unknown) =>
     message: "Failed to sign transaction",
     operation: "substrate-sign",
   });
+
+/** The wallet let the site connect and shares no account with it. */
+export class NoSharedAccountError extends Data.TaggedError(
+  "NoSharedAccountError"
+)<{ readonly message: string }> {}
 
 export type ExtraProps = ConnectorWithFilteredChains & WidgetConnector;
 
@@ -36,7 +41,10 @@ type SubstrateSignerResult = Readonly<{
 
 /** What the shared Substrate wagmi connector consumes from a wallet. */
 export type SubstrateWallet = Readonly<{
-  /** Establishes the connection; must not prompt while reconnecting. */
+  /**
+   * Establishes the connection; must not prompt while reconnecting. Rejects
+   * with `NoSharedAccountError` when the wallet shares no account.
+   */
   connect: (options: { readonly isReconnecting: boolean }) => Promise<void>;
   disconnect: () => Promise<void>;
   /** Connected addresses usable on the wagmi chain `chainId`. */

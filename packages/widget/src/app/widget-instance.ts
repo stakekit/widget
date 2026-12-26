@@ -38,7 +38,7 @@ import { held, opaque } from "../shared/effect/held-schema.ts";
 import { WalletModalKey } from "../ui/composition.ts";
 import { Box } from "../ui/index.ts";
 import { instanceLayer, walletLayer } from "./instance-layer.ts";
-import { ShellNotice } from "./shell-notice.ts";
+import { ShellNotice, unavailableNotice } from "./shell-notice.ts";
 import { transactionWorkflowResourceEventProjection } from "./transaction-workflow-event-projection.ts";
 
 /** What the element hands a new Widget Instance (spec §4, §7). */
@@ -236,25 +236,11 @@ export const WalletScopeNoDeps = Html.component({
     const { layout } = h.props;
     if (h.props.underMaintenance) return Box(h).attr("hidden", "");
     if (failed !== null) {
-      const startFailed = failed === "Start";
-      return ShellNotice(h, {
+      return unavailableNotice(h, {
         translator,
         layout,
-        testId: "widget-unavailable",
-        failure: true,
-        icon: "WarningIcon",
-        title: t("help_modals.widget_unavailable.title"),
-        description: t(
-          startFailed
-            ? "help_modals.widget_unavailable.try_again_description"
-            : "help_modals.widget_unavailable.description"
-        ),
-        action: startFailed
-          ? {
-              label: t("shared.retry"),
-              onPress: WalletScopeMessage.PressedTryAgain(),
-            }
-          : undefined,
+        retry:
+          failed === "Start" ? WalletScopeMessage.PressedTryAgain() : undefined,
       });
     }
     if (wallet.noEnabledNetworks) {

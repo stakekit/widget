@@ -241,6 +241,9 @@ export class WalletConnectSolanaAdapter extends BaseMessageSignerWalletAdapter {
           Effect.andThen(() => {
             const topic = this.session?.topic;
             this.release();
+            // Before the relay answers: by then the adapter can hold a newer
+            // session.
+            this.emit("disconnect");
             return topic
               ? this.options.walletConnectProtocol.disconnect(topic)
               : Effect.void;
@@ -255,8 +258,6 @@ export class WalletConnectSolanaAdapter extends BaseMessageSignerWalletAdapter {
           cause
         )
       );
-    } finally {
-      this.emit("disconnect");
     }
   }
 

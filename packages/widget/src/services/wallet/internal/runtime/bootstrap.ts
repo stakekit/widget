@@ -36,7 +36,6 @@ export class WalletBootstrapError extends Schema.TaggedError<
   stage: Schema.Literals([
     "enabled-networks",
     "initial-parameters",
-    "solana",
     "wallet-state",
     "wagmi-config",
     "wagmi-observation",
@@ -174,13 +173,9 @@ export const bootstrapWallet = Effect.gen(function* () {
         WalletBootstrapError.make({ cause, stage: "wagmi-config" })
       )
     );
+  // Loaded: without it, `buildConfig` has failed.
   const solanaRuntime =
-    solanaLoading &&
-    (yield* Fiber.join(solanaLoading).pipe(
-      Effect.mapError((cause) =>
-        WalletBootstrapError.make({ cause, stage: "solana" })
-      )
-    ));
+    solanaLoading && (yield* Fiber.join(solanaLoading).pipe(Effect.orDie));
   const core = yield* wagmi
     .observeCore(controller)
     .pipe(

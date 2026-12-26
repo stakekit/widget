@@ -46,8 +46,8 @@ import {
   RootMessage,
   type RootModel,
   type RootState,
-  unavailableNotice,
 } from "../root.ts";
+import { unavailableNotice } from "../shell-notice.ts";
 import { type InstanceSeed, unexpectedFailure } from "../widget-instance.ts";
 import { attributes } from "./attributes.ts";
 import { installPageCss, shadowSheet } from "./stylesheets.ts";
@@ -551,7 +551,7 @@ export class YieldWidgetElement extends ElementBase {
           this.#dispatch("yield-error", {
             message: unexpectedFailure,
           });
-          return unavailableNotice(h, standaloneTranslator());
+          return unavailableNotice(h, { translator: standaloneTranslator() });
         },
       }).pipe(
         // The element is the application entry point for this mount.
