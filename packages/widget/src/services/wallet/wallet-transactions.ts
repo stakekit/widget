@@ -107,6 +107,11 @@ export type WalletEvmTransactionInput = WalletEvmTransactionInputCommon &
   );
 
 type WalletSignTransactionInputFields = {
+  /**
+   * The Execution asking, the same on its every Retry. A wallet that
+   * remembers what it proposed asks its user again only for another one.
+   */
+  readonly execution: symbol;
   readonly ledgerHwAppId: string | null;
   readonly network: Network;
   readonly tx: NonNullable<LegacyTransaction["unsignedTransaction"]>;

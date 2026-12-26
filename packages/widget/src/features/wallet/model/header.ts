@@ -1,3 +1,4 @@
+import { unsupportedNetworkRecovery } from "./network-recovery.ts";
 import type { WalletShare } from "./wallet-share.ts";
 
 /** Which wallet controls a Layout's header shows. */
@@ -12,10 +13,11 @@ export type HeaderWalletControls = Readonly<{
 
 /**
  * The header's wallet controls, once the wallets started and a wallet is
- * connected or connecting on a network. `row` is a header row of its own,
- * which a Host Profile that `hidesHeaderWalletControl` leaves without the
- * pills; `tabs` sits beside the tabs, and `hideAccountAndChainSelector`
- * leaves it empty. `hideChainSelector` drops the network pill in both. The
+ * connected or connecting on a network, or connected on one the Widget does
+ * not support, which the network pill then leads back from. `row` is a
+ * header row of its own, which a Host Profile that
+ * `hidesHeaderWalletControl` leaves without the pills; `tabs` sits beside
+ * the tabs, and `hideAccountAndChainSelector` leaves it empty. `hideChainSelector` drops the network pill in both. The
  * disconnect button shows for a wallet the user can disconnect from the
  * Widget, not the host's, Ledger Live's or Safe's.
  */
@@ -33,17 +35,17 @@ export const headerWalletControls = ({
   }>;
 }>): HeaderWalletControls => {
   const { connection } = wallet;
-  const active =
-    wallet.ready &&
-    (connection.status === "connected" || connection.status === "connecting");
   // A connecting wallet without a network yet shows no pill.
-  const onNetwork = active && connection.network !== null;
-  const disconnect = onNetwork && wallet.choices.canDisconnect;
+  const shown =
+    wallet.ready &&
+    (connection.network !== null ||
+      unsupportedNetworkRecovery(wallet) !== null);
+  const disconnect = shown && wallet.choices.canDisconnect;
   if (placement === "tabs" && configuration.hideAccountAndChainSelector) {
     return { network: false, account: false, disconnect: false };
   }
   const pills =
-    onNetwork &&
+    shown &&
     (placement === "tabs" ||
       !configuration.hostProfile.hidesHeaderWalletControl);
   return {

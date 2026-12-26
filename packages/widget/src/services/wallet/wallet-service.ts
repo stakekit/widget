@@ -1,3 +1,4 @@
+import { ConnectorAlreadyConnectedError } from "@wagmi/core";
 import {
   Context,
   Duration,
@@ -17,7 +18,6 @@ import {
 import { makeScopedSerialOperations } from "../../shared/effect/scoped-serial-operations.ts";
 import { WidgetConfigService } from "../config/widget-config.ts";
 import { WidgetPersistence } from "../persistence/widget-persistence.ts";
-import { ExternalProviderError } from "./external-provider.ts";
 import { areExternalProviderChainsEnabled } from "./internal/adapters/external-provider/index.ts";
 import { SolanaPlatform } from "./internal/platform/solana-platform.ts";
 import { WagmiPlatform } from "./internal/platform/wagmi-platform.ts";
@@ -42,10 +42,7 @@ import {
 } from "./internal/runtime/router.ts";
 import { makeWalletStateRuntime } from "./internal/runtime/state.ts";
 import { WalletStorageCleanup } from "./internal/runtime/wallet-storage-cleanup.ts";
-import {
-  isWalletCancellation,
-  isWalletRejection,
-} from "./wallet-cancellation.ts";
+import { isWalletRejection } from "./wallet-cancellation.ts";
 import type {
   WalletConnectInput,
   WalletOwnerCheckedInput,
@@ -61,12 +58,9 @@ import {
   walletAvailabilityKey,
 } from "./wallet-descriptors.ts";
 import {
-  WalletBroadcastError,
   WalletIntegrationError,
   WalletNotAvailableError,
   WalletOwnerMismatchError,
-  WalletRequestCancelledError,
-  WalletSigningError,
 } from "./wallet-errors.ts";
 import { WalletModal, type WalletModalOpening } from "./wallet-modal.ts";
 import type { WalletSignTransactionInput } from "./wallet-transactions.ts";
@@ -78,26 +72,10 @@ type ConnectRequest = Readonly<{
 
 /** Picker outcome of a failed connect: dismissal, missing wallet or failure. */
 const connectionFailure = (cause: unknown) => {
-  if (isWalletCancellation(cause)) return "Idle";
+  if (isWalletRejection(cause)) return "Idle";
   if (cause instanceof WalletNotAvailableError) return "WalletNotAvailable";
   return "Failed";
 };
-
-/**
- * A signing command's failure as its caller should see it: a request the user
- * declined in the wallet is a cancellation, whichever wallet reported it. A
- * host provider reports its own outcome, so its errors stay errors.
- */
-const classifySigningFailure =
-  (operation: WalletRequestCancelledError["operation"]) =>
-  <E>(error: E): E | WalletRequestCancelledError => {
-    const declined =
-      (error instanceof WalletSigningError ||
-        error instanceof WalletBroadcastError) &&
-      !(error.cause instanceof ExternalProviderError) &&
-      isWalletRejection(error.cause);
-    return declined ? new WalletRequestCancelledError({ operation }) : error;
-  };
 
 const makeWalletService = Effect.fn("makeWalletService")(function* () {
   const modal = yield* WalletModal;
@@ -196,7 +174,10 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
   const withOwnerContext = Effect.fn("withOwnerContext")(function* <A, E>(
     operation: WalletOwnerMismatchError["operation"],
     expectedOwner: WalletScopeOwner,
-    use: (routing: WalletRoutingContext) => Effect.Effect<A, E>
+    use: (
+      routing: WalletRoutingContext,
+      owner: WalletScopeOwner
+    ) => Effect.Effect<A, E>
   ) {
     const { routing } = yield* state.context;
     const captured = routing.state;
@@ -218,9 +199,8 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
         reason: "account-changed",
       });
     }
-    return yield* use(routing).pipe(
-      Effect.mapError(classifySigningFailure(operation))
-    );
+    const { address, network } = captured;
+    return yield* use(routing, { address, network });
   });
   // Once the wallet is disconnected the cleanup runs to its end: the
   // disconnect unmounts the views whose commands started the logout.
@@ -269,6 +249,23 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
           current.opening === opening ? { _tag: "Idle" as const } : current
         )
       );
+      const connected = SubscriptionRef.set(connectionAttempt, {
+        _tag: "Idle",
+      }).pipe(Effect.andThen(modal.connectOpen.set(false)));
+      // The wallet chosen is the one already connected: nothing to connect,
+      // but on an unsupported network it still has to switch.
+      const alreadyConnected = Effect.gen(function* () {
+        // A wallet event passes through connecting before the network is known.
+        const settled = yield* state.contexts.pipe(
+          Stream.map((context) => context.state.connection.status),
+          Stream.filter((status) => status !== "connecting"),
+          Stream.runHead
+        );
+        yield* connected;
+        if (Option.contains(settled, "unsupported")) {
+          yield* modal.chainOpen.set(true);
+        }
+      });
 
       // Ending the picker opening interrupts the attempt: a dismissed wallet
       // prompt that settles later neither reports nor closes a newer picker.
@@ -278,14 +275,13 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
             bootstrap.controller.actions.connect(input).pipe(
               Effect.matchEffect({
                 onFailure: (error) =>
-                  SubscriptionRef.set(connectionAttempt, {
-                    _tag: connectionFailure(error.cause),
-                    opening,
-                  }),
-                onSuccess: () =>
-                  SubscriptionRef.set(connectionAttempt, {
-                    _tag: "Idle",
-                  }).pipe(Effect.andThen(modal.connectOpen.set(false))),
+                  error.cause instanceof ConnectorAlreadyConnectedError
+                    ? alreadyConnected
+                    : SubscriptionRef.set(connectionAttempt, {
+                        _tag: connectionFailure(error.cause),
+                        opening,
+                      }),
+                onSuccess: () => connected,
               })
             )
           )
@@ -335,16 +331,20 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
       expectedOwner,
       ...input
     }: WalletOwnerCheckedInput<WalletSignMessageInput>) {
-      return yield* withOwnerContext("message", expectedOwner, (routing) =>
-        routeWalletMessage(routing, input)
+      return yield* withOwnerContext(
+        "message",
+        expectedOwner,
+        (routing, owner) => routeWalletMessage(routing, { ...input, owner })
       );
     }),
     signTypedData: Effect.fn("signTypedData")(function* ({
       expectedOwner,
       ...input
     }: WalletOwnerCheckedInput<WalletSignBorrowTypedDataInput>) {
-      return yield* withOwnerContext("typed-data", expectedOwner, (routing) =>
-        routeWalletTypedData(routing, input)
+      return yield* withOwnerContext(
+        "typed-data",
+        expectedOwner,
+        (routing, owner) => routeWalletTypedData(routing, { ...input, owner })
       );
     }),
     canSignPermit: withContext((routing) =>
@@ -354,16 +354,20 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
       expectedOwner,
       ...input
     }: WalletOwnerCheckedInput<WalletSignPermitInput>) {
-      return yield* withOwnerContext("typed-data", expectedOwner, (routing) =>
-        routeWalletPermit(routing, input)
+      return yield* withOwnerContext(
+        "typed-data",
+        expectedOwner,
+        (routing, owner) => routeWalletPermit(routing, { ...input, owner })
       );
     }),
     signTransaction: Effect.fn("signTransaction")(function* ({
       expectedOwner,
       ...input
     }: WalletOwnerCheckedInput<WalletSignTransactionInput>) {
-      return yield* withOwnerContext("transaction", expectedOwner, (routing) =>
-        routeWalletTransaction(routing, input)
+      return yield* withOwnerContext(
+        "transaction",
+        expectedOwner,
+        (routing, owner) => routeWalletTransaction(routing, { ...input, owner })
       );
     }),
     state: state.context.pipe(Effect.map((context) => context.state)),

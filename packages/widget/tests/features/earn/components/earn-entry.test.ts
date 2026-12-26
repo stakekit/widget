@@ -6,8 +6,10 @@ import {
   WalletAddress,
   YieldId,
 } from "../../../../src/domain/identity/identifiers.ts";
-import { changedEarnIntent } from "../../../../src/features/earn/components/earn-entry-key.ts";
-import { makeDefaultEarnIntent } from "../../../../src/features/earn/model/earn-selection/types.ts";
+import { tokenString } from "../../../../src/domain/token/token.ts";
+import { walletScopeOwnerKey } from "../../../../src/domain/wallet/wallet-scope.ts";
+import { changedEarnEntry } from "../../../../src/features/earn/components/earn-entry-key.ts";
+import { nothingEntered } from "../../../../src/features/earn/model/earn-selection/types.ts";
 import { EarnEntry } from "../../../../src/features/earn/pages.ts";
 import { StartedWorkflow } from "../../../../src/features/entry-intent/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
@@ -18,6 +20,12 @@ import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 const wallet = connectedWallet();
 const owner = { address: wallet.address, network: wallet.network };
 
+const chosen = {
+  category: null,
+  tokenKey: tokenString({ network: "ethereum", symbol: "ETH" }),
+  yieldId: YieldId.make("ethereum-eth-lido-staking"),
+};
+
 const typedEntry = Effect.gen(function* () {
   const s = yield* Story.make(EarnEntry, {});
   s.shared(WidgetInstanceKey, yield* instanceShare()).shared(
@@ -25,11 +33,13 @@ const typedEntry = Effect.gen(function* () {
     walletShare(wallet)
   );
   return s.send(
-    changedEarnIntent({
-      ...makeDefaultEarnIntent(null),
-      amountTouched: true,
-      stakeAmount: "1.5",
-      selectedYieldId: YieldId.make("ethereum-eth-lido-staking"),
+    changedEarnEntry({
+      owner: walletScopeOwnerKey(owner),
+      categoryGrouping: false,
+      initialized: true,
+      seed: null,
+      chosen,
+      entered: { ...nothingEntered, amountTouched: true, stakeAmount: "1.5" },
     })
   );
 });
@@ -41,12 +51,9 @@ describe("EarnEntry", () => {
       Effect.gen(function* () {
         const s = yield* typedEntry;
         s.send(StartedWorkflow.make({ owner }));
-        assert.strictEqual(s.model?.intent.stakeAmount, "");
-        assert.isFalse(s.model?.intent.amountTouched);
-        assert.strictEqual(
-          s.model?.intent.selectedYieldId,
-          YieldId.make("ethereum-eth-lido-staking")
-        );
+        assert.strictEqual(s.model?.entered.stakeAmount, "");
+        assert.isFalse(s.model?.entered.amountTouched);
+        assert.deepStrictEqual(s.model?.chosen, chosen);
       })
   );
 
@@ -63,7 +70,7 @@ describe("EarnEntry", () => {
           },
         })
       );
-      assert.strictEqual(s.model?.intent.stakeAmount, "1.5");
+      assert.strictEqual(s.model?.entered.stakeAmount, "1.5");
     })
   );
 });

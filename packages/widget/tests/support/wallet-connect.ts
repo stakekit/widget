@@ -15,9 +15,11 @@ import {
   WalletConnectTopic,
   walletConnectSessionHint,
   walletConnectSessionOwners,
+  subscribeSessionEvents,
 } from "../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
 import type { WalletIntegrationError } from "../../src/services/wallet/wallet-errors.ts";
 import type { WalletModal } from "../../src/services/wallet/wallet-modal.ts";
+import { makeEvents } from "./wallet-sdk-fakes.ts";
 
 type ConnectInput = Parameters<WalletConnectSignClient["connect"]>[0];
 type RequestInput = Parameters<WalletConnectSignClient["request"]>[0];
@@ -32,7 +34,7 @@ export const unusedWalletConnectProtocol: WalletConnectProtocol = {
   request: () => Effect.die(new Error("Unexpected WalletConnect request")),
   disconnect: () =>
     Effect.die(new Error("Unexpected WalletConnect disconnect")),
-  subscribeEnded: () => {
+  subscribe: () => {
     throw new Error("Unexpected WalletConnect subscription");
   },
 };
@@ -43,6 +45,8 @@ export const walletConnectSession = (input: {
   readonly namespace: string;
   readonly accounts: ReadonlyArray<string>;
   readonly methods?: ReadonlyArray<string>;
+  /** What the wallet may emit. Defaults to its account changes. */
+  readonly events?: ReadonlyArray<string>;
   /** Seconds since epoch. Defaults to 2100-01-01. */
   readonly expiry?: number;
 }) => ({
@@ -52,7 +56,7 @@ export const walletConnectSession = (input: {
     [input.namespace]: {
       accounts: [...input.accounts],
       methods: [...(input.methods ?? [])],
-      events: [],
+      events: [...(input.events ?? ["accountsChanged"])],
     },
   },
 });
@@ -65,6 +69,15 @@ const decodeNamespaced = Schema.decodeUnknownOption(
   Schema.Struct({
     topic: Schema.String,
     namespaces: Schema.Record(Schema.String, Schema.Unknown),
+  })
+);
+/** The events the wallet approved, which are all the SDK lets it emit. */
+const decodeApprovedEvents = Schema.decodeUnknownOption(
+  Schema.Struct({
+    namespaces: Schema.Record(
+      Schema.String,
+      Schema.Struct({ events: Schema.Array(Schema.String) })
+    ),
   })
 );
 const decodeNamespace = Schema.decodeUnknownOption(
@@ -81,14 +94,22 @@ export type FakeSignClient = Readonly<{
     readonly disconnects: Array<string>;
     respond: (input: RequestInput) => Promise<unknown>;
   };
-  /** Live `session_delete`/`session_expire` subscriptions. */
-  endedSubscribers: () => number;
+  /** Listeners left on the SDK's session events. */
+  sessionListeners: () => number;
   /** Approves the oldest unsettled proposal and persists its session. */
   approve: (session: unknown) => void;
   /** Rejects the oldest unsettled proposal. */
   reject: (cause: unknown) => void;
   /** Simulates a wallet-side `session_delete` for `topic`. */
   end: (topic: string) => void;
+  /** Simulates the wallet's `accountsChanged` event on `topic`, if approved. */
+  changeAccounts: (
+    topic: string,
+    chainId: string,
+    addresses: ReadonlyArray<string>
+  ) => void;
+  /** Simulates a `session_update` that stored `session` in place of its topic's. */
+  update: (session: unknown) => void;
 }>;
 
 /**
@@ -102,7 +123,8 @@ export const makeFakeSignClient = (
     readonly request?: ((input: RequestInput) => Promise<unknown>) | undefined;
   } = {}
 ): FakeSignClient => {
-  const ended = new Set<(topic: WalletConnectTopic) => void>();
+  /** The SDK's own emitter, over its event shapes. */
+  const events = makeEvents();
   const pending: Array<PromiseWithResolvers<unknown>> = [];
   const state: FakeSignClient["state"] = {
     sessions: options.sessions ?? [],
@@ -148,15 +170,10 @@ export const makeFakeSignClient = (
         state.disconnects.push(topic);
         removeSession(topic);
       },
-      subscribeEnded: (listener) => {
-        ended.add(listener);
-        return () => {
-          ended.delete(listener);
-        };
-      },
+      subscribe: (listener) => subscribeSessionEvents(events, listener),
     },
     state,
-    endedSubscribers: () => ended.size,
+    sessionListeners: events.count,
     approve: (session) => {
       const approval = nextApproval();
       state.sessions = [...state.sessions, session];
@@ -165,7 +182,29 @@ export const makeFakeSignClient = (
     reject: (cause) => nextApproval().reject(cause),
     end: (topic) => {
       removeSession(topic);
-      for (const listener of ended) listener(toTopic(topic));
+      events.emit("session_delete", { id: 1, topic });
+    },
+    changeAccounts: (topic, chainId, accounts) => {
+      const approved = state.sessions
+        .filter(
+          (session) =>
+            Option.getOrUndefined(decodeTopic(session))?.topic === topic
+        )
+        .flatMap((session) => Option.toArray(decodeApprovedEvents(session)))
+        .flatMap(({ namespaces }) => Object.values(namespaces))
+        .some((namespace) => namespace.events.includes("accountsChanged"));
+      if (!approved) return;
+      events.emit("session_event", {
+        id: 1,
+        topic,
+        params: { chainId, event: { name: "accountsChanged", data: accounts } },
+      });
+    },
+    update: (session) => {
+      const topic = Option.getOrThrow(decodeTopic(session)).topic;
+      removeSession(topic);
+      state.sessions = [...state.sessions, session];
+      events.emit("session_update", { id: 1, topic });
     },
   };
 };

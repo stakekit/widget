@@ -101,11 +101,10 @@ export class WalletConnectSolanaAdapter extends BaseMessageSignerWalletAdapter {
   private session: WalletConnectSession | undefined;
   private chainId: CaipChainId | undefined;
   private connectingPromise: Promise<void> | undefined;
-  private unsubscribeEnded: (() => void) | undefined;
+  private unsubscribe: (() => void) | undefined;
   private readonly attempts = makeWalletConnectAttempts(
     () => new WalletNotConnectedError()
   );
-  private readonly endedListeners = new Set<() => void>();
 
   constructor(private readonly options: Options) {
     super();
@@ -113,17 +112,6 @@ export class WalletConnectSolanaAdapter extends BaseMessageSignerWalletAdapter {
 
   get publicKey() {
     return this.key;
-  }
-
-  /**
-   * Calls `listener` when the wallet deletes or expires the selected session,
-   * unlike the `disconnect` event, which a local disconnect emits too.
-   */
-  subscribeEnded(listener: () => void): () => void {
-    this.endedListeners.add(listener);
-    return () => {
-      this.endedListeners.delete(listener);
-    };
   }
 
   get connecting() {
@@ -160,11 +148,26 @@ export class WalletConnectSolanaAdapter extends BaseMessageSignerWalletAdapter {
   }
 
   private release() {
-    this.unsubscribeEnded?.();
-    this.unsubscribeEnded = undefined;
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
     this.session = undefined;
     this.chainId = undefined;
     this.key = null;
+  }
+
+  /** The wallet changed the session's accounts, or ended it. */
+  private moveTo(session: WalletConnectSession | undefined) {
+    const account = session && this.account(session);
+    if (!account) {
+      this.release();
+      this.emit("disconnect");
+      return;
+    }
+    this.session = session;
+    this.chainId = account.chainId;
+    this.key = account.publicKey;
+    // The adapters announce another account as a new connect.
+    this.emit("connect", account.publicKey);
   }
 
   connect(): Promise<void> {
@@ -187,6 +190,7 @@ export class WalletConnectSolanaAdapter extends BaseMessageSignerWalletAdapter {
                 chains: this.chains,
                 requiredMethods: [],
                 optionalMethods: solanaMethods,
+                events: ["accountsChanged"],
               })
             ),
             Effect.flatMap((session) => {
@@ -200,16 +204,10 @@ export class WalletConnectSolanaAdapter extends BaseMessageSignerWalletAdapter {
               this.session = session;
               this.chainId = account.chainId;
               this.key = account.publicKey;
-              this.unsubscribeEnded = protocol.subscribeEnded(
-                session.topic,
-                () => {
-                  this.release();
-                  this.emit("disconnect");
-                  // Snapshot: a listener may unsubscribe or subscribe while this runs.
-                  for (const listener of Array.from(this.endedListeners))
-                    listener();
-                }
-              );
+              this.unsubscribe = protocol.subscribe(session.topic, {
+                onAccounts: (accounts) => this.moveTo({ ...session, accounts }),
+                onEnded: () => this.moveTo(undefined),
+              });
               this.emit("connect", account.publicKey);
               return Effect.void;
             })
@@ -398,7 +396,6 @@ export class WalletConnectSolanaAdapter extends BaseMessageSignerWalletAdapter {
     this.connectingPromise = undefined;
     this.release();
     this.removeAllListeners();
-    this.endedListeners.clear();
     // Persisted sessions belong to the shared WalletConnect protocol.
   }
 }

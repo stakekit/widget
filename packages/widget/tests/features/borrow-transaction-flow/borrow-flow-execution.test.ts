@@ -15,6 +15,7 @@ import { BorrowFlowRoute } from "../../../src/features/borrow-transaction-flow/c
 import { ApiRequestError } from "../../../src/services/api/resource-sources.ts";
 import {
   borrowAmount,
+  broadcast,
   cancelled,
   collateralAmount,
   complete,
@@ -241,6 +242,69 @@ describe("Borrow flow", () => {
     )
   );
 
+  it.effect.each([
+    ["UNWRAP", "Unwrap"],
+    ["TYPE_ADDED_LATER", "Contract interaction"],
+  ] as const)(
+    "runs a withdrawal followed by %s through Steps",
+    ([secondType, label]) =>
+      Effect.gen(function* () {
+        const answer = yield* Deferred.make<void>();
+        const progress = (
+          status: "CREATED" | "PROCESSING" | "SUCCESS",
+          first: "WAITING_FOR_SIGNATURE" | "CONFIRMED",
+          second: "WAITING_FOR_SIGNATURE" | "CONFIRMED"
+        ) => {
+          const { transactions, ...created } = createdAction({ status });
+          const [sent] = transactions;
+          return Schema.decodeSync(Action)({
+            ...created,
+            transactions: [
+              { ...sent!, id: "tx-1", status: first, type: "WITHDRAW" },
+              { ...sent!, id: "tx-2", status: second, type: secondType },
+            ],
+          });
+        };
+        yield* scenario(
+          [Deferred.await(answer).pipe(Effect.andThen(broadcast)), broadcast],
+          {
+            executeAction: () =>
+              Effect.sync(() =>
+                progress(
+                  "CREATED",
+                  "WAITING_FOR_SIGNATURE",
+                  "WAITING_FOR_SIGNATURE"
+                )
+              ),
+            progress: [
+              progress("PROCESSING", "CONFIRMED", "WAITING_FOR_SIGNATURE"),
+              progress("SUCCESS", "CONFIRMED", "CONFIRMED"),
+            ],
+          },
+          ({ play, requests }) =>
+            Effect.gen(function* () {
+              yield* fillForm(play);
+              yield* play.click(reviewBorrow);
+              yield* play.click(confirm);
+              yield* play
+                .expect(Locator.inside(steps, Locator.text(label)))
+                .toHaveCount(1);
+
+              yield* Deferred.succeed(answer, undefined);
+              yield* play.expect(complete).toHaveCount(1);
+              yield* play
+                .expect(
+                  HtmlLocator.role("link", {
+                    name: new RegExp(`View ${label} transaction`),
+                  })
+                )
+                .toHaveCount(1);
+              assert.deepStrictEqual(yield* requests, ["tx-1", "tx-2"]);
+            })
+        );
+      })
+  );
+
   it.effect("retries a cancelled signature in the same Execution", () =>
     scenario([cancelled], {}, ({ play, requests, started }) =>
       Effect.gen(function* () {
@@ -255,24 +319,6 @@ describe("Borrow flow", () => {
         assert.strictEqual(yield* started, 1);
       })
     )
-  );
-
-  it.effect(
-    "cancels an unguarded Execution back to the form, past Review",
-    () =>
-      scenario([cancelled], {}, ({ play }) =>
-        Effect.gen(function* () {
-          yield* fillForm(play);
-          yield* play.click(reviewBorrow);
-          yield* play.click(confirm);
-          yield* play.expect(retry).toHaveCount(1);
-
-          yield* play.click(cancel);
-          yield* play.expect(enterAmounts).toHaveCount(1);
-          yield* play.expect(confirm).toBeAbsent();
-          yield* play.expect(HtmlLocator.role("alertdialog")).toBeAbsent();
-        })
-      )
   );
 
   it.effect(

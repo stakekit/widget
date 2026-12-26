@@ -12,14 +12,11 @@ import {
   isYieldVisible,
 } from "../../../../domain/earn/yield.ts";
 import { YieldId } from "../../../../domain/identity/identifiers.ts";
-import {
-  hasActivePositionForYield,
-  type PositionsData,
-} from "../../../../domain/portfolio/positions.ts";
+import { hasActivePositionForYield } from "../../../../domain/portfolio/positions.ts";
 import { hostTokenKey } from "../../../../domain/token/token.ts";
 import { isWalletNetwork } from "../../../../domain/wallet/network.ts";
 import { identityMemo } from "../../../../shared/identity-memo.ts";
-import type { EarnEntry, EarnTokenOption } from "./types.ts";
+import type { EarnEntry, EarnTokenOption, WalletHoldings } from "./types.ts";
 
 export const resolveYieldOptions = ({
   selectedToken,
@@ -50,16 +47,16 @@ const canShowYieldOption = (yieldOption: EarnYieldWithProvider) =>
 /**
  * Whether the user could deposit into a yield picked for them: it is open to
  * deposits, needs no identity verification, and its minimum (the subsequent
- * one for a holder) fits the balance. An unknown balance (no wallet) does not
- * rule a minimum out.
+ * one for a wallet that holds it, or may) fits the balance. An unknown balance
+ * (no wallet) does not rule a minimum out.
  */
 export const isReachableDefaultYield = ({
   availableAmount,
-  positions,
+  holdings,
   yieldOption,
 }: {
   readonly availableAmount: BigNumber | null;
-  readonly positions: PositionsData;
+  readonly holdings: WalletHoldings;
   readonly yieldOption: EarnYieldWithProvider;
 }) =>
   yieldOption.status.enter &&
@@ -67,29 +64,26 @@ export const isReachableDefaultYield = ({
   (availableAmount === null ||
     !getMinStakeAmount(
       yieldOption,
-      hasActivePositionForYield(positions, yieldOption.id)
+      hasActivePositionForYield(holdings.positions, yieldOption.id) ||
+        holdings.unseenYieldIds.includes(yieldOption.id)
     ).isGreaterThan(availableAmount));
 
 export const resolveYield = ({
+  chosenYieldId,
   entry,
-  positions,
-  previousYieldId,
-  selectedYieldId,
+  holdings,
   selectedToken,
   yieldOptions,
 }: {
+  chosenYieldId: YieldId | null;
   entry: EarnEntry;
-  positions: PositionsData;
-  previousYieldId: YieldId | null;
-  selectedYieldId: YieldId | null;
+  holdings: WalletHoldings;
   selectedToken: EarnTokenOption;
   yieldOptions: ReadonlyArray<EarnYieldWithProvider>;
 }) => {
-  if (selectedYieldId) {
-    const selected = findYieldById(yieldOptions, selectedYieldId);
-    if (selected) {
-      return selected;
-    }
+  if (chosenYieldId) {
+    const chosen = findYieldById(yieldOptions, chosenYieldId);
+    if (chosen) return chosen;
   }
 
   const initYieldId = entry.initParams?.yieldId;
@@ -105,17 +99,10 @@ export const resolveYield = ({
     }
   }
 
-  if (previousYieldId) {
-    const selected = findYieldById(yieldOptions, previousYieldId);
-    if (selected) {
-      return selected;
-    }
-  }
-
   const defaultYield = () =>
     getDefaultYield({
       availableAmount: selectedToken.amount,
-      positions,
+      holdings,
       providerOrder: entry.yieldProviderOrder ?? {},
       yieldOptions,
     });
@@ -170,18 +157,18 @@ const pickDefaultYield = (
  */
 const getDefaultYield = ({
   availableAmount,
-  positions,
+  holdings,
   providerOrder,
   yieldOptions,
 }: {
   readonly availableAmount: BigNumber | null;
-  readonly positions: PositionsData;
+  readonly holdings: WalletHoldings;
   readonly providerOrder: YieldProviderOrder;
   readonly yieldOptions: ReadonlyArray<EarnYieldWithProvider>;
 }) =>
   pickDefaultYield(
     yieldOptions.filter((yieldOption) =>
-      isReachableDefaultYield({ availableAmount, positions, yieldOption })
+      isReachableDefaultYield({ availableAmount, holdings, yieldOption })
     ),
     providerOrder
   ) ?? pickDefaultYield(yieldOptions, providerOrder);

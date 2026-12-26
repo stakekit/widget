@@ -1,4 +1,5 @@
 import { HttpResponse, http } from "msw";
+import { onTestFinished } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import {
@@ -16,7 +17,7 @@ import {
 import { borrowApiRoute } from "../../../../mocks/api-routes.ts";
 import { mockWalletListFactory } from "../../../support/mock-connector.ts";
 import { mountWidget } from "../../../support/mount-widget.ts";
-import { describe, expect, it } from "../../../support/test-extend.ts";
+import { describe, expect, it, vi } from "../../../support/test-extend.ts";
 
 const account = borrowWalletAddress;
 
@@ -293,6 +294,45 @@ describe("Borrow position details", () => {
 
     await expect.element(app.getByText("My positions")).toBeInTheDocument();
     await expect.element(app.getByText("Total value")).toBeInTheDocument();
+
+    await app.unmount();
+  });
+
+  it("refreshes an open position every minute without touching what is being typed", async ({
+    worker,
+  }) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    let reads = 0;
+    worker.use(
+      http.get(borrowApiRoute("/v1/positions"), () => {
+        reads += 1;
+        return HttpResponse.json(
+          reads === 1
+            ? position
+            : { ...position, currentLtv: "0.41", healthFactor: "2.07" }
+        );
+      }),
+      ...positionHandlers()
+    );
+    const app = await openManage();
+    await userEvent.click(app.getByText("WETH/USDC"));
+    await app.getByRole("tab", { name: "Withdraw", exact: true }).click();
+    const amount = app.getByTestId("number-input");
+    await userEvent.click(amount);
+    await userEvent.keyboard("0.1");
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    const summary = app.getByTestId("borrow-position-summary");
+    await expect.element(summary.getByText("2.07")).toBeInTheDocument();
+    await expect.element(amount).toHaveValue("0.1");
+    await expect.element(amount).toHaveFocus();
+    await expect
+      .element(app.getByRole("tab", { name: "Withdraw", exact: true }))
+      .toHaveAttribute("aria-selected", "true");
 
     await app.unmount();
   });

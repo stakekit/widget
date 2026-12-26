@@ -1,345 +1,219 @@
 import BigNumber from "bignumber.js";
 import { describe, expect, it } from "vitest";
 
+import { deriveBorrowPositions } from "../../../src/domain/borrow/borrow-positions.ts";
+import { decodeTokenId } from "../../../src/domain/borrow/ids.ts";
+import type { RiskGateVerdict } from "../../../src/domain/borrow/risk-gate.ts";
 import {
-  assessRiskGate,
-  type RiskGateVerdict,
-} from "../../../src/domain/borrow/risk-gate.ts";
-import type {
-  RiskAssessment,
-  RiskProjection,
-} from "../../../src/domain/borrow/risk-model.ts";
-
-const available = ({
-  healthFactor,
-  ltv,
-  maxLtv,
-}: {
-  readonly healthFactor: string | null;
-  readonly ltv: string;
-  readonly maxLtv: string | null;
-}): RiskProjection => ({
-  borrowCapacityUsd: new BigNumber(0),
-  healthFactor: healthFactor === null ? null : new BigNumber(healthFactor),
-  liquidationCapacityUsd: new BigNumber(0),
-  liquidationThreshold: null,
-  ltv: new BigNumber(ltv),
-  maxLtv: maxLtv === null ? null : new BigNumber(maxLtv),
-  status: "available",
-  totalCollateralUsd: new BigNumber(0),
-  totalDebtUsd: new BigNumber(0),
-});
-
-const riskUnavailable: RiskProjection = {
-  reason: "missingRiskAnchor",
-  status: "unavailable",
-  totalCollateralUsd: null,
-  totalDebtUsd: null,
-};
+  type BorrowAccountSnapshotDto,
+  type BorrowMarketDto,
+  makeBorrowAccountSnapshot,
+  makeBorrowCollateralTokenDto,
+  makeBorrowDebtBalanceDto,
+  makeBorrowIntegration,
+  makeBorrowMarket,
+  makeBorrowSupplyBalanceDto,
+} from "../../fixtures/borrow.ts";
 
 const allow = { _tag: "Allow" } as const;
 const warn = { _tag: "Warn", warnings: ["RiskCapacityExceeded"] } as const;
 const blockLtv = { _tag: "Block", reason: "ltv" } as const;
 const blockHealthFactor = { _tag: "Block", reason: "healthFactor" } as const;
 
-describe("Risk Gate", () => {
-  it.each<{
-    readonly case: string;
-    readonly assessment: RiskAssessment;
-    readonly verdict: RiskGateVerdict;
-  }>([
-    // Oracle-anchored projections block once clearly past protocol limits; a
-    // 0.1% margin absorbs a stale or rounded snapshot right at the limit.
-    {
-      assessment: {
-        addsDebt: true,
-        capacity: "withinCapacity",
-        pricing: "oracle",
-        projection: available({
-          healthFactor: "1",
-          ltv: "0.86",
-          maxLtv: "0.86",
-        }),
-        riskIncreasing: true,
+type Action = "borrow" | "repay" | "supply" | "withdraw";
+
+/** The verdict on `amount` of an action in an account's only market. */
+const verdictOn = (
+  market: Partial<BorrowMarketDto>,
+  snapshot: Partial<BorrowAccountSnapshotDto>,
+  action: Action,
+  amount: string
+): RiskGateVerdict => {
+  const only = makeBorrowMarket(market);
+  const { riskFor } = deriveBorrowPositions({
+    integrationAccountSnapshots: [
+      {
+        accountSnapshot: makeBorrowAccountSnapshot(snapshot),
+        integration: makeBorrowIntegration(),
       },
-      case: "oracle at max LTV and health factor 1",
-      verdict: allow,
-    },
-    {
-      assessment: {
-        addsDebt: true,
-        capacity: "exceedsCapacity",
-        pricing: "oracle",
-        projection: available({
-          healthFactor: null,
-          ltv: "0.8608",
-          maxLtv: "0.86",
-        }),
-        riskIncreasing: true,
+    ],
+    markets: [only],
+  });
+  return riskFor(only).propose([
+    action === "borrow" || action === "repay"
+      ? { amount: new BigNumber(amount), marketId: only.id, type: action }
+      : {
+          amount: new BigNumber(amount),
+          tokenId: decodeTokenId(only.collateralTokens[0]!.token),
+          type: action,
+        },
+  ]).verdict;
+};
+
+type Case = {
+  readonly action: Action;
+  readonly amount: string;
+  readonly case: string;
+  readonly verdict: RiskGateVerdict;
+};
+
+describe("Risk Gate on an isolated market, at the protocol's prices", () => {
+  // 1 WETH the oracle lets back 1,000 USDC, with 100 USDC owed.
+  const onIsolated = (action: Action, amount: string) =>
+    verdictOn(
+      { type: "isolated" },
+      {
+        debtBalances: [
+          makeBorrowDebtBalanceDto({ balance: "100", balanceUsd: "100" }),
+        ],
+        supplyBalances: [
+          makeBorrowSupplyBalanceDto({
+            balance: "1",
+            balanceUsd: "2000",
+            positionState: {
+              availableToBorrowUsd: "900",
+              currentLtv: "0.086",
+              healthFactor: "10",
+              liquidationThreshold: "0.86",
+            },
+          }),
+        ],
       },
-      case: "oracle past max LTV within the snapshot margin",
+      action,
+      amount
+    );
+
+  it.each<Case>([
+    { action: "borrow", amount: "900", case: "at the limit", verdict: allow },
+    {
+      action: "borrow",
+      amount: "901",
+      case: "past it within the 0.1% snapshot margin",
       verdict: warn,
     },
     {
-      assessment: {
-        addsDebt: true,
-        capacity: "exceedsCapacity",
-        pricing: "oracle",
-        projection: available({
-          healthFactor: null,
-          ltv: "0.861",
-          maxLtv: "0.86",
-        }),
-        riskIncreasing: true,
-      },
-      case: "oracle past max LTV beyond the snapshot margin",
-      verdict: blockLtv,
-    },
-    {
-      assessment: {
-        addsDebt: true,
-        capacity: "exceedsCapacity",
-        pricing: "oracle",
-        projection: available({
-          healthFactor: "0.9992",
-          ltv: "0.86",
-          maxLtv: "0.86",
-        }),
-        riskIncreasing: true,
-      },
-      case: "oracle health factor below 1 within the snapshot margin",
-      verdict: warn,
-    },
-    {
-      assessment: {
-        addsDebt: true,
-        capacity: "exceedsCapacity",
-        pricing: "oracle",
-        projection: available({
-          healthFactor: "0.9989",
-          ltv: "0.86",
-          maxLtv: "0.86",
-        }),
-        riskIncreasing: true,
-      },
-      case: "oracle health factor below 1 beyond the snapshot margin",
+      action: "borrow",
+      amount: "901.01",
+      case: "past it beyond the margin",
       verdict: blockHealthFactor,
     },
     {
-      assessment: {
-        addsDebt: true,
-        capacity: "exceedsCapacity",
-        pricing: "oracle",
-        projection: available({
-          healthFactor: "0.96",
-          ltv: "0.9",
-          maxLtv: "0.86",
-        }),
-        riskIncreasing: true,
-      },
-      case: "oracle within the display tolerance still blocks",
+      action: "withdraw",
+      amount: "0.9",
+      case: "a withdrawal down to the limit",
+      verdict: allow,
+    },
+    {
+      action: "withdraw",
+      amount: "0.91",
+      case: "a withdrawal past the limit",
+      verdict: blockHealthFactor,
+    },
+  ])("$case", ({ action, amount, verdict }) => {
+    expect(onIsolated(action, amount)).toEqual(verdict);
+  });
+});
+
+describe("Risk Gate on a pooled account, at display prices", () => {
+  // 0.5 WETH ($1,000) behind 400 USDC: max LTV 80%, liquidation at 85%.
+  const pooled = {
+    supplyBalances: [makeBorrowSupplyBalanceDto()],
+    totalCollateralUsd: "1000",
+  };
+
+  it.each<Case>([
+    { action: "borrow", amount: "400", case: "at max LTV", verdict: allow },
+    {
+      action: "borrow",
+      amount: "440",
+      case: "exactly at max LTV × 1.05",
+      verdict: warn,
+    },
+    {
+      action: "borrow",
+      amount: "440.01",
+      case: "just past max LTV × 1.05",
+      verdict: blockLtv,
+    },
+    // $850 of capacity: × 1.05 is $892.50.
+    {
+      action: "borrow",
+      amount: "492.51",
+      case: "a health factor × 1.05 just below 1",
       verdict: blockHealthFactor,
     },
     // Protocols check max LTV only when debt grows; collateral removals are
     // bounded by the health factor alone.
     {
-      assessment: {
-        addsDebt: false,
-        capacity: "exceedsCapacity",
-        pricing: "display",
-        projection: available({
-          healthFactor: "1.01",
-          ltv: "0.9",
-          maxLtv: "0.8",
-        }),
-        riskIncreasing: true,
-      },
-      case: "display collateral removal past max LTV with a healthy factor",
+      action: "withdraw",
+      amount: "0.26",
+      case: "a withdrawal past max LTV with a healthy factor",
       verdict: warn,
     },
     {
-      assessment: {
-        addsDebt: false,
-        capacity: "exceedsCapacity",
-        pricing: "display",
-        projection: available({
-          healthFactor: "0.99",
-          ltv: "1",
-          maxLtv: "0.8",
-        }),
-        riskIncreasing: true,
-      },
-      case: "display collateral removal at LTV 1 with health factor within tolerance",
+      action: "withdraw",
+      amount: "0.27",
+      case: "a withdrawal to a health factor of 0.98",
       verdict: warn,
     },
     {
-      assessment: {
-        addsDebt: false,
-        capacity: "exceedsCapacity",
-        pricing: "display",
-        projection: available({
-          healthFactor: "0",
-          ltv: "1",
-          maxLtv: "0.8",
-        }),
-        riskIncreasing: true,
-      },
-      case: "display removal of all collateral behind remaining debt",
-      verdict: blockHealthFactor,
-    },
-    // Display-priced projections keep the 5% tolerance; these add debt.
-    {
-      assessment: {
-        addsDebt: true,
-        capacity: "withinCapacity",
-        pricing: "display",
-        projection: available({ healthFactor: "1", ltv: "0.8", maxLtv: "0.8" }),
-        riskIncreasing: true,
-      },
-      case: "display at max LTV and health factor 1",
-      verdict: allow,
-    },
-    {
-      assessment: {
-        addsDebt: true,
-        capacity: "exceedsCapacity",
-        pricing: "display",
-        projection: available({
-          healthFactor: null,
-          ltv: "0.84",
-          maxLtv: "0.8",
-        }),
-        riskIncreasing: true,
-      },
-      case: "display exactly at max LTV × 1.05",
-      verdict: warn,
-    },
-    {
-      assessment: {
-        addsDebt: true,
-        capacity: "exceedsCapacity",
-        pricing: "display",
-        projection: available({
-          healthFactor: null,
-          ltv: "0.8401",
-          maxLtv: "0.8",
-        }),
-        riskIncreasing: true,
-      },
-      case: "display just past max LTV × 1.05",
-      verdict: blockLtv,
-    },
-    {
-      assessment: {
-        addsDebt: true,
-        capacity: "exceedsCapacity",
-        pricing: "display",
-        projection: available({ healthFactor: null, ltv: "1", maxLtv: "0.99" }),
-        riskIncreasing: true,
-      },
-      case: "display at LTV 1 inside the max LTV tolerance",
-      verdict: blockLtv,
-    },
-    {
-      assessment: {
-        addsDebt: true,
-        capacity: "exceedsCapacity",
-        pricing: "display",
-        projection: available({
-          healthFactor: "0.96",
-          ltv: "0.8",
-          maxLtv: "0.8",
-        }),
-        riskIncreasing: true,
-      },
-      case: "display health factor × 1.05 just above 1",
-      verdict: warn,
-    },
-    {
-      assessment: {
-        addsDebt: true,
-        capacity: "exceedsCapacity",
-        pricing: "display",
-        projection: available({
-          healthFactor: "0.95",
-          ltv: "0.8",
-          maxLtv: "0.8",
-        }),
-        riskIncreasing: true,
-      },
-      case: "display health factor × 1.05 just below 1",
+      action: "withdraw",
+      amount: "0.28",
+      case: "a withdrawal to a health factor of 0.94",
       verdict: blockHealthFactor,
     },
     {
-      assessment: {
-        addsDebt: true,
-        capacity: "exceedsCapacity",
-        pricing: "display",
-        projection: available({
-          healthFactor: "1.2",
-          ltv: "0.7",
-          maxLtv: "0.8",
-        }),
-        riskIncreasing: true,
-      },
-      case: "display capacity exceeded within the tolerance",
-      verdict: warn,
+      action: "withdraw",
+      amount: "0.5",
+      case: "all collateral behind remaining debt",
+      verdict: blockHealthFactor,
     },
-    // Risk-reducing changes never warn or block on risk.
-    {
-      assessment: {
-        addsDebt: false,
-        capacity: "exceedsCapacity",
-        pricing: "oracle",
-        projection: available({
-          healthFactor: "0.5",
-          ltv: "1.5",
-          maxLtv: "0.86",
-        }),
-        riskIncreasing: false,
-      },
-      case: "oracle risk-reducing change past every limit",
-      verdict: allow,
-    },
-    {
-      assessment: {
-        addsDebt: false,
-        capacity: "exceedsCapacity",
-        pricing: "display",
-        projection: available({
-          healthFactor: "0.5",
-          ltv: "1.5",
-          maxLtv: "0.8",
-        }),
-        riskIncreasing: false,
-      },
-      case: "display risk-reducing change past every limit",
-      verdict: allow,
-    },
-    // Risk Unavailable allows; the capacity warning still applies.
-    {
-      assessment: {
-        addsDebt: true,
-        capacity: "withinCapacity",
-        pricing: "display",
-        projection: riskUnavailable,
-        riskIncreasing: true,
-      },
-      case: "Risk Unavailable within capacity",
-      verdict: allow,
-    },
-    {
-      assessment: {
-        addsDebt: true,
-        capacity: "exceedsCapacity",
-        pricing: "display",
-        projection: riskUnavailable,
-        riskIncreasing: true,
-      },
-      case: "Risk Unavailable past capacity",
-      verdict: warn,
-    },
-  ])("$case", ({ assessment, verdict }) => {
-    expect(assessRiskGate(assessment)).toEqual(verdict);
+  ])("$case", ({ action, amount, verdict }) => {
+    expect(verdictOn({}, pooled, action, amount)).toEqual(verdict);
   });
+
+  it("blocks debt worth its whole collateral inside both tolerances", () => {
+    expect(
+      verdictOn(
+        {
+          collateralTokens: [
+            makeBorrowCollateralTokenDto({
+              liquidationThreshold: "0.98",
+              maxLtv: "0.97",
+            }),
+          ],
+        },
+        {
+          ...pooled,
+          healthFactor: "2.45",
+          liquidationThreshold: "0.98",
+          maxLtv: "0.97",
+        },
+        "borrow",
+        "600"
+      )
+    ).toEqual(blockLtv);
+  });
+
+  it.each(["repay", "supply"] as const)(
+    "never judges a %s, even on an account past every limit",
+    (action) => {
+      expect(
+        verdictOn(
+          {},
+          {
+            ...pooled,
+            currentLtv: "1.7",
+            debtBalances: [
+              makeBorrowDebtBalanceDto({ balance: "1700", balanceUsd: "1700" }),
+            ],
+            healthFactor: "0.5",
+            totalBorrowedUsd: "1700",
+          },
+          action,
+          "0.1"
+        )
+      ).toEqual(allow);
+    }
+  );
 });

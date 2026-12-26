@@ -1,7 +1,5 @@
-import type { SignerPayloadJSON } from "@polkadot/types/types";
 import { createConnector } from "@wagmi/core";
 import { Array as EArray, Effect, Option, Stream } from "effect";
-import { Hex } from "effect/encoding";
 import type { Chain } from "viem/chains";
 
 import type {
@@ -15,7 +13,11 @@ import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { toWagmiAccounts } from "../../wagmi-seam.ts";
 import walletConnectIcon from "../evm/icons/wallet-connect.svg";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
-import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
+import {
+  followAccounts,
+  makeWagmiConnectorEvents,
+} from "../wagmi-connector-events.ts";
+import { asWidgetConnector } from "../wallet-signer.ts";
 import type { SubstrateChain } from "./chains.ts";
 import {
   extensionAvailability,
@@ -23,7 +25,7 @@ import {
   subwalletExtension,
   talismanExtension,
 } from "./extension-wallet.ts";
-import type { encodeSignedExtrinsic } from "./extrinsic-encoding.ts";
+import { type EncodeSignedExtrinsic, makeSubstrateSigner } from "./signer.ts";
 import {
   configMeta,
   type ExtraProps,
@@ -32,8 +34,6 @@ import {
   type SubstrateWallet,
 } from "./substrate-connector-meta.ts";
 import { makeSubstrateWalletConnect } from "./substrate-wallet-connect.ts";
-
-type EncodeSignedExtrinsic = typeof encodeSignedExtrinsic;
 
 const loadExtrinsicEncoder = Effect.tryPromise({
   try: (): Promise<EncodeSignedExtrinsic> =>
@@ -55,8 +55,10 @@ const createSubstrateConnector = ({
   id: string;
   name: string;
   type: string;
-  /** Builds this connector's wallet; `onDisconnect` reports a wallet-side end. */
-  wallet: (events: { readonly onDisconnect: () => void }) => SubstrateWallet;
+  /** Builds this connector's wallet, which reports its own account changes. */
+  wallet: (events: {
+    readonly onAccountsChanged: () => void;
+  }) => SubstrateWallet;
   encodeSignedExtrinsic: Effect.Effect<
     EncodeSignedExtrinsic,
     WalletIntegrationError
@@ -72,53 +74,30 @@ const createSubstrateConnector = ({
       );
     // The chain whose approved accounts this connection exposes.
     const state: { chainId: number | undefined } = { chainId: undefined };
+    const currentChainId = () => state.chainId ?? getFirstFilteredChain().id;
+    const events = makeWagmiConnectorEvents(config.emitter);
+    const accounts = followAccounts(events);
     const wallet = makeWallet({
-      onDisconnect: () => {
-        state.chainId = undefined;
-        config.emitter.emit("disconnect");
+      onAccountsChanged: () => {
+        const shared = wallet.getAccounts(currentChainId());
+        if (shared.length === 0) state.chainId = undefined;
+        accounts.reported(shared);
       },
     });
-    const currentChainId = () => state.chainId ?? getFirstFilteredChain().id;
 
     return {
       ...walletDetailsParams,
       id,
       name,
       type,
-      signTransaction: (payload: {
-        tx: SignerPayloadJSON;
-        metadataRpc: string;
-      }) =>
-        wallet
-          .signPayload({
-            ...payload.tx,
-            withSignedTransaction: true,
-          })
-          .pipe(
-            Effect.flatMap((res) => {
-              if (res.signedTransaction) {
-                return Effect.succeed(
-                  typeof res.signedTransaction === "string"
-                    ? res.signedTransaction
-                    : `0x${Hex.encode(res.signedTransaction)}`
-                );
-              }
-
-              return encodeSignedExtrinsic.pipe(
-                Effect.flatMap((encode) =>
-                  Effect.try({
-                    try: () =>
-                      encode({
-                        metadataRpc: payload.metadataRpc,
-                        signature: res.signature,
-                        tx: payload.tx,
-                      }),
-                    catch: substrateSigningError,
-                  })
-                )
-              );
-            })
-          ),
+      ...asWidgetConnector({
+        signer: makeSubstrateSigner({
+          currentAddress: () => wallet.getAccounts(currentChainId())[0],
+          encodeSignedExtrinsic,
+          wallet,
+        }),
+        releaseListeners: wallet.releaseListeners,
+      }),
       connect: async (args) => {
         config.emitter.emit("message", { type: "connecting" });
 
@@ -133,26 +112,28 @@ const createSubstrateConnector = ({
           ...filteredChains,
         ];
         for (const chain of candidates) {
-          const accounts = await wallet.getAccounts(chain.id);
-          if (accounts.length === 0) continue;
+          const shared = wallet.getAccounts(chain.id);
+          if (shared.length === 0) continue;
 
           state.chainId = chain.id;
           await config.storage?.removeItem("substrate.disconnected");
           await config.storage?.setItem("substrate.lastConnectedId", id);
 
-          return wagmiConnectResult(args?.withCapabilities, accounts, chain.id);
+          accounts.connected(shared);
+          return wagmiConnectResult(args?.withCapabilities, shared, chain.id);
         }
 
         throw new Error("No accounts found");
       },
       disconnect: async () => {
         state.chainId = undefined;
+        accounts.disconnected();
         await config.storage?.setItem("substrate.disconnected", true);
         await config.storage?.removeItem("substrate.lastConnectedId");
         await wallet.disconnect();
       },
-      getAccounts: () =>
-        wallet.getAccounts(currentChainId()).then(toWagmiAccounts),
+      getAccounts: async () =>
+        toWagmiAccounts(wallet.getAccounts(currentChainId())),
       switchChain: async (chain) => {
         const chainToSwitchTo = filteredChains.find(
           (c) => c.id === chain.chainId
@@ -160,15 +141,16 @@ const createSubstrateConnector = ({
 
         if (!chainToSwitchTo) throw new Error("Chain not found");
 
-        const accounts = await wallet.getAccounts(chainToSwitchTo.id);
+        const shared = wallet.getAccounts(chainToSwitchTo.id);
 
-        if (accounts.length === 0) {
+        if (shared.length === 0) {
           throw new Error("Wallet approved no account on this chain");
         }
 
         state.chainId = chainToSwitchTo.id;
+        accounts.connected(shared);
         config.emitter.emit("change", {
-          accounts: toWagmiAccounts(accounts),
+          accounts: toWagmiAccounts(shared),
           chainId: chainToSwitchTo.id,
         });
 
@@ -188,7 +170,7 @@ const createSubstrateConnector = ({
 
         return lastConnectedId === id && (await wallet.canRestore());
       },
-      ...makeWagmiConnectorEvents(config.emitter),
+      ...events,
       getProvider: async () => wallet,
       $filteredChains: Stream.succeed(filteredChains),
     };
@@ -253,12 +235,12 @@ const buildSubstrateWalletGroup = ({
         availability: { _tag: "Remote" },
         createConnector: (walletDetailsParams) => {
           const createConnectorFn = createSubstrateConnector({
-            wallet: ({ onDisconnect }) =>
+            wallet: ({ onAccountsChanged }) =>
               makeSubstrateWalletConnect({
                 chains: substrateChains,
                 walletConnectProtocol,
                 runWalletEffect,
-                onDisconnect,
+                onAccountsChanged,
               }),
             encodeSignedExtrinsic,
             id: walletConnectId,
@@ -285,8 +267,11 @@ const buildSubstrateWalletGroup = ({
             availability: extensionAvailability(extension),
             createConnector: (walletDetailsParams) =>
               createSubstrateConnector({
-                wallet: () =>
-                  makeExtensionWallet(extension, { runWalletEffect }),
+                wallet: ({ onAccountsChanged }) =>
+                  makeExtensionWallet(extension, {
+                    onAccountsChanged,
+                    runWalletEffect,
+                  }),
                 encodeSignedExtrinsic,
                 id: extension.id,
                 name: extension.name,

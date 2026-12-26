@@ -12,19 +12,19 @@ import { Token } from "../../src/domain/token/token.ts";
 import type { EarnQueryResults } from "../../src/features/earn/components/earn-reads.ts";
 import {
   resolve,
+  resolveEarnCategories,
   selectionQueries,
   settle,
-  type SettledSelection,
+  type ShownDirectory,
+  shownEntryState,
 } from "../../src/features/earn/components/earn-reconciliation.ts";
 import { earnEntry } from "../../src/features/earn/model/earn-page.ts";
+import type { EarnEntryState } from "../../src/features/earn/model/earn-selection/entry-state.ts";
 import type {
-  EarnEntryIntent,
+  EarnSelection,
   EarnSelectionView,
 } from "../../src/features/earn/model/earn-selection/types.ts";
-import {
-  reconcileEarnEntry,
-  withEarnIntent,
-} from "../../src/features/earn/model/entry-owner.ts";
+import { reconcileEarnEntry } from "../../src/features/earn/model/entry-owner.ts";
 import type {
   ApiInputReadError,
   ApiReadError,
@@ -37,6 +37,7 @@ import {
 import type { WidgetConfig } from "../../src/services/config/widget-config-model.ts";
 import type { NormalizedWalletState } from "../../src/services/wallet/wallet-state.ts";
 import { yieldBalanceFixture } from "../fixtures/index.ts";
+import { walletPositions } from "./wallet-positions.ts";
 import { connectedWallet, walletShare } from "./wallet.ts";
 
 type Result<A, E = ApiInputReadError> = AsyncResult.AsyncResult<A, E>;
@@ -96,6 +97,8 @@ export type BalanceInput = Readonly<{
 export type FakeEarnApi = Readonly<{
   /** The Earn token catalog of a flat Earn. */
   catalog?: Answer<ReadonlyArray<CatalogToken>> | undefined;
+  /** What supplements the catalog with display-only yields; none by default. */
+  offers?: Answer<ReadonlyArray<CatalogToken>, ApiReadError> | undefined;
   /** Each Yield Category's token catalog, while Earn groups by category. */
   categoryCatalogs?:
     | Partial<Record<YieldCategory, Answer<ReadonlyArray<CatalogToken>>>>
@@ -104,6 +107,8 @@ export type FakeEarnApi = Readonly<{
   /** USD prices by token symbol. */
   prices?: Readonly<Record<string, number>> | undefined;
   positions?: ReadonlyArray<typeof EarnPosition.Type> | undefined;
+  /** The yields the API couldn't check, and the positions kept from them. */
+  unchecked?: Parameters<typeof walletPositions>[1];
   /** Serve all yields by id, or answer each directory request independently. */
   yields?:
     | DirectoryAnswer
@@ -245,7 +250,9 @@ const answersTo = (
       ));
   const { tokenCatalog, balancePrices } = reads;
   return {
-    positions: AsyncResult.success({ items: api.positions ?? [] }),
+    positions: AsyncResult.success(
+      walletPositions(api.positions ?? [], api.unchecked)
+    ),
     balances: AsyncResult.map(answered(api.balances ?? []), scanOf),
     categoryCatalogs: (categories ?? []).map((category) => ({
       args: { category },
@@ -259,7 +266,9 @@ const answersTo = (
     campaigns: AsyncResult.success([]),
     // While Earn groups by category the catalog it reads is its category's.
     ...(tokenCatalog && {
-      tokenOffers: AsyncResult.success([]),
+      tokenOffers: answered<ReadonlyArray<CatalogToken>, ApiReadError>(
+        api.offers ?? []
+      ),
       tokenCatalog:
         tokenCatalog.category === null
           ? answered<ReadonlyArray<CatalogToken>>(api.catalog ?? loading())
@@ -300,6 +309,55 @@ const answersTo = (
   };
 };
 
+/** The single queries whose args follow the selection; offers share the catalog's. */
+const followingQueries = {
+  tokenCatalog: "tokenCatalog",
+  tokenOffers: "tokenCatalog",
+  balancePrices: "balancePrices",
+  tokenYields: "tokenYields",
+  previousDirectory: "previousDirectory",
+  reachableYields: "reachableYields",
+  movedTokenYields: "movedTokenYields",
+  preferredValidators: "preferredValidators",
+  directoryValidators: "directoryValidators",
+  requestedValidators: "requestedValidators",
+} as const satisfies Partial<Record<keyof EarnQueryResults, keyof EarnReads>>;
+
+/**
+ * `answers` as Effect UI opens them: a query whose args have changed since it
+ * was answered keeps its last success, waiting, or loads.
+ */
+const openedFor = (
+  current: Omit<Parameters<typeof queries.namedValidators.args>[0], "queries">,
+  answers: Partial<EarnQueryResults>,
+  asked: EarnReads | null
+): Partial<EarnQueryResults> => {
+  const opened: Partial<EarnQueryResults> = { ...answers };
+  const context = { ...current, queries: opened };
+  for (const [name, read] of Object.entries(followingQueries)) {
+    const answer: Result<unknown> | undefined =
+      answers[name as keyof typeof followingQueries];
+    if (!answer) continue;
+    const kept =
+      AsyncResult.isSuccess(answer) && name !== "previousDirectory"
+        ? AsyncResult.success(answer.value, { waiting: true })
+        : loading();
+    Object.defineProperty(opened, name, {
+      enumerable: true,
+      get: () => {
+        const args =
+          read === "balancePrices"
+            ? queries.balancePrices.args(context)?.tokenList
+            : queries[read].args(context);
+        return JSON.stringify(args) === JSON.stringify(asked?.[read])
+          ? answer
+          : kept;
+      },
+    });
+  }
+  return opened;
+};
+
 /** Earn's selection resolved as the page resolves it, step by step. */
 export type EarnResolver = Readonly<{
   configuration: WidgetConfig;
@@ -307,13 +365,22 @@ export type EarnResolver = Readonly<{
    * Resolves until every read Earn asks for has its answer, as the page
    * does while its queries load.
    */
-  resolve: (
-    api: FakeEarnApi
-  ) => Readonly<{ view: EarnSelectionView; reads: EarnReads }>;
-  /** The user changes the entry's intent, as the page asks its owner to. */
-  change: (to: (intent: EarnEntryIntent) => EarnEntryIntent) => void;
+  resolve: (api: FakeEarnApi) => Readonly<{
+    view: EarnSelectionView;
+    /** Every view on the way to `view`, itself included. */
+    views: ReadonlyArray<EarnSelectionView>;
+    reads: EarnReads;
+    /** The Dashboard's category tabs beside the page. */
+    tabs: ReturnType<typeof resolveEarnCategories>;
+  }>;
+  /** The user changes the entry last resolved, as the page asks its owner to. */
+  change: (
+    to: (entry: EarnEntryState, shown: EarnSelection) => EarnEntryState
+  ) => void;
   /** The page mounts again: the entry owner keeps its state. */
   remount: () => void;
+  /** The wallet changes, as the entry owner and the page follow it. */
+  connect: (wallet: NormalizedWalletState) => void;
 }>;
 
 /**
@@ -341,7 +408,7 @@ export const shownEntry = (
  * Earn's selection as the Earn page resolves it for `host`, with the wallet
  * connected unless `wallet` says otherwise and the init params of `href`:
  * the entry owner's state, held across resolutions as the owner holds it,
- * and the page's settled selection, which a remount forgets.
+ * and the directory the page shows, which a remount forgets.
  */
 export const earnReads = ({
   host = {},
@@ -359,26 +426,34 @@ export const earnReads = ({
   if (check._tag !== "Accepted") throw new Error("Rejected configuration");
   const { configuration, initParams } = check;
   const instance = { configuration, initParams };
-  const share = walletShare(wallet);
-  let state = reconcileEarnEntry(null, share, {
+  const settings = {
     categoryGrouping: configuration.earnCategoryGrouping,
     initParams,
-  });
-  let previous: SettledSelection | null = null;
+  };
+  let share = walletShare(wallet);
+  let state = reconcileEarnEntry(null, share, settings);
+  let previous: ShownDirectory | null = null;
+  let shown: EarnSelection | null = null;
   // What the page last read: its queries keep their results across a
   // change of intent and a remount, as the instance's cache does.
   let asked: EarnReads | null = null;
-  const resolveWith = (queries: Partial<EarnQueryResults>) => {
-    const current = {
+  const resolveWith = (answers: Partial<EarnQueryResults>) => {
+    const context = {
       reads: { instance, wallet: share, earnEntry: state },
       model: { previous, now: null, validatorSearch: "" },
-      queries,
+    };
+    const current = {
+      ...context,
+      queries: openedFor(context, answers, asked),
     };
     const resolution = {
       view: resolve(current),
       reads: requestedReads(current),
+      tabs: resolveEarnCategories(current),
     };
     previous = settle(current);
+    shown = resolution.view.selection;
+    state = shownEntryState(current);
     return resolution;
   };
   return {
@@ -389,20 +464,29 @@ export const earnReads = ({
         : null;
       const answers = (reads: EarnReads | null) =>
         reads === null ? {} : answersTo(api, reads, categories);
+      const views: Array<EarnSelectionView> = [];
       for (let pass = 0; pass < 10; pass++) {
+        const entry = state;
         const resolution = resolveWith(answers(asked));
+        views.push(resolution.view);
         const settled =
+          entry === state &&
           JSON.stringify(resolution.reads) === JSON.stringify(asked);
         asked = resolution.reads;
-        if (settled) return resolution;
+        if (settled) return { ...resolution, views };
       }
       throw new Error("Earn's reads never settled");
     },
     change: (to) => {
-      state = withEarnIntent(state, to(state.intent));
+      if (!shown) throw new Error("Nothing is on screen to change");
+      state = to(state, shown);
     },
     remount: () => {
       previous = null;
+    },
+    connect: (next) => {
+      share = walletShare(next);
+      state = reconcileEarnEntry(state, share, settings);
     },
   };
 };

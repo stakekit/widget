@@ -192,6 +192,29 @@ describe("Borrow Review", () => {
     })
   );
 
+  it.effect("says when the projected risk is an estimate", () =>
+    Effect.gen(function* () {
+      const s = yield* reviewScene({
+        ...borrowReview,
+        summary: {
+          ...borrowReview.summary,
+          projectedHealthFactor: "1.72",
+          projectedLtv: "0.5",
+          riskIsEstimate: true,
+          riskStatus: "available",
+        } as BorrowReview["summary"],
+      });
+      s.expect(
+        Locator.text(
+          "Estimated from market prices. The protocol may value this position differently."
+        )
+      )
+        .toExist()
+        .expect(confirm)
+        .toBeDisabled(false);
+    })
+  );
+
   it.effect("keeps the fee rows and Confirm when risk is unavailable", () =>
     Effect.gen(function* () {
       const s = yield* reviewScene(borrowReview);
@@ -222,6 +245,20 @@ describe("Borrow Review", () => {
       s.expect(Locator.text("Review warning"))
         .toExist()
         .expect(Locator.text("exceeds the currently known borrow capacity"))
+        .toExist()
+        .expect(confirm)
+        .toBeDisabled(false);
+    })
+  );
+
+  it.effect("warns about added risk it couldn't compute", () =>
+    Effect.gen(function* () {
+      const s = yield* reviewScene({
+        ...borrowReview,
+        riskVerdict: { _tag: "Warn", warnings: ["RiskUnavailable"] },
+        summary: { ...borrowReview.summary, warnings: ["RiskUnavailable"] },
+      });
+      s.expect(Locator.text("It may increase the liquidation risk."))
         .toExist()
         .expect(confirm)
         .toBeDisabled(false);

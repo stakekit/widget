@@ -6,17 +6,19 @@ import {
   EarnCatalogError,
   type EarnEntry,
   type EarnTokenOption,
-  makeDefaultEarnIntent,
+  nothingChosen,
 } from "../../../../src/features/earn/model/earn-selection/types.ts";
 import type {
   EarnResourceResult,
   EarnViewObservations,
 } from "../../../../src/features/earn/model/earn-selection/view-inputs.ts";
+import { makeEmptyHoldings } from "../../../../src/features/earn/model/earn-selection/view-model.ts";
 import { resolveEarnView } from "../../../../src/features/earn/model/earn-selection/view.ts";
 
 const entry: EarnEntry = {
   categoryGrouping: false,
   categoryOrder: [],
+  initParams: null,
   walletResolution: "settled",
   walletScope: null,
 };
@@ -40,15 +42,25 @@ const observeTokenOptions = (
   tokenOptions: EarnResourceResult<ReadonlyArray<EarnTokenOption>>
 ): EarnViewObservations => ({
   category: { _tag: "disabled" },
-  initial: { network: null, positions: AsyncResult.success(new Map()) },
+  choice: null,
+  initial: {
+    network: null,
+    positions: AsyncResult.success(makeEmptyHoldings()),
+  },
   reachableDefaultYields: null,
   tokenOptions,
   validators: { _tag: "disabled" },
+  widerYieldCatalog: null,
   yieldCatalog: AsyncResult.initial(),
 });
 
 const resolve = (observations: EarnViewObservations) =>
-  resolveEarnView({ entry, intent: makeDefaultEarnIntent(), observations });
+  resolveEarnView({
+    entry,
+    observations,
+    shownDirectory: null,
+    values: nothingChosen,
+  });
 
 describe("Earn view", () => {
   it("shows a failed resource that is retrying as loading, not as a blocking failure", () => {
@@ -74,7 +86,8 @@ describe("Earn view", () => {
   it("waits for a category catalog that is retrying before choosing a category", () => {
     const view = resolveEarnView({
       entry: { ...entry, categoryGrouping: true, categoryOrder: ["stake"] },
-      intent: makeDefaultEarnIntent(),
+      shownDirectory: null,
+      values: nothingChosen,
       observations: {
         ...observeTokenOptions(AsyncResult.initial()),
         category: {

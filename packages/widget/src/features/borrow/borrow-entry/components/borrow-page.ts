@@ -144,6 +144,9 @@ type Results = BorrowPositionsResults &
     >;
   }>;
 
+const listedMarketsOf = (markets: Results["markets"]) =>
+  AsyncResult.map(markets, ({ items }) => items);
+
 /** The entry form as it shows, for the form's owner. */
 const entryView = (
   { owner, scope }: BorrowScope,
@@ -162,7 +165,7 @@ const entryView = (
         network: owner.network,
         scope,
       }),
-      marketsResult: queries.markets,
+      marketsResult: listedMarketsOf(queries.markets),
       positionsResult: currentBorrowPositions(
         owner,
         borrowPositionsOf(queries)
@@ -303,7 +306,7 @@ export const BorrowEntryPageNoDeps = Html.component({
               form: changedBorrowForm({
                 action,
                 form: $.reads.entry.form,
-                markets: $.queries.markets,
+                markets: listedMarketsOf($.queries.markets),
                 owner,
                 tokenBalances: $.queries.tokenBalances,
               }),
@@ -405,7 +408,7 @@ export const BorrowEntryPageNoDeps = Html.component({
         );
       }
       case "SettledMarkets": {
-        const markets = $.queries.markets;
+        const markets = listedMarketsOf($.queries.markets);
         if (owner === undefined || !AsyncResult.isSuccess(markets)) {
           return $.model;
         }
@@ -621,7 +624,7 @@ const flowDetails = (
   const { summary } = intake.review;
   const details = borrowFlowDetailsOf(
     intake.details,
-    AsyncResult.isSuccess(queries.markets) ? queries.markets.value : null,
+    AsyncResult.isSuccess(queries.markets) ? queries.markets.value.items : null,
     AsyncResult.isSuccess(queries.integrations)
       ? queries.integrations.value
       : null
@@ -676,6 +679,9 @@ const borrowForm = (
       ];
     }
     const borrowWarning = () => {
+      if (validation.lendingPaused) {
+        return t("borrow.form.validation.lending_paused");
+      }
       if (validation.borrowAmountGreaterThanAvailable) {
         return t("borrow.form.validation.available_liquidity");
       }

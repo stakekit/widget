@@ -1,5 +1,6 @@
 import type BigNumber from "bignumber.js";
 import { AsyncResult } from "effect/reactivity";
+import type { TFunction } from "i18next";
 
 import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
 import {
@@ -13,36 +14,79 @@ import {
   getEarningPositionBalances,
   getPositionValueTotal,
   getTokenSumsUsd,
+  unpricedBalances,
 } from "../../../domain/portfolio/positions.ts";
 import {
   type Presentable,
   toPresentable,
 } from "../../../shared/effect/async-result.ts";
+import { formatList } from "../../../shared/lib/formatters.ts";
 import { getPositionItemRate, type PositionItem } from "./positions.ts";
 
-/** A position still showing an encrypted balance, whose amount is unknown. */
+/**
+ * A position still showing an encrypted balance, whose amount is unknown:
+ * totals leave it out.
+ */
 const isHiddenPosition = (position: PositionItem) =>
   hasEncryptedBalance(position.balancesWithAmount);
 
-export const hasHiddenPositions = (positions: ReadonlyArray<PositionItem>) =>
-  positions.some(isHiddenPosition);
+export const getPositionsTotal = (positions: ReadonlyArray<PositionItem>) =>
+  positions.reduce(
+    (sum, position) =>
+      isHiddenPosition(position)
+        ? sum
+        : sum.plus(getTokenSumsUsd(position.total)),
+    exactZero()
+  );
 
-// Hidden amounts are unknown, so totals leave those positions out.
-const getSummableYield = (
-  position: PositionItem,
-  yields: ReadonlyMap<YieldId, EarnYieldWithProvider>
-) => (isHiddenPosition(position) ? null : yields.get(position.integrationId));
+/** How much the Earn part of the total value leaves out, by why. */
+export type LeftOut = Readonly<{
+  /** Balances without a price; a position's others still count. */
+  unpriced: number;
+  /** Unchecked Yields with no earlier position to count. */
+  unchecked: number;
+  /** Confidential balances not revealed. */
+  hidden: number;
+}>;
 
-export const getPositionsTotal = (
+const nothingLeftOut: LeftOut = { unpriced: 0, unchecked: 0, hidden: 0 };
+
+const leftOutOf = (
   positions: ReadonlyArray<PositionItem>,
-  yields: ReadonlyMap<YieldId, EarnYieldWithProvider>
-) =>
-  positions.reduce((sum, position) => {
-    const yieldDto = getSummableYield(position, yields);
-    if (!yieldDto) return sum;
+  uncheckedYields: number
+): LeftOut => ({
+  unpriced: positions.flatMap((position) =>
+    isHiddenPosition(position)
+      ? []
+      : unpricedBalances(position.balancesWithAmount)
+  ).length,
+  unchecked: uncheckedYields,
+  hidden: positions
+    .flatMap((position) => position.balancesWithAmount)
+    .filter(isEncryptedBalance).length,
+});
 
-    return sum.plus(getTokenSumsUsd(position.total));
-  }, exactZero());
+/** The line under the total saying what it leaves out; null for nothing. */
+export const describeLeftOut = (
+  { unpriced, unchecked, hidden }: LeftOut,
+  t: TFunction,
+  locale: string
+): string | null => {
+  const parts = [
+    ...(unpriced > 0
+      ? [t("portfolio.summary.left_out_unpriced", { count: unpriced })]
+      : []),
+    ...(unchecked > 0
+      ? [t("portfolio.summary.left_out_unchecked", { count: unchecked })]
+      : []),
+    ...(hidden > 0
+      ? [t("portfolio.summary.left_out_hidden", { count: hidden })]
+      : []),
+  ];
+  return parts.length === 0
+    ? null
+    : t("portfolio.summary.left_out", { items: formatList(parts, locale) });
+};
 
 /**
  * The rate type of an average: the one its positions' rates share, or
@@ -79,8 +123,8 @@ export const getPositionsAverageRate = (
   shownCampaignOf: (yieldId: YieldId) => YieldCampaign | null
 ): AverageRate => {
   const weighed = positions.flatMap((position) => {
-    const yieldDto = getSummableYield(position, yields);
-    if (!yieldDto) return [];
+    const yieldDto = yields.get(position.integrationId);
+    if (!yieldDto || isHiddenPosition(position)) return [];
 
     const value = getTokenSumsUsd(
       getPositionValueTotal(
@@ -167,7 +211,7 @@ export type ManageSummary = {
    * unavailable rather than totals of what loaded.
    */
   readonly isPartial: boolean;
-  readonly excludesHidden: boolean;
+  readonly leftOut: LeftOut;
 };
 
 export type BorrowSummarySource = {
@@ -228,7 +272,7 @@ export const deriveManageSummary = ({
   readonly claimableRewards: Presentable<BigNumber, unknown>;
   readonly earnPositions: Presentable<unknown, unknown>;
   readonly earnValue: Presentable<
-    { readonly allPositionsSum: BigNumber; readonly excludesHidden: boolean },
+    { readonly allPositionsSum: BigNumber; readonly leftOut: LeftOut },
     unknown
   >;
 }): ManageSummary => {
@@ -266,8 +310,8 @@ export const deriveManageSummary = ({
         }
       : null,
     claimableRewards: toSummaryValue(claimableRewards, (value) => value),
-    excludesHidden:
-      earnValue._tag === "Ready" && earnValue.value.excludesHidden,
+    leftOut:
+      earnValue._tag === "Ready" ? earnValue.value.leftOut : nothingLeftOut,
     isPartial,
     totalValue,
   };
@@ -282,6 +326,7 @@ export const manageSummary = <PositionsError, YieldsError>({
   borrow,
   positions,
   shownCampaignOf,
+  uncheckedYields,
   yields,
 }: {
   readonly borrow: BorrowSummarySource | null;
@@ -290,15 +335,16 @@ export const manageSummary = <PositionsError, YieldsError>({
     PositionsError
   >;
   readonly shownCampaignOf: (yieldId: YieldId) => YieldCampaign | null;
+  /** The Unchecked Yields with no earlier position among `positions`. */
+  readonly uncheckedYields: number;
   readonly yields: AsyncResult.AsyncResult<
     ReadonlyMap<YieldId, EarnYieldWithProvider>,
     YieldsError
   >;
-}): ManageSummary => {
-  const both = AsyncResult.all({ positions, yields });
-  return deriveManageSummary({
+}): ManageSummary =>
+  deriveManageSummary({
     averageRate: toPresentable(
-      AsyncResult.map(both, (sources) =>
+      AsyncResult.map(AsyncResult.all({ positions, yields }), (sources) =>
         getPositionsAverageRate(
           sources.positions,
           sources.yields,
@@ -312,10 +358,9 @@ export const manageSummary = <PositionsError, YieldsError>({
     ),
     earnPositions: toPresentable(positions),
     earnValue: toPresentable(
-      AsyncResult.map(both, (sources) => ({
-        allPositionsSum: getPositionsTotal(sources.positions, sources.yields),
-        excludesHidden: hasHiddenPositions(sources.positions),
+      AsyncResult.map(positions, (loaded) => ({
+        allPositionsSum: getPositionsTotal(loaded),
+        leftOut: leftOutOf(loaded, uncheckedYields),
       }))
     ),
   });
-};

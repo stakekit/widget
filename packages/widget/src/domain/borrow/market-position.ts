@@ -45,10 +45,7 @@ export const deriveMarketPositionOverview = (position: MarketPosition) => {
   )?.token;
 
   return {
-    currentLtv:
-      position.risk.current.status === "available"
-        ? position.risk.current.ltv
-        : null,
+    currentLtv: position.risk.current?.ltv ?? null,
     headerToken: debtBalance
       ? position.market.loanToken
       : (supplyHeaderToken ?? position.market.loanToken),

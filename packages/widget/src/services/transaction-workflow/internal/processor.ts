@@ -61,6 +61,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
     readonly resourcesChanged: Effect.Effect<void>;
     readonly stateRef: SubscriptionRef.SubscriptionRef<TransactionWorkflowState>;
   }) => {
+    const execution = Symbol("TransactionWorkflow execution");
     // Only a confidential workflow holds Direct transactions.
     const ledger =
       input._tag === "Confidential"
@@ -192,6 +193,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
                       () =>
                         prepareAndSign({
                           context,
+                          execution,
                           expectedOwner: input.walletScope,
                           ledger,
                           // The wallet's answer is the workflow's at once: a

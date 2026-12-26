@@ -1,7 +1,11 @@
 import { Schema, SchemaGetter, Struct } from "effect";
 
 import * as BorrowApi from "../../generated/api/borrow.ts";
-import { TolerantArray, TolerantNullOr } from "../decoding/response-schema.ts";
+import {
+  PartitionedArray,
+  TolerantArray,
+  TolerantNullOr,
+} from "../decoding/response-schema.ts";
 import {
   ExactBaseUnitAmount,
   ExactDecimal,
@@ -20,9 +24,7 @@ import { Integration } from "./integration.ts";
 import { Market } from "./market.ts";
 import { Transaction } from "./transaction.ts";
 
-const itemIdentifier = (
-  id: typeof IntegrationId | typeof MarketId | typeof ActionId
-) =>
+const itemIdentifier = (id: typeof IntegrationId | typeof ActionId) =>
   Schema.Struct({ id }).pipe(
     Schema.decodeTo(Schema.String, {
       decode: SchemaGetter.transform((value) => value.id),
@@ -35,9 +37,17 @@ export const BorrowIntegrationsResponse = TolerantArray(Integration, {
   identifier: itemIdentifier(IntegrationId),
 });
 
-const BorrowMarketItems = TolerantArray(Market, {
+const MarketIdentifier = Schema.Struct({ id: MarketId }).pipe(
+  Schema.decodeTo(Schema.toType(MarketId), {
+    decode: SchemaGetter.transform(({ id }) => id),
+    encode: SchemaGetter.forbidden(() => "Market identifier is decode-only"),
+  })
+);
+
+/** Markets, and the ids of those the API lists but the widget can't read. */
+const BorrowMarketItems = PartitionedArray(Market, {
   operation: "borrow-markets",
-  identifier: itemIdentifier(MarketId),
+  identifier: MarketIdentifier,
 });
 
 export const BorrowMarketsResponse = Schema.Struct({

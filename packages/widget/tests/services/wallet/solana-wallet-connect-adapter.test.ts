@@ -240,6 +240,9 @@ describe("Solana WalletConnect protocol adapter", () => {
         expect(
           yield* Effect.promise(() => fixture.connector.getAccounts())
         ).toEqual([payer.publicKey.toBase58()]);
+        yield* Effect.promise(() =>
+          fixture.connector.connect({ isReconnecting: true })
+        );
         expect(fixture.signClient.state.proposals).toEqual([]);
 
         fixture.signClient.end("solana-session");

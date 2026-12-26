@@ -22,6 +22,7 @@ import { WalletKey } from "../../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../../src/features/widget-instance/index.ts";
 import { ApiRequestError } from "../../../../../src/services/api/resource-sources.ts";
 import {
+  borrowMarkets,
   makeBorrowAccountSnapshot,
   makeBorrowDebtBalanceDto,
   makeBorrowIntegration,
@@ -119,7 +120,7 @@ const page = (
       .shared(WalletKey, walletShare(connectedWallet()))
       .shared(BorrowPositionEntryKey, { intent })
       .loaded("positionData", [{ integration, position: account }])
-      .loaded("positionMarkets", [market])
+      .loaded("positionMarkets", borrowMarkets(market))
       .loaded("tokenBalances", balances);
   });
 
@@ -138,7 +139,7 @@ const flowPage = () =>
       .shared(WalletKey, walletShare(connectedWallet()))
       .shared(BorrowPositionEntryKey, { intent: null })
       .loaded("positionData", [{ integration, position: account }])
-      .loaded("positionMarkets", [market])
+      .loaded("positionMarkets", borrowMarkets(market))
       .loaded("tokenBalances", balances);
   });
 
@@ -326,7 +327,9 @@ describe("BorrowPositionPage", () => {
           integration,
           position: {
             ...account,
+            currentLtv: exactZero(),
             debtBalances: [],
+            healthFactor: null,
             totalBorrowedUsd: exactZero(),
           },
         },
@@ -411,7 +414,7 @@ describe("BorrowPositionPage", () => {
       s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
         .shared(WalletKey, walletShare(connectedWallet()))
         .shared(BorrowPositionEntryKey, { intent: null })
-        .loaded("positionMarkets", [market])
+        .loaded("positionMarkets", borrowMarkets(market))
         .loaded("tokenBalances", balances)
         .loaded("positionData", [{ integration, position: account }])
         .expectExact(Router.Replace)
@@ -456,7 +459,7 @@ describe("BorrowPositionPage view", () => {
       .shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
       .shared(WalletKey, walletShare(connectedWallet()))
       .shared(BorrowPositionEntryKey, { intent: null })
-      .loaded("positionMarkets", [market])
+      .loaded("positionMarkets", borrowMarkets(market))
       .loaded("tokenBalances", balances);
   });
   // One amount action each, so no tabs.

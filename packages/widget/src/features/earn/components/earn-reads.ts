@@ -2,10 +2,10 @@ import type BigNumber from "bignumber.js";
 import type { DateTime } from "effect";
 import { memoize } from "effect/Function";
 import { AsyncResult } from "effect/reactivity";
+import type { Query } from "effect/ui";
 
 import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
 import type { YieldCategory } from "../../../domain/earn/contract.ts";
-import type { EarnPositionsResponse } from "../../../domain/earn/responses.ts";
 import type { EarnValidator } from "../../../domain/earn/validator.ts";
 import type { TokenBalance } from "../../../domain/finance/models.ts";
 import type { Prices } from "../../../domain/finance/prices.ts";
@@ -15,6 +15,10 @@ import type {
   ApiInputReadError,
   ApiReadError,
 } from "../../../queries/conventions.ts";
+import {
+  heldIn,
+  unseenYieldIds,
+} from "../../../queries/earn-positions/earn-positions.ts";
 import { earnTokenCatalog } from "../../../queries/earn-token-catalog/earn-token-catalog.ts";
 import {
   earningCampaigns,
@@ -22,6 +26,7 @@ import {
 } from "../../../queries/project-campaigns/project-campaigns.ts";
 import type { ValidatorPages } from "../../../queries/validator-directory/validator-directory.ts";
 import { enrichedYieldDirectory } from "../../../queries/yield-directory/yield-directory.ts";
+import type { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
 import type { ProvidersById } from "../../../queries/yield-provider/yield-provider.ts";
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
 import { mapAsyncResultError } from "../../../shared/effect/async-result.ts";
@@ -34,8 +39,9 @@ import type {
 import {
   EarnCatalogError,
   type EarnCatalogOperation,
+  type WalletHoldings,
 } from "../model/earn-selection/types.ts";
-import { makeEmptyPositionsData } from "../model/earn-selection/view-model.ts";
+import { makeEmptyHoldings } from "../model/earn-selection/view-model.ts";
 
 type Result<A> = AsyncResult.AsyncResult<A, ApiInputReadError>;
 
@@ -53,7 +59,7 @@ type CategoryResults<A> = ReadonlyArray<
 
 /** The query results the Earn page resolves its selection from. */
 export type EarnQueryResults = Readonly<{
-  positions: Result<typeof EarnPositionsResponse.Type>;
+  positions: Result<Query.Success<typeof YieldPositions>>;
   categoryCatalogs: CategoryResults<Result<ReadonlyArray<CatalogToken>>>;
   categoryOffers: CategoryResults<Offers>;
   tokenOffers: Offers;
@@ -130,8 +136,11 @@ const balancesByToken = memoize(
     )
 );
 
-const positionsData = memoize((positions: typeof EarnPositionsResponse.Type) =>
-  toPositionsData(positions.items)
+const walletHoldings = memoize(
+  (read: Query.Success<typeof YieldPositions>): WalletHoldings => ({
+    positions: toPositionsData(heldIn(read)),
+    unseenYieldIds: unseenYieldIds(read),
+  })
 );
 
 // A funded token offered only for display could outrank the enterable ones.
@@ -182,9 +191,9 @@ export const earnObserved = ({
     get positions() {
       return scoped
         ? asCatalog("positions-data")(
-            AsyncResult.map(pending(queries.positions), positionsData)
+            AsyncResult.map(pending(queries.positions), walletHoldings)
           )
-        : AsyncResult.success(makeEmptyPositionsData());
+        : AsyncResult.success(makeEmptyHoldings());
     },
     get categoryCatalogs() {
       return (queries.categoryCatalogs ?? []).flatMap(({ args, result }) => {
@@ -199,6 +208,7 @@ export const earnObserved = ({
             result: asCatalog("earn-token-catalog")(
               earnTokenCatalog(result, pending(offers?.result), needsOffers)
             ),
+            offers: asCatalog("earn-token-catalog")(pending(offers?.result)),
           },
         ];
       });
@@ -219,6 +229,9 @@ export const earnObserved = ({
       return asCatalog("earn-token-catalog")(
         earnTokenCatalog(tokens, offers, needsOffers || waitForRanking)
       );
+    },
+    get tokenOffers() {
+      return asCatalog("earn-token-catalog")(pending(queries.tokenOffers));
     },
     get balances() {
       return scoped

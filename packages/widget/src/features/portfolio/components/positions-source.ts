@@ -11,7 +11,6 @@ import { AsyncResult } from "effect/reactivity";
 import type { Query } from "effect/ui";
 
 import type { BorrowPositions } from "../../../domain/borrow/borrow-positions.ts";
-import type { EarnPosition } from "../../../domain/earn/balance.ts";
 import {
   getDisplayedCampaign,
   type YieldCampaign,
@@ -32,27 +31,17 @@ import {
   walletScopeOwnerArgs,
 } from "../../../queries/conventions.ts";
 import {
+  type EarnPositions,
+  earnPositionsOf,
+  earnPositionsQueries,
+  type EarnPositionsResults,
+  type PositionYield,
+} from "../../../queries/earn-positions/earn-positions.ts";
+import {
   earningCampaigns,
   liveCampaignRate,
   ProjectCampaigns,
 } from "../../../queries/project-campaigns/project-campaigns.ts";
-import {
-  RevealedHandles,
-  revealedValuations,
-  revealedYieldIds,
-  withRevealedBalances,
-} from "../../../queries/revealed-balances/revealed-balances.ts";
-import {
-  TokenPrices,
-  tokenPricesArgs,
-} from "../../../queries/token-prices/token-prices.ts";
-import {
-  enrichedYieldDirectory,
-  YieldDirectory,
-  yieldDirectoryArgs,
-} from "../../../queries/yield-directory/yield-directory.ts";
-import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
-import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
 import { walletScopeFromState } from "../../../services/wallet/wallet-scope-adapter.ts";
 import {
@@ -67,6 +56,7 @@ import {
   yieldCampaignView,
 } from "../../campaigns/index.ts";
 import type { WalletShare } from "../../wallet/index.ts";
+import type { BorrowListItem } from "../model/positions-list.ts";
 import {
   toWalletConnection,
   type WalletConnection,
@@ -91,120 +81,38 @@ export const portfolioBorrowOwner = ({ reads }: Reads) =>
     scope: walletScope(reads.wallet),
   });
 
-/** A query's result as a component reads it. */
-type ResultOf<Q> = AsyncResult.AsyncResult<Query.Success<Q>, Query.Error<Q>>;
-
-type PositionsResult = ResultOf<typeof YieldPositions>;
-type HandlesResult = ResultOf<typeof RevealedHandles>;
-type DirectoryResult = ResultOf<typeof YieldDirectory>;
-
-const positionItemsOf = (positions: PositionsResult) =>
-  Option.getOrElse(
-    Option.map(AsyncResult.value(positions), ({ items }) => items),
-    (): ReadonlyArray<EarnPosition> => []
-  );
-
-const handlesOf = (handles: HandlesResult) =>
-  Option.getOrElse(
-    AsyncResult.value(handles),
-    (): Query.Success<typeof RevealedHandles> => new Map()
-  );
-
-/** The Yields the revealed balances are valued in, from the directory. */
-const revealedYields = (
-  positions: PositionsResult,
-  handles: HandlesResult,
-  yields: DirectoryResult
-) => {
-  const revealed = new Set(
-    revealedYieldIds(positionItemsOf(positions), handlesOf(handles))
-  );
-  return Option.getOrElse(
-    Option.map(AsyncResult.value(yields), ({ items }) =>
-      items.filter((yieldModel) => revealed.has(yieldModel.id))
-    ),
-    () => []
-  );
+const ownerArgs = ({ reads }: Reads) => {
+  const scope = walletScope(reads.wallet);
+  return scope === null ? undefined : walletScopeOwnerArgs(scope);
 };
 
 /**
  * The queries a positions view declares. Borrow's are off unless Borrow is
- * on for the wallet's network; prices are read only to value the balances
- * the user revealed.
+ * on for the wallet's network.
  */
 export const positionsQueries = {
-  positions: {
-    query: YieldPositions,
-    dropPrevious: true,
-    args: ({ reads }: Reads) => {
-      const scope = walletScope(reads.wallet);
-      return scope === null ? undefined : walletScopeOwnerArgs(scope);
-    },
-  },
-  handles: { query: RevealedHandles, args: () => ({}) },
-  providers: { query: YieldProviders, args: () => ({}) },
+  ...earnPositionsQueries(ownerArgs),
   campaigns: { query: ProjectCampaigns, args: () => ({}) },
   // One read of the wallet's campaign rewards serves every row.
   campaignRewards: {
     query: WalletCampaignRewards,
     dropPrevious: true,
-    args: ({ reads }: Reads) => {
-      const scope = walletScope(reads.wallet);
-      return scope === null ? undefined : walletScopeOwnerArgs(scope);
-    },
-  },
-  yields: {
-    query: YieldDirectory,
-    args: ({
-      queries,
-    }: Readonly<{ queries: Readonly<{ positions: PositionsResult }> }>) =>
-      yieldDirectoryArgs({
-        yieldIds: positionItemsOf(queries.positions).map(
-          (position) => position.yieldId
-        ),
-      }),
-  },
-  prices: {
-    query: TokenPrices,
-    args: ({
-      queries,
-    }: Readonly<{
-      queries: Readonly<{
-        positions: PositionsResult;
-        handles: HandlesResult;
-        yields: DirectoryResult;
-      }>;
-    }>) => {
-      const revealed = revealedYields(
-        queries.positions,
-        queries.handles,
-        queries.yields
-      );
-      return revealed.length === 0
-        ? undefined
-        : tokenPricesArgs({
-            currency: "USD",
-            tokenList: revealed.map(({ token }) => token),
-          });
-    },
+    args: ownerArgs,
   },
   ...borrowPositionsQueries(portfolioBorrowOwner),
 };
 
 type QueryResults = BorrowPositionsResults &
+  EarnPositionsResults &
   Readonly<{
-    positions: PositionsResult;
-    handles: HandlesResult;
-    providers: ResultOf<typeof YieldProviders>;
-    campaigns: ResultOf<typeof ProjectCampaigns>;
-    campaignRewards: ResultOf<typeof WalletCampaignRewards>;
-    yields: DirectoryResult;
-    prices: ResultOf<typeof TokenPrices>;
+    campaigns: Query.Result<typeof ProjectCampaigns>;
+    campaignRewards: Query.Result<typeof WalletCampaignRewards>;
   }>;
 
 /** A positions view's borrow positions, while Borrow is on for the wallet. */
 type BorrowSource = Readonly<{
-  positions: Presentable<BorrowPositions["items"], unknown>;
+  /** Its positions, then its balances in closed markets. */
+  positions: Presentable<ReadonlyArray<BorrowListItem>, unknown>;
   totals: Presentable<BorrowPositions["totals"], unknown>;
 }>;
 
@@ -215,11 +123,20 @@ export type PositionsSources = Readonly<{
   scope: WalletScopeKey | null;
   /** Earn positions in Manage order, revealed balances in place. */
   earn: AsyncResult.AsyncResult<ReadonlyArray<PositionItem>, ApiReadError>;
-  /** The positions' Yields, with their providers and live campaign rates. */
-  yields: AsyncResult.AsyncResult<
-    ReadonlyMap<YieldId, EarnYieldWithProvider>,
-    ApiReadError
-  >;
+  /** What the Earn positions leave open; null until they load. */
+  completeness: Pick<
+    EarnPositions,
+    "complete" | "unchecked" | "yieldsFailed"
+  > | null;
+  /** What is known of a position's Yield, for its row. */
+  yieldOf: (yieldId: YieldId) => PositionYield;
+  /** Whether a yield's position is as read now, not as last read. */
+  isUpToDate: (yieldId: YieldId) => boolean;
+  /**
+   * The positions' Yields that loaded, with their providers and live campaign
+   * rates; loading until the first of them settles.
+   */
+  yields: AsyncResult.AsyncResult<ReadonlyMap<YieldId, EarnYieldWithProvider>>;
   /** The Campaign a Yield shows now; none until the clock ticked. */
   shownCampaignOf: (yieldId: YieldId) => YieldCampaign | null;
   /** A Yield's Campaign on its row: the badge and the wallet's rewards. */
@@ -243,23 +160,16 @@ export const positionsSources = ({
   const { configuration } = reads.instance;
   const earning =
     now === null ? undefined : earningCampaigns(queries.campaigns, now);
-  const yields = AsyncResult.map(
-    enrichedYieldDirectory(
-      queries.yields,
-      queries.providers,
-      earning === undefined ? undefined : liveCampaignRate(earning)
-    ),
-    ({ items }) =>
-      new Map(items.map((yieldModel) => [yieldModel.id, yieldModel]))
+  const positions = earnPositionsOf(
+    queries,
+    earning === undefined ? undefined : liveCampaignRate(earning)
   );
-  const handles = handlesOf(queries.handles);
-  const valuations = revealedValuations(
-    revealedYields(queries.positions, queries.handles, queries.yields),
-    Option.getOrNull(AsyncResult.value(queries.prices))
-  );
-  const earn = AsyncResult.map(queries.positions, ({ items }) =>
+  const earnPositions = Option.getOrNull(AsyncResult.value(positions));
+  const items = earnPositions?.items ?? [];
+  const byYield = new Map(items.map((item) => [item.position.yieldId, item]));
+  const earn = AsyncResult.map(positions, (loaded) =>
     toPositionItems(
-      toPositionsData(withRevealedBalances(items, handles, valuations)),
+      toPositionsData(loaded.items.map(({ position }) => position)),
       configuration.hostProfile.earnPresentation.zerion
     )
   );
@@ -278,7 +188,21 @@ export const positionsSources = ({
     ),
     scope: walletScope(reads.wallet),
     earn,
-    yields,
+    completeness: earnPositions,
+    yieldOf: (yieldId) => byYield.get(yieldId)?.yield ?? { _tag: "Loading" },
+    isUpToDate: (yieldId) => byYield.get(yieldId)?.upToDate ?? true,
+    yields:
+      items.length > 0 && items.every((item) => item.yield._tag === "Loading")
+        ? AsyncResult.initial(true)
+        : AsyncResult.success(
+            new Map(
+              items.flatMap((item) =>
+                item.yield._tag === "Known"
+                  ? [[item.position.yieldId, item.yield.yieldDto] as const]
+                  : []
+              )
+            )
+          ),
     shownCampaignOf: (yieldId) =>
       now === null
         ? null
@@ -301,7 +225,13 @@ export const positionsSources = ({
         ? null
         : {
             positions: toPresentable(
-              AsyncResult.map(borrowPositions, ({ items }) => items)
+              AsyncResult.map(
+                borrowPositions,
+                ({ unmanagedBalances, items }) => [
+                  ...items,
+                  ...unmanagedBalances,
+                ]
+              )
             ),
             totals: toPresentable(
               AsyncResult.map(borrowPositions, ({ totals }) => totals)

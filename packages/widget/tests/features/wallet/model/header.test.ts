@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { headerWalletControls } from "../../../../src/features/wallet/model/header.ts";
-import { connectedWallet, walletShare } from "../../../support/wallet.ts";
+import { disconnectedNormalizedWalletState } from "../../../../src/services/wallet/wallet-state.ts";
+import {
+  connectedWallet,
+  mockConnector,
+  unsupportedWallet,
+  walletShare,
+} from "../../../support/wallet.ts";
 
 const configuration = {
   hideChainSelector: false,
@@ -38,6 +44,45 @@ describe("headerWalletControls", () => {
         configuration,
       })
     ).toEqual(none);
+  });
+
+  it("shows the controls for a wallet on an unsupported network", () => {
+    expect(
+      headerWalletControls({
+        placement: "tabs",
+        wallet: walletShare(unsupportedWallet()),
+        configuration,
+      })
+    ).toEqual({ network: true, account: true, disconnect: true });
+  });
+
+  it.each([
+    ["the host's", "externalProviderConnector"],
+    ["Ledger Live's", "ledgerLive"],
+    ["Safe's", "safe"],
+  ])("offers %s wallet no disconnect on an unsupported network", (_, id) => {
+    expect(
+      headerWalletControls({
+        placement: "row",
+        wallet: walletShare(
+          unsupportedWallet({ connector: { ...mockConnector, id } })
+        ),
+        configuration,
+      })
+    ).toEqual({ network: true, account: true, disconnect: false });
+  });
+
+  it("shows nothing for a wallet still connecting without a network", () => {
+    expect(
+      headerWalletControls({
+        placement: "row",
+        wallet: walletShare({
+          ...disconnectedNormalizedWalletState,
+          status: "connecting",
+        }),
+        configuration,
+      })
+    ).toEqual({ network: false, account: false, disconnect: false });
   });
 
   it("keeps the disconnect button in a row whose Host Profile hides the pills", () => {

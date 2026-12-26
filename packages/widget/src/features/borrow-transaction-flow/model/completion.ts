@@ -45,7 +45,7 @@ export type BorrowSettledPosition = {
  * position, which for a pooled market is the whole account, so a collateral
  * reserve settles even though its supply shows under the debt it backs.
  * Repayment is the exception: Review projects the repaid reserve's own debt.
- * An unknown market has nothing to settle.
+ * A market the API no longer has leaves no position and no figures.
  */
 export const settleBorrowPosition = ({
   action,
@@ -60,23 +60,31 @@ export const settleBorrowPosition = ({
   /** The position page's market; a pool collateral action targets another. */
   readonly positionMarketId: MarketId;
   readonly positions: BorrowPositions;
-}): BorrowSettledPosition | null => {
+}): BorrowSettledPosition => {
   const market = markets.find((candidate) => candidate.id === marketId);
-  if (!market) return null;
+  if (!market) {
+    return {
+      collateralUsd: null,
+      debtUsd: null,
+      healthFactor: null,
+      ltv: null,
+      maxLtv: null,
+      positionOpen: false,
+    };
+  }
 
-  const risk = positions.riskFor(market).current;
-  const available = risk.status === "available" ? risk : null;
+  const { current, totals } = positions.riskFor(market);
   const reserveDebtUsd =
     positions.items.find((position) => position.id === marketId)?.balances.debt
       ?.balanceUsd ?? exactZero();
-  const debtUsd = action === "repay" ? reserveDebtUsd : risk.totalDebtUsd;
+  const debtUsd = action === "repay" ? reserveDebtUsd : totals.debtUsd;
 
   return {
-    collateralUsd: risk.totalCollateralUsd?.toString(10) ?? null,
-    debtUsd: debtUsd?.toString(10) ?? null,
-    healthFactor: available?.healthFactor?.toString(10) ?? null,
-    ltv: available?.ltv.toString(10) ?? null,
-    maxLtv: available?.maxLtv?.toString(10) ?? null,
+    collateralUsd: totals.collateralUsd.toString(10),
+    debtUsd: debtUsd.toString(10),
+    healthFactor: current?.healthFactor?.toString(10) ?? null,
+    ltv: current?.ltv.toString(10) ?? null,
+    maxLtv: current?.maxLtv?.toString(10) ?? null,
     positionOpen: positions.items.some(
       (position) => position.id === positionMarketId
     ),

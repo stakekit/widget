@@ -19,6 +19,7 @@ type FakeSolanaAdapter = {
   readonly icon: string;
   readyState: WalletReadyState;
   readonly connect: () => Promise<void>;
+  readonly on: () => void;
 };
 
 const makeAdapter = (
@@ -29,6 +30,7 @@ const makeAdapter = (
     name: name as WalletName,
     icon: `https://example.com/${name}.png`,
     readyState,
+    on: () => {},
     connect: async () => {
       if (
         adapter.readyState !== WalletReadyState.Installed &&

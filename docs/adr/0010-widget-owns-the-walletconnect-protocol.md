@@ -7,7 +7,7 @@ prefix, created lazily on first use and shared by every Wallet Runtime in the
 document for the page's lifetime. A SignClient holds its relayer subscription
 until the page unloads, and its metadata is constant for the page, so runtimes
 do not initialize their own. Each Wallet Runtime still scopes its own
-session-end listeners and connect attempts and releases them when it closes.
+session listeners and connect attempts and releases them when it closes.
 Family libraries, where a family uses one, own only its extension and injected
 wallets. A family's WalletConnect wallet is a small owned adapter that maps the
 family's account and signing interface to that namespace's JSON-RPC methods,

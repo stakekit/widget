@@ -10,6 +10,7 @@ import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { disconnectedNormalizedWalletState } from "../../../../src/services/wallet/wallet-state.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import { earnPosition } from "./positions-fixtures.ts";
 
@@ -19,10 +20,26 @@ describe("PendingActionsCount", () => {
       const s = yield* Story.make(PendingActionsCount, {});
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare(connectedWallet()))
-        .loaded("positions", { items: [earnPosition({ type: "locked" })] })
+        .loaded(
+          "positions",
+          walletPositions([earnPosition({ type: "locked" })])
+        )
         .emitted(PendingActionsCountEvents.Counted({ count: 1 }))
-        .loaded("positions", { items: [earnPosition()] })
+        .loaded("positions", walletPositions([earnPosition()]))
         .emitted(PendingActionsCountEvents.Counted({ count: 0 }));
+    })
+  );
+
+  it.effect("still counts a position it couldn't check again", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(PendingActionsCount, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(connectedWallet()))
+        .loaded(
+          "positions",
+          walletPositions([], { kept: [earnPosition({ type: "locked" })] })
+        )
+        .emitted(PendingActionsCountEvents.Counted({ count: 1 }));
     })
   );
 

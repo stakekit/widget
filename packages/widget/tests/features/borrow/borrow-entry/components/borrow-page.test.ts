@@ -25,6 +25,8 @@ import { WalletKey } from "../../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../../src/features/widget-instance/index.ts";
 import { disconnectedNormalizedWalletState } from "../../../../../src/services/wallet/wallet-state.ts";
 import {
+  borrowMarkets,
+  makeBorrowCollateralTokenDto,
   makeBorrowIntegration,
   makeBorrowMarket,
   wethTokenAddress,
@@ -90,9 +92,9 @@ const page = (form: BorrowFormState | null = null) =>
       .shared(BorrowEntryKey, { form })
       .loaded("integrations", [integration])
       .loaded("positionData", [])
-      .loaded("positionMarkets", [market, otherMarket])
+      .loaded("positionMarkets", borrowMarkets(market, otherMarket))
       .loaded("tokenBalances", balances)
-      .loaded("markets", [market, otherMarket])
+      .loaded("markets", borrowMarkets(market, otherMarket))
       .emitted(BorrowPageEvents.MarketsReady());
   });
 
@@ -271,10 +273,10 @@ describe("BorrowEntryPage view", () => {
             }),
           })
           .loaded("integrations", [integration])
-          .loaded("positionMarkets", [market])
+          .loaded("positionMarkets", borrowMarkets(market))
           .keepPending("positionData")
           .keepPending("tokenBalances")
-          .loaded("markets", [market])
+          .loaded("markets", borrowMarkets(market))
           .emitted(BorrowPageEvents.MarketsReady())
           .expect(
             HtmlLocator.role("button", { name: "Checking your position…" })
@@ -306,9 +308,9 @@ describe("BorrowEntryPage view", () => {
         })
         .loaded("integrations", [integration])
         .loaded("positionData", [])
-        .loaded("positionMarkets", [market])
+        .loaded("positionMarkets", borrowMarkets(market))
         .loaded("tokenBalances", balances)
-        .loaded("markets", [market])
+        .loaded("markets", borrowMarkets(market))
         .emitted(BorrowPageEvents.MarketsReady())
         .expect(Locator.text("Borrow APY"))
         .toExist()
@@ -319,6 +321,166 @@ describe("BorrowEntryPage view", () => {
         .expect(Locator.text("Borrow form reset"))
         .toExist();
     })
+  );
+
+  it.effect("labels a first isolated borrow's figures as an estimate", () =>
+    Effect.gen(function* () {
+      const isolated = makeBorrowMarket({ type: "isolated" });
+      const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+      s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+        .shared(WalletKey, connected)
+        .shared(BorrowEntryKey, {
+          form: formWith({
+            selectedMarketId: isolated.id,
+            borrowAmount: "1000",
+            collateralAmount: "1",
+          }),
+        })
+        .loaded("integrations", [integration])
+        .loaded("positionData", [])
+        .loaded("positionMarkets", borrowMarkets(isolated))
+        .loaded("tokenBalances", balances)
+        .loaded("markets", borrowMarkets(isolated))
+        .emitted(BorrowPageEvents.MarketsReady())
+        .expect(
+          Locator.text(
+            "Estimated from market prices. The protocol may value this position differently."
+          )
+        )
+        .toExist()
+        // $2,000 at an 85% threshold behind $1,000.
+        .expect(Locator.text("1.7"))
+        .toExist();
+    })
+  );
+
+  it.effect(
+    "warns about an estimate past its limit and still offers Review",
+    () =>
+      Effect.gen(function* () {
+        const isolated = makeBorrowMarket({ type: "isolated" });
+        const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+        s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+          .shared(WalletKey, connected)
+          .shared(BorrowEntryKey, {
+            form: formWith({
+              selectedMarketId: isolated.id,
+              borrowAmount: "6000",
+              collateralAmount: "1",
+            }),
+          })
+          .loaded("integrations", [integration])
+          .loaded("positionData", [])
+          .loaded("positionMarkets", borrowMarkets(isolated))
+          .loaded("tokenBalances", balances)
+          .loaded("markets", borrowMarkets(isolated))
+          .emitted(BorrowPageEvents.MarketsReady())
+          .expect(Locator.text("Collateral is too low for this borrow amount."))
+          .toExist()
+          .expect(HtmlLocator.role("button", { name: "Review borrow" }))
+          .toBeDisabled(false);
+      })
+  );
+
+  it.effect("keeps the typed amounts through a refetch of every read", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+      const borrowed = Locator.inside(
+        Locator.testId("borrow-amount-section"),
+        Locator.testId("number-input")
+      );
+      const drained = makeBorrowMarket({
+        availableLiquidity: "9000",
+        availableLiquidityRaw: "9000000000",
+      });
+      s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+        .shared(WalletKey, connected)
+        .shared(BorrowEntryKey, {
+          form: formWith({
+            selectedMarketId: market.id,
+            selectedCollateralTokenId: weth,
+            borrowAmount: "25",
+            collateralAmount: "1",
+          }),
+        })
+        .loaded("integrations", [integration])
+        .loaded("positionData", [])
+        .loaded("positionMarkets", borrowMarkets(market))
+        .loaded("tokenBalances", balances)
+        .loaded("markets", borrowMarkets(market))
+        .emitted(BorrowPageEvents.MarketsReady())
+        .loaded("markets", borrowMarkets(market), { waiting: true })
+        .loaded("positionData", [], { waiting: true })
+        .expect(borrowed)
+        .toHaveValue("25")
+        // The market falls under the liquidity new borrows are offered at.
+        .loaded("positionMarkets", borrowMarkets(drained))
+        .loaded("markets", borrowMarkets(drained))
+        .emitted(BorrowPageEvents.MarketsReady())
+        .expectNone()
+        .expect(borrowed)
+        .toHaveValue("25")
+        .expect(HtmlLocator.role("button", { name: "Review borrow" }))
+        .toBeDisabled(false);
+    })
+  );
+
+  it.effect(
+    "keeps the draft while its market can't lend, and says so, until it can",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(BorrowEntryPageNoDeps, { flow: null });
+        const borrowed = Locator.inside(
+          Locator.testId("borrow-amount-section"),
+          Locator.testId("number-input")
+        );
+        const review = HtmlLocator.role("button", { name: "Review borrow" });
+        const paused = Locator.text(
+          "You can't borrow from this market right now."
+        );
+        const isolated = makeBorrowMarket({ type: "isolated" });
+        // Its last liquidity is lent out, and its collateral stops counting.
+        const empty = makeBorrowMarket({
+          availableLiquidity: "0",
+          availableLiquidityRaw: "0",
+          collateralTokens: [makeBorrowCollateralTokenDto({ maxLtv: "0" })],
+          isBorrowEnabled: false,
+          type: "isolated",
+        });
+        s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+          .shared(WalletKey, connected)
+          .shared(BorrowEntryKey, {
+            form: formWith({
+              selectedMarketId: isolated.id,
+              selectedCollateralTokenId: weth,
+              borrowAmount: "25",
+              collateralAmount: "1",
+            }),
+          })
+          .loaded("integrations", [integration])
+          .loaded("positionData", [])
+          .loaded("positionMarkets", borrowMarkets(isolated))
+          .loaded("tokenBalances", balances)
+          .loaded("markets", borrowMarkets(isolated, otherMarket))
+          .emitted(BorrowPageEvents.MarketsReady())
+          .expect(paused)
+          .toBeAbsent()
+          .loaded("markets", borrowMarkets(empty, otherMarket))
+          .emitted(BorrowPageEvents.MarketsReady())
+          .expectNone()
+          .expect(borrowed)
+          .toHaveValue("25")
+          .expect(paused)
+          .toExist()
+          .expect(review)
+          .toBeDisabled()
+          .loaded("markets", borrowMarkets(isolated, otherMarket))
+          .emitted(BorrowPageEvents.MarketsReady())
+          .expect(paused)
+          .toBeAbsent()
+          .expect(review)
+          .toBeDisabled(false);
+      })
   );
 
   it.effect("shows the form and market before protocol metadata arrives", () =>
@@ -332,9 +494,9 @@ describe("BorrowEntryPage view", () => {
           form: formWith({ selectedMarketId: market.id }),
         })
         .loaded("positionData", [])
-        .loaded("positionMarkets", [market])
+        .loaded("positionMarkets", borrowMarkets(market))
         .loaded("tokenBalances", balances)
-        .loaded("markets", [market])
+        .loaded("markets", borrowMarkets(market))
         .emitted(BorrowPageEvents.MarketsReady())
         .keepPending("integrations")
         .expect(amount)

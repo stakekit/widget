@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Layer, Option, Schema } from "effect";
 import { AsyncResult, Reactivity } from "effect/reactivity";
+import { TestQuery } from "effect/ui/testing";
 
 import type { Market } from "../../../src/domain/borrow/market.ts";
 import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
@@ -23,6 +24,7 @@ import {
   makeBorrowMarket,
 } from "../../fixtures/borrow.ts";
 import {
+  advance,
   borrowResourceSourceLayer,
   flush,
   queryTestLayer,
@@ -47,7 +49,7 @@ const marketsPage = (
   request: MarketsRequest,
   items: ReadonlyArray<Market>
 ) => ({
-  items: [...items],
+  items: { items, rejected: [] },
   limit: 100,
   offset: request.offset,
   total: items.length,
@@ -99,7 +101,7 @@ describe("Borrow queries", () => {
       expect(yield* BorrowIntegrations.get({})).toEqual([]);
       expect(
         yield* BorrowMarkets.get({ network: "ethereum", scope: "all" })
-      ).toEqual([]);
+      ).toEqual({ items: [], rejected: [] });
       expect(AsyncResult.getOrThrow((yield* positionsOf)()).items).toEqual([]);
       expect(getIntegrations).not.toHaveBeenCalled();
       expect(getMarkets).not.toHaveBeenCalled();
@@ -187,7 +189,7 @@ describe("Borrow queries", () => {
                   : makeBorrowMarket({ id: "aave-v3-ethereum-usdt" }),
               ];
         return Effect.succeed({
-          items,
+          items: { items, rejected: [] },
           limit: 100,
           offset,
           total: network === "base" ? 1 : 101,
@@ -195,17 +197,55 @@ describe("Borrow queries", () => {
       });
       return Effect.gen(function* () {
         const all = { network: "ethereum", scope: "all" } as const;
-        expect(yield* BorrowMarkets.get(all)).toHaveLength(2);
-        expect(yield* BorrowMarkets.get({ ...all })).toHaveLength(2);
+        expect((yield* BorrowMarkets.get(all)).items).toHaveLength(2);
+        expect((yield* BorrowMarkets.get({ ...all })).items).toHaveLength(2);
         expect(
           yield* BorrowMarkets.get({ network: "base", scope: "all" })
-        ).toEqual([baseMarket]);
+        ).toEqual({ items: [baseMarket], rejected: [] });
         expect(getMarkets.mock.calls.map(([request]) => request)).toEqual([
           { limit: 100, network: "ethereum", offset: 0, scope: "all" },
           { limit: 100, network: "ethereum", offset: 100, scope: "all" },
           { limit: 100, network: "base", offset: 0, scope: "all" },
         ]);
       }).pipe(provideBorrow(borrowResourceSourceLayer({ getMarkets })));
+    }
+  );
+
+  it.effect(
+    "reads the account and its markets every minute while shown, not while hidden",
+    () => {
+      const integration = makeBorrowIntegration();
+      const market = makeBorrowMarket();
+      const position = makeBorrowAccountSnapshot();
+      const getMarkets = vi.fn((request: MarketsRequest) =>
+        Effect.succeed(marketsPage(request, [market]))
+      );
+      const getPositionData = vi.fn(() =>
+        Effect.succeed([{ integration, position }])
+      );
+      const reads = () => [
+        getPositionData.mock.calls.length,
+        getMarkets.mock.calls.length,
+      ];
+      return Effect.gen(function* () {
+        yield* positionsOf;
+        expect(reads()).toEqual([1, 1]);
+
+        yield* advance("1 minute");
+        expect(reads()).toEqual([2, 2]);
+
+        yield* TestQuery.setVisible(false);
+        yield* advance("3 minutes");
+        expect(reads()).toEqual([2, 2]);
+      }).pipe(
+        provideBorrow(
+          borrowResourceSourceLayer({
+            getIntegrations: Effect.succeed([integration]),
+            getMarkets,
+            getPositionData,
+          })
+        )
+      );
     }
   );
 

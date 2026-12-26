@@ -288,6 +288,14 @@
     "confirm_error": "Erreur de changement de réseau",
     "switch_failed": "Changement impossible. Réessayez",
     "wrong_network": "Mauvais réseau détecté, changez ou déconnectez-vous pour continuer.",
+    "unsupported_network": {
+      "title": "Réseau non pris en charge",
+      "description": "Passez à un réseau pris en charge pour continuer.",
+      "switch": "Changer de réseau",
+      "switch_error": "Le réseau n'a pas été changé. Réessayez ou changez de réseau dans votre portefeuille.",
+      "switch_manually": "Basculez votre portefeuille sur {{networks}} pour continuer.",
+      "unavailable": "Ce portefeuille n'a aucun réseau pris en charge ici. Connectez un autre portefeuille."
+    },
     "connect_wallet": "Connectez un portefeuille",
     "ecosystems": "Écosystèmes",
     "all_ecosystems": "Tous",
@@ -1216,7 +1224,17 @@
     "active_one": "{{count}} active",
     "active_other": "{{count}} actives",
     "connect_wallet_prompt": "Connectez un portefeuille pour voir vos positions",
-    "partial_error": "Certaines positions n'ont pas pu être chargées."
+    "partial_error": "Certaines positions n'ont pas pu être chargées.",
+    "details_error": "Nous n'avons pas pu charger les détails de vos positions.",
+    "details_unavailable": "Détails indisponibles",
+    "not_up_to_date": "Pas à jour",
+    "unchecked_title_one": "Nous n'avons pas pu vérifier {{count}} rendement",
+    "unchecked_title_other": "Nous n'avons pas pu vérifier {{count}} rendements",
+    "unchecked_body": "Si vous y avez une position, elle n'est pas affichée.",
+    "unchecked_more_one": "{{count}} autre",
+    "unchecked_more_other": "{{count}} autres",
+    "market_closed": "Ce marché est fermé",
+    "market_unreadable": "Détails du marché indisponibles"
   },
   "yield_types": {
     "native_staking": {
@@ -1290,6 +1308,10 @@
     "your_position": "Votre position",
     "details": "Détails",
     "load_failed_title": "Impossible de charger cette position",
+    "unchecked_title": "Nous n'avons pas pu vérifier cette position",
+    "unchecked_body": "Réessayez dans un instant.",
+    "not_up_to_date_body": "Nous n'avons pas pu vérifier à nouveau cette position. Elle affiche notre dernière lecture.",
+    "awaiting_balance": "En attente de votre solde",
     "rate_badge": "{{rate}} {{label}}",
     "earned_last_7d": "Gagné · 7 derniers jours",
     "earned_all_time": "Gagné · depuis le début",
@@ -1587,11 +1609,14 @@
       "health_factor": "Facteur de santé",
       "ltv_note": "La liquidation peut survenir si le LTV dépasse le seuil du marché sélectionné.",
       "projection_unavailable": "Impossible de calculer le LTV et le facteur de santé à partir des données de cette position.",
+      "projection_estimate": "Estimation à partir des prix du marché. Le protocole peut évaluer cette position différemment.",
       "validation": {
         "available_liquidity": "Le montant dépasse la liquidité disponible.",
+        "lending_paused": "Vous ne pouvez pas emprunter sur ce marché pour le moment.",
         "minimum_loan": "La dette résultante est inférieure au minimum du marché.",
         "wallet_balance": "Le montant dépasse le solde du portefeuille.",
-        "ltv": "La garantie est trop faible pour ce montant emprunté."
+        "ltv": "La garantie est trop faible pour ce montant emprunté.",
+        "risk_unavailable": "Cette position est proche de la liquidation et nous n'avons pas pu calculer l'effet de cette action."
       }
     },
     "details": {
@@ -1649,7 +1674,8 @@
         "AmountExceedsWalletBalance": "Le montant dépasse le solde actuel du portefeuille. Le fournisseur ou la blockchain peut rejeter cette action.",
         "ProjectedDebtBelowMarketMinimum": "La dette résultante est inférieure au minimum actuel du marché. Le fournisseur ou la blockchain peut rejeter cette action.",
         "RemainingDebtBelowMarketMinimum": "La dette restante est inférieure au minimum actuel du marché. Le fournisseur ou la blockchain peut rejeter cette action.",
-        "RiskCapacityExceeded": "Cette action dépasse la capacité d'emprunt actuellement connue. Le fournisseur ou la blockchain peut rejeter cette action."
+        "RiskCapacityExceeded": "Cette action dépasse la capacité d'emprunt actuellement connue. Le fournisseur ou la blockchain peut rejeter cette action.",
+        "RiskUnavailable": "Cette position est proche de la liquidation et nous n'avons pas pu calculer l'effet de cette action sur son LTV et son facteur de santé. Elle peut augmenter le risque de liquidation."
       },
       "risk_disclosures": {
         "borrow": "L'emprunt augmente la dette et le risque de liquidation si la valeur de la garantie baisse.",
@@ -1700,7 +1726,9 @@
         "ENABLE_COLLATERAL": "Activer la garantie",
         "DISABLE_COLLATERAL": "Désactiver la garantie",
         "BUNDLE": "Transaction groupée",
-        "WRAP": "Envelopper"
+        "WRAP": "Envelopper",
+        "UNWRAP": "Désenvelopper",
+        "unknown": "Interaction avec le contrat"
       }
     },
     "success_page": {
@@ -1753,7 +1781,8 @@
         "repay_minimum": "Le remboursement laisserait une dette inférieure au minimum du marché. Remboursez tout ou réduisez le remboursement.",
         "wallet_balance": "Le montant dépasse le solde du portefeuille.",
         "withdraw_balance": "Le montant dépasse le solde retirable.",
-        "withdraw_ltv": "Le retrait dépasserait la limite LTV du marché."
+        "withdraw_ltv": "Le retrait dépasserait la limite LTV du marché.",
+        "withdraw_risk": "Cette position est proche de la liquidation et nous n'avons pas pu calculer l'effet de ce retrait."
       },
       "actions": {
         "disableCollateral": "Désactiver la garantie",
@@ -1773,7 +1802,13 @@
       "claimable_rewards": "Récompenses à réclamer",
       "partial": "Partiel",
       "net_worth": "Valeur nette",
-      "excludes_confidential": "Les totaux excluent les positions confidentielles masquées. Affichez leurs soldes pour les inclure."
+      "left_out": "Hors {{items}}.",
+      "left_out_unpriced_one": "{{count}} solde sans prix",
+      "left_out_unpriced_other": "{{count}} soldes sans prix",
+      "left_out_unchecked_one": "{{count}} rendement que nous n'avons pas pu vérifier",
+      "left_out_unchecked_other": "{{count}} rendements que nous n'avons pas pu vérifier",
+      "left_out_hidden_one": "{{count}} solde confidentiel masqué",
+      "left_out_hidden_other": "{{count}} soldes confidentiels masqués"
     }
   },
   "tos_modal": {

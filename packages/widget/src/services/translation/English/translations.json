@@ -288,6 +288,14 @@
     "confirm_error": "Error switching chain",
     "switch_failed": "Couldn't switch. Try again",
     "wrong_network": "Wrong network detected, switch or disconnect to continue.",
+    "unsupported_network": {
+      "title": "Unsupported network",
+      "description": "Switch to a supported network to continue.",
+      "switch": "Switch network",
+      "switch_error": "The network was not switched. Try again or switch networks in your wallet.",
+      "switch_manually": "Switch your wallet to {{networks}} to continue.",
+      "unavailable": "This wallet has no network supported here. Connect a different wallet."
+    },
     "connect_wallet": "Connect wallet",
     "ecosystems": "Ecosystems",
     "all_ecosystems": "All",
@@ -850,6 +858,16 @@
     "active_other": "{{count}} active",
     "connect_wallet_prompt": "Connect wallet to see your positions",
     "partial_error": "Some positions could not be loaded.",
+    "details_error": "We couldn't load the details of your positions.",
+    "details_unavailable": "Details unavailable",
+    "not_up_to_date": "Not up to date",
+    "unchecked_title_one": "We couldn't check {{count}} yield",
+    "unchecked_title_other": "We couldn't check {{count}} yields",
+    "unchecked_body": "If you have a position there, it isn't shown.",
+    "unchecked_more_one": "{{count}} more",
+    "unchecked_more_other": "{{count}} more",
+    "market_closed": "This market is closed",
+    "market_unreadable": "Market details unavailable",
     "title": "My positions",
     "via_one": "via {{providerName}}",
     "via_other": "via {{providerName}} + {{count}} more",
@@ -984,11 +1002,14 @@
       "health_factor": "Health factor",
       "ltv_note": "Liquidation can occur if LTV crosses the selected market threshold.",
       "projection_unavailable": "We couldn't compute the LTV and health factor from this position's data.",
+      "projection_estimate": "Estimated from market prices. The protocol may value this position differently.",
       "validation": {
         "available_liquidity": "Amount exceeds available liquidity.",
+        "lending_paused": "You can't borrow from this market right now.",
         "minimum_loan": "Resulting debt is below the market minimum.",
         "wallet_balance": "Amount exceeds wallet balance.",
-        "ltv": "Collateral is too low for this borrow amount."
+        "ltv": "Collateral is too low for this borrow amount.",
+        "risk_unavailable": "This position is close to liquidation and we couldn't compute how this action changes it."
       }
     },
     "details": {
@@ -1046,7 +1067,8 @@
         "AmountExceedsWalletBalance": "The amount exceeds the current wallet balance. The provider or blockchain may reject this action.",
         "ProjectedDebtBelowMarketMinimum": "The resulting debt is below the current market minimum. The provider or blockchain may reject this action.",
         "RemainingDebtBelowMarketMinimum": "The remaining debt is below the current market minimum. The provider or blockchain may reject this action.",
-        "RiskCapacityExceeded": "This action exceeds the currently known borrow capacity. The provider or blockchain may reject this action."
+        "RiskCapacityExceeded": "This action exceeds the currently known borrow capacity. The provider or blockchain may reject this action.",
+        "RiskUnavailable": "This position is close to liquidation and we couldn't compute how this action changes its LTV and health factor. It may increase the liquidation risk."
       },
       "risk_disclosures": {
         "borrow": "Borrowing increases debt and liquidation risk if collateral value falls.",
@@ -1097,7 +1119,9 @@
         "ENABLE_COLLATERAL": "Enable collateral",
         "DISABLE_COLLATERAL": "Disable collateral",
         "BUNDLE": "Batch transaction",
-        "WRAP": "Wrap"
+        "WRAP": "Wrap",
+        "UNWRAP": "Unwrap",
+        "unknown": "Contract interaction"
       }
     },
     "success_page": {
@@ -1150,7 +1174,8 @@
         "repay_minimum": "Repayment would leave debt below the market minimum. Repay all or reduce the repayment.",
         "wallet_balance": "Amount exceeds wallet balance.",
         "withdraw_balance": "Amount exceeds withdrawable balance.",
-        "withdraw_ltv": "Withdrawal would exceed the market LTV limit."
+        "withdraw_ltv": "Withdrawal would exceed the market LTV limit.",
+        "withdraw_risk": "This position is close to liquidation and we couldn't compute how this withdrawal changes it."
       },
       "actions": {
         "disableCollateral": "Disable collateral",
@@ -1167,6 +1192,10 @@
     "your_position": "Your position",
     "details": "Details",
     "load_failed_title": "Couldn't load this position",
+    "unchecked_title": "We couldn't check this position",
+    "unchecked_body": "Try again in a moment.",
+    "not_up_to_date_body": "We couldn't check this position again. It shows what we last read.",
+    "awaiting_balance": "Waiting for your balance",
     "rate_badge": "{{rate}} {{label}}",
     "earned_last_7d": "Earned · last 7 days",
     "earned_all_time": "Earned · all time",
@@ -1333,7 +1362,13 @@
       "claimable_rewards": "Claimable rewards",
       "partial": "Partial",
       "net_worth": "Net worth",
-      "excludes_confidential": "Totals exclude hidden confidential positions. Reveal their balances to include them."
+      "left_out": "Excludes {{items}}.",
+      "left_out_unpriced_one": "{{count}} balance without a price",
+      "left_out_unpriced_other": "{{count}} balances without a price",
+      "left_out_unchecked_one": "{{count}} yield we couldn't check",
+      "left_out_unchecked_other": "{{count}} yields we couldn't check",
+      "left_out_hidden_one": "{{count}} hidden confidential balance",
+      "left_out_hidden_other": "{{count}} hidden confidential balances"
     }
   },
   "review": {

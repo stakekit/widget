@@ -149,6 +149,7 @@ describe("Semantic invalidation", () => {
               ) ?? "0"
             ),
           ],
+          uncheckedYieldIds: [],
         })
       );
       const calls = (
@@ -325,7 +326,12 @@ describe("Semantic invalidation", () => {
       const market = makeBorrowMarket();
       const getIntegrations = vi.fn(() => Effect.succeed([integration]));
       const getMarkets = vi.fn(() =>
-        Effect.succeed({ items: [market], limit: 100, offset: 0, total: 1 })
+        Effect.succeed({
+          items: { items: [market], rejected: [] },
+          limit: 100,
+          offset: 0,
+          total: 1,
+        })
       );
       const getPositionData = vi.fn(() =>
         Effect.succeed([

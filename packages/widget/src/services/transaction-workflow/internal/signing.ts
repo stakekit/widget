@@ -23,6 +23,7 @@ import type {
   BorrowTransactionMeta,
   WalletBroadcastResult,
   WalletSignedPayloadResult,
+  WalletSignTransactionInput,
   WalletTransactionResult,
 } from "../../wallet/wallet-transactions.ts";
 import {
@@ -213,11 +214,13 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
 
   return Effect.fn("TransactionWorkflow.prepareAndSign")(function* ({
     context,
+    execution,
     expectedOwner,
     ledger,
     recordSigned,
   }: {
     readonly context: TransactionWorkflowContext;
+    readonly execution: WalletSignTransactionInput["execution"];
     /** The workflow's Wallet Scope Owner; the wallet signs only for it. */
     readonly expectedOwner: WalletScopeOwner;
     readonly ledger: DirectTransactionLedger;
@@ -284,6 +287,7 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
                 restore(
                   withoutExternalRequest(
                     wallet.signTransaction({
+                      execution,
                       expectedOwner,
                       family: "yield",
                       ledgerHwAppId: null,
@@ -351,6 +355,7 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
                       })
                     )
                 : signRecordedTransaction(source, {
+                    execution,
                     expectedOwner,
                     // A host may accept the request before broadcasting it.
                     externalRequest: true,
@@ -417,6 +422,7 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
           Effect.flatMap((tx) =>
             withoutExternalRequest(
               signRecordedTransaction(source, {
+                execution,
                 expectedOwner,
                 family: "borrow",
                 ledgerHwAppId: null,

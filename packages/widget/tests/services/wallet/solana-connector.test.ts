@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { deserializeSolanaTransaction } from "../../../src/services/wallet/internal/adapters/solana/solana-connector.ts";
+import { deserializeSolanaTransaction } from "../../../src/services/wallet/internal/adapters/solana/signer.ts";
 import { decodeSolanaTransactionToBuffer } from "../../../src/services/wallet/internal/adapters/solana/transaction.ts";
 
 describe("solana connector", () => {

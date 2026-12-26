@@ -353,6 +353,27 @@ export const getTokenSumsUsd = (sums: ReadonlyArray<PositionTokenSum>) =>
   sums.reduce((total, sum) => total.plus(sum.amountUsd), exactZero());
 
 /**
+ * The balances whose value their USD total leaves out for want of a price. The API sends no USD value or zero for a token it has no price of;
+ * zero beside a priced balance of the token is only too little to count.
+ * Points have no price to miss.
+ */
+export const unpricedBalances = (balances: ReadonlyArray<EarnBalance>) => {
+  const valued = balances.filter(
+    (balance) => !balance.token.isPoints && balance.amount.isGreaterThan(0)
+  );
+  const unpricedTokens = new Set(
+    sumBalancesByToken(valued)
+      .filter(({ amountUsd }) => amountUsd.isZero())
+      .map(({ token }) => tokenString(token))
+  );
+  return valued.filter(
+    (balance) =>
+      balance.amountUsd == null ||
+      unpricedTokens.has(tokenString(balance.token))
+  );
+};
+
+/**
  * A position's total, the one Manage and its details show: every non-points
  * balance counted in the primary Value Token, the highest-priority balance's,
  * when every balance is priced. Otherwise one sum per Value Token, since raw

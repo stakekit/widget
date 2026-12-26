@@ -18,8 +18,10 @@ import {
 } from "../../../src/features/borrow-transaction-flow/components/complete-page.ts";
 import type { BorrowFlowIntake } from "../../../src/features/borrow-transaction-flow/model/session.ts";
 import { WidgetInstanceKey } from "../../../src/features/widget-instance/index.ts";
+import { ApiRequestError } from "../../../src/services/api/resource-sources.ts";
 import { BorrowTransactionWorkflowInput } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
+  borrowMarkets,
   makeBorrowAccountSnapshot,
   makeBorrowDebtBalanceDto,
   makeBorrowIntegration,
@@ -86,8 +88,14 @@ const completeOf = (intake: BorrowFlowIntake) =>
     });
     return s
       .shared(WidgetInstanceKey, yield* instanceShare())
-      .loaded("positionMarkets", [market]);
+      .loaded("positionMarkets", borrowMarkets(market));
   });
+
+const offline = new ApiRequestError({
+  cause: new Error("offline"),
+  failure: { _tag: "Unreachable" },
+  operation: "borrow-positions",
+});
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 
@@ -107,6 +115,68 @@ describe("Borrow Complete", () => {
         .expect(button("Done"))
         .toExist()
         .expect(Locator.text("Withdrawal complete"))
+        .toExist();
+    })
+  );
+
+  it.effect("keeps the settled position through a scheduled refetch", () =>
+    Effect.gen(function* () {
+      const s = yield* completeOf(newBorrow);
+      const settled = [{ integration, position: account }];
+      s.loaded("positionData", settled)
+        .resolve(RefreshSettledPosition, Component.noop)
+        .loaded("positionData", settled, { waiting: true })
+        .loaded("positionMarkets", borrowMarkets(market), { waiting: true })
+        .expect(Locator.text("Updated position"))
+        .toExist()
+        .expect(button("View position"))
+        .toExist();
+    })
+  );
+
+  it.effect(
+    "keeps showing the positions read since after a failed refetch",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* completeOf(newBorrow);
+        s.loaded("positionData", [{ integration, position: account }])
+          .resolve(RefreshSettledPosition, Component.noop)
+          .loadFailed("positionData", offline)
+          .expect(Locator.text("Updated position"))
+          .toExist()
+          .expect(button("View position"))
+          .toExist();
+      })
+  );
+
+  it.effect("settles on a later read when the first one failed", () =>
+    Effect.gen(function* () {
+      const s = yield* completeOf(newBorrow);
+      s.loadFailed("positionData", offline)
+        .resolve(RefreshSettledPosition, Component.noop)
+        .expect(Locator.text("Estimated position"))
+        .toExist()
+        .loaded("positionData", [{ integration, position: account }])
+        .expect(Locator.text("Updated position"))
+        .toExist();
+    })
+  );
+
+  it.effect("drops the position once a settled read has no such market", () =>
+    Effect.gen(function* () {
+      const s = yield* completeOf(newBorrow);
+      s.loaded("positionData", [{ integration, position: account }])
+        .resolve(RefreshSettledPosition, Component.noop)
+        .expect(button("View position"))
+        .toExist()
+        .loaded("positionMarkets", borrowMarkets())
+        .expect(button("View position"))
+        .toBeAbsent()
+        .expect(Locator.text("Updated position"))
+        .toBeAbsent()
+        .expect(Locator.text("Estimated position"))
+        .toBeAbsent()
+        .expect(button("Done"))
         .toExist();
     })
   );

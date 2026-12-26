@@ -3,7 +3,7 @@ import type { Connector } from "@wagmi/core";
 
 import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
 import type { SolanaWalletDescriptor } from "../../runtime/solana-runtime.ts";
-import type { DecodedSolanaTransaction } from "./transaction.ts";
+import type { WidgetConnector } from "../wallet-signer.ts";
 
 /** Desktop extension store pages, by wallet-adapter name. */
 export const extensionInstallUrls: Readonly<Record<string, string>> = {
@@ -13,11 +13,11 @@ export const extensionInstallUrls: Readonly<Record<string, string>> = {
     "https://chromewebstore.google.com/detail/trust-wallet/egjidjbpglichdcondbcbdnbeeppgdph",
 };
 
-export type ExtraProps = ConnectorWithFilteredChains & {
-  readonly solanaAdapter: Adapter;
-  readonly solanaAdapterSource: SolanaWalletDescriptor["source"];
-  sendTransaction: (tx: DecodedSolanaTransaction) => Promise<string>;
-};
+export type ExtraProps = ConnectorWithFilteredChains &
+  WidgetConnector & {
+    readonly solanaAdapter: Adapter;
+    readonly solanaAdapterSource: SolanaWalletDescriptor["source"];
+  };
 
 export type StorageItem = { "solana.disconnected": boolean };
 

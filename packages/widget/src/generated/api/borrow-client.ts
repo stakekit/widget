@@ -5,40 +5,355 @@ import type * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-// non-recursive definitions
+import * as Schema from "effect/Schema";
+
 export type IntegrationMetadataDto = {
   readonly description: string;
   readonly externalLink: string;
   readonly logoURI: string;
 };
+
 export type ArgumentSchemaDto = {
   readonly type?: string;
   readonly properties?: { readonly [x: string]: unknown };
-  readonly required?: ReadonlyArray<string>;
+  readonly required?: globalThis.ReadonlyArray<string>;
   readonly additionalProperties?: unknown;
   readonly items?: { readonly [x: string]: unknown };
-  readonly enum?: ReadonlyArray<string>;
+  readonly enum?: globalThis.ReadonlyArray<string>;
   readonly default?: unknown;
   readonly notes?: string;
 };
+
+export type ActionDefinitionDto = {
+  readonly id:
+    | "supply"
+    | "borrow"
+    | "repay"
+    | "withdraw"
+    | "enableCollateral"
+    | "disableCollateral"
+    | "supplyAndBorrow";
+  readonly label: string;
+  readonly schema: ArgumentSchemaDto;
+};
+
+export type IntegrationDto = {
+  readonly id: string;
+  readonly providerId: string;
+  readonly name: string;
+  readonly networks: globalThis.ReadonlyArray<
+    | "ethereum"
+    | "ethereum-goerli"
+    | "ethereum-holesky"
+    | "ethereum-sepolia"
+    | "ethereum-hoodi"
+    | "arbitrum"
+    | "base"
+    | "base-sepolia"
+    | "gnosis"
+    | "optimism"
+    | "polygon"
+    | "polygon-amoy"
+    | "starknet"
+    | "zksync"
+    | "linea"
+    | "unichain"
+    | "plume"
+    | "monad-testnet"
+    | "monad"
+    | "robinhood"
+    | "robinhood-testnet"
+    | "arc-testnet"
+    | "arc"
+    | "avalanche-c"
+    | "avalanche-c-atomic"
+    | "avalanche-p"
+    | "binance"
+    | "celo"
+    | "fantom"
+    | "harmony"
+    | "moonriver"
+    | "okc"
+    | "viction"
+    | "core"
+    | "sonic"
+    | "plasma"
+    | "katana"
+    | "hyperevm"
+    | "tempo"
+    | "pharos"
+    | "xlayer"
+    | "agoric"
+    | "akash"
+    | "axelar"
+    | "band-protocol"
+    | "bitsong"
+    | "canto"
+    | "chihuahua"
+    | "comdex"
+    | "coreum"
+    | "cosmos"
+    | "crescent"
+    | "cronos"
+    | "cudos"
+    | "desmos"
+    | "dydx"
+    | "evmos"
+    | "fetch-ai"
+    | "gravity-bridge"
+    | "injective"
+    | "irisnet"
+    | "juno"
+    | "kava"
+    | "ki-network"
+    | "mars-protocol"
+    | "nym"
+    | "okex-chain"
+    | "onomy"
+    | "osmosis"
+    | "persistence"
+    | "quicksilver"
+    | "regen"
+    | "secret"
+    | "sentinel"
+    | "sommelier"
+    | "stafi"
+    | "stargaze"
+    | "stride"
+    | "teritori"
+    | "tgrade"
+    | "umee"
+    | "sei"
+    | "mantra"
+    | "celestia"
+    | "saga"
+    | "zetachain"
+    | "dymension"
+    | "humansai"
+    | "neutron"
+    | "polkadot"
+    | "kusama"
+    | "westend"
+    | "bittensor"
+    | "aptos"
+    | "binancebeacon"
+    | "cardano"
+    | "near"
+    | "solana"
+    | "solana-devnet"
+    | "stellar"
+    | "stellar-testnet"
+    | "sui"
+    | "tezos"
+    | "tron"
+    | "ton"
+    | "ton-testnet"
+    | "hyperliquid"
+  >;
+  readonly metadata: IntegrationMetadataDto;
+  readonly actions: globalThis.ReadonlyArray<ActionDefinitionDto>;
+};
+
 export type PositionStateDto = {
   readonly currentLtv: string;
   readonly liquidationThreshold: string;
   readonly healthFactor: string | null;
   readonly availableToBorrowUsd: string;
 };
+
 export type ArgumentsDto = {
   readonly amount?: string;
   readonly amountRaw?: string;
   readonly repayAll?: boolean;
   readonly tokenAddress?: string;
   readonly collateralTokenAddress?: string;
+  readonly feePayerAddress?: string;
+  readonly positionId?: string;
   readonly collateralAmount?: string;
   readonly collateralAmountRaw?: string;
   readonly borrowAmount?: string;
   readonly targetLtv?: string;
   readonly marketId: string;
 };
+
+export type BorrowPendingActionDto = {
+  readonly type:
+    | "supply"
+    | "borrow"
+    | "repay"
+    | "withdraw"
+    | "enableCollateral"
+    | "disableCollateral"
+    | "supplyAndBorrow";
+  readonly label: string;
+  readonly args: ArgumentsDto;
+};
+
+export type SupplyBalanceDto = {
+  readonly marketId: string;
+  readonly positionId?: string;
+  readonly tokenAddress: string;
+  readonly tokenSymbol: string;
+  readonly balance: string;
+  readonly balanceRaw: string;
+  readonly balanceUsd: string;
+  readonly apy: string;
+  readonly isCollateral: boolean;
+  readonly positionState?: PositionStateDto;
+  readonly pendingActions: globalThis.ReadonlyArray<BorrowPendingActionDto>;
+};
+
+export type DebtBalanceDto = {
+  readonly marketId: string;
+  readonly positionId?: string;
+  readonly tokenAddress: string;
+  readonly tokenSymbol: string;
+  readonly balance: string;
+  readonly balanceRaw: string;
+  readonly balanceUsd: string;
+  readonly apy: string;
+  readonly pendingActions: globalThis.ReadonlyArray<BorrowPendingActionDto>;
+};
+
+export type PositionDto = {
+  readonly address: string;
+  readonly integrationId: string;
+  readonly network:
+    | "ethereum"
+    | "ethereum-goerli"
+    | "ethereum-holesky"
+    | "ethereum-sepolia"
+    | "ethereum-hoodi"
+    | "arbitrum"
+    | "base"
+    | "base-sepolia"
+    | "gnosis"
+    | "optimism"
+    | "polygon"
+    | "polygon-amoy"
+    | "starknet"
+    | "zksync"
+    | "linea"
+    | "unichain"
+    | "plume"
+    | "monad-testnet"
+    | "monad"
+    | "robinhood"
+    | "robinhood-testnet"
+    | "arc-testnet"
+    | "arc"
+    | "avalanche-c"
+    | "avalanche-c-atomic"
+    | "avalanche-p"
+    | "binance"
+    | "celo"
+    | "fantom"
+    | "harmony"
+    | "moonriver"
+    | "okc"
+    | "viction"
+    | "core"
+    | "sonic"
+    | "plasma"
+    | "katana"
+    | "hyperevm"
+    | "tempo"
+    | "pharos"
+    | "xlayer"
+    | "agoric"
+    | "akash"
+    | "axelar"
+    | "band-protocol"
+    | "bitsong"
+    | "canto"
+    | "chihuahua"
+    | "comdex"
+    | "coreum"
+    | "cosmos"
+    | "crescent"
+    | "cronos"
+    | "cudos"
+    | "desmos"
+    | "dydx"
+    | "evmos"
+    | "fetch-ai"
+    | "gravity-bridge"
+    | "injective"
+    | "irisnet"
+    | "juno"
+    | "kava"
+    | "ki-network"
+    | "mars-protocol"
+    | "nym"
+    | "okex-chain"
+    | "onomy"
+    | "osmosis"
+    | "persistence"
+    | "quicksilver"
+    | "regen"
+    | "secret"
+    | "sentinel"
+    | "sommelier"
+    | "stafi"
+    | "stargaze"
+    | "stride"
+    | "teritori"
+    | "tgrade"
+    | "umee"
+    | "sei"
+    | "mantra"
+    | "celestia"
+    | "saga"
+    | "zetachain"
+    | "dymension"
+    | "humansai"
+    | "neutron"
+    | "polkadot"
+    | "kusama"
+    | "westend"
+    | "bittensor"
+    | "aptos"
+    | "binancebeacon"
+    | "cardano"
+    | "near"
+    | "solana"
+    | "solana-devnet"
+    | "stellar"
+    | "stellar-testnet"
+    | "sui"
+    | "tezos"
+    | "tron"
+    | "ton"
+    | "ton-testnet"
+    | "hyperliquid";
+  readonly totalSuppliedUsd: string;
+  readonly totalCollateralUsd: string;
+  readonly totalBorrowedUsd: string;
+  readonly netWorthUsd: string;
+  readonly healthFactor: string | null;
+  readonly currentLtv: string;
+  readonly maxLtv: string;
+  readonly liquidationThreshold: string;
+  readonly availableToBorrowUsd: string | null;
+  readonly netApy: string;
+  readonly supplyBalances: globalThis.ReadonlyArray<SupplyBalanceDto>;
+  readonly debtBalances: globalThis.ReadonlyArray<DebtBalanceDto>;
+};
+
+export type ActionRequestDto = {
+  readonly integrationId: string;
+  readonly action:
+    | "supply"
+    | "borrow"
+    | "repay"
+    | "withdraw"
+    | "enableCollateral"
+    | "disableCollateral"
+    | "supplyAndBorrow";
+  readonly address: string;
+  readonly args: ArgumentsDto;
+};
+
 export type TransactionDto = {
   readonly id: string;
   readonly network:
@@ -161,7 +476,8 @@ export type TransactionDto = {
     | "ENABLE_COLLATERAL"
     | "DISABLE_COLLATERAL"
     | "BUNDLE"
-    | "WRAP";
+    | "WRAP"
+    | "UNWRAP";
   readonly status:
     | "NOT_FOUND"
     | "CREATED"
@@ -181,6 +497,7 @@ export type TransactionDto = {
     | "COSMOS_TRANSACTION";
   readonly signablePayload?: string | { readonly [x: string]: unknown };
 };
+
 export type ActionMetadataDto = {
   readonly currentHealthFactor: string | null;
   readonly predictedHealthFactor: string | null;
@@ -196,64 +513,7 @@ export type ActionMetadataDto = {
   readonly feeBps?: number;
   readonly effectiveCollateralAmount?: string;
 };
-export type SubmitTransactionDto = {
-  readonly signedPayload?: string;
-  readonly transactionHash?: string;
-};
-export type SubmitTransactionResponseDto = {
-  readonly transactionHash?: string;
-  readonly link: string;
-  readonly status:
-    | "NOT_FOUND"
-    | "CREATED"
-    | "BLOCKED"
-    | "WAITING_FOR_SIGNATURE"
-    | "SIGNED"
-    | "BROADCASTED"
-    | "PENDING"
-    | "CONFIRMED"
-    | "FAILED"
-    | "SKIPPED";
-  readonly error?: string;
-  readonly details?: { readonly [x: string]: unknown };
-};
-export type ActionDefinitionDto = {
-  readonly id:
-    | "supply"
-    | "borrow"
-    | "repay"
-    | "withdraw"
-    | "enableCollateral"
-    | "disableCollateral"
-    | "supplyAndBorrow";
-  readonly label: string;
-  readonly schema: ArgumentSchemaDto;
-};
-export type BorrowPendingActionDto = {
-  readonly type:
-    | "supply"
-    | "borrow"
-    | "repay"
-    | "withdraw"
-    | "enableCollateral"
-    | "disableCollateral"
-    | "supplyAndBorrow";
-  readonly label: string;
-  readonly args: ArgumentsDto;
-};
-export type ActionRequestDto = {
-  readonly integrationId: string;
-  readonly action:
-    | "supply"
-    | "borrow"
-    | "repay"
-    | "withdraw"
-    | "enableCollateral"
-    | "disableCollateral"
-    | "supplyAndBorrow";
-  readonly address: string;
-  readonly args: ArgumentsDto;
-};
+
 export type ActionDto = {
   readonly id: string;
   readonly integrationId: string;
@@ -274,7 +534,7 @@ export type ActionDto = {
     | "FAILED"
     | "SUCCESS"
     | "STALE";
-  readonly transactions: ReadonlyArray<TransactionDto>;
+  readonly transactions: globalThis.ReadonlyArray<TransactionDto>;
   readonly hasNextStep: boolean;
   readonly currentStep: number;
   readonly totalSteps: number;
@@ -282,282 +542,46 @@ export type ActionDto = {
   readonly metadata?: ActionMetadataDto;
   readonly createdAt: string;
 };
-export type IntegrationDto = {
-  readonly id: string;
-  readonly providerId: string;
-  readonly name: string;
-  readonly networks: ReadonlyArray<
-    | "ethereum"
-    | "ethereum-goerli"
-    | "ethereum-holesky"
-    | "ethereum-sepolia"
-    | "ethereum-hoodi"
-    | "arbitrum"
-    | "base"
-    | "base-sepolia"
-    | "gnosis"
-    | "optimism"
-    | "polygon"
-    | "polygon-amoy"
-    | "starknet"
-    | "zksync"
-    | "linea"
-    | "unichain"
-    | "plume"
-    | "monad-testnet"
-    | "monad"
-    | "robinhood"
-    | "robinhood-testnet"
-    | "arc-testnet"
-    | "arc"
-    | "avalanche-c"
-    | "avalanche-c-atomic"
-    | "avalanche-p"
-    | "binance"
-    | "celo"
-    | "fantom"
-    | "harmony"
-    | "moonriver"
-    | "okc"
-    | "viction"
-    | "core"
-    | "sonic"
-    | "plasma"
-    | "katana"
-    | "hyperevm"
-    | "tempo"
-    | "pharos"
-    | "xlayer"
-    | "agoric"
-    | "akash"
-    | "axelar"
-    | "band-protocol"
-    | "bitsong"
-    | "canto"
-    | "chihuahua"
-    | "comdex"
-    | "coreum"
-    | "cosmos"
-    | "crescent"
-    | "cronos"
-    | "cudos"
-    | "desmos"
-    | "dydx"
-    | "evmos"
-    | "fetch-ai"
-    | "gravity-bridge"
-    | "injective"
-    | "irisnet"
-    | "juno"
-    | "kava"
-    | "ki-network"
-    | "mars-protocol"
-    | "nym"
-    | "okex-chain"
-    | "onomy"
-    | "osmosis"
-    | "persistence"
-    | "quicksilver"
-    | "regen"
-    | "secret"
-    | "sentinel"
-    | "sommelier"
-    | "stafi"
-    | "stargaze"
-    | "stride"
-    | "teritori"
-    | "tgrade"
-    | "umee"
-    | "sei"
-    | "mantra"
-    | "celestia"
-    | "saga"
-    | "zetachain"
-    | "dymension"
-    | "humansai"
-    | "neutron"
-    | "polkadot"
-    | "kusama"
-    | "westend"
-    | "bittensor"
-    | "aptos"
-    | "binancebeacon"
-    | "cardano"
-    | "near"
-    | "solana"
-    | "solana-devnet"
-    | "stellar"
-    | "stellar-testnet"
-    | "sui"
-    | "tezos"
-    | "tron"
-    | "ton"
-    | "ton-testnet"
-    | "hyperliquid"
-  >;
-  readonly metadata: IntegrationMetadataDto;
-  readonly actions: ReadonlyArray<ActionDefinitionDto>;
+
+export type SubmitTransactionDto = {
+  readonly signedPayload?: string;
+  readonly transactionHash?: string;
 };
-export type SupplyBalanceDto = {
-  readonly marketId: string;
-  readonly tokenAddress: string;
-  readonly tokenSymbol: string;
-  readonly balance: string;
-  readonly balanceRaw: string;
-  readonly balanceUsd: string;
-  readonly apy: string;
-  readonly isCollateral: boolean;
-  readonly positionState?: PositionStateDto;
-  readonly pendingActions: ReadonlyArray<BorrowPendingActionDto>;
+
+export type SubmitTransactionResponseDto = {
+  readonly transactionHash?: string;
+  readonly link: string;
+  readonly status:
+    | "NOT_FOUND"
+    | "CREATED"
+    | "BLOCKED"
+    | "WAITING_FOR_SIGNATURE"
+    | "SIGNED"
+    | "BROADCASTED"
+    | "PENDING"
+    | "CONFIRMED"
+    | "FAILED"
+    | "SKIPPED";
+  readonly error?: string;
+  readonly details?: { readonly [x: string]: unknown };
 };
-export type DebtBalanceDto = {
-  readonly marketId: string;
-  readonly tokenAddress: string;
-  readonly tokenSymbol: string;
-  readonly balance: string;
-  readonly balanceRaw: string;
-  readonly balanceUsd: string;
-  readonly apy: string;
-  readonly pendingActions: ReadonlyArray<BorrowPendingActionDto>;
-};
-export type PositionDto = {
-  readonly address: string;
-  readonly integrationId: string;
-  readonly network:
-    | "ethereum"
-    | "ethereum-goerli"
-    | "ethereum-holesky"
-    | "ethereum-sepolia"
-    | "ethereum-hoodi"
-    | "arbitrum"
-    | "base"
-    | "base-sepolia"
-    | "gnosis"
-    | "optimism"
-    | "polygon"
-    | "polygon-amoy"
-    | "starknet"
-    | "zksync"
-    | "linea"
-    | "unichain"
-    | "plume"
-    | "monad-testnet"
-    | "monad"
-    | "robinhood"
-    | "robinhood-testnet"
-    | "arc-testnet"
-    | "arc"
-    | "avalanche-c"
-    | "avalanche-c-atomic"
-    | "avalanche-p"
-    | "binance"
-    | "celo"
-    | "fantom"
-    | "harmony"
-    | "moonriver"
-    | "okc"
-    | "viction"
-    | "core"
-    | "sonic"
-    | "plasma"
-    | "katana"
-    | "hyperevm"
-    | "tempo"
-    | "pharos"
-    | "xlayer"
-    | "agoric"
-    | "akash"
-    | "axelar"
-    | "band-protocol"
-    | "bitsong"
-    | "canto"
-    | "chihuahua"
-    | "comdex"
-    | "coreum"
-    | "cosmos"
-    | "crescent"
-    | "cronos"
-    | "cudos"
-    | "desmos"
-    | "dydx"
-    | "evmos"
-    | "fetch-ai"
-    | "gravity-bridge"
-    | "injective"
-    | "irisnet"
-    | "juno"
-    | "kava"
-    | "ki-network"
-    | "mars-protocol"
-    | "nym"
-    | "okex-chain"
-    | "onomy"
-    | "osmosis"
-    | "persistence"
-    | "quicksilver"
-    | "regen"
-    | "secret"
-    | "sentinel"
-    | "sommelier"
-    | "stafi"
-    | "stargaze"
-    | "stride"
-    | "teritori"
-    | "tgrade"
-    | "umee"
-    | "sei"
-    | "mantra"
-    | "celestia"
-    | "saga"
-    | "zetachain"
-    | "dymension"
-    | "humansai"
-    | "neutron"
-    | "polkadot"
-    | "kusama"
-    | "westend"
-    | "bittensor"
-    | "aptos"
-    | "binancebeacon"
-    | "cardano"
-    | "near"
-    | "solana"
-    | "solana-devnet"
-    | "stellar"
-    | "stellar-testnet"
-    | "sui"
-    | "tezos"
-    | "tron"
-    | "ton"
-    | "ton-testnet"
-    | "hyperliquid";
-  readonly totalSuppliedUsd: string;
-  readonly totalCollateralUsd: string;
-  readonly totalBorrowedUsd: string;
-  readonly netWorthUsd: string;
-  readonly healthFactor: string | null;
-  readonly currentLtv: string;
-  readonly maxLtv: string;
-  readonly liquidationThreshold: string;
-  readonly availableToBorrowUsd: string | null;
-  readonly netApy: string;
-  readonly supplyBalances: ReadonlyArray<SupplyBalanceDto>;
-  readonly debtBalances: ReadonlyArray<DebtBalanceDto>;
-};
-// schemas
+
 export type IntegrationsControllerGetIntegrationsV1200 =
-  ReadonlyArray<IntegrationDto>;
+  globalThis.ReadonlyArray<IntegrationDto>;
+
 export type IntegrationsControllerGetIntegrationsV1401 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
 };
+
 export type IntegrationsControllerGetIntegrationsV1429 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
   readonly retryAfter?: number;
 };
+
 export type MarketsControllerGetMarketsV1Params = {
   readonly offset?: number;
   readonly limit?: number;
@@ -672,23 +696,27 @@ export type MarketsControllerGetMarketsV1Params = {
     | "hyperliquid";
   readonly scope?: "enabled" | "all";
 };
+
 export type MarketsControllerGetMarketsV1200 = {
   readonly total: number;
   readonly offset: number;
   readonly limit: number;
   readonly items?: never;
 };
+
 export type MarketsControllerGetMarketsV1401 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
 };
+
 export type MarketsControllerGetMarketsV1429 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
   readonly retryAfter?: number;
 };
+
 export type PositionsControllerGetPositionsV1Params = {
   readonly integrationId: string;
   readonly network:
@@ -801,18 +829,22 @@ export type PositionsControllerGetPositionsV1Params = {
     | "hyperliquid";
   readonly address: string;
 };
+
 export type PositionsControllerGetPositionsV1200 = PositionDto;
+
 export type PositionsControllerGetPositionsV1401 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
 };
+
 export type PositionsControllerGetPositionsV1429 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
   readonly retryAfter?: number;
 };
+
 export type ActionsControllerGetActionsV1Params = {
   readonly offset?: number;
   readonly limit?: number;
@@ -942,7 +974,7 @@ export type ActionsControllerGetActionsV1Params = {
     | "FAILED"
     | "SUCCESS"
     | "STALE";
-  readonly statuses?: ReadonlyArray<
+  readonly statuses?: globalThis.ReadonlyArray<
     | "CANCELED"
     | "CREATED"
     | "WAITING_FOR_NEXT"
@@ -952,69 +984,94 @@ export type ActionsControllerGetActionsV1Params = {
     | "STALE"
   >;
 };
+
 export type ActionsControllerGetActionsV1200 = {
   readonly total: number;
   readonly offset: number;
   readonly limit: number;
   readonly items?: never;
 };
+
 export type ActionsControllerGetActionsV1401 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
 };
+
 export type ActionsControllerGetActionsV1429 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
   readonly retryAfter?: number;
 };
+
 export type ActionsControllerExecuteActionV1RequestJson = ActionRequestDto;
+
 export type ActionsControllerExecuteActionV1201 = ActionDto;
+
 export type ActionsControllerExecuteActionV1401 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
 };
+
 export type ActionsControllerExecuteActionV1429 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
   readonly retryAfter?: number;
 };
+
+export type ActionsControllerGetActionV1PathParams = { readonly id: string };
+
 export type ActionsControllerGetActionV1200 = ActionDto;
+
 export type ActionsControllerGetActionV1401 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
 };
+
 export type ActionsControllerGetActionV1429 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
   readonly retryAfter?: number;
 };
+
+export type ActionsControllerStepV1PathParams = { readonly id: string };
+
 export type ActionsControllerStepV1200 = ActionDto;
+
 export type ActionsControllerStepV1401 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
 };
+
 export type ActionsControllerStepV1429 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
   readonly retryAfter?: number;
 };
+
+export type TransactionsControllerSubmitTransactionV1PathParams = {
+  readonly transactionId: string;
+};
+
 export type TransactionsControllerSubmitTransactionV1RequestJson =
   SubmitTransactionDto;
+
 export type TransactionsControllerSubmitTransactionV1200 =
   SubmitTransactionResponseDto;
+
 export type TransactionsControllerSubmitTransactionV1401 = {
   readonly message?: string;
   readonly error?: string;
   readonly statusCode?: number;
 };
+
 export type TransactionsControllerSubmitTransactionV1429 = {
   readonly message?: string;
   readonly error?: string;
@@ -1051,16 +1108,16 @@ export type WithOptionalResponse<
     ? A
     : A | [A, HttpClientResponse.HttpClientResponse];
 
-export const make = (
-  httpClient: HttpClient.HttpClient,
+export const make = <E, R>(
+  httpClient: HttpClient.HttpClient.With<E, R>,
   options: {
     readonly transformClient?:
       | ((
-          client: HttpClient.HttpClient
-        ) => Effect.Effect<HttpClient.HttpClient>)
+          client: HttpClient.HttpClient.With<E, R>
+        ) => Effect.Effect<HttpClient.HttpClient.With<E, R>>)
       | undefined;
   } = {}
-): BorrowApi => {
+): BorrowApi<E, R> => {
   const unexpectedStatus = (response: HttpClientResponse.HttpClientResponse) =>
     Effect.flatMap(
       Effect.orElseSucceed(response.json, () => "Unexpected status code"),
@@ -1086,7 +1143,7 @@ export const make = (
       ) => Effect.Effect<any, any>
     ): ((
       request: HttpClientRequest.HttpClientRequest
-    ) => Effect.Effect<any, any>) => {
+    ) => Effect.Effect<any, any, R>) => {
       const withOptionalResponse = (
         config?.includeResponse
           ? (response: HttpClientResponse.HttpClientResponse) =>
@@ -1104,10 +1161,52 @@ export const make = (
         : (request) =>
             Effect.flatMap(httpClient.execute(request), withOptionalResponse);
     };
-  const __encodePathParam = encodeURIComponent;
+  const __encodePathParam = (
+    name: string,
+    value: unknown,
+    style: "simple" | "label" | "matrix",
+    explode: boolean
+  ): string => {
+    const encode = (value: unknown): string => {
+      if (
+        typeof value !== "string" &&
+        typeof value !== "number" &&
+        typeof value !== "boolean"
+      ) {
+        throw new TypeError(
+          "Path parameters must be scalars or arrays of scalars"
+        );
+      }
+      return encodeURIComponent(String(value)).replace(
+        /[!'()*]/g,
+        (char) => "%" + char.charCodeAt(0).toString(16).toUpperCase()
+      );
+    };
+    const values = Array.isArray(value) ? value.map(encode) : [encode(value)];
+    if (values.length === 0)
+      throw new TypeError("Path parameter arrays must be non-empty");
+    switch (style) {
+      case "simple": {
+        const result = values.join(",");
+        if (result === "")
+          throw new TypeError("Path parameters must be non-empty");
+        return result;
+      }
+      case "label":
+        return "." + values.join(explode ? "." : ",");
+      case "matrix": {
+        const prefix = ";" + encode(name);
+        return explode
+          ? values
+              .map((value) => prefix + (value === "" ? "" : "=" + value))
+              .join("")
+          : prefix + "=" + values.join(",");
+      }
+    }
+  };
   const __makePathRequest = (
     method: (url: string) => HttpClientRequest.HttpClientRequest,
-    parameters: ReadonlyArray<string>,
+    parameters: ReadonlyArray<unknown>,
     getPath: () => string
   ) =>
     Effect.suspend(() => {
@@ -1123,7 +1222,9 @@ export const make = (
         );
       if (
         parameters.some(
-          (value) => value === "" || /^(?:\.|%2e){1,2}$/i.test(value)
+          (value) =>
+            typeof value === "string" &&
+            (value === "" || /^(?:\.|%2e){1,2}$/i.test(value))
         )
       ) {
         return fail(
@@ -1282,7 +1383,7 @@ export const make = (
       __makePathRequest(
         HttpClientRequest.get,
         [id],
-        () => "/v1/actions/" + __encodePathParam(id) + ""
+        () => "/v1/actions/" + __encodePathParam("id", id, "simple", false) + ""
       ).pipe(
         Effect.flatMap((request) =>
           request.pipe(
@@ -1304,7 +1405,10 @@ export const make = (
       __makePathRequest(
         HttpClientRequest.post,
         [id],
-        () => "/v1/actions/" + __encodePathParam(id) + "/step"
+        () =>
+          "/v1/actions/" +
+          __encodePathParam("id", id, "simple", false) +
+          "/step"
       ).pipe(
         Effect.flatMap((request) =>
           request.pipe(
@@ -1328,7 +1432,10 @@ export const make = (
       __makePathRequest(
         HttpClientRequest.post,
         [transactionId],
-        () => "/v1/transactions/" + __encodePathParam(transactionId) + "/submit"
+        () =>
+          "/v1/transactions/" +
+          __encodePathParam("transactionId", transactionId, "simple", false) +
+          "/submit"
       ).pipe(
         Effect.flatMap((request) =>
           request.pipe(
@@ -1347,9 +1454,11 @@ export const make = (
   };
 };
 
-export interface BorrowApi {
-  readonly httpClient: HttpClient.HttpClient;
+export interface BorrowApi<E = HttpClientError.HttpClientError, R = never> {
+  readonly httpClient: HttpClient.HttpClient.With<E, R>;
   /**
+   * List all integrations
+   *
    * Retrieve a list of available lending/borrowing integrations (e.g., Aave, Spark, Morpho) with their supported actions and networks.
    */
   readonly IntegrationsControllerGetIntegrationsV1: {
@@ -1357,6 +1466,7 @@ export interface BorrowApi {
       readonly config: Config;
     }): Effect.Effect<
       WithOptionalResponse<IntegrationsControllerGetIntegrationsV1200, Config>,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<
           "IntegrationsControllerGetIntegrationsV1401",
@@ -1365,7 +1475,8 @@ export interface BorrowApi {
       | BorrowApiError<
           "IntegrationsControllerGetIntegrationsV1429",
           IntegrationsControllerGetIntegrationsV1429
-        >
+        >,
+      R
     >;
     <Config extends OperationConfig | undefined = undefined>(
       options: { readonly config?: Config | undefined } | undefined
@@ -1374,6 +1485,7 @@ export interface BorrowApi {
         IntegrationsControllerGetIntegrationsV1200,
         Config | undefined
       >,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<
           "IntegrationsControllerGetIntegrationsV1401",
@@ -1382,10 +1494,13 @@ export interface BorrowApi {
       | BorrowApiError<
           "IntegrationsControllerGetIntegrationsV1429",
           IntegrationsControllerGetIntegrationsV1429
-        >
+        >,
+      R
     >;
   };
   /**
+   * List all lending markets
+   *
    * Retrieve a paginated list of available lending markets across all supported integrations and networks. Each market represents a token that can be supplied or borrowed.
    */
   readonly MarketsControllerGetMarketsV1: {
@@ -1394,6 +1509,7 @@ export interface BorrowApi {
       readonly config: Config;
     }): Effect.Effect<
       WithOptionalResponse<MarketsControllerGetMarketsV1200, Config>,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<
           "MarketsControllerGetMarketsV1401",
@@ -1402,7 +1518,8 @@ export interface BorrowApi {
       | BorrowApiError<
           "MarketsControllerGetMarketsV1429",
           MarketsControllerGetMarketsV1429
-        >
+        >,
+      R
     >;
     <Config extends OperationConfig | undefined = undefined>(
       options:
@@ -1416,6 +1533,7 @@ export interface BorrowApi {
         MarketsControllerGetMarketsV1200,
         Config | undefined
       >,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<
           "MarketsControllerGetMarketsV1401",
@@ -1424,11 +1542,14 @@ export interface BorrowApi {
       | BorrowApiError<
           "MarketsControllerGetMarketsV1429",
           MarketsControllerGetMarketsV1429
-        >
+        >,
+      R
     >;
   };
   /**
-   * Retrieve all supply and borrow positions for a user address across specified integration and network.
+   * Get user positions
+   *
+   * Retrieve supply and borrow positions for a wallet on the given integration and network. For isolated-market integrations (Morpho, Lista), only markets the wallet acted on through this API are read; with none, an empty position is returned.
    */
   readonly PositionsControllerGetPositionsV1: {
     <Config extends OperationConfig | undefined = undefined>(options: {
@@ -1436,6 +1557,7 @@ export interface BorrowApi {
       readonly config: Config;
     }): Effect.Effect<
       WithOptionalResponse<PositionsControllerGetPositionsV1200, Config>,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<
           "PositionsControllerGetPositionsV1401",
@@ -1444,7 +1566,8 @@ export interface BorrowApi {
       | BorrowApiError<
           "PositionsControllerGetPositionsV1429",
           PositionsControllerGetPositionsV1429
-        >
+        >,
+      R
     >;
     <Config extends OperationConfig | undefined = undefined>(options: {
       readonly params: PositionsControllerGetPositionsV1Params;
@@ -1454,6 +1577,7 @@ export interface BorrowApi {
         PositionsControllerGetPositionsV1200,
         Config | undefined
       >,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<
           "PositionsControllerGetPositionsV1401",
@@ -1462,10 +1586,13 @@ export interface BorrowApi {
       | BorrowApiError<
           "PositionsControllerGetPositionsV1429",
           PositionsControllerGetPositionsV1429
-        >
+        >,
+      R
     >;
   };
   /**
+   * List actions
+   *
    * Get a paginated list of actions, with optional filtering by address, integration, status, etc.
    */
   readonly ActionsControllerGetActionsV1: {
@@ -1474,6 +1601,7 @@ export interface BorrowApi {
       readonly config: Config;
     }): Effect.Effect<
       WithOptionalResponse<ActionsControllerGetActionsV1200, Config>,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<
           "ActionsControllerGetActionsV1401",
@@ -1482,7 +1610,8 @@ export interface BorrowApi {
       | BorrowApiError<
           "ActionsControllerGetActionsV1429",
           ActionsControllerGetActionsV1429
-        >
+        >,
+      R
     >;
     <Config extends OperationConfig | undefined = undefined>(options: {
       readonly params: ActionsControllerGetActionsV1Params;
@@ -1492,6 +1621,7 @@ export interface BorrowApi {
         ActionsControllerGetActionsV1200,
         Config | undefined
       >,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<
           "ActionsControllerGetActionsV1401",
@@ -1500,10 +1630,13 @@ export interface BorrowApi {
       | BorrowApiError<
           "ActionsControllerGetActionsV1429",
           ActionsControllerGetActionsV1429
-        >
+        >,
+      R
     >;
   };
   /**
+   * Execute a borrow action
+   *
    * Generate unsigned transactions for a lending/borrowing action. Returns transaction(s) to sign. Submit each signed transaction via POST /transactions/:id/submit. For async multi-step flows (e.g., cross-chain bridges), hasNextStep will be true — call POST /actions/:id/step after confirmation to get the next transaction(s).
    */
   readonly ActionsControllerExecuteActionV1: {
@@ -1512,6 +1645,7 @@ export interface BorrowApi {
       readonly config: Config;
     }): Effect.Effect<
       WithOptionalResponse<ActionsControllerExecuteActionV1201, Config>,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<
           "ActionsControllerExecuteActionV1401",
@@ -1520,7 +1654,8 @@ export interface BorrowApi {
       | BorrowApiError<
           "ActionsControllerExecuteActionV1429",
           ActionsControllerExecuteActionV1429
-        >
+        >,
+      R
     >;
     <Config extends OperationConfig | undefined = undefined>(options: {
       readonly payload: ActionsControllerExecuteActionV1RequestJson;
@@ -1530,6 +1665,7 @@ export interface BorrowApi {
         ActionsControllerExecuteActionV1201,
         Config | undefined
       >,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<
           "ActionsControllerExecuteActionV1401",
@@ -1538,18 +1674,22 @@ export interface BorrowApi {
       | BorrowApiError<
           "ActionsControllerExecuteActionV1429",
           ActionsControllerExecuteActionV1429
-        >
+        >,
+      R
     >;
   };
   /**
+   * Get action by ID
+   *
    * Retrieve detailed information about a specific action including current status, transactions, and step progress.
    */
   readonly ActionsControllerGetActionV1: {
     <Config extends OperationConfig | undefined = undefined>(
-      id: string,
+      id: ActionsControllerGetActionV1PathParams["id"],
       options: { readonly config: Config }
     ): Effect.Effect<
       WithOptionalResponse<ActionsControllerGetActionV1200, Config>,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<
           "ActionsControllerGetActionV1401",
@@ -1559,13 +1699,15 @@ export interface BorrowApi {
           "ActionsControllerGetActionV1429",
           ActionsControllerGetActionV1429
         >
-      | BorrowApiError<"404", undefined>
+      | BorrowApiError<"404", undefined>,
+      R
     >;
     <Config extends OperationConfig | undefined = undefined>(
-      id: string,
+      id: ActionsControllerGetActionV1PathParams["id"],
       options: { readonly config?: Config | undefined } | undefined
     ): Effect.Effect<
       WithOptionalResponse<ActionsControllerGetActionV1200, Config | undefined>,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<
           "ActionsControllerGetActionV1401",
@@ -1575,40 +1717,49 @@ export interface BorrowApi {
           "ActionsControllerGetActionV1429",
           ActionsControllerGetActionV1429
         >
-      | BorrowApiError<"404", undefined>
+      | BorrowApiError<"404", undefined>,
+      R
     >;
   };
   /**
+   * Get next step transaction(s)
+   *
    * For async multi-step actions (e.g., cross-chain bridges, delayed withdrawals), retrieve the next transaction(s) after the previous step has been confirmed on-chain. Call this when hasNextStep is true on the action response.
    */
   readonly ActionsControllerStepV1: {
     <Config extends OperationConfig | undefined = undefined>(
-      id: string,
+      id: ActionsControllerStepV1PathParams["id"],
       options: { readonly config: Config }
     ): Effect.Effect<
       WithOptionalResponse<ActionsControllerStepV1200, Config>,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<"ActionsControllerStepV1401", ActionsControllerStepV1401>
       | BorrowApiError<"ActionsControllerStepV1429", ActionsControllerStepV1429>
-      | BorrowApiError<"404", undefined>
+      | BorrowApiError<"404", undefined>,
+      R
     >;
     <Config extends OperationConfig | undefined = undefined>(
-      id: string,
+      id: ActionsControllerStepV1PathParams["id"],
       options: { readonly config?: Config | undefined } | undefined
     ): Effect.Effect<
       WithOptionalResponse<ActionsControllerStepV1200, Config | undefined>,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<"ActionsControllerStepV1401", ActionsControllerStepV1401>
       | BorrowApiError<"ActionsControllerStepV1429", ActionsControllerStepV1429>
-      | BorrowApiError<"404", undefined>
+      | BorrowApiError<"404", undefined>,
+      R
     >;
   };
   /**
+   * Submit signed transaction
+   *
    * Submit a signed transaction. Provide signedPayload to have us broadcast it to the blockchain, or transactionHash if already submitted by the client.
    */
   readonly TransactionsControllerSubmitTransactionV1: {
     <Config extends OperationConfig | undefined = undefined>(
-      transactionId: string,
+      transactionId: TransactionsControllerSubmitTransactionV1PathParams["transactionId"],
       options: {
         readonly payload: TransactionsControllerSubmitTransactionV1RequestJson;
         readonly config: Config;
@@ -1618,6 +1769,7 @@ export interface BorrowApi {
         TransactionsControllerSubmitTransactionV1200,
         Config
       >,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<
           "TransactionsControllerSubmitTransactionV1401",
@@ -1628,10 +1780,11 @@ export interface BorrowApi {
           TransactionsControllerSubmitTransactionV1429
         >
       | BorrowApiError<"403", undefined>
-      | BorrowApiError<"404", undefined>
+      | BorrowApiError<"404", undefined>,
+      R
     >;
     <Config extends OperationConfig | undefined = undefined>(
-      transactionId: string,
+      transactionId: TransactionsControllerSubmitTransactionV1PathParams["transactionId"],
       options: {
         readonly payload: TransactionsControllerSubmitTransactionV1RequestJson;
         readonly config?: Config | undefined;
@@ -1641,6 +1794,7 @@ export interface BorrowApi {
         TransactionsControllerSubmitTransactionV1200,
         Config | undefined
       >,
+      | E
       | HttpClientError.HttpClientError
       | BorrowApiError<
           "TransactionsControllerSubmitTransactionV1401",
@@ -1651,7 +1805,8 @@ export interface BorrowApi {
           TransactionsControllerSubmitTransactionV1429
         >
       | BorrowApiError<"403", undefined>
-      | BorrowApiError<"404", undefined>
+      | BorrowApiError<"404", undefined>,
+      R
     >;
   };
 }

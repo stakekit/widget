@@ -7,6 +7,7 @@ import type { Network } from "../../../src/domain/network/network.ts";
 import { makePrepareLedgerLiveTransaction } from "../../../src/services/wallet/internal/adapters/ledger/prepare-ledger-live-transaction.ts";
 import { getConfig as getSubstrateConfig } from "../../../src/services/wallet/internal/adapters/substrate/config.ts";
 import type { YieldTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
+import { signWithConnector } from "../../support/connector-signer.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
 
@@ -109,11 +110,6 @@ const makeSubstrateConnector = () =>
       storage: null,
     }) as unknown as {
       connect: () => Promise<unknown>;
-      signTransaction: (payload: {
-        metadataRpc: string;
-        rawTx: string;
-        tx: typeof signerPayload;
-      }) => Effect.Effect<string, Error>;
     };
 
     yield* Effect.promise(() => connector.connect());
@@ -121,21 +117,23 @@ const makeSubstrateConnector = () =>
     return connector;
   });
 
-const signWithSubstrateConnector = (
-  connector: Effect.Success<ReturnType<typeof makeSubstrateConnector>>
-) =>
-  connector.signTransaction({
-    metadataRpc: "0x00",
-    rawTx: "{}",
-    tx: signerPayload,
-  });
-
-const polkadotLedgerTx = JSON.stringify({
+const polkadotTx = JSON.stringify({
   metadataRpc: "0x00",
   specName: "polkadot",
   specVersion: 1,
   tx: signerPayload,
 });
+
+const signWithSubstrateConnector = (
+  connector: Effect.Success<ReturnType<typeof makeSubstrateConnector>>
+) =>
+  signWithConnector(connector, {
+    address: "polkadot-address",
+    network: "polkadot",
+    tx: polkadotTx,
+  }).pipe(
+    Effect.map((result) => ("signedTx" in result ? result.signedTx : result))
+  );
 
 const txMeta = {
   actionId: "action-id",
@@ -235,7 +233,7 @@ describe("Polkadot registry lazy load", () => {
         yield* prepareTransaction({
           family: "yield",
           network: "polkadot",
-          tx: polkadotLedgerTx,
+          tx: polkadotTx,
           txMeta,
         });
 
@@ -245,7 +243,7 @@ describe("Polkadot registry lazy load", () => {
         yield* prepareTransaction({
           family: "yield",
           network: "polkadot",
-          tx: polkadotLedgerTx,
+          tx: polkadotTx,
           txMeta,
         });
 

@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 
@@ -53,8 +53,8 @@ const IntegrationPosition = Schema.Struct({
 
 /**
  * A Wallet Scope Owner's account in each Borrow integration on its network,
- * read again whenever its Borrow positions are invalidated. None on a
- * network without Borrow, or when Borrow is off.
+ * read again every minute while shown and whenever its Borrow positions are
+ * invalidated. None on a network without Borrow, or when Borrow is off.
  */
 export class BorrowPositionData extends Query.Service<BorrowPositionData>()(
   "@stakekit/widget/queries/BorrowPositionData",
@@ -63,6 +63,7 @@ export class BorrowPositionData extends Query.Service<BorrowPositionData>()(
     success: Schema.Array(IntegrationPosition),
     error: BorrowReadError,
     staleTime: "1 minute",
+    refetchInterval: "1 minute",
     reactivityKeys: (owner) =>
       resourceInvalidationKeys.borrowPositions(new WalletScopeOwnerKey(owner)),
   }
@@ -157,14 +158,15 @@ export const borrowPositionsFailed = ({
 
 const positionsFrom = (
   snapshots: Query.Success<typeof BorrowPositionData>,
-  markets: Query.Success<typeof BorrowMarkets>
+  { items, rejected }: Query.Success<typeof BorrowMarkets>
 ) =>
   deriveBorrowPositions({
     integrationAccountSnapshots: snapshots.map(({ integration, position }) => ({
       accountSnapshot: position,
       integration,
     })),
-    markets,
+    markets: items,
+    unreadableMarketIds: rejected,
   });
 
 /** A failed refetch keeps the last usable positions. */
@@ -181,17 +183,23 @@ export const borrowPositionsOf = ({
       positionsFrom(positionData, positionMarkets)
   );
 
-/** Complete needs the same markets, and cannot settle on a previous value. */
-export const freshBorrowPositionsOf = ({
+/** Both reads succeeded and none is under way. */
+export const borrowPositionsAreFresh = ({
   positionData,
   positionMarkets,
 }: BorrowPositionsResults) =>
   AsyncResult.isSuccess(positionData) &&
   !positionData.waiting &&
   AsyncResult.isSuccess(positionMarkets) &&
-  !positionMarkets.waiting
-    ? {
-        positions: positionsFrom(positionData.value, positionMarkets.value),
-        markets: positionMarkets.value,
-      }
-    : null;
+  !positionMarkets.waiting;
+
+/** The last positions read, through a refetch or a failed one, and markets. */
+export const lastBorrowPositionsOf = (results: BorrowPositionsResults) =>
+  Option.getOrNull(
+    Option.all({
+      positions: AsyncResult.value(borrowPositionsOf(results)),
+      markets: AsyncResult.value(results.positionMarkets).pipe(
+        Option.map(({ items }) => items)
+      ),
+    })
+  );

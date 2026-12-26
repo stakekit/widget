@@ -133,6 +133,8 @@ export const makeBorrowAccountSnapshotDto = (
   debtBalances: [makeBorrowDebtBalanceDto()],
   healthFactor: "2.125",
   integrationId: aaveIntegrationId,
+  liquidationThreshold: "0.85",
+  maxLtv: "0.8",
   netApy: "-0.006",
   netWorthUsd: "600",
   network: "ethereum",
@@ -151,6 +153,12 @@ export const makeBorrowIntegration = (
 export const makeBorrowMarket = (
   overrides: Partial<BorrowMarketDto> = {}
 ): Market => Schema.decodeSync(Market)(makeBorrowMarketDto(overrides));
+
+/** Markets as their query answers, every one of them readable. */
+export const borrowMarkets = (...items: ReadonlyArray<Market>) => ({
+  items,
+  rejected: [],
+});
 
 export const makeBorrowAccountSnapshot = (
   overrides: Partial<BorrowAccountSnapshotDto> = {}

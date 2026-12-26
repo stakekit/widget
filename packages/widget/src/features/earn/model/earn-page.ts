@@ -179,7 +179,10 @@ export const earnEntry = ({
     readiness,
     selectedYieldHasActivePosition:
       selection.yield !== null &&
-      hasActivePositionForYield(resources.positions.data, selection.yield.id),
+      hasActivePositionForYield(
+        resources.positions.data.positions,
+        selection.yield.id
+      ),
     publicAmount: selection.token?.amount ?? null,
     amount: form.stakeAmount,
     validateAmount: form.amountTouched,

@@ -1,14 +1,22 @@
-import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
-import type { EarnEntryIntent, EarnSelectionView } from "./types.ts";
+import type {
+  EarnEntered,
+  EarnSelectionView,
+  WalletHoldings,
+} from "./types.ts";
 import { disabledValidatorsViewResource } from "./view-inputs.ts";
 
-export const makeEmptyPositionsData = (): PositionsData => new Map();
+export const makeEmptyHoldings = (): WalletHoldings => ({
+  positions: new Map(),
+  unseenYieldIds: [],
+});
 
 export type EarnViewFacts = {
   readonly availableCategories?: EarnSelectionView["availableCategories"];
   readonly blockingFailure?: boolean;
   readonly can?: Partial<EarnSelectionView["can"]>;
+  readonly choiceLeft?: boolean;
   readonly empty?: Partial<EarnSelectionView["empty"]>;
+  readonly entered: EarnEntered;
   readonly loading?: Partial<EarnSelectionView["loading"]>;
   readonly resources?: Partial<EarnSelectionView["resources"]>;
   readonly selection?: Partial<EarnSelectionView["selection"]>;
@@ -18,14 +26,13 @@ export const makeEarnView = ({
   availableCategories = [],
   blockingFailure = false,
   can,
+  choiceLeft = false,
   empty,
-  intent,
+  entered,
   loading,
   resources,
   selection,
-}: EarnViewFacts & {
-  readonly intent: EarnEntryIntent;
-}): EarnSelectionView => ({
+}: EarnViewFacts): EarnSelectionView => ({
   availableCategories,
   blockingFailure,
   selection: {
@@ -35,7 +42,8 @@ export const makeEarnView = ({
     yield: null,
     ...selection,
   },
-  form: intent,
+  choiceLeft,
+  form: entered,
   loading: {
     wallet: false,
     categories: false,
@@ -55,7 +63,7 @@ export const makeEarnView = ({
   },
   resources: {
     positions: {
-      data: makeEmptyPositionsData(),
+      data: makeEmptyHoldings(),
       waiting: false,
     },
     tokenOptions: {

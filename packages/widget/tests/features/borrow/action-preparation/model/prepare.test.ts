@@ -213,6 +213,8 @@ describe("Borrow action preparation", () => {
       currentLtv: new BigNumber(0),
       debtBalances: [],
       healthFactor: null,
+      liquidationThreshold: new BigNumber(0),
+      maxLtv: new BigNumber(0),
       netWorthUsd: new BigNumber(0),
       supplyBalances: [],
       totalBorrowedUsd: new BigNumber(0),
@@ -535,6 +537,8 @@ describe("Borrow action preparation", () => {
       currentLtv: new BigNumber(0),
       debtBalances: [],
       healthFactor: null,
+      liquidationThreshold: new BigNumber("0.1"),
+      maxLtv: new BigNumber("0.1"),
       supplyBalances: [
         {
           ...accountSnapshot.supplyBalances[0]!,
@@ -605,20 +609,11 @@ describe("Borrow action preparation", () => {
   });
 
   it("keeps Risk Unavailable internal and nonblocking", () => {
-    const unavailableSnapshot = {
-      ...accountSnapshot,
-      supplyBalances: accountSnapshot.supplyBalances.map((balance) => ({
-        ...balance,
-        balanceUsd: new BigNumber(0),
-      })),
-      totalCollateralUsd: new BigNumber(0),
-      totalSuppliedUsd: new BigNumber(0),
-    };
+    // An isolated debt the API sends no risk figures for.
+    const isolatedMarket = { ...market, type: "isolated" as const };
     const unavailablePositions = deriveBorrowPositions({
-      integrationAccountSnapshots: [
-        { accountSnapshot: unavailableSnapshot, integration },
-      ],
-      markets: [market],
+      integrationAccountSnapshots: [{ accountSnapshot, integration }],
+      markets: [isolatedMarket],
     });
     const result = prepareBorrowAction({
       _tag: "OpenPositionDraft",
@@ -627,7 +622,7 @@ describe("Borrow action preparation", () => {
       collateralAmount: new BigNumber(0),
       collateralToken,
       integrations: [integration],
-      market,
+      market: isolatedMarket,
       positions: unavailablePositions,
       tokenBalances,
     });
@@ -635,7 +630,7 @@ describe("Borrow action preparation", () => {
     expect(result).toMatchObject({
       _tag: "Ready",
       projection: {
-        risk: { status: "unavailable" },
+        risk: { current: null, proposal: { figures: null } },
       },
       review: {
         summary: { riskStatus: "unavailable" },
@@ -1228,6 +1223,8 @@ describe("Withdrawal against dust debt", () => {
           tokenSymbol: "DAI",
         },
       ],
+      // $850 of liquidation capacity behind $0.014.
+      healthFactor: new BigNumber("60714.285714285714285714"),
       totalBorrowedUsd: new BigNumber("0.01"),
     };
 

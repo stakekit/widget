@@ -150,8 +150,8 @@ const borrowAction = ({
   readonly status?: string;
   readonly totalSteps?: number;
   readonly transactions?: ReadonlyArray<Transaction>;
-} = {}) =>
-  Schema.decodeUnknownSync(Action)({
+} = {}) => ({
+  ...Schema.decodeUnknownSync(Action)({
     address,
     action: "borrow",
     createdAt: "2026-07-10T12:00:00.000Z",
@@ -166,10 +166,10 @@ const borrowAction = ({
     },
     status,
     totalSteps,
-    transactions: transactions.map((transaction) =>
-      Schema.encodeSync(Transaction)(transaction)
-    ),
-  });
+    transactions: [],
+  }),
+  transactions,
+});
 
 const makeCapabilities = (
   overrides: WorkflowTestCapabilityOverrides = {}
@@ -484,6 +484,61 @@ describe("transaction workflow runtime", () => {
           signAttempts: 2,
           submitAttempts: 2,
         });
+      })
+  );
+
+  it.effect(
+    "names one Execution to the wallet for every Retry, and another for the next",
+    () =>
+      Effect.gen(function* () {
+        const executions: Array<symbol> = [];
+        const capabilities = makeCapabilities({
+          wallet: {
+            signTransaction: ({ execution }) => {
+              executions.push(execution);
+              return Effect.fail(
+                new WalletSigningError({
+                  cause: new Error("sign failed"),
+                  operation: "transaction",
+                })
+              );
+            },
+          },
+        });
+        /** Confirms the same transaction and retries its failure once. */
+        const confirmAndRetry = Effect.scoped(
+          Effect.gen(function* () {
+            const machine = yield* makeWorkflowFromService({
+              capabilities,
+              key: new YieldTransactionWorkflowInput({
+                actionMeta,
+                transactions: [yieldTransaction("executed-twice")],
+                walletScope: yieldWalletScope,
+                yieldId,
+              }),
+            });
+            const failed = (attempts: number) =>
+              waitForState(
+                machine,
+                (state) =>
+                  state._tag === "SignFailed" && executions.length === attempts
+              );
+            const first = yield* failed(executions.length + 1);
+            yield* Fiber.join(first);
+            const second = yield* failed(executions.length + 1);
+            yield* machine.dispatch({ _tag: "Retry" });
+            yield* Fiber.join(second);
+          })
+        );
+
+        yield* confirmAndRetry;
+        yield* confirmAndRetry;
+
+        const [first, retried, next, nextRetried] = executions;
+        expect(executions).toHaveLength(4);
+        expect(retried).toBe(first);
+        expect(next).not.toBe(first);
+        expect(nextRetried).toBe(next);
       })
   );
 
@@ -984,6 +1039,59 @@ describe("transaction workflow runtime", () => {
           },
         });
       })
+  );
+
+  it.effect("waits for a borrow confirmation as long as for a yield one", () =>
+    Effect.gen(function* () {
+      let checks = 0;
+      const firstCheck = yield* Deferred.make<void>();
+      const failed = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const machine = yield* makeWorkflowFromService({
+            capabilities: makeCapabilities({
+              borrow: {
+                getAction: () =>
+                  Effect.gen(function* () {
+                    checks += 1;
+                    yield* Deferred.succeed(firstCheck, undefined);
+                    return borrowAction({
+                      status: "PROCESSING",
+                      transactions: [
+                        borrowTransaction("borrow-1", { status: "PENDING" }),
+                      ],
+                    });
+                  }),
+              },
+              initialWalletState: makeConnectedWalletState(borrowWalletScope),
+            }),
+            key: new BorrowTransactionWorkflowInput({
+              action: borrowAction(),
+              walletScope: borrowWalletScope,
+            }),
+          });
+          const failedState = yield* waitForState(
+            machine,
+            (state) => state._tag === "ConfirmationFailed"
+          );
+          yield* Deferred.await(firstCheck);
+          yield* TestClock.adjust("38 seconds");
+          const checksAfter38Seconds = checks;
+          yield* TestClock.adjust("2 seconds");
+          expect(checks).toBe(checksAfter38Seconds + 1);
+
+          // Yield's 75 checks, 4 seconds apart, end after 296 seconds.
+          yield* TestClock.adjust("255 seconds");
+          expect(failedState.pollUnsafe()).toBeUndefined();
+          yield* TestClock.adjust("1 second");
+          return Option.getOrThrow(yield* Fiber.join(failedState));
+        }).pipe(Effect.provide(TestClock.layer()))
+      );
+
+      expect(failed).toMatchObject({
+        _tag: "ConfirmationFailed",
+        error: { outcome: "Unconfirmed", reason: null },
+      });
+    })
   );
 
   const runToConfirmationFailure = (

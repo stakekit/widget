@@ -30,6 +30,7 @@ import type { WalletModal } from "../../wallet-modal.ts";
 import { getConfig as getMiscConfig } from "../adapters/config.ts";
 import { getConfig as getCosmosConfig } from "../adapters/cosmos/config.ts";
 import { getConfig as getEvmConfig } from "../adapters/evm/config.ts";
+import { withConnectDeclines } from "../adapters/evm/decline.ts";
 import { announcedWalletAvailability } from "../adapters/evm/injected-availability.ts";
 import { externalProviderConnector } from "../adapters/external-provider/index.ts";
 import { getConfig as getLedgerLiveConfig } from "../adapters/ledger/config.ts";
@@ -464,8 +465,10 @@ export const buildWagmiConfig = (
               ...prev,
               ...unseenProviders.map((provider, index) => ({
                 ...wagmiConfig._internal.connectors.setup(
-                  wagmiConfig._internal.connectors.providerDetailToConnector(
-                    provider
+                  withConnectDeclines(
+                    wagmiConfig._internal.connectors.providerDetailToConnector(
+                      provider
+                    )
                   )
                 ),
                 walletDetails: {

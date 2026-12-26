@@ -1,19 +1,19 @@
 import { SafeAppProvider } from "@safe-global/safe-apps-provider";
-import SafeSDK, { TransactionStatus } from "@safe-global/safe-apps-sdk";
+import SafeSDK from "@safe-global/safe-apps-sdk";
 import {
   type Connector,
   createConnector,
   ProviderNotFoundError,
 } from "@wagmi/core";
-import { Effect } from "effect";
 import { getAddress, withTimeout } from "viem";
 
 import { isWalletIframe } from "../../../browser-environment.ts";
 import type { Chain, WalletList } from "../../../wallet-descriptors.ts";
-import { WalletIntegrationError } from "../../../wallet-errors.ts";
 import { makeCurrentValueStream } from "../current-value-stream.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
+import { asWidgetConnector } from "../wallet-signer.ts";
 import { configMeta, type ExtraProps } from "./safe-connector-meta.ts";
+import { makeSafeSigner } from "./signer.ts";
 
 function safe(parameters: { shimDisconnect?: boolean } = {}) {
   const { shimDisconnect = false } = parameters;
@@ -119,29 +119,20 @@ function safe(parameters: { shimDisconnect?: boolean } = {}) {
         config.emitter.emit("disconnect");
       },
       $filteredChains: filteredChains.changes,
-      getTxStatus(txHash) {
-        return Effect.tryPromise({
-          try: () => sdk.txs.getBySafeTxHash(txHash),
-          catch: (cause) =>
-            new WalletIntegrationError({
-              cause,
-              message: "Could not get transaction status",
-              operation: "safe-transaction-status",
-            }),
-        });
-      },
-      txStatus: TransactionStatus,
-      sendTransactions(args) {
-        return Effect.tryPromise({
-          try: () => sdk.txs.send(args),
-          catch: (cause) =>
-            new WalletIntegrationError({
-              cause,
-              message: "Could not send transactions",
-              operation: "safe-send-transactions",
-            }),
-        });
-      },
+      ...asWidgetConnector({
+        signer: makeSafeSigner({
+          getProvider: async () => {
+            const provider = await getProvider();
+            if (!provider) throw new ProviderNotFoundError();
+            return provider;
+          },
+          transactions: sdk.txs,
+        }),
+        releaseListeners: () => {
+          if (disconnect) provider_?.removeListener("disconnect", disconnect);
+          disconnect = undefined;
+        },
+      }),
     };
   });
 }
