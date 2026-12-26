@@ -128,6 +128,29 @@ describe("External Request status", () => {
     expect(details.canContinue).toBe(false);
   });
 
+  it("keeps a skipped step skipped, whatever its request came to", () => {
+    const { transactions } = projectActivityActionDetails({
+      item: item([
+        broadcastExternally,
+        yieldApiTransactionFixture({
+          ...heldStep,
+          status: "SKIPPED",
+          external: ExternalRequest.cases.Ended.make({
+            id: "workspace:request-2",
+            outcome: "REJECTED",
+          }),
+        }),
+      ]),
+      locale: "en-US",
+      presentationTime,
+    });
+
+    expect(transactions[1]).toMatchObject({
+      externalOutcome: null,
+      status: "skipped",
+    });
+  });
+
   it("shows the approvals and link the host shared for the request it holds", () => {
     const details = projectActivityActionDetails({
       externalProgress: progressOf([

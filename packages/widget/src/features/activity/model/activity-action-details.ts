@@ -274,7 +274,9 @@ const projectYieldActivityDetails = ({
       const apiStatus = projectTransactionStatus(transaction.status);
       const { external } = transaction;
       const externalOutcome =
-        external?._tag === "Ended" ? external.outcome : null;
+        external?._tag === "Ended" && apiStatus !== "skipped"
+          ? external.outcome
+          : null;
       const requestPending = external?._tag === "Pending";
       const progress = requestPending
         ? (externalProgress.get(transaction.id) ?? null)
