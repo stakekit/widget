@@ -5,10 +5,7 @@ import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
 } from "../../../../domain/wallet/wallet-scope.ts";
-import {
-  isWalletRejection,
-  someWalletError,
-} from "../../wallet-cancellation.ts";
+import { isWalletRejection } from "../../wallet-cancellation.ts";
 import {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
@@ -54,21 +51,6 @@ export const requestWallet = <A>(
         operation,
       }),
   });
-
-/**
- * Whether WalletConnect's SDK gave up on a request, five minutes after it was
- * sent. A page suspended for longer loses even an answer given in time, so a
- * wallet that broadcasts may have sent the transaction. The SDK gives its
- * expired pairings the same code.
- */
-export const isExpiredWalletConnectRequest = (cause: unknown): boolean =>
-  someWalletError(
-    cause,
-    ({ code, message }) =>
-      code === 6 &&
-      message !== undefined &&
-      message.startsWith("Request expired")
-  );
 
 /**
  * Refuses a command once the wallet is on another account than its owner.
