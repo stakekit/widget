@@ -20,10 +20,7 @@ import {
   toPresentable,
 } from "../../../shared/effect/async-result.ts";
 import { formatList } from "../../../shared/lib/formatters.ts";
-import {
-  type BorrowListItem,
-  managedBorrowPositions,
-} from "./positions-list.ts";
+import type { BorrowListItem } from "./positions-list.ts";
 import { getPositionItemRate, type PositionItem } from "./positions.ts";
 
 /** What the positions show is worth: a hidden balance counts zero. */
@@ -333,40 +330,27 @@ export const deriveManageSummary = ({
   };
 };
 
-/**
- * What the Earn and Borrow positions both count. A Yield that can't be read
- * can't tell, so its position counts in full.
- */
-const heldTwiceUsdOf = <PositionsError, YieldsError>(
+/** What the Earn and Borrow positions both count. */
+const heldTwiceUsdOf = <PositionsError>(
   borrow: Presentable<ReadonlyArray<BorrowListItem>, unknown>,
   positions: AsyncResult.AsyncResult<
     ReadonlyArray<PositionItem>,
     PositionsError
-  >,
-  yields: AsyncResult.AsyncResult<
-    ReadonlyMap<YieldId, EarnYieldWithProvider>,
-    YieldsError
   >
-): Presentable<BigNumber, unknown> => {
-  const known = toPresentable(
-    AsyncResult.map(AsyncResult.all({ positions, yields }), (sources) =>
+): Presentable<BigNumber, unknown> =>
+  toPresentable(
+    AsyncResult.map(positions, (loaded) =>
       borrow._tag === "Ready"
         ? getHeldTwiceUsd(
-            sources.positions.flatMap((position) => {
-              const yieldDto = sources.yields.get(position.integrationId);
-              return yieldDto
-                ? [{ balances: position.balancesWithAmount, yieldDto }]
-                : [];
-            }),
-            managedBorrowPositions(borrow.value)
+            loaded.map(({ balancesWithAmount, integrationId }) => ({
+              balances: balancesWithAmount,
+              yieldId: integrationId,
+            })),
+            borrow.value
           )
         : exactZero()
     )
   );
-  return known._tag === "Failed"
-    ? toPresentable(AsyncResult.success(exactZero()))
-    : known;
-};
 
 /**
  * The Manage summary every Layout shows, from the Earn positions, their
@@ -427,6 +411,6 @@ export const manageSummary = <PositionsError, YieldsError>({
       }))
     ),
     heldTwiceUsd: borrow
-      ? heldTwiceUsdOf(borrow.positions, positions, yields)
+      ? heldTwiceUsdOf(borrow.positions, positions)
       : toPresentable(AsyncResult.success(exactZero())),
   });

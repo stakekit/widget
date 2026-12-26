@@ -65,7 +65,8 @@ export const emptyPositionExitForm: PositionExitForm = {
 /**
  * Why the exit cannot run yet, the first the user can act on, as the Stake
  * button's blocker reads: the exit's call to action says it in place of the
- * verb while disabled.
+ * verb while disabled, or the page says it in place of the form while
+ * `Unavailable`: something the exit has to name isn't known.
  */
 type PositionExitBlocker =
   | "AboveMaximum"
@@ -73,6 +74,7 @@ type PositionExitBlocker =
   | "BelowMinimum"
   | "EnterAmount"
   | "InsufficientBalance"
+  | "Unavailable"
   | "VerifyIdentity";
 
 /** An exit in Shares also carries its value in the Value Token. */
@@ -153,6 +155,7 @@ const getExitBlocker = ({
   amountGreaterThanAvailable,
   kycBlocking,
   minimum,
+  unavailable,
 }: {
   readonly awaitingBalance: boolean;
   readonly amount: BigNumber;
@@ -160,7 +163,9 @@ const getExitBlocker = ({
   readonly amountGreaterThanAvailable: boolean;
   readonly kycBlocking: boolean;
   readonly minimum: BigNumber;
+  readonly unavailable: boolean;
 }): PositionExitBlocker | null => {
+  if (unavailable) return "Unavailable";
   if (kycBlocking) return "VerifyIdentity";
   if (awaitingBalance) return "AwaitingBalance";
   if (amount.isZero()) return "EnterAmount";
@@ -256,14 +261,6 @@ export const positionExit = ({
   // Distinct from the yield's limits: more than the position holds.
   const greaterThanAvailable = amount.isGreaterThan(exitBalance.amount);
   const submittedInvalid = form.submitted && !amountValid;
-  const blocker = getExitBlocker({
-    awaitingBalance,
-    amount,
-    amountError: belowMinimumShown || greaterThanMax,
-    amountGreaterThanAvailable: greaterThanAvailable,
-    kycBlocking,
-    minimum: enforcedMinimum,
-  });
   const canExit = integration.status.exit;
   const amountArgument = getYieldActionArg(integration, "exit", "amount");
   const forceMax = amountArgument ? isForceMaxAmount(amountArgument) : false;
@@ -293,6 +290,15 @@ export const positionExit = ({
           },
     kycBlocking,
     token: exitBalance.token,
+  });
+  const blocker = getExitBlocker({
+    awaitingBalance,
+    amount,
+    amountError: belowMinimumShown || greaterThanMax,
+    amountGreaterThanAvailable: greaterThanAvailable,
+    kycBlocking,
+    minimum: enforcedMinimum,
+    unavailable: submission._tag === "Unavailable",
   });
 
   return {

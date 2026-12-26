@@ -590,7 +590,7 @@ describe("a holding both Earn and Borrow list", () => {
     yieldDto = yieldApiYieldFixture(aaveLending),
     yields = AsyncResult.success(new Map([[yieldDto.id, yieldDto]])),
   }: Holdings = {}) => {
-    const { items, totals, unchecked } = deriveBorrowPositions({
+    const borrow = deriveBorrowPositions({
       integrationAccountSnapshots: [
         {
           accountSnapshot: makeBorrowAccountSnapshot({
@@ -606,9 +606,11 @@ describe("a holding both Earn and Borrow list", () => {
     });
     return manageSummary({
       borrow: {
-        positions: toPresentable(AsyncResult.success(items)),
-        totals: toPresentable(AsyncResult.success(totals)),
-        unchecked,
+        positions: toPresentable(
+          AsyncResult.success([...borrow.items, ...borrow.unmanagedBalances])
+        ),
+        totals: toPresentable(AsyncResult.success(borrow.totals)),
+        unchecked: borrow.unchecked,
       },
       positions: AsyncResult.success(
         toPositionItems(
@@ -704,11 +706,18 @@ describe("a holding both Earn and Borrow list", () => {
     ).toEqual(ready(1000));
   });
 
-  it("waits for the Yields that tell whether it is one holding", () => {
-    expect(summaryOf({ yields: AsyncResult.initial(true) })).toMatchObject({
-      borrow: { debt: ready(400), netWorth: { _tag: "Loading" } },
-      totalValue: { _tag: "Loading" },
-    });
+  it.each<[string, Holdings]>([
+    ["is still loading", { yields: AsyncResult.initial(true) }],
+    ["didn't load", { yields: AsyncResult.success(new Map()) }],
+    ["failed to load", { yields: AsyncResult.fail(new Error("unavailable")) }],
+  ])("counts it once while its Yield %s", (_case, options) => {
+    expect(summaryOf(options).totalValue).toEqual(ready(1000));
+  });
+
+  it("counts it once when its reserve can't be read", () => {
+    expect(summaryOf({ debts: [], markets: [] }).totalValue).toEqual(
+      ready(1000)
+    );
   });
 
   it.each<[string, Holdings]>([
@@ -780,11 +789,6 @@ describe("a holding both Earn and Borrow list", () => {
           }),
         ],
       },
-    ],
-    ["a yield that didn't load", { yields: AsyncResult.success(new Map()) }],
-    [
-      "yields that failed to load",
-      { yields: AsyncResult.fail(new Error("unavailable")) },
     ],
   ])("counts both for %s", (_case, options) => {
     expect(summaryOf(options).totalValue).toEqual(ready(2000));

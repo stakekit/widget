@@ -36,7 +36,7 @@ export const prepareRepayAction = (
     token: position.market.loanToken,
   });
   const { loanTokenPriceUsd } = position.market;
-  const repayUsd = requestedAmount.multipliedBy(loanTokenPriceUsd);
+  const requestedUsd = requestedAmount.multipliedBy(loanTokenPriceUsd);
   const effectiveUsd = effectiveAmount.multipliedBy(loanTokenPriceUsd);
   const remainingDebt = debtBalance.balance.minus(effectiveAmount);
   const proposal = position.risk.propose([
@@ -69,7 +69,7 @@ export const prepareRepayAction = (
     },
     remainingDebt,
     repayAll,
-    repayUsd,
+    repayUsd: requestedUsd,
     risk,
   };
 
@@ -96,8 +96,8 @@ export const prepareRepayAction = (
   const facts: PreparedActionFacts = {
     _tag: "Repay",
     address,
-    amount: effectiveAmount,
-    amountUsd: effectiveUsd,
+    amount: requestedAmount,
+    amountUsd: requestedUsd,
     debtBalance: { before: debtBalance.balance, after: remainingDebt },
     existingDebtUsd,
     integrationId: position.integration.id,
@@ -109,7 +109,6 @@ export const prepareRepayAction = (
     projectedDebtUsd,
     providerName: position.integration.name,
     repayAll,
-    requestedAmount,
     risk,
     warnings,
   };

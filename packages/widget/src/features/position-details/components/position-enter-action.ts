@@ -1,8 +1,5 @@
 import { tokenString } from "../../../domain/token/token.ts";
-import { formatTokenAmount } from "../../../shared/lib/number-format.ts";
-import { PickerTrigger, SelectSheet, Stack } from "../../../ui/index.ts";
 import { campaignFooterNote } from "../../campaigns/views.ts";
-import { tokenLogo } from "../../widget-instance/index.ts";
 import { PageCtaButton, type PageCta } from "../../widget-shell/views.ts";
 import { blockerLabel, blockerRetry } from "../../yield-entry/index.ts";
 import {
@@ -23,6 +20,7 @@ import {
   positionKyc,
 } from "./position-amount.ts";
 import type { EnterControls, enterOf } from "./position-enter-state.ts";
+import { positionTokenPicker } from "./position-token-picker.ts";
 
 type EnterView = AmountView &
   Readonly<{
@@ -51,43 +49,6 @@ export const enterView = (h: H, input: EnterView) => {
     validation: { errors, submitted },
   } = enter;
   const { campaign, rate } = position;
-  const { name: _, ...logo } = tokenLogo(configuration, enter.token);
-  const tokenTrigger =
-    tokenOptions.length > 1
-      ? Stack(h).children(
-          PickerTrigger(h, {
-            label: symbol,
-            logo,
-            testId: "position-details-stake-token",
-            pickerKey: "enter-token-sheet",
-            onPress: Msg.OpenedEnterTokens(),
-          }),
-          SelectSheet(h, {
-            key: "enter-token-sheet",
-            title: t("select_token.title"),
-            closeLabel: t("shared.close"),
-            listLabel: t("select_token.title"),
-            open: controls.enterTokensOpen,
-            onClose: Msg.ClosedEnterTokens(),
-            options: tokenOptions.map((option) => ({
-              id: tokenString(option.token),
-              title: option.token.symbol,
-              subtitle: option.token.name,
-              logo: tokenLogo(configuration, option.token),
-              testId: `position-details-stake-token-${option.token.symbol}`,
-              value: option.amount?.isGreaterThan(0)
-                ? formatTokenAmount(option.amount, locale, "down")
-                : undefined,
-            })),
-            selectedId: tokenString(enter.token),
-            onSelect: (id) => Msg.SelectedEnterToken({ id }),
-            testIds: {
-              container: "select-modal__container",
-              title: "select-modal__title",
-            },
-          })
-        )
-      : PickerTrigger(h, { label: symbol, logo, readOnly: true });
   const cta = ((): PageCta<Msg> => {
     const yieldLabel = getYieldTypeLabels(integration, t).cta;
     switch (enter.cta._tag) {
@@ -134,7 +95,22 @@ export const enterView = (h: H, input: EnterView) => {
       onToggle: Msg.ToggledBalancePrecision(),
       onReveal: Msg.PressedRevealTokenBalance(),
       onHide: Msg.PressedHideTokenBalance(),
-      token: tokenTrigger,
+      token: positionTokenPicker(h, {
+        key: "enter-token-sheet",
+        configuration,
+        translator,
+        options: tokenOptions.map(({ amount, token }) => ({
+          id: tokenString(token),
+          token,
+          amount,
+        })),
+        selected: { id: tokenString(enter.token), token: enter.token },
+        open: controls.enterTokensOpen,
+        onOpen: Msg.OpenedEnterTokens(),
+        onClose: Msg.ClosedEnterTokens(),
+        onSelect: (id) => Msg.SelectedEnterToken({ id }),
+        testId: "position-details-stake-token",
+      }),
       ...getPricedFiat({
         amountUsd: enter.priceUsd,
         locale,

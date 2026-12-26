@@ -730,6 +730,22 @@ describe("BorrowPositionPage view", () => {
   );
 
   it.effect(
+    "stays, offering Retry, when the position's market can't be read",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* scene;
+        s.loaded("positionData", [readBorrowAccount(repayOnly)])
+          .loaded("positionMarkets", { items: [], rejected: [market.id] })
+          .expectNone()
+          .expect(Locator.testId("borrow-position-load-failed"))
+          .toExist()
+          .click(HtmlLocator.role("button", { name: "Try again" }))
+          .expectExact(RetryBorrowPosition)
+          .resolve(RetryBorrowPosition, Component.noop);
+      })
+  );
+
+  it.effect(
     "keeps a position as last read, with its alert and Repay, and says so",
     () =>
       Effect.gen(function* () {

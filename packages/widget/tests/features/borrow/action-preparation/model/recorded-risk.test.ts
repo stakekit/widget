@@ -1015,24 +1015,33 @@ describe("isolated headroom read at another moment than the market", () => {
       debt: "0",
       healthFactor: null,
     });
-    return riskOf(borrow(positions, market, amount)).verdict;
+    return borrow(positions, market, amount);
   };
 
   it("warns at most once the loan token's price has moved", () => {
     // $17,200 at $1.00 is 17,200 tokens of capacity, not the 17,030 at $1.01.
     expect(
-      borrowing("17150", 20_000, "17200.00", { loanTokenPriceUsd: "1.01" })
+      riskOf(
+        borrowing("17150", 20_000, "17200.00", { loanTokenPriceUsd: "1.01" })
+      ).verdict
     ).toEqual(warn);
   });
 
-  it("warns at most once the market has more to lend", () => {
+  it("estimates from display prices once the market has more to lend", () => {
     // $1,000,000 of collateral, its headroom capped at the $100,000 left then.
-    expect(
-      borrowing("150000", 1_000_000, "100000.00", {
-        availableLiquidity: "200000",
-        availableLiquidityRaw: "200000000000",
-      })
-    ).toEqual(warn);
+    const result = borrowing("150000", 1_000_000, "100000.00", {
+      availableLiquidity: "200000",
+      availableLiquidityRaw: "200000000000",
+    });
+
+    expect(riskOf(result)).toEqual({
+      healthFactor: "5.7333",
+      ltv: "0.15",
+      verdict: allow,
+    });
+    expect(result._tag === "Ready" && result.review.summary).toMatchObject({
+      riskIsEstimate: true,
+    });
   });
 });
 

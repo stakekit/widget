@@ -12,15 +12,16 @@ import {
 import type { PendingAction } from "../../../domain/earn/action-models.ts";
 import type { EarnBalance } from "../../../domain/earn/balance.ts";
 import {
-  EarnValidator,
+  type EarnValidator,
+  EarnValidatorKey,
   exceedsMaxSelectedValidators,
 } from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import { getTokenPriceInUSD } from "../../../domain/finance/price.ts";
 import type { Prices } from "../../../domain/finance/prices.ts";
-import type {
+import {
   ValidatorAddress,
-  WalletAddress,
+  type WalletAddress,
 } from "../../../domain/identity/identifiers.ts";
 import {
   getBalanceValidators,
@@ -124,23 +125,45 @@ export const enterPendingActionAmount = ({
     ? [...amounts.filter((entry) => entry.key !== key), { key, amount }]
     : amounts;
 
-const Validators = Schema.Array(Schema.toType(EarnValidator));
+/** Which validator is chosen; what is known of it stays with its Resource. */
+const ChosenValidator = Schema.Struct({
+  key: EarnValidatorKey,
+  address: ValidatorAddress,
+});
 
 /**
  * The validator selection of a pending action, open over the position's
- * page: the action it is for, whether several may be chosen, which
- * validators it leaves out (a Redelegation's own), which the balance is
- * staked with otherwise, and which are chosen. Those staked with and chosen
- * are held whole: the directory may not list them.
+ * page: the action it is for, whether several may be chosen, the keys of the
+ * validators it leaves out (a Redelegation's own), and which are chosen.
  */
 export const ValidatorSelection = Schema.Struct({
   offerId: Schema.String,
   multiSelect: Schema.Boolean,
   excluded: Schema.Array(Schema.String),
-  stakedWith: Validators,
-  chosen: Validators,
+  chosen: Schema.Array(ChosenValidator),
 });
 export type ValidatorSelection = typeof ValidatorSelection.Type;
+
+const toChosen = ({
+  key,
+  address,
+}: EarnValidator): typeof ChosenValidator.Type => ({ key, address });
+
+/**
+ * The validators the selection's balance is staked with now, but those it
+ * leaves out. The directory may not list them.
+ */
+export const stakedValidators = (
+  offers: ReadonlyArray<PositionPendingAction>,
+  { offerId, excluded }: ValidatorSelection
+): ReadonlyArray<EarnValidator> => {
+  const offer = offers.find(({ id }) => id === offerId);
+  return offer
+    ? getBalanceValidators(offer.yieldBalance).filter(
+        ({ key }) => !excluded.includes(key)
+      )
+    : [];
+};
 
 /**
  * The selection opens on the validators the balance is staked with, chosen;
@@ -155,13 +178,11 @@ const openValidatorSelection = (
     offer.pendingAction.type,
     offer.yieldBalance.type
   );
-  const stakedWith = movesAway ? [] : own;
   return {
     offerId: offer.id,
     multiSelect: isPendingActionValidatorAddressesRequired(offer.pendingAction),
     excluded: movesAway ? own.map((validator) => validator.key) : [],
-    stakedWith,
-    chosen: stakedWith,
+    chosen: movesAway ? [] : own.map(toChosen),
   };
 };
 
@@ -196,7 +217,7 @@ export const toggleValidator = ({
 }): ValidatorSelection => {
   const chosen = chooseValidator(
     selection.chosen,
-    validator,
+    toChosen(validator),
     selection.multiSelect,
     network
   );

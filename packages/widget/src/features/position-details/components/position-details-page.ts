@@ -373,7 +373,10 @@ export const positionActionsOf = (
       revealing: model.reveal === "revealing",
       revealFailed: model.reveal === "failed",
     },
-    onEmit: { PressedReveal: () => PositionDetailsMessage.PressedReveal() },
+    onEmit: {
+      PressedReveal: () => PositionDetailsMessage.PressedReveal(),
+      PressedRetry: () => PositionDetailsMessage.PressedRetry(),
+    },
   });
 };
 

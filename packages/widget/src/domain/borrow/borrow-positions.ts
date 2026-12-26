@@ -82,7 +82,10 @@ export type BorrowPositions = {
   readonly riskFor: (market: Market) => RiskPosition | null;
   readonly totals: BorrowAccountTotals;
   readonly unchecked: ReadonlyArray<UncheckedIntegration>;
-  /** The markets `riskFor` knows nothing of. */
+  /**
+   * The markets a missing position says nothing of: `riskFor` knows nothing of
+   * them, or the widget can't read them.
+   */
   readonly unknownMarketIds: ReadonlySet<MarketId>;
 };
 
@@ -349,11 +352,12 @@ export const deriveBorrowPositions = ({
         ({ integration }) => integration.id === id
       ),
     })),
-    unknownMarketIds: new Set(
-      markets.flatMap((market) =>
+    unknownMarketIds: new Set([
+      ...unreadableMarketIds,
+      ...markets.flatMap((market) =>
         accountSnapshotOf(market) === undefined ? [market.id] : []
-      )
-    ),
+      ),
+    ]),
   };
 };
 

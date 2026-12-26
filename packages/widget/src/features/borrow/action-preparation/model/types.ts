@@ -176,7 +176,7 @@ export type PreparedActionFacts = PreparedActionCommonFacts &
       })
     | {
         readonly _tag: "Repay";
-        /** What the repayment takes: never more than is owed. */
+        /** What the command sends: at most this is repaid, even above the debt. */
         readonly amount: BigNumber;
         readonly amountUsd: BigNumber;
         readonly debtBalance: BalanceChange;
@@ -185,7 +185,6 @@ export type PreparedActionFacts = PreparedActionCommonFacts &
         readonly loanTokenSymbol: string;
         readonly projectedDebtUsd: BigNumber | null;
         readonly repayAll: boolean;
-        readonly requestedAmount: BigNumber;
       }
     | {
         readonly _tag: "Withdraw";

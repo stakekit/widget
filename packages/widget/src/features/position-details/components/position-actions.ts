@@ -27,7 +27,6 @@ import { opaque } from "../../../shared/effect/held-schema.ts";
 import { Stack, Tabs, Text } from "../../../ui/index.ts";
 import type { KycStatusResult } from "../../kyc/index.ts";
 import { trackEvent } from "../../tracking/views.ts";
-import type { PositionValidatorQueries } from "../../validator-selection/index.ts";
 import {
   positionValidatorPicker,
   RetryValidatorReads,
@@ -50,6 +49,7 @@ import {
   deepLinkedValidatorSelection,
   enterPendingActionAmount,
   type PositionPendingAction,
+  stakedValidators,
   toggleValidator,
   ValidatorSelection,
 } from "../model/pending-actions.ts";
@@ -68,6 +68,11 @@ import {
   connectedWallet,
   type AmountView,
 } from "./position-amount.ts";
+import {
+  chosenValidatorQueries,
+  type ChosenValidatorQueries,
+  chosenValidatorRecords,
+} from "./position-chosen-validators.ts";
 import {
   walletScope,
   type PositionActionFacts,
@@ -116,6 +121,8 @@ const PositionActionRoute = Route.union({
 const PositionActionsEvents = UiSchema.TaggedEnum({
   /** A confidential position's balances are to be revealed to exit. */
   PressedReveal: {},
+  /** The position and its Yield are to be loaded again. */
+  PressedRetry: {},
 });
 
 const PositionActionsModel = Schema.Struct({
@@ -153,7 +160,7 @@ type Current = Readonly<{
   model: PositionActionsModel;
   reads: Readonly<{ wallet: WalletShare; instance: WidgetInstanceShare }>;
   queries: EntryQueries &
-    PositionValidatorQueries &
+    ChosenValidatorQueries &
     Readonly<{ kycStatus?: KycStatusResult; exitFee?: ExitFee }>;
 }>;
 
@@ -197,21 +204,40 @@ const selectionOf = (
 const shownExitSource = (current: Current) =>
   exitOf(current)?.source?.exitSource ?? null;
 
+/** The open selection, with the Yield it chooses validators of. */
+const choosingOf = (current: Current) => {
+  const { integration } = current.props.position;
+  if (!integration || !isYieldValidatorSelectionRequired(integration)) {
+    return null;
+  }
+  const offers = offersOf(current);
+  const selection = selectionOf(current, offers);
+  return (
+    selection && {
+      integration,
+      selection,
+      staked: stakedValidators(offers, selection),
+    }
+  );
+};
+
 const picker = positionValidatorPicker(
   (current: Current) => {
-    const { integration } = current.props.position;
-    const selection = selectionOf(current);
-    return integration &&
-      isYieldValidatorSelectionRequired(integration) &&
-      selection !== null
-      ? {
-          yieldDto: integration,
-          validatorsConfig:
-            current.reads.instance.configuration.validatorsConfig,
-          excluded: selection.excluded,
-          kept: [...selection.stakedWith, ...selection.chosen],
-        }
-      : null;
+    const choosing = choosingOf(current);
+    return (
+      choosing && {
+        yieldDto: choosing.integration,
+        validatorsConfig: current.reads.instance.configuration.validatorsConfig,
+        excluded: choosing.selection.excluded,
+        // Read only to list them: the lookup's own args wait on the lists.
+        get kept() {
+          return [
+            ...choosing.staked,
+            ...chosenValidatorRecords(current.queries, choosing),
+          ];
+        },
+      }
+    );
   },
   ({ model }) => ({
     search: model.validatorSearch,
@@ -238,6 +264,7 @@ const positionActions = Html.component({
     ...exitQueries,
     ...enterQueries,
     ...picker.queries,
+    ...chosenValidatorQueries(choosingOf),
   },
 });
 
@@ -474,6 +501,8 @@ const positionActionsUpdate = positionActions.update(($, message) => {
       }).evolve(closedReceiveTokens);
     case "PressedReveal":
       return $.emit(PositionActionsEvents.PressedReveal());
+    case "PressedRetryPosition":
+      return $.emit(PositionActionsEvents.PressedRetry());
     case "ChangedEnterAmount":
       return changeForm({
         enter: { ...$.model.enter, amount: message.value, useMax: false },

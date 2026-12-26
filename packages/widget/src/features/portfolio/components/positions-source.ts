@@ -173,7 +173,7 @@ export const positionsSources = ({
   const earn = AsyncResult.map(positions, (loaded) =>
     toPositionItems(
       toPositionsData(loaded.items.map(({ position }) => position)),
-      configuration.hostProfile.earnPresentation.zerion,
+      configuration.hostProfile.prioritizePendingClaims,
       yieldActionSupport(reads.wallet.connection)
     )
   );

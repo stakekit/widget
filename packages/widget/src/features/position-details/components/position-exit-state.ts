@@ -17,6 +17,7 @@ export const exitMessages = {
   ChangedExitAmount: { value: Schema.String },
   PressedExitMax: {},
   PressedExit: {},
+  PressedRetryPosition: {},
   ToggledExitBalancePrecision: {},
   OpenedExitSources: {},
   ClosedExitSources: {},

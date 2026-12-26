@@ -59,7 +59,7 @@ export const PendingActionsCount = Html.component({
       if (scope === null) return $.model;
       const earn = toPositionItems(
         toPositionsData(heldEarnPositions($.queries.positions)),
-        $.reads.instance.configuration.hostProfile.earnPresentation.zerion,
+        $.reads.instance.configuration.hostProfile.prioritizePendingClaims,
         yieldActionSupport($.reads.wallet.connection)
       );
       const borrow = Option.match(

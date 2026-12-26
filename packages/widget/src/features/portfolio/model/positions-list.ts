@@ -37,7 +37,7 @@ const isUnmanagedBalance = (item: BorrowListItem): item is UnmanagedBalance =>
   "_tag" in item;
 
 /** The Borrow positions listed, without balances the widget has no market of. */
-export const managedBorrowPositions = (
+const managedBorrowPositions = (
   items: ReadonlyArray<BorrowListItem>
 ): ReadonlyArray<MarketPosition> =>
   items.flatMap((item) => (isUnmanagedBalance(item) ? [] : [item]));

@@ -156,7 +156,9 @@ export const getSharesExitBalance = (
   }
   return activeBalances.reduce<SharesExitBalance>(
     (sum, balance) => ({
-      amount: sum.amount.plus(getVisibleShares(balance)?.amount ?? exactZero()),
+      amount: sum.amount.plus(
+        getVisibleShareAmount(balance, shareToken) ?? exactZero()
+      ),
       amountUsd: addUsd(sum.amountUsd, balance.amountUsd),
       token: shareToken,
       value: {

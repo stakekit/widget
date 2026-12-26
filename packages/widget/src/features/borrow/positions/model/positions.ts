@@ -20,7 +20,10 @@ export const currentBorrowPositions = (
 ): AsyncResult.AsyncResult<BorrowPositions, BorrowReadError> =>
   owner === undefined ? AsyncResult.success(emptyBorrowPositions) : positions;
 
-/** The market's integration was never read, so its position is unknown. */
+/**
+ * The market can't be read, or its integration never was, so its position is
+ * unknown.
+ */
 export class BorrowPositionUnknown extends Data.TaggedError(
   "BorrowPositionUnknown"
 ) {}
@@ -28,8 +31,9 @@ export class BorrowPositionUnknown extends Data.TaggedError(
 /**
  * One market's position from the owner's positions, keeping their refetch
  * state and last value. A market with no balances has no position: after a
- * full withdrawal or repayment that is an outcome, not a failure. One whose
- * integration couldn't be read is a failure, not a missing position.
+ * full withdrawal or repayment that is an outcome, not a failure. One that
+ * couldn't be read, or whose integration couldn't, is a failure, not a missing
+ * position.
  */
 export const borrowPositionOf = (
   positions: AsyncResult.AsyncResult<BorrowPositions, BorrowReadError>,

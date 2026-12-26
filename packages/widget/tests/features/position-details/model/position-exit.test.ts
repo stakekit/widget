@@ -480,13 +480,17 @@ describe("Position exit form", () => {
     { name: "validatorAddresses", type: "string" },
     { name: "subnetId", type: "number" },
   ] as const)(
-    "does not start an exit without its required $name",
+    "says an exit without its required $name is unavailable, whatever is typed",
     ({ name, type }) => {
       const integration = skyYield([
         { label: name, name, required: true, type },
       ]);
 
-      expect(exitOf({ integration })?.submission).toEqual({ _tag: "Invalid" });
+      expect(exitOf({ integration })).toMatchObject({
+        blocker: "Unavailable",
+        disabled: true,
+        submission: { _tag: "Unavailable" },
+      });
     }
   );
 
@@ -686,36 +690,39 @@ describe("Exit of one of several staked tokens", () => {
   const steth = { ...eth, address: stethAddress, symbol: "stETH" };
   const wsteth = { ...eth, address: wstethAddress, symbol: "wstETH" };
   /** Lido: both tokens are valued in ETH, and an exit names the one it takes. */
-  const lido = yieldApiYieldFixture({
-    ...skySavingsRateFields,
-    id: "ethereum-eth-lido-staking",
-    inputTokens: [eth],
-    mechanics: {
-      ...baseDto.mechanics,
-      arguments: {
-        enter: { fields: [] },
-        exit: {
-          fields: [
-            amountField(),
-            {
-              label: "Input Token",
-              name: "inputToken",
-              options: [
-                stethAddress.toLowerCase(),
-                wstethAddress.toLowerCase(),
-              ],
-              required: false,
-              type: "string",
-            },
-          ],
+  const lidoWith = (inputToken: Partial<ExitField>) =>
+    yieldApiYieldFixture({
+      ...skySavingsRateFields,
+      id: "ethereum-eth-lido-staking",
+      inputTokens: [eth],
+      mechanics: {
+        ...baseDto.mechanics,
+        arguments: {
+          enter: { fields: [] },
+          exit: {
+            fields: [
+              amountField(),
+              {
+                label: "Input Token",
+                name: "inputToken",
+                options: [
+                  stethAddress.toLowerCase(),
+                  wstethAddress.toLowerCase(),
+                ],
+                required: false,
+                type: "string",
+                ...inputToken,
+              },
+            ],
+          },
         },
       },
-    },
-    outputToken: steth,
-    providerId: "lido",
-    token: steth,
-    tokens: [steth, wsteth],
-  });
+      outputToken: steth,
+      providerId: "lido",
+      token: steth,
+      tokens: [steth, wsteth],
+    });
+  const lido = lidoWith({});
   const held = (token: typeof steth, amount: string, value: string) =>
     balanceOf(
       {
@@ -755,6 +762,46 @@ describe("Exit of one of several staked tokens", () => {
       intake: { unstakeToken: { symbol: "wstETH" } },
     });
   });
+
+  it("exits shares the API counts only in base units", () => {
+    const rawOnly = balanceOf(
+      {
+        amount: "1.2",
+        shareAmountRaw: "1000000000000000000",
+        shareToken: wsteth,
+        token: eth,
+        type: "active",
+      },
+      lido
+    );
+    const exit = exitOf({
+      balances: [rawOnly],
+      form: { exitSource: wstethOption, useMax: true },
+      integration: lido,
+    });
+
+    expect(exit).toMatchObject({ amountValue: "1", canFillMax: true });
+    expect(started(exit).arguments).toMatchObject({ amount: "1" });
+  });
+
+  it.each<[string, Partial<ExitField>]>([
+    ["names no options", { options: [], required: true }],
+    [
+      "names only tokens not held",
+      { options: [usdsAddress.toLowerCase()], required: true },
+    ],
+  ])(
+    "is unavailable while the token it requires %s, whatever is typed",
+    (_case, inputToken) => {
+      expect(
+        exitOf({
+          balances: [oneWsteth],
+          form: { amount: "1" },
+          integration: lidoWith(inputToken),
+        })
+      ).toMatchObject({ blocker: "Unavailable", disabled: true });
+    }
+  );
 
   it("exits one of two held tokens, never more than its own balance", () => {
     const balances = [twoSteth, oneWsteth];
@@ -907,7 +954,7 @@ describe("Position exit submission", () => {
         kycBlocking: false,
         token: integration.token,
       })
-    ).toEqual({ _tag: "Invalid" });
+    ).toEqual({ _tag: "Unavailable" });
   });
 
   const confidentialExit = ({
@@ -1005,7 +1052,7 @@ describe("Position exit submission", () => {
         },
         useMaxAmount: false,
       })
-    ).toEqual({ _tag: "Invalid" });
+    ).toEqual({ _tag: "Unavailable" });
   });
 
   it("offers no partial confidential exit worth less than one share unit", () => {

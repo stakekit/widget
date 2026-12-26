@@ -10,6 +10,7 @@ import {
   AmountPanel,
   Button,
   Card,
+  Notice,
   PickerTrigger,
   SelectSheet,
   Stack,
@@ -42,9 +43,9 @@ import {
 } from "./position-amount.ts";
 import type { PositionActionFacts } from "./position-details-source.ts";
 import type { ExitControls, exitOf } from "./position-exit-state.ts";
+import { positionTokenPicker } from "./position-token-picker.ts";
 
 type Exit = ReturnType<typeof exitOf>;
-type ExitSources = NonNullable<Exit>["sources"];
 export type ExitFee = Parameters<typeof exitNetworkFeeNotes>[0]["result"];
 type ExitView = AmountView &
   Readonly<{
@@ -56,58 +57,6 @@ type ExitView = AmountView &
     revealFailed: boolean;
     controls: typeof ExitControls.Type;
   }>;
-
-/** The staked token the exit takes, chosen when the position holds several. */
-const exitSourceView = (
-  h: H,
-  { controls, translator, configuration }: ExitView,
-  source: ExitSources[number],
-  sources: ExitSources
-) => {
-  const { t, language: locale } = translator;
-  const { name: _, ...logo } = tokenLogo(configuration, source.token);
-  const trigger = {
-    label: source.token.symbol,
-    logo,
-    testId: "position-details-exit-source",
-  };
-  if (sources.length === 1) {
-    return PickerTrigger(h, { ...trigger, readOnly: true });
-  }
-  return Stack(h).children(
-    PickerTrigger(h, {
-      ...trigger,
-      pickerKey: "exit-source-sheet",
-      onPress: Msg.OpenedExitSources(),
-    }),
-    SelectSheet(h, {
-      key: "exit-source-sheet",
-      title: t("select_token.title"),
-      closeLabel: t("shared.close"),
-      listLabel: t("select_token.title"),
-      open: controls.exitSourcesOpen,
-      onClose: Msg.ClosedExitSources(),
-      options: sources.map(({ amount, exitSource, token }) => ({
-        id: exitSource,
-        title: token.symbol,
-        subtitle: token.name,
-        logo: tokenLogo(configuration, token),
-        value: formatTokenAmount(amount, locale, "down"),
-      })),
-      selectedId: source.exitSource,
-      onSelect: (id) => {
-        const chosen = sources.find(({ exitSource }) => exitSource === id);
-        return chosen === undefined
-          ? Msg.ClosedExitSources()
-          : Msg.SelectedExitSource({ exitSource: chosen.exitSource });
-      },
-      testIds: {
-        container: "select-modal__container",
-        title: "select-modal__title",
-      },
-    })
-  );
-};
 
 /** The token an exit pays out in, chosen when the yield offers several. */
 const receiveTokenView = (
@@ -298,6 +247,21 @@ export const exitView = (h: H, input: ExitView) => {
     );
   }
   if (exit === null) return null;
+  if (exit.blocker === "Unavailable") {
+    return Notice(h, {
+      tone: "warning",
+      title: t("position_details.exit_unavailable_title"),
+      body: t("position_details.exit_unavailable_body"),
+      actions: [
+        Button(h, {
+          size: "sm",
+          label: t("shared.retry"),
+          onPress: Msg.PressedRetryPosition(),
+        }),
+      ],
+    });
+  }
+  const { blocker, source, sources } = exit;
   const label = t(
     `position_details.unstake_label.${getExtendedYieldType(integration)}` as const
   );
@@ -307,10 +271,10 @@ export const exitView = (h: H, input: ExitView) => {
     disabled: exit.disabled,
     loading: false,
     label: (() => {
-      if (!exit.disabled || exit.blocker === null) return label;
-      return exit.blocker === "AwaitingBalance"
+      if (!exit.disabled || blocker === null) return label;
+      return blocker === "AwaitingBalance"
         ? t("position_details.awaiting_balance")
-        : blockerLabel(exit.blocker, symbol, t);
+        : blockerLabel(blocker, symbol, t);
     })(),
     onIntent: exit.submission._tag === "Start" ? reviewIntent : undefined,
     onPress: Msg.PressedExit(),
@@ -330,21 +294,41 @@ export const exitView = (h: H, input: ExitView) => {
         readOnly: true,
       });
     }
-    return exit.source === null
+    return source === null
       ? receiveTokenView(h, input, exit, integration)
-      : exitSourceView(h, input, exit.source, exit.sources);
+      : positionTokenPicker(h, {
+          key: "exit-source-sheet",
+          configuration,
+          translator,
+          options: sources.map(({ amount, exitSource, token }) => ({
+            id: exitSource,
+            token,
+            amount,
+          })),
+          selected: { id: source.exitSource, token: source.token },
+          open: input.controls.exitSourcesOpen,
+          onOpen: Msg.OpenedExitSources(),
+          onClose: Msg.ClosedExitSources(),
+          onSelect: (id) => {
+            const chosen = sources.find(({ exitSource }) => exitSource === id);
+            return chosen === undefined
+              ? Msg.ClosedExitSources()
+              : Msg.SelectedExitSource({ exitSource: chosen.exitSource });
+          },
+          testId: "position-details-exit-source",
+        });
   };
   const limitError = (() => {
     if (!exit.limitError) return null;
     if (exit.maximum && exit.amount.isGreaterThan(exit.maximum)) {
       return t("position_details.amount_above_maximum", {
-        amount: formatTokenAmount(exit.maximum, locale, "down"),
+        amount: formatNumber(exit.maximum, locale),
         symbol,
       });
     }
     return exit.minimum
       ? t("details.amount_error.below_minimum", {
-          amount: formatTokenAmount(exit.minimum, locale, "up"),
+          amount: formatNumber(exit.minimum, locale),
           symbol,
         })
       : null;
@@ -400,12 +384,12 @@ export const exitView = (h: H, input: ExitView) => {
           exit.minimum === null
             ? undefined
             : {
-                text: `${t("shared.min")} ${formatTokenAmount(exit.minimum, locale, "up")} ${symbol}`,
+                text: `${t("shared.min")} ${formatNumber(exit.minimum, locale)} ${symbol}`,
               },
         limits:
           exit.maximum === null
             ? undefined
-            : `${t("shared.max")} ${formatTokenAmount(exit.maximum, locale, "down")} ${symbol}`,
+            : `${t("shared.max")} ${formatNumber(exit.maximum, locale)} ${symbol}`,
         error: error ?? undefined,
         max: exit.canChangeAmount
           ? {

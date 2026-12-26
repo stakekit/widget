@@ -676,10 +676,13 @@ type OracleAnchor = {
 const HALF_CENT = exactDecimal("0.005");
 
 const getOracleAnchor = ({
+  collateralUsd,
   debt,
   market,
   positionState,
 }: {
+  /** At display prices. */
+  readonly collateralUsd: BigNumber;
   readonly debt: BigNumber;
   readonly market: Market;
   readonly positionState: NonNullable<SupplyBalance["positionState"]>;
@@ -702,13 +705,18 @@ const getOracleAnchor = ({
   // The API may cap headroom by what the market can lend, and price both with
   // more places than the market's loan price has. Headroom that could be
   // capped at any price rounding to that one says nothing about the collateral.
+  // The market is read at another moment, so its liquidity then is unknown:
+  // headroom short of what the collateral backs may have been capped by it.
   const { availableLiquidity, loanTokenPriceUsd } = market;
   const lowestPriceUsd = loanTokenPriceUsd.minus(HALF_CENT);
   const highestHeadroomUsd = availableToBorrowUsd.plus(HALF_CENT);
   if (
     !availableToBorrowUsd.gt(0) ||
     !lowestPriceUsd.gt(0) ||
-    highestHeadroomUsd.gte(availableLiquidity.multipliedBy(lowestPriceUsd))
+    highestHeadroomUsd.gte(availableLiquidity.multipliedBy(lowestPriceUsd)) ||
+    highestHeadroomUsd
+      .multipliedBy(MARGINS.display)
+      .lt(collateralUsd.multipliedBy(liquidationThreshold))
   ) {
     return null;
   }
@@ -852,7 +860,13 @@ export const makeMarketRiskPosition = ({
       : exactZero(),
   };
   const anchor =
-    positionState && getOracleAnchor({ debt, market, positionState });
+    positionState &&
+    getOracleAnchor({
+      collateralUsd: totals.collateralUsd,
+      debt,
+      market,
+      positionState,
+    });
 
   const project = (changes: ReadonlyArray<RiskChange>) => {
     if (anchor) {

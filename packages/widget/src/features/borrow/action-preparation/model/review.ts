@@ -230,7 +230,7 @@ const toCommandAndSummary = (
             marketId: facts.marketId,
             ...(facts.repayAll
               ? { repayAll: true as const }
-              : { amount: facts.requestedAmount.toString(10) }),
+              : { amount: facts.amount.toString(10) }),
             tokenAddress: facts.loanTokenAddress,
           },
           integrationId: facts.integrationId,

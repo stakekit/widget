@@ -690,7 +690,7 @@ describe("Borrow action preparation", () => {
     expect(result.projection.remainingDebt.toString(10)).toBe("300");
   });
 
-  it("reviews a repayment above the debt at the debt it clears", () => {
+  it("reviews a repayment above the debt at the amount it sends", () => {
     const result = prepareBorrowAction({
       _tag: "RepayDraft",
       address,
@@ -705,8 +705,8 @@ describe("Borrow action preparation", () => {
       review: {
         command: { args: { amount: "500" } },
         summary: {
-          amountUsd: "400",
-          borrowAmount: "400",
+          amountUsd: "500",
+          borrowAmount: "500",
           debtBalance: { before: "400", after: "0" },
         },
       },

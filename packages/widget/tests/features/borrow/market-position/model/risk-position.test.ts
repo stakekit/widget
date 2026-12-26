@@ -684,12 +684,12 @@ describe("BorrowPositions", () => {
     });
 
     it("anchors a debt-free position on its borrow headroom", () => {
-      // Oracle collateral = 1376 / 0.86 = 1600 USDC.
+      // Oracle collateral = 1677 / 0.86 = 1950 USDC, $2,000 at display prices.
       const risk = derive({
         collateral: "1",
         debt: "0",
         positionState: {
-          availableToBorrowUsd: "1376",
+          availableToBorrowUsd: "1677",
           currentLtv: "0",
           healthFactor: null,
           liquidationThreshold: "0.86",
@@ -699,15 +699,15 @@ describe("BorrowPositions", () => {
       expect(
         risk.propose([
           {
-            amount: new BigNumber(400),
+            amount: new BigNumber(390),
             marketId: usdcMarket.id,
             type: "borrow",
           },
         ])
       ).toMatchObject({
         figures: {
-          healthFactor: new BigNumber("3.44"),
-          ltv: new BigNumber("0.25"),
+          healthFactor: new BigNumber("4.3"),
+          ltv: new BigNumber("0.2"),
         },
         isEstimate: false,
       });

@@ -349,7 +349,13 @@ describe("PositionActions", () => {
         assert.deepStrictEqual(s.model.selection?.chosen, []);
         s.expectExact(TrackEvent)
           .resolve(TrackEvent, Component.noop)
-          .loaded("validators", [{ items: [jailed, everstake], next: null }])
+          .loaded("validators", [
+            {
+              yieldId: validatorYield.id,
+              items: [jailed, everstake],
+              next: null,
+            },
+          ])
           .send(Msg.ChoseValidator({ key: everstake.key }));
         const intake = manageIntake(s);
         assert.deepStrictEqual(intake?.redelegatesTo, [everstake.address]);
@@ -378,7 +384,9 @@ describe("PositionActions", () => {
         );
         // The selection reads its validators as soon as it shows.
         s.keepPending("exitFee")
-          .loaded("validators", [{ items: [everstake], next: null }])
+          .loaded("validators", [
+            { yieldId: validatorYield.id, items: [everstake], next: null },
+          ])
           .send(Msg.ClosedValidators());
         assert.isTrue(s.model.explicit);
         assert.isNull(s.model.selection);
@@ -829,6 +837,80 @@ describe("PositionActions view", () => {
         .expect(fee)
         .toBeAbsent();
     })
+  );
+
+  it.effect("states the exit's limits, and a missed one, in full", () =>
+    Effect.gen(function* () {
+      const limited = yieldApiYieldFixture({
+        id: stakingYield.id,
+        status: { enter: false, exit: true },
+        mechanics: {
+          ...yieldApiYieldDtoFixture().mechanics,
+          arguments: {
+            exit: {
+              fields: [
+                {
+                  name: "amount",
+                  label: "Amount",
+                  required: true,
+                  type: "string",
+                  minimum: "0.12345678",
+                  maximum: "1234567.891",
+                },
+              ],
+            },
+          },
+        },
+      });
+      const s = yield* view(
+        { ...props, draft: typedToExit("0.1") },
+        limited,
+        claimablePosition
+      );
+      s.expect(Locator.text("Min 0.12345678 ETH"))
+        .toExist()
+        .expect(Locator.text("Max 1,234,567.891 ETH"))
+        .toExist()
+        .expect(Locator.text("Enter at least 0.12345678 ETH"))
+        .toExist();
+    })
+  );
+
+  it.effect(
+    "explains an exit whose validator isn't known, and loads the position again",
+    () =>
+      Effect.gen(function* () {
+        const fromValidator = yieldApiYieldFixture({
+          id: stakingYield.id,
+          status: { enter: false, exit: true },
+          mechanics: {
+            ...yieldApiYieldDtoFixture().mechanics,
+            arguments: {
+              exit: {
+                fields: [
+                  {
+                    name: "validatorAddress",
+                    label: "Validator",
+                    required: true,
+                    type: "string",
+                  },
+                ],
+              },
+            },
+          },
+        });
+        const s = yield* view(
+          { ...props, draft: typedToExit("1") },
+          fromValidator,
+          claimablePosition
+        );
+        s.expect(Locator.text("Couldn't load withdrawal details"))
+          .toExist()
+          .expect(button("Unstake"))
+          .toBeAbsent()
+          .click(button("Try again"))
+          .emitted({ _tag: "PressedRetry" });
+      })
   );
 
   it.effect("shows the exact balance to exit on a tap, and back", () =>
@@ -1433,7 +1515,9 @@ describe("PositionActions choosing again what a position votes for", () => {
           }
         );
         s.keepPending("exitFee")
-          .loaded("validators", [{ items: [everstake], next: null }])
+          .loaded("validators", [
+            { yieldId: validatorYield.id, items: [everstake], next: null },
+          ])
           .expect(option(/Idle Rep.*Inactive/))
           .toExist()
           .click(option(/Everstake/))
@@ -1458,6 +1542,55 @@ describe("PositionActions choosing again what a position votes for", () => {
   );
 
   it.effect(
+    "reads a restored choice again, showing its address until it is found",
+    () =>
+      Effect.gen(function* () {
+        const chosen = Schema.decodeSync(EarnValidator)(
+          yieldApiValidatorFixture({
+            address: "0x5555555555555555555555555555555555555555",
+            name: "Renamed Rep",
+          })
+        );
+        const { address, key } = chosen;
+        const s = yield* view(
+          {
+            ...props,
+            balanceId: "validators",
+            draft: {
+              ...typedToExit(""),
+              validators: [
+                { offerId: "REVOTE-revote", chosen: [{ address, key }] },
+              ],
+            },
+          },
+          { ...validatorYield, status: { enter: false, exit: false } },
+          position
+        );
+        const [batch] = validatorsAtAddressesArgs({
+          addresses: [address],
+          status: null,
+          yieldId: validatorYield.id,
+        });
+        if (batch === undefined) throw new Error("No lookup batch");
+        s.keepPending("exitFee")
+          .click(button("Revote"))
+          .expectExact(TrackEvent)
+          .resolve(TrackEvent, Component.noop)
+          .loaded("validators", [
+            { yieldId: validatorYield.id, items: [everstake], next: null },
+          ])
+          .expect(option(/0x5555/))
+          .toExist()
+          .loaded("chosenValidators", batch, [chosen])
+          .expect(option(/Renamed Rep/))
+          .toExist()
+          // Those voted for stay listed, though no longer chosen.
+          .expect(option(/Idle Rep/))
+          .toExist();
+      })
+  );
+
+  it.effect(
     "submits a Tron revote only once it is down to the five votes the network takes",
     () =>
       Effect.gen(function* () {
@@ -1477,7 +1610,9 @@ describe("PositionActions choosing again what a position votes for", () => {
           { ...tronStaking, status: { enter: false, exit: false } },
           tronPosition([{ ...votedBalance, validators: votes }])
         );
-        s.loaded("validators", [{ items: [], next: null }])
+        s.loaded("validators", [
+          { yieldId: tronStaking.id, items: [], next: null },
+        ])
           .expect(button("Too many validators"))
           .toBeDisabled()
           .click(option(/Super Rep 6/))
@@ -1553,10 +1688,15 @@ describe("PositionActions validators under a Validator Policy", () => {
         s.loaded("namedValidators", batch, [others[120]!, others[3]!])
           .loaded("validators", [
             {
+              yieldId: validatorYield.id,
               items: [apiPreferred, ...others.slice(0, 100)],
               next: { list: 100, name: null, address: null },
             },
-            { items: others.slice(100), next: null },
+            {
+              yieldId: validatorYield.id,
+              items: others.slice(100),
+              next: null,
+            },
           ])
           .click(button("View all"));
 
@@ -1602,7 +1742,9 @@ describe("PositionActions validators under a Validator Policy", () => {
         });
         const s = yield* moving({ ethereum: { blocked: ["validator-1"] } });
         const nothingFound = Locator.text("No validators found");
-        s.loaded("validators", [{ items: others.slice(2, 5), next: null }])
+        s.loaded("validators", [
+          { yieldId: validatorYield.id, items: others.slice(2, 5), next: null },
+        ])
           .type(
             HtmlLocator.role("combobox", {
               name: "Search for validators by address or name",
@@ -1610,16 +1752,20 @@ describe("PositionActions validators under a Validator Policy", () => {
             "chainflow"
           )
           // The validator the stake leaves, then one the host blocks.
-          .loaded("searchedValidators", [{ items: [jailed], next: page(1) }])
+          .loaded("searchedValidators", [
+            { yieldId: validatorYield.id, items: [jailed], next: page(1) },
+          ])
           .expect(nothingFound)
           .toBeAbsent()
           .loadedMore("searchedValidators", {
+            yieldId: validatorYield.id,
             items: [others[1]!],
             next: page(2),
           })
           .expect(nothingFound)
           .toBeAbsent()
           .loadedMore("searchedValidators", {
+            yieldId: validatorYield.id,
             items: [others[7]!],
             next: null,
           });
@@ -1632,12 +1778,17 @@ describe("PositionActions validators under a Validator Policy", () => {
       const s = yield* moving({ ethereum: { blocked: ["validator-1"] } });
       s.loaded("validators", [
         {
+          yieldId: validatorYield.id,
           items: [others[1]!],
           next: { list: 100, name: null, address: null },
         },
       ])
         .click(button("View all"))
-        .loadedMore("validators", { items: [others[7]!], next: null });
+        .loadedMore("validators", {
+          yieldId: validatorYield.id,
+          items: [others[7]!],
+          next: null,
+        });
       assert.deepStrictEqual(listed(s), ["validator-7"]);
     })
   );
@@ -1652,7 +1803,9 @@ describe("PositionActions validators under a Validator Policy", () => {
   it.effect("says the whole list couldn't be loaded, with Retry", () =>
     Effect.gen(function* () {
       const s = yield* moving({ ethereum: { blocked: ["validator-1"] } });
-      s.loaded("validators", [{ items: [others[1]!], next: page(100) }])
+      s.loaded("validators", [
+        { yieldId: validatorYield.id, items: [others[1]!], next: page(100) },
+      ])
         .click(button("View all"))
         .loadMoreFailed("validators", unreachable("validators"))
         .expect(Locator.text("Couldn't load validators"))
@@ -1662,7 +1815,11 @@ describe("PositionActions validators under a Validator Policy", () => {
         .click(retry)
         .expect(retry)
         .toBeAbsent()
-        .loadedMore("validators", { items: [others[7]!], next: null });
+        .loadedMore("validators", {
+          yieldId: validatorYield.id,
+          items: [others[7]!],
+          next: null,
+        });
       assert.deepStrictEqual(listed(s), ["validator-7"]);
     })
   );
@@ -1680,7 +1837,9 @@ describe("PositionActions validators under a Validator Policy", () => {
       assert.deepStrictEqual(listed(s), ["validator-2"]);
 
       s.click(retry)
-        .loaded("validators", [{ items: [others[7]!], next: null }])
+        .loaded("validators", [
+          { yieldId: validatorYield.id, items: [others[7]!], next: null },
+        ])
         .expect(retry)
         .toBeAbsent()
         .click(button("View all"));
@@ -1701,7 +1860,11 @@ describe("PositionActions validators under a Validator Policy", () => {
         .toBeAbsent()
         .click(retry)
         .expectExact(
-          RetryValidatorReads.make({ lookups: [batch], preferredOf: null })
+          RetryValidatorReads.make({
+            lookups: [batch],
+            preferredOf: null,
+            requested: null,
+          })
         )
         .resolve(RetryValidatorReads, Component.noop)
         .loaded("namedValidators", batch, [others[7]!])
@@ -1717,7 +1880,9 @@ describe("PositionActions validators under a Validator Policy", () => {
       const s = yield* moving({ ethereum: { preferred } });
       const [batch] = named(preferred);
       if (batch === undefined) throw new Error("No lookup batch");
-      s.loaded("validators", [{ items: [others[2]!], next: null }])
+      s.loaded("validators", [
+        { yieldId: validatorYield.id, items: [others[2]!], next: null },
+      ])
         .loadFailed("namedValidators", batch, unreachable("validators"))
         .expect(Locator.text("Couldn't load more validators"))
         .toExist();
@@ -1731,15 +1896,25 @@ describe("PositionActions validators under a Validator Policy", () => {
       const search = HtmlLocator.role("combobox", {
         name: "Search for validators by address or name",
       });
-      const blockedPage = { items: [others[1]!], next: page(100) };
+      const blockedPage = {
+        yieldId: validatorYield.id,
+        items: [others[1]!],
+        next: page(100),
+      };
       s.loaded("validators", [blockedPage])
         .click(button("View all"))
         .keepPending("validators")
         .type(search, "chainflow")
         .loadedMore("validators", blockedPage)
-        .loaded("searchedValidators", [{ items: [], next: null }])
+        .loaded("searchedValidators", [
+          { yieldId: validatorYield.id, items: [], next: null },
+        ])
         .type(search, "")
-        .loadedMore("validators", { items: [others[7]!], next: null });
+        .loadedMore("validators", {
+          yieldId: validatorYield.id,
+          items: [others[7]!],
+          next: null,
+        });
       assert.deepStrictEqual(listed(s), ["validator-7"]);
     })
   );
@@ -1747,7 +1922,9 @@ describe("PositionActions validators under a Validator Policy", () => {
   it.effect("reads the list on once the host blocks every one it holds", () =>
     Effect.gen(function* () {
       const s = yield* moving({});
-      s.loaded("validators", [{ items: [others[1]!], next: page(100) }])
+      s.loaded("validators", [
+        { yieldId: validatorYield.id, items: [others[1]!], next: page(100) },
+      ])
         .click(button("View all"))
         .shared(
           WidgetInstanceKey,
@@ -1756,7 +1933,11 @@ describe("PositionActions validators under a Validator Policy", () => {
             validatorsConfig: { ethereum: { blocked: ["validator-1"] } },
           })
         )
-        .loadedMore("validators", { items: [others[7]!], next: null });
+        .loadedMore("validators", {
+          yieldId: validatorYield.id,
+          items: [others[7]!],
+          next: null,
+        });
       assert.deepStrictEqual(listed(s), ["validator-7"]);
     })
   );

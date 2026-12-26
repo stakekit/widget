@@ -436,7 +436,9 @@ describe("Pending action validator selection", () => {
     expect(opened.selection.excluded).toEqual([
       Schema.decodeSync(EarnValidator)(source).key,
     ]);
-    expect(chosen.chosen).toEqual([destination]);
+    expect(chosen.chosen).toEqual([
+      { key: destination.key, address: destination.address },
+    ]);
     expect(
       pendingActionDecision({
         integration: selectedYield,
