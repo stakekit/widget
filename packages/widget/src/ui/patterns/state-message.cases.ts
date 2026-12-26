@@ -1,7 +1,13 @@
 import { Schema } from "effect";
 
 import { controlledCases, sampleCases } from "../case-samples.ts";
-import { EmptyState, ErrorState, Text } from "../index.ts";
+import {
+  EmptyState,
+  ErrorState,
+  ExternalLink,
+  Text,
+  TextBreak,
+} from "../index.ts";
 
 /** An empty list whose action the caller counts. */
 export const EmptyStateActionCases = controlledCases(
@@ -36,6 +42,19 @@ export const EmptyStateCases = sampleCases("EmptyState", {
       as: "h2",
       title: "Under maintenance",
       body: "We are working on it. Please check back soon.",
+    }),
+  structuredBody: (h) =>
+    EmptyState(h, {
+      title: "Not available in your region",
+      body: [
+        "Some networks can't be used from here.",
+        TextBreak(h),
+        ExternalLink(h, {
+          href: "https://example.com/regions",
+          label: "Supported regions",
+          newTabLabel: "opens in a new tab",
+        }),
+      ],
     }),
 });
 

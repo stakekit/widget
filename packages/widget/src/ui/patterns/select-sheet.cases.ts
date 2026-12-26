@@ -189,6 +189,12 @@ const matching = <T extends Readonly<{ title: string }>>(
     option.title.toLowerCase().includes(query.trim().toLowerCase())
   );
 
+/** What every searchable token sheet says of a search without a match. */
+const noTokens = {
+  title: "No tokens found",
+  body: "Try another name or symbol.",
+};
+
 /** A token sheet that filters by the query and keeps the choice. */
 type TokenSheetExtras = Partial<
   Pick<
@@ -218,10 +224,7 @@ const tokenSheet =
         ...extras,
         title: "Select a token",
         listLabel: "Tokens",
-        empty: {
-          title: "No tokens found",
-          body: "Try another name or symbol.",
-        },
+        empty: noTokens,
         options: options ?? matching(tokens, state.query),
         selectedId: state.selected[0],
         onSelect: chose,
@@ -235,6 +238,7 @@ const severalTokens = (h: H, state: SheetCaseState) =>
     ...shared(state),
     title: "Select tokens",
     listLabel: "Tokens",
+    empty: noTokens,
     options: matching(tokens, state.query),
     multiple: { selectedIds: state.selected },
     onSelect: toggled,
@@ -249,6 +253,7 @@ const groupedTokens = (h: H, state: SheetCaseState) =>
     listLabel: "Tokens",
     onSelect: chose,
     search: search(state, "Search tokens"),
+    empty: noTokens,
     groups: [
       { key: "yours", label: "Your tokens", options: tokens.slice(0, 20) },
       { key: "all", label: "All tokens", options: tokens.slice(20) },

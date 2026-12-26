@@ -829,7 +829,7 @@ export const evaluateSelection = (
       : selected.view;
     const shown = bindValidatorsKey(view, selected.validators);
     return selected.provisional
-      ? { ...shown, loading: { ...shown.loading, ownYields: true } }
+      ? { ...shown, selection: { ...shown.selection, provisional: true } }
       : shown;
   });
   return {

@@ -11,9 +11,11 @@ import {
 } from "../../../domain/earn/validator.ts";
 import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import type { ApiReadError } from "../../../queries/conventions.ts";
-import type {
-  ValidatorPages,
-  ValidatorsAtAddressesArgs,
+import {
+  type ValidatorPages,
+  type ValidatorsArgs,
+  type ValidatorsAtAddressesArgs,
+  validatorsOfYield,
 } from "../../../queries/validator-directory/validator-directory.ts";
 import { groupBy } from "../../../shared/lib/general.ts";
 
@@ -62,13 +64,19 @@ const isFailed = <A, E>(result: Result<A, E>) =>
 /** The reads beside the pages that failed, to read again. */
 const failedReadsOf = <E>(
   lookups: Lookups<E>,
-  preferredOf: YieldId | null = null
+  {
+    preferredOf = null,
+    requested = null,
+  }: Readonly<{
+    preferredOf?: YieldId | null;
+    requested?: ValidatorsArgs | null;
+  }>
 ) => {
   const failed = lookups.flatMap(({ args, result }) =>
     isFailed(result) ? [args] : []
   );
-  return failed.length > 0 || preferredOf !== null
-    ? { lookups: failed, preferredOf }
+  return failed.length > 0 || preferredOf !== null || requested !== null
+    ? { lookups: failed, preferredOf, requested }
     : null;
 };
 
@@ -195,6 +203,23 @@ const choicesOf = <Key extends string | null>(
   };
 };
 
+/** What a search found of the policy's validators, whatever its lists hold. */
+const searchChoices = <E>(
+  policy: ValidatorPolicy | undefined,
+  searched: Result<ValidatorPages, E> | undefined,
+  eligible: (validators: Validators) => ReadonlyArray<EligibleValidator>
+) => {
+  const page = pageOf(
+    policy && searched && validatorsOfYield(policy.yieldId, searched),
+    "searchedValidators"
+  );
+  const found = eligible(page.items);
+  return choicesOf(page, found, {
+    browsing: true,
+    loading: page.waiting && found.length === 0,
+  });
+};
+
 /** Searching never changes the list used for initial selection. */
 export const earnValidatorChoices = <E>({
   policy,
@@ -204,6 +229,7 @@ export const earnValidatorChoices = <E>({
   directory,
   searched,
   named,
+  requested,
   items,
   loading,
 }: Readonly<{
@@ -214,20 +240,20 @@ export const earnValidatorChoices = <E>({
   directory: Result<ValidatorPages, E> | undefined;
   searched: Result<ValidatorPages, E> | undefined;
   named: Lookups<E> | undefined;
+  /** The search for the validator a link names, when no list has it. */
+  requested:
+    | Readonly<{
+        args: ValidatorsArgs;
+        result: Result<ValidatorPages, E> | undefined;
+      }>
+    | undefined;
   items: Validators;
   loading: boolean;
 }>) => {
   const eligible = (validators: Validators) =>
     policy?.eligible(validators, condensed ? "rewardRate" : "preferredFirst") ??
     [];
-  if (search.trim()) {
-    const page = pageOf(searched, "searchedValidators");
-    const found = eligible(page.items);
-    return choicesOf(page, found, {
-      browsing: true,
-      loading: page.waiting && found.length === 0,
-    });
-  }
+  if (search.trim()) return searchChoices(policy, searched, eligible);
   const page =
     policy?.listing.fromDirectory === "all"
       ? pageOf(directory, "directoryValidators")
@@ -239,7 +265,10 @@ export const earnValidatorChoices = <E>({
     loading:
       loading ||
       (listed.length === 0 && lookups.some(({ result }) => isPending(result))),
-    failedReads: failedReadsOf(lookups),
+    failedReads: failedReadsOf(lookups, {
+      requested:
+        requested?.result && isFailed(requested.result) ? requested.args : null,
+    }),
   });
 };
 
@@ -307,13 +336,8 @@ export const positionValidatorChoices = ({
       .eligible(validators, "preferredFirst")
       .filter(({ key }) => !excluded.includes(key));
   if (search.trim()) {
-    const page = pageOf(queries.searchedValidators, "searchedValidators");
-    const found = eligible(page.items);
     return {
-      ...choicesOf(page, found, {
-        browsing: true,
-        loading: page.waiting && found.length === 0,
-      }),
+      ...searchChoices(policy, queries.searchedValidators, eligible),
       kept: [],
     };
   }
@@ -338,10 +362,9 @@ export const positionValidatorChoices = ({
         (named.length === 0 &&
           lookups.some(({ result }) => isPending(result))) ||
         (items.length === 0 && preferred !== undefined && isPending(preferred)),
-      failedReads: failedReadsOf(
-        lookups,
-        preferred && isFailed(preferred) ? policy.yieldId : null
-      ),
+      failedReads: failedReadsOf(lookups, {
+        preferredOf: preferred && isFailed(preferred) ? policy.yieldId : null,
+      }),
     }),
     kept: unlisted(policy, kept, items),
   };

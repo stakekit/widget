@@ -13,6 +13,7 @@ import {
 import { Locator, TestHost } from "effect/ui/testing";
 
 import { WidgetInstanceState } from "../../../../src/app/widget-instance.ts";
+import type { KycStatus } from "../../../../src/domain/earn/kyc.ts";
 import type { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import type { EarnYield } from "../../../../src/domain/earn/yield-schema.ts";
 import type { YieldId } from "../../../../src/domain/identity/identifiers.ts";
@@ -89,7 +90,7 @@ import {
   scanOf,
   type BalanceInput,
 } from "../../../support/earn-reads.ts";
-import { instanceSeed } from "../../../support/instance-seed.ts";
+import { instanceSeed, plainConnect } from "../../../support/instance-seed.ts";
 import { queryTestLayer } from "../../../support/queries.ts";
 import { testRouterLayer } from "../../../support/router.ts";
 import { walletPositions } from "../../../support/wallet-positions.ts";
@@ -117,6 +118,8 @@ export type EarnReads = {
   named?: Read<ReadonlyArray<EarnValidator>>;
   /** A page of the validators a yield's search finds; none by default. */
   search?: (page: number, yieldId: YieldId) => Read<ValidatorPage>;
+  /** The wallet's identity verification; never answered by default. */
+  kyc?: Read<KycStatus>;
   /** USD prices by token symbol. */
   prices: Readonly<Record<string, number>>;
   /** How revealing a confidential token's balance ends. */
@@ -241,10 +244,11 @@ const queriesOf = (reads: EarnReads) =>
     Validators.toLayer(
       Effect.succeed(({ search, yieldId }, cursor) => {
         if (search === null || reads.search === undefined) {
-          return Effect.succeed({ items: [], next: null });
+          return Effect.succeed({ yieldId, items: [], next: null });
         }
         const page = Option.getOrNull(cursor)?.name ?? 0;
         return Effect.map(reads.search(page, yieldId), ({ items, more }) => ({
+          yieldId,
           items,
           next: more ? { list: null, name: page + 1, address: null } : null,
         }));
@@ -256,7 +260,9 @@ const queriesOf = (reads: EarnReads) =>
       )
     ),
     WalletCampaignRewards.toLayer(Effect.succeed(() => Effect.never)),
-    YieldKycStatus.toLayer(Effect.succeed(() => Effect.never)),
+    YieldKycStatus.toLayer(
+      Effect.succeed(() => Effect.suspend(() => reads.kyc ?? Effect.never))
+    ),
     YieldOpportunity.toLayer(Effect.succeed(() => Effect.never)),
     YieldRewardRateHistory.toLayer(Effect.succeed(() => Effect.never)),
     YieldTvlHistory.toLayer(Effect.succeed(() => Effect.never)),
@@ -280,10 +286,13 @@ export const earnPlay = <A, E, R>(
   {
     arrangement = "stacked",
     host = {},
+    href,
     wallet = walletShare(connectedWallet()),
   }: Readonly<{
     arrangement?: "stacked" | "split";
     host?: Omit<HostInput, "apiKey">;
+    /** The page's address, whose link Earn opens. */
+    href?: string;
     wallet?: WalletShare;
   }> = {}
 ) =>
@@ -314,7 +323,7 @@ export const earnPlay = <A, E, R>(
         leaveGuarded: Stream.make(false),
       })
     );
-    return yield* openPage(App(arrangement, reads), host, wallet).pipe(
+    return yield* openPage(App(arrangement, reads), host, wallet, href).pipe(
       Effect.flatMap((play) => body({ play, selected })),
       Effect.provide(
         Layer.mergeAll(
@@ -340,9 +349,13 @@ export const earnPlay = <A, E, R>(
 const openPage = Effect.fn("openPage")(function* (
   app: ReturnType<typeof App>,
   host: Omit<HostInput, "apiKey">,
-  wallet: WalletShare
+  wallet: WalletShare,
+  href: string | undefined
 ) {
-  const seed = yield* instanceSeed({ apiKey: "key", ...host });
+  const seed = yield* instanceSeed(
+    { apiKey: "key", ...host },
+    { ...plainConnect, ...(href === undefined ? {} : { href }) }
+  );
   const translator = standaloneTranslator();
   return yield* HtmlPlay.make(
     Component.provide(

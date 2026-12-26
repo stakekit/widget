@@ -62,6 +62,7 @@ describe("Validator selection limit", () => {
       },
       yield: null,
       validators: [],
+      provisional: false,
     };
     const selectedAfter = (validator: EarnValidator) =>
       selectValidator(atLimit, shown, {
@@ -83,7 +84,6 @@ describe("Validator selection limit", () => {
         offerId: "VOTE-passthrough",
         multiSelect: true,
         excluded: [],
-        stakedWith: [],
         chosen: validators
           .slice(0, TRON_LIMIT)
           .map(({ key, address }) => ({ key, address })),
@@ -98,7 +98,6 @@ describe("Validator selection limit", () => {
       offerId: "VOTE-passthrough",
       multiSelect: true,
       excluded: [],
-      stakedWith: [],
       chosen: validators
         .slice(0, SUBSTRATE_LIMIT)
         .map(({ key, address }) => ({ key, address })),

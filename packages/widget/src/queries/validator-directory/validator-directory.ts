@@ -1,4 +1,5 @@
 import { Array as EArray, Effect, Option, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 
 import {
@@ -37,15 +38,30 @@ const ValidatorStatus = Schema.NullOr(Schema.Literal("active"));
 export type ValidatorPages = Readonly<{
   items: ReadonlyArray<EarnValidator>;
   more: Pick<Query.More<ApiReadError>, "_tag">;
+  pages: ReadonlyArray<Readonly<{ yieldId: YieldId }>>;
 }>;
 
-const ValidatorsArgs = Schema.Struct({
+/**
+ * A validator list as far as it is `yieldId`'s. A search shows its last
+ * matches while the next one loads; another yield's read as not loaded yet.
+ */
+export const validatorsOfYield = <E>(
+  yieldId: YieldId,
+  result: AsyncResult.AsyncResult<ValidatorPages, E>
+): AsyncResult.AsyncResult<ValidatorPages, E> =>
+  Option.exists(AsyncResult.value(result), ({ pages }) =>
+    pages.some((page) => page.yieldId !== yieldId)
+  )
+    ? AsyncResult.initial(true)
+    : result;
+
+export const ValidatorsArgs = Schema.Struct({
   preferred: Schema.NullOr(Schema.Boolean),
   search: Schema.NullOr(Schema.String),
   status: ValidatorStatus,
   yieldId: YieldId,
 });
-type ValidatorsArgs = typeof ValidatorsArgs.Type;
+export type ValidatorsArgs = typeof ValidatorsArgs.Type;
 
 /**
  * A validator list's args, normalized so equivalent filters share one
@@ -77,6 +93,8 @@ type ValidatorCursor = typeof ValidatorCursor.Type;
 type ValidatorBranch = keyof ValidatorCursor;
 
 const ValidatorPage = Schema.Struct({
+  /** The yield the page was read for. */
+  yieldId: YieldId,
   items: Schema.Array(Validator),
   /** The cursor of the page after this one, null on the last page. */
   next: Schema.NullOr(ValidatorCursor),
@@ -152,6 +170,7 @@ export class Validators extends Query.InfiniteService<Validators>()(
               next[branch] = Option.getOrNull(getNextPageOffset(page));
             }
             return {
+              yieldId: args.yieldId,
               items: pages.flatMap(([, page]) => page.items ?? []),
               next: Object.values(next).some((offset) => offset !== null)
                 ? next

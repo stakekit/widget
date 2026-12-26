@@ -43,13 +43,12 @@ export const kycStatusArgs = ({ address, yieldDto }: KycSubject) => {
 export const KycNoticeProps = Schema.Struct({
   address: WalletAddress,
   yieldId: YieldId,
-  state: Schema.Literals([
-    "checking",
-    "start_kyc",
-    "pending",
-    "rejected",
-    "unknown",
-  ]),
+  /** Where the last read left the wallet; null before the first. */
+  state: Schema.NullOr(
+    Schema.Literals(["start_kyc", "pending", "rejected", "unknown"])
+  ),
+  /** The status is loading or refreshing. */
+  checking: Schema.Boolean,
   providerName: Schema.NullOr(Schema.String),
   url: Schema.NullOr(Schema.String),
   embedded: Schema.Boolean,
@@ -92,7 +91,8 @@ export const yieldKycGate = (
   return {
     notice: {
       ...args,
-      state: checking ? "checking" : gate.state,
+      state: loading ? null : gate.state,
+      checking,
       providerName: getKycProviderName(yieldDto),
       url: gate.kycUrl ?? null,
       embedded: gate.iframeAllowed === true,

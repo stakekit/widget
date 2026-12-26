@@ -227,6 +227,7 @@ export const SelectValidator = <M>(
       ? {
           notice: Notice(h, {
             tone: "warning",
+            role: "alert",
             body: t("details.validators_load_more_failed"),
             actions: [
               Button(h, {

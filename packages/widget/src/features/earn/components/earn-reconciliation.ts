@@ -1,9 +1,8 @@
-import { type DateTime, Effect, Predicate, Schema } from "effect";
+import { type DateTime, Effect, Option, Predicate, Schema } from "effect";
 import { memoize } from "effect/Function";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 import { Command } from "effect/ui";
 
-import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import type { Token } from "../../../domain/token/token.ts";
 import type { WalletScopeOwnerKey } from "../../../domain/wallet/wallet-scope.ts";
 import {
@@ -93,7 +92,6 @@ type Current = Readonly<{
 type ValidatorCurrent = Current & {
   readonly model: {
     readonly validatorSearch: string;
-    readonly validatorSearchYieldId: YieldId | null;
     readonly validatorsViewMore: boolean;
   };
 };
@@ -229,35 +227,49 @@ export const tokensReady = (current: Current) => {
   );
 };
 
-/** The yield the validator search last answered for. */
-export const answeredSearchYieldId = (current: ValidatorCurrent) => {
-  const searched = current.queries.searchedValidators;
-  return searched && AsyncResult.isSuccess(searched) && !searched.waiting
-    ? (reconciliation(current).evaluation?.validators?.yieldId ?? null)
-    : current.model.validatorSearchYieldId;
+/** The search for the validator a link names, when no list has it. */
+const requestedValidatorsArgs = (current: Current) => {
+  const { evaluation } = reconciliation(current);
+  const search = evaluation?.requestedValidator;
+  return evaluation?.validators && search
+    ? validatorsArgs({
+        search,
+        status: "active",
+        yieldId: evaluation.validators.yieldId,
+      })
+    : undefined;
 };
 
 export const validatorSheetOf = (current: ValidatorCurrent) => {
   const { view, evaluation } = reconciliation(current);
   const { configuration } = current.reads.instance;
-  const { searchedValidators } = current.queries;
-  // While it waits, a search may still hold the last yield's matches.
-  const heldForAnotherYield =
-    searchedValidators?.waiting === true &&
-    current.model.validatorSearchYieldId !== evaluation?.validators?.yieldId;
-  return earnValidatorChoices({
+  const requested = requestedValidatorsArgs(current);
+  const lookup = requested && current.queries.requestedValidators;
+  const choices = earnValidatorChoices({
     policy: evaluation?.validators,
     condensed: configuration.hostProfile.earnPresentation.condensed,
     search: current.model.validatorSearch,
     viewMore: current.model.validatorsViewMore,
     directory: current.queries.directoryValidators,
-    searched: heldForAnotherYield
-      ? AsyncResult.initial(true)
-      : searchedValidators,
+    searched: current.queries.searchedValidators,
     named: current.queries.namedValidators,
+    requested: requested && {
+      args: requested,
+      result: lookup,
+    },
     items: view.resources.validators.items,
     loading: view.loading.validators,
   });
+  return {
+    ...choices,
+    /** The validator a link names couldn't be looked up; null otherwise. */
+    linkedFailure:
+      lookup &&
+      AsyncResult.isFailure(lookup) &&
+      Option.isNone(AsyncResult.value(lookup))
+        ? { retrying: lookup.waiting }
+        : null,
+  };
 };
 
 /**
@@ -282,7 +294,7 @@ const awaitingWiderDirectory = (
 export const settle = (current: Current): ShownDirectory | null => {
   const { state, previous, view, evaluation } = reconciliation(current);
   // The token's own list hasn't shown anything yet.
-  if (view.loading.ownYields) return previous;
+  if (view.selection.provisional) return previous;
   if (
     previous &&
     (view.loading.wallet ||
@@ -438,18 +450,7 @@ export const selectionQueries = <Message>(onChange: () => Message) => ({
   requestedValidators: {
     query: Validators,
     dropPrevious: true,
-    args: (current: Current) => {
-      const evaluation = reconciliation(current).evaluation;
-      const read = evaluation?.validators;
-      const search = evaluation?.requestedValidator;
-      return read && search
-        ? validatorsArgs({
-            search,
-            status: "active",
-            yieldId: read.yieldId,
-          })
-        : undefined;
-    },
+    args: requestedValidatorsArgs,
     onChange,
   },
 });

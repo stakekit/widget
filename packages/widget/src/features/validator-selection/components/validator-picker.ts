@@ -12,6 +12,7 @@ import { YieldId } from "../../../domain/identity/identifiers.ts";
 import {
   PreferredValidators,
   Validators,
+  ValidatorsArgs,
   ValidatorsAtAddresses,
   ValidatorsAtAddressesArgs,
   validatorsArgs,
@@ -22,19 +23,24 @@ import {
   type PositionValidatorQueries,
 } from "../model/choices.ts";
 
-/** Reads again the validators the host names, or a yield's preferred ones. */
+/**
+ * Reads again the validators the host names, a yield's preferred ones or the
+ * search for the one a link names.
+ */
 export class RetryValidatorReads extends Command.Service<RetryValidatorReads>()(
   "@stakekit/widget/features/validator-selection/RetryValidatorReads",
   {
     args: {
       lookups: Schema.Array(ValidatorsAtAddressesArgs),
       preferredOf: Schema.NullOr(YieldId),
+      requested: Schema.NullOr(ValidatorsArgs),
     },
-    invalidates: ({ lookups, preferredOf }) => [
+    invalidates: ({ lookups, preferredOf, requested }) => [
       ...lookups.map((args) => ValidatorsAtAddresses.entry(args)),
       ...(preferredOf === null
         ? []
         : [PreferredValidators.entry({ yieldId: preferredOf })]),
+      ...(requested === null ? [] : [Validators.entry(requested)]),
     ],
   }
 ) {

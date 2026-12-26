@@ -56,7 +56,7 @@ export const rewardDetails = (
   }>
 ) => {
   const { t, language: locale } = translator;
-  const showStrategy = !earnPresentation.zerion;
+  const showStrategy = earnPresentation.yieldDetail === "strategy";
   const outputToken = getYieldOutputToken(selected);
   const validators = [...entry.selectedValidators.values()];
   const providers = entry.providers ?? [];
@@ -156,7 +156,7 @@ export const rewardDetails = (
         translator,
       }),
     split && showStrategy && Divider(h),
-    earnPresentation.zerion &&
+    !showStrategy &&
       rewardToken &&
       Stack(h, {
         direction: "row",
@@ -210,7 +210,7 @@ export const rewardDetails = (
         locale,
         unit: entry.rewardsTokenSymbol,
       }),
-      rewardsWording: earnPresentation.zerion,
+      rewardsWording: earnPresentation.yearlyEarningsWording,
       translator,
     }),
     rewardRate &&

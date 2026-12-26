@@ -11,7 +11,9 @@ import { earnYieldSelection } from "../../../../src/features/earn/model/earn-pag
 import {
   selectToken,
   selectYield,
+  setAmount,
 } from "../../../../src/features/earn/model/earn-selection/transitions.ts";
+import type { EarnSelection } from "../../../../src/features/earn/model/earn-selection/types.ts";
 import { yieldApiYieldFixture } from "../../../fixtures/index.ts";
 import {
   type BalanceInput,
@@ -72,7 +74,7 @@ describe("Earn background refetch", () => {
     });
   });
 
-  it("waits for a chosen token's own yields while it holds the last token's", () => {
+  describe("on a token chosen after another", () => {
     const own = yieldApiYieldFixture({
       id: "ethereum-usdc-own-staking",
       token: { ...stake.token, address: "0xusdc", symbol: "USDC" },
@@ -93,16 +95,37 @@ describe("Earn background refetch", () => {
         { token: usdc, amount: "5" },
       ],
     };
-    const earn = earnReads();
-    earn.resolve(api);
-    earn.change((entry, shown) => selectToken(entry, shown, tokenString(usdc)));
-    const { view, views } = earn.resolve(api);
+    /** USDC chosen, with an amount typed over the last token's yields. */
+    const chooseUsdc = (over: EarnSelection | null = null) => {
+      const earn = earnReads();
+      earn.resolve(api);
+      earn.change((entry, shown) => {
+        const chosen = selectToken(entry, shown, tokenString(usdc));
+        return over ? setAmount(chosen, over, "2") : chosen;
+      });
+      return earn.resolve(api);
+    };
 
-    expect(views[0]?.selection.yield?.id).toBe(shared.id);
-    expect(views[0]?.loading.yields).toBe(false);
-    expect(shownEntry(views[0]!).cta).toMatchObject({ loading: true });
-    expect(view.selection.yield?.id).toBe(own.id);
-    expect(shownEntry(view).cta).toMatchObject({ loading: false });
+    it("waits for its own yields while it holds the last token's", () => {
+      const { view, views } = chooseUsdc();
+
+      expect(views[0]?.selection.yield?.id).toBe(shared.id);
+      expect(views[0]?.loading.yields).toBe(false);
+      expect(shownEntry(views[0]!).cta).toMatchObject({ loading: true });
+      expect(view.selection.yield?.id).toBe(own.id);
+      expect(shownEntry(view).cta).toMatchObject({ loading: false });
+    });
+
+    it("keeps an amount typed meanwhile for its own yields", () => {
+      const held = chooseUsdc().views[0]!.selection;
+      expect(held.yield?.id).toBe(shared.id);
+
+      const { view, views } = chooseUsdc(held);
+
+      expect(shownEntry(views[0]!).cta).toMatchObject({ loading: true });
+      expect(view.form.stakeAmount).toBe("2");
+      expect(view.selection.yield?.id).toBe(own.id);
+    });
   });
 
   for (const chosen of [true, false]) {

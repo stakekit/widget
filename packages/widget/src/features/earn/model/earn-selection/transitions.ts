@@ -41,6 +41,13 @@ const shownToken = ({ token }: EarnSelection) =>
   token ? tokenString(token.token) : null;
 
 /**
+ * What an action on the token alone makes the user's own: a provisional yield
+ * is none of it, nor are its validators.
+ */
+const withoutProvisionalYield = (shown: EarnSelection): EarnSelection =>
+  shown.provisional ? { ...shown, yield: null, validators: [] } : shown;
+
+/**
  * The selection shown becomes the user's own, with `entered` added for it.
  * That holds its default validators too: the API orders equal ones anew on
  * every read. Until its yield's validators load, `shown` has none to hold.
@@ -93,7 +100,7 @@ export const selectToken = (
 ): EarnEntryState => {
   if (state.chosen?.tokenKey === tokenKey) return state;
   return shownToken(shown) === tokenKey
-    ? enterFor(state, shown, {})
+    ? enterFor(state, withoutProvisionalYield(shown), {})
     : choose(state, { category: shown.category, tokenKey, yieldId: null });
 };
 
@@ -173,7 +180,11 @@ export const setAmount = (
   stakeAmount: string,
   useMaxAmount = false
 ): EarnEntryState =>
-  enterFor(state, shown, { amountTouched: true, stakeAmount, useMaxAmount });
+  enterFor(state, withoutProvisionalYield(shown), {
+    amountTouched: true,
+    stakeAmount,
+    useMaxAmount,
+  });
 
 /**
  * An amount typed while a chosen token's yields or its yield's validators
@@ -183,6 +194,7 @@ export const pinShownSelection = (
   state: EarnEntryState,
   shown: EarnSelection
 ): EarnEntryState => {
+  if (shown.provisional) return state;
   const { chosen, entered } = state;
   const yieldLoaded = chosen?.yieldId === null && shown.yield !== null;
   const validatorsLoaded =

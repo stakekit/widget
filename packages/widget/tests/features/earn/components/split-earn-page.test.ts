@@ -168,13 +168,17 @@ describe("Split Earn page validator sheet", () => {
           validator("0xa", "Kiln"),
           validator("0xb", "P2P"),
         ])
-          .loaded("directoryValidators", [{ items: [], next: null }])
+          .loaded("directoryValidators", [
+            { yieldId: severalValidators.id, items: [], next: null },
+          ])
           .expect(Locator.text("Kiln", { exact: true }))
           .toExist()
           .click(HtmlLocator.role("button", { name: "Manage validators" }))
           .resolve(TrackEvent, Component.noop)
           .type(searchInput, "missing validator")
-          .loaded("searchedValidators", [{ items: [], next: null }])
+          .loaded("searchedValidators", [
+            { yieldId: severalValidators.id, items: [], next: null },
+          ])
           .expect(searchInput)
           .toHaveValue("missing validator")
           .expect(Locator.text("No validators found"))
@@ -209,7 +213,11 @@ describe("Split Earn page validator sheet", () => {
         return s
           .loaded("preferredValidators", [apiPreferred])
           .loaded("directoryValidators", [
-            { items: [hostFirst, hostSecond, other], next: null },
+            {
+              yieldId: severalValidators.id,
+              items: [hostFirst, hostSecond, other],
+              next: null,
+            },
           ])
           .loaded("namedValidators", batch, [hostFirst, hostSecond])
           .click(HtmlLocator.role("button", { name: "Manage validators" }))
@@ -249,6 +257,7 @@ describe("Split Earn page validator sheet", () => {
       validatorsConfig: { ethereum: { blocked } },
     });
     const page = (address: string, more = true) => ({
+      yieldId: severalValidators.id,
       items: [rated(address, 0.05)],
       next: more ? { list: 100, name: null, address: null } : null,
     });
@@ -270,7 +279,9 @@ describe("Split Earn page validator sheet", () => {
         s.keepPending("directoryValidators")
           .type(searchInput, "kiln")
           .loadedMore("directoryValidators", page("second"))
-          .loaded("searchedValidators", [{ items: [], next: null }])
+          .loaded("searchedValidators", [
+            { yieldId: severalValidators.id, items: [], next: null },
+          ])
           .type(searchInput, "")
           .loadedMore("directoryValidators", page("third", false));
         assert.deepStrictEqual(listedOptions(s), ["third"]);
@@ -313,13 +324,16 @@ describe("Split Earn page validator sheet", () => {
         return s
           .keepPending("namedValidators")
           .loaded("preferredValidators", [])
-          .loaded("directoryValidators", [{ items: [], next: null }])
+          .loaded("directoryValidators", [
+            { yieldId: severalValidators.id, items: [], next: null },
+          ])
           .click(HtmlLocator.role("button", { name: "Manage validators" }))
           .resolve(TrackEvent, Component.noop)
           .type(searchInput, search)
           .loaded(
             "searchedValidators",
             pages.map((start, index) => ({
+              yieldId: severalValidators.id,
               items: found.slice(start, pages[index + 1]),
               next: null,
             }))
@@ -370,11 +384,15 @@ describe("Split Earn page validator sheet", () => {
         if (policy?.preferred) s.keepPending("namedValidators");
         return s
           .loaded("preferredValidators", [rated("listed-yuma", 0.01, true)])
-          .loaded("directoryValidators", [{ items: [], next: null }])
+          .loaded("directoryValidators", [
+            { yieldId: severalValidators.id, items: [], next: null },
+          ])
           .click(HtmlLocator.role("button", { name: "Manage validators" }))
           .resolve(TrackEvent, Component.noop)
           .type(searchInput, "kiln")
-          .loaded("searchedValidators", [{ items: found, next: null }]);
+          .loaded("searchedValidators", [
+            { yieldId: selected.id, items: found, next: null },
+          ]);
       });
 
     for (const [order, host] of Object.entries(orders)) {
@@ -432,7 +450,11 @@ describe("Split Earn page validator sheet", () => {
         s.loaded("preferredValidators", [catalog])
           // The directory holds more past its first page.
           .loaded("directoryValidators", [
-            { items: [], next: { list: 100, name: null, address: null } },
+            {
+              yieldId: severalValidators.id,
+              items: [],
+              next: { list: 100, name: null, address: null },
+            },
           ])
           .click(HtmlLocator.role("button", { name: "Manage validators" }))
           .resolve(TrackEvent, Component.noop)
@@ -442,7 +464,9 @@ describe("Split Earn page validator sheet", () => {
 
         s.type(searchInput, "Beta");
         assert.include(searchArgs(s), { search: "Beta" });
-        s.loaded("searchedValidators", [{ items: [beta], next: null }]);
+        s.loaded("searchedValidators", [
+          { yieldId: severalValidators.id, items: [beta], next: null },
+        ]);
         assert.deepStrictEqual(listedOptions(s), ["beta"]);
 
         s.click(Locator.testId("beta")).expectExact(

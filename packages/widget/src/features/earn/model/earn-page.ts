@@ -177,7 +177,7 @@ export const earnEntry = ({
       loading.positions ||
       loading.balance ||
       loading.yields ||
-      loading.ownYields ||
+      selection.provisional ||
       loading.validators ||
       awaitingNetwork
     ) {

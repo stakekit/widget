@@ -71,16 +71,17 @@ describe("yieldKycGate", () => {
   });
 
   it.each([
-    ["no status was read yet", AsyncResult.initial(true)],
+    ["no status was read yet", AsyncResult.initial(true), null],
     [
       "the last status blocks",
       AsyncResult.waiting(
         AsyncResult.success({ kycStatus: "pending" as const })
       ),
+      "pending",
     ],
-  ])("says that it checks while %s", (_, result) => {
+  ])("says that it checks while %s", (_, result, state) => {
     expect(yieldKycGate(subject, result)).toMatchObject({
-      notice: { state: "checking" },
+      notice: { state, checking: true },
       blocking: true,
       checking: true,
     });
@@ -88,7 +89,7 @@ describe("yieldKycGate", () => {
 
   it("is unknown when the first status read fails", () => {
     expect(yieldKycGate(subject, AsyncResult.failure(offline))).toMatchObject({
-      notice: { state: "unknown" },
+      notice: { state: "unknown", checking: false },
       blocking: true,
       checking: false,
     });

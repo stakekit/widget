@@ -116,6 +116,8 @@ export type EarnSelection = {
   token: EarnTokenOption | null;
   yield: EarnYieldWithProvider | null;
   validators: ReadonlyArray<EarnValidator>;
+  /** The yield is from the last token's list: the token's own can replace it. */
+  provisional: boolean;
 };
 
 export type EarnProviderOption = {
@@ -143,8 +145,6 @@ export type EarnSelectionView = {
     readonly initialSelection: boolean;
     readonly tokens: boolean;
     readonly yields: boolean;
-    /** The yields shown are the last token's: the token's own can replace the selected one. */
-    readonly ownYields: boolean;
     readonly positions: boolean;
     /** The wallet's balances are read again after none could be. */
     readonly balance: boolean;

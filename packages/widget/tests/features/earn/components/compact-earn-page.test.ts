@@ -219,7 +219,9 @@ describe("Compact Earn page validators", () => {
     Effect.gen(function* () {
       const s = yield* loadedScene(single);
       s.loaded("preferredValidators", [])
-        .loaded("directoryValidators", [{ items: [], next: null }])
+        .loaded("directoryValidators", [
+          { yieldId: single.id, items: [], next: null },
+        ])
         .expect(Locator.text("Select validator"))
         .toExist()
         .click(HtmlLocator.role("button", { name: "Change" }))
@@ -232,7 +234,9 @@ describe("Compact Earn page validators", () => {
     Effect.gen(function* () {
       const s = yield* loadedScene(several);
       s.loaded("preferredValidators", [validator("0xa", "Validator A")])
-        .loaded("directoryValidators", [{ items: [], next: null }])
+        .loaded("directoryValidators", [
+          { yieldId: several.id, items: [], next: null },
+        ])
         .expect(Locator.text("Earn with"))
         .toExist()
         .expect(Locator.text("Validator A"))

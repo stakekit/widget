@@ -117,7 +117,6 @@ import { EarnPageMessage as Msg, Sheet } from "./earn-message.ts";
 import { EarnPaneDetails } from "./earn-pane-details.ts";
 import type { EarnQueryResults } from "./earn-reads.ts";
 import {
-  answeredSearchYieldId,
   entryState,
   ownerArgs,
   resolve,
@@ -365,7 +364,6 @@ export const EarnPageNoDeps = Html.component({
         const settled = $.evolve({
           previous,
           tokensReady: ready,
-          validatorSearchYieldId: answeredSearchYieldId(current),
         });
         const reported =
           ready === $.model.tokensReady
@@ -789,8 +787,7 @@ export const EarnPageNoDeps = Html.component({
       EntryAmountPanel(h, {
         key: "amount",
         shrink: !configuration.disableResizingInputFontSize,
-        // The amount's title above its card; Zerion names it inside.
-        labelPlacement: earnPresentation.zerion ? "inside" : "above",
+        labelPlacement: earnPresentation.amountTitle,
         // The yield type names the amount; while a yield resolves a
         // placeholder holds the title.
         labelPending: entry.selectedStake === null && yieldSelection.isLoading,
@@ -807,7 +804,7 @@ export const EarnPageNoDeps = Html.component({
             ? model.reveal
             : "idle",
         expanded: model.balanceExpanded,
-        fillFromBalance: earnPresentation.zerion,
+        fillFromBalance: earnPresentation.fillsFromBalance,
         warnBeforeTyping: true,
         onMax: Msg.PressedMax(),
         onMin: Msg.PressedMin(),

@@ -162,7 +162,9 @@ const getCampaignRateCap = (
   { apyCeiling, apyCeilingMode }: YieldCampaign,
   baseRate: BigNumber
 ) => {
-  if (!apyCeiling || !apyCeilingMode) return null;
+  if (!apyCeiling || !apyCeilingMode || apyCeilingMode === "unknown") {
+    return null;
+  }
   if (apyCeilingMode === "incentive" || baseRate.isNegative()) {
     return apyCeiling;
   }

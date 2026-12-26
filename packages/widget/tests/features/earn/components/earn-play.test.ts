@@ -175,6 +175,42 @@ describe("A wallet balance that can't be read", () => {
     );
   });
 
+  it.effect("states the maximum in full, on the panel and in the error", () => {
+    const { mechanics } = yieldApiYieldDtoFixture();
+    const capped = yieldApiYieldFixture({
+      mechanics: {
+        ...mechanics,
+        arguments: {
+          enter: {
+            fields: [
+              {
+                name: "amount",
+                type: "string",
+                label: "Amount",
+                required: true,
+                maximum: "1234567.123456",
+              },
+            ],
+          },
+          exit: { fields: [] },
+        },
+      },
+    });
+    return earnPlay(
+      { ...failing(), catalog: Effect.succeed([capped]) },
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play
+            .expect(amountSection)
+            .toHaveText(/Max 1,234,567\.123456 ETH/);
+          yield* play.type(amountInput, "1234568");
+          yield* play
+            .expect(amountSection)
+            .toHaveText(/Enter at most 1,234,567\.123456 ETH/);
+        })
+    );
+  });
+
   it.effect("states no amount or value for a yield that takes all of it", () =>
     earnPlay(
       { ...failing(), catalog: Effect.succeed([wholeBalance()]) },
@@ -582,6 +618,90 @@ describe("A validator search under a Validator Policy", () => {
     }
   );
 
+  it.effect("alerts to validators missing from the ones it lists", () => {
+    const api = reads([]);
+    api.named = Effect.fail(unreachable("validators"));
+    return earnPlay(
+      api,
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.click(button("Manage validators"));
+          yield* TestClock.adjust("1 second");
+          yield* play
+            .expect(HtmlLocator.role("alert"))
+            .toHaveText(/Couldn't load more validators/);
+        }),
+      {
+        ...placement,
+        host: {
+          ...placement.host,
+          validatorsConfig: { ethereum: { preferred: ["kiln-3"] } },
+        },
+      }
+    );
+  });
+
+  describe.each(["stacked", "split"] as const)(
+    "for the one a link names, %s",
+    (arrangement) => {
+      const failure = Locator.testId("linked-validator-failed");
+      const retry = Locator.inside(failure, button("Try again"));
+      const linked = {
+        arrangement,
+        href: `https://host.test/?tab=earn&network=ethereum&yieldId=${validatorYield.id}&validator=linked`,
+      };
+
+      it.effect("says it couldn't be loaded, with Retry", () => {
+        const api = reads([]);
+        api.search = () => Effect.fail(unreachable("validators"));
+        const answered = Deferred.makeUnsafe<void>();
+        return earnPlay(
+          api,
+          ({ play }) =>
+            Effect.gen(function* () {
+              yield* TestClock.adjust("1 second");
+              yield* play
+                .expect(failure)
+                .toHaveText(/Couldn't load the validator from your link/);
+
+              api.search = () =>
+                Effect.as(Deferred.await(answered), {
+                  items: [validator("linked")],
+                  more: false,
+                });
+              yield* play.focus(retry);
+              yield* play.click(retry);
+              yield* play.expect(retry).toBeFocused();
+
+              yield* Deferred.succeed(answered, undefined);
+              yield* TestClock.adjust("1 second");
+              yield* play.expect(failure).toBeAbsent();
+              yield* play
+                .expect(Locator.text("linked", { exact: true }))
+                .toExist();
+            }),
+          linked
+        );
+      });
+
+      it.effect("says nothing failed when the yield doesn't have it", () => {
+        const api = reads([]);
+        api.search = () => Effect.succeed({ items: [], more: false });
+        return earnPlay(
+          api,
+          ({ play }) =>
+            Effect.gen(function* () {
+              yield* play.type(amountInput, "1");
+              yield* TestClock.adjust("1 second");
+              yield* play.expect(button("Select a validator")).toExist();
+              yield* play.expect(failure).toBeAbsent();
+            }),
+          linked
+        );
+      });
+    }
+  );
+
   it.effect("reads on in a search the user comes back to", () => {
     const api = reads([validator("kiln-2")]);
     const { search } = api;
@@ -608,6 +728,47 @@ describe("A validator search under a Validator Policy", () => {
       placement
     );
   });
+});
+
+describe("The identity verification a yield needs", () => {
+  const { mechanics } = yieldApiYieldDtoFixture();
+  const verified = yieldApiYieldFixture({
+    mechanics: { ...mechanics, requirements: { kycRequired: true } },
+  });
+  const notice = Locator.attr("data-testid", /^kyc-gate-card/);
+  const checkStatus = button("Check status");
+
+  it.effect(
+    "keeps focus on Check status while the status is read again",
+    () => {
+      const reads: EarnReads = {
+        ...loaded(),
+        catalog: Effect.succeed([verified]),
+        kyc: Effect.succeed({ kycStatus: "pending" }),
+      };
+      return earnPlay(reads, ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.expect(notice).toHaveText(/under review/);
+          yield* play.expect(HtmlLocator.role("status")).toBeAbsent();
+
+          const answered = yield* Deferred.make<void>();
+          reads.kyc = Effect.as(Deferred.await(answered), {
+            kycStatus: "rejected" as const,
+          });
+          yield* play.focus(checkStatus);
+          yield* play.click(checkStatus);
+          yield* play.expect(notice).toHaveText(/Confirming/);
+          yield* play.expect(checkStatus).toBeFocused();
+
+          yield* Deferred.succeed(answered, undefined);
+          yield* play
+            .expect(Locator.and(notice, HtmlLocator.role("status")))
+            .toHaveText(/not approved/);
+          yield* play.expect(checkStatus).toBeFocused();
+        })
+      );
+    }
+  );
 });
 
 it.effect("A sheet opens again with every yield listed", () => {

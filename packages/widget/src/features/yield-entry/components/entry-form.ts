@@ -98,7 +98,7 @@ const amountMessage = (
   if (errors.stakeAmountGreaterThanMax && entry.stakeMaxAmount) {
     return {
       error: t("details.amount_error.above_maximum", {
-        amount: formatTokenAmount(entry.stakeMaxAmount, locale, "down"),
+        amount: formatNumber(entry.stakeMaxAmount, locale),
         symbol,
       }),
     };
@@ -221,7 +221,7 @@ export const EntryAmountPanel = <M>(
     limits:
       stakeMaxAmount === null
         ? undefined
-        : `${t("shared.max")} ${formatTokenAmount(stakeMaxAmount, locale, "down")} ${symbol}`,
+        : `${t("shared.max")} ${formatNumber(stakeMaxAmount, locale)} ${symbol}`,
     max,
     notes: getNetworkFeeNotes({
       fee: entry.networkFee,
