@@ -805,7 +805,7 @@ describe("transaction workflow runtime", () => {
   );
 
   it.effect(
-    "confirms a transaction the API reports broadcast, keeping the link it was created with",
+    "confirms a transaction the API reports broadcast, keeping the hash and link it was created with",
     () =>
       Effect.gen(function* () {
         const signTransaction = vi.fn(() => Effect.die("asked to sign"));
@@ -815,6 +815,7 @@ describe("transaction workflow runtime", () => {
             transactions: [
               yieldTransaction("broadcast", {
                 explorerUrl: "https://explorer.test/created",
+                hash: transactionHash,
                 status: "BROADCASTED",
               }),
             ],
@@ -839,13 +840,14 @@ describe("transaction workflow runtime", () => {
         ).toMatchObject({
           done: true,
           explorerUrl: "https://explorer.test/created",
+          hash: transactionHash,
           sent: true,
         });
       })
   );
 
   it.effect(
-    "counts a signed payload the API accepted as sent though it returned no hash",
+    "does not count a signed payload the API accepted without a hash as sent",
     () =>
       Effect.gen(function* () {
         const confirmed = yield* Deferred.make<void>();
@@ -879,12 +881,12 @@ describe("transaction workflow runtime", () => {
         expect(confirming.transactions[0]).toMatchObject({
           done: false,
           hash: null,
-          sent: true,
+          sent: false,
         });
         expect(completed.transactions[0]).toMatchObject({
           done: true,
           hash: null,
-          sent: true,
+          sent: false,
         });
       })
   );
@@ -1148,10 +1150,7 @@ describe("transaction workflow runtime", () => {
     "never signs a batch transaction the first poll reports finished",
     () =>
       Effect.gen(function* () {
-        for (const [remoteStatus, sent] of [
-          ["CONFIRMED", true],
-          ["SKIPPED", false],
-        ] as const) {
+        for (const remoteStatus of ["CONFIRMED", "SKIPPED"] as const) {
           const first = borrowAction({
             transactions: [
               borrowTransaction("borrow-1"),
@@ -1202,7 +1201,12 @@ describe("transaction workflow runtime", () => {
           );
           expect(
             projectTransactionExecution(result.finalState).transactions[1]
-          ).toMatchObject({ done: true, explorerUrl: null, hash: null, sent });
+          ).toMatchObject({
+            done: true,
+            explorerUrl: null,
+            hash: null,
+            sent: false,
+          });
           expect(
             second?.source._tag === "Borrow" && second.source.transaction.status
           ).toBe(remoteStatus);

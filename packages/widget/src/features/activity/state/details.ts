@@ -1,13 +1,15 @@
-import { Data, Effect, Option } from "effect";
+import { Data, Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 
 import {
   isActivityActionOwnedByScope,
   isContinuableYieldAction,
   needsBlockhashCheck,
+  nextYieldStep,
 } from "../../../domain/activity/action-capabilities";
 import { newestYieldAction } from "../../../domain/activity/newest-action";
 import type { ActionId as BorrowActionId } from "../../../domain/borrow/ids";
+import type { ActionTransaction } from "../../../domain/earn/action-models";
 import type { ActionId } from "../../../domain/identity/identifiers";
 import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope";
 import {
@@ -41,6 +43,7 @@ import {
   ActivityEnrichmentKey,
   loadActivityEnrichmentFacts,
 } from "./enrichment";
+import { externalRequestsAtom } from "./external-requests";
 import { activityPageViewAtom } from "./page";
 
 class ActivityDetailsKey extends Data.Class<{
@@ -178,6 +181,28 @@ const projectDetailsResult = (
   }
 };
 
+/**
+ * `item`, or the copy of its action the service checked once that one found
+ * its next step expired. An expired step stays expired, so an earlier read
+ * that still offers it is out of date.
+ */
+const withCheckedExpiry = (
+  item: ActivityActionItem,
+  context: Atom.AtomContext
+): ActivityActionItem => {
+  if (item._tag !== "yield") return item;
+  const checked = context(externalRequestsAtom)?.actions.find(
+    ({ id }) => id === item.actionData.id
+  );
+  const presentationTime = context(presentationClockAtom);
+  return checked &&
+    presentationTime &&
+    nextYieldStep(checked, presentationTime.now)._tag === "Expired" &&
+    newestYieldAction(checked, item.actionData) === checked
+    ? { ...item, actionData: checked }
+    : item;
+};
+
 const readSelectedAction = (
   key: ActivitySelectionKey,
   context: Atom.AtomContext
@@ -225,36 +250,15 @@ const readSelectedAction = (
       )
     )
   );
+  if (own.status !== "ready") return own;
+  const item = withCheckedExpiry(own.item, context);
   // The list can be ahead of the action's own read, which then loads again.
-  return own.status === "ready" &&
-    own.item._tag === "yield" &&
+  return item._tag === "yield" &&
     fromFeed?._tag === "yield" &&
-    newestYieldAction(own.item.actionData, fromFeed.actionData) !==
-      own.item.actionData
+    newestYieldAction(item.actionData, fromFeed.actionData) !== item.actionData
     ? { status: "loading" }
-    : own;
+    : { item, status: "ready" };
 };
-
-/**
- * The selected action. A running Execution keeps the last one read while its
- * own reads change: the route must not drop the Execution because its action
- * left the Pending filter.
- */
-const activitySelectedActionAtom = Atom.family((key: ActivitySelectionKey) =>
-  Atom.make((context): ActivitySelectedActionView => {
-    const selected = readSelectedAction(key, context);
-    if (key.surface !== "execution" || selected.status === "ready") {
-      return selected;
-    }
-    return Option.getOrElse(
-      Option.filter(
-        context.self<ActivitySelectedActionView>(),
-        ({ status }) => status === "ready"
-      ),
-      () => selected
-    );
-  }).pipe(Atom.withLabel("activitySelectedActionAtom"))
-);
 
 const retryActivitySelectedActionAtom = Atom.family(
   (key: ActivitySelectionKey) =>
@@ -299,6 +303,8 @@ type ActivityDetailsView =
   | {
       readonly canContinue: boolean;
       readonly item: ActivityActionItem;
+      /** The step Continue would sign; null when the action offers none. */
+      readonly nextStep: ActionTransaction | null;
       readonly providersDetails: ReadonlyArray<YieldSummaryProvider>;
       readonly status: "ready";
     };
@@ -306,7 +312,7 @@ type ActivityDetailsView =
 export const activityDetailsViewAtom = Atom.family(
   (key: ActivitySelectionKey) =>
     Atom.make((context): ActivityDetailsView => {
-      const selected = context(activitySelectedActionAtom(key));
+      const selected = readSelectedAction(key, context);
       if (selected.status !== "ready") return selected;
 
       const item = selected.item;
@@ -315,6 +321,7 @@ export const activityDetailsViewAtom = Atom.family(
         return {
           canContinue: false,
           item,
+          nextStep: null,
           providersDetails: [],
           status: "ready",
         };
@@ -334,10 +341,15 @@ export const activityDetailsViewAtom = Atom.family(
         presentationTime !== null &&
         item.yieldData !== null &&
         isContinuableYieldAction(item.actionData, presentationTime.now);
+      const next =
+        presentationTime === null
+          ? null
+          : nextYieldStep(item.actionData, presentationTime.now);
 
       return {
         canContinue: key.surface === "review" && canContinue,
         item,
+        nextStep: next && "transaction" in next ? next.transaction : null,
         providersDetails,
         status: "ready",
       };

@@ -33,6 +33,17 @@ export const externalRequestFields = {
 };
 
 /**
+ * Yield gives a status only with its ID. One without it says a host holds a
+ * request nothing can name, so the transaction is unreadable, not free to sign.
+ */
+export const externalStatusHasId = Schema.makeFilter(
+  ({ externalId, externalStatus }: Omit<RawFields, "hash">) =>
+    externalId !== undefined ||
+    externalStatus === undefined ||
+    "expected an externalId with externalStatus"
+);
+
+/**
  * The only place the raw fields are interpreted. A hash wins over what the
  * host reported: a broadcast supersedes any other outcome. A broadcast whose
  * hash Yield does not give is still pending, as there is nothing to confirm.

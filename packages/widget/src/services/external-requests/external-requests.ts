@@ -48,6 +48,7 @@ import {
   pendingRequests,
   reconcile,
   uncheckedStepId,
+  yieldCallTimeout,
 } from "./internal/reconciliation";
 
 export type ExternalProgress = {
@@ -62,7 +63,7 @@ export type ExternalRequestsSnapshot = {
    * (Solana) is given as Yield's own read of it, and left out without one.
    */
   readonly actions: ReadonlyArray<YieldAction>;
-  readonly progress: ReadonlyMap<string, ExternalProgress>;
+  readonly progress: ReadonlyMap<TransactionId, ExternalProgress>;
 };
 
 type ExternalRequestsApi = {
@@ -112,8 +113,6 @@ type Known = {
 const idleInterval = Duration.seconds(30);
 const waitingInterval = Duration.seconds(3);
 const waitingWindow = Duration.minutes(1);
-/** How long a read of the list may take before it counts as failed. */
-const listTimeout = Duration.seconds(30);
 const maxBackoff = Duration.minutes(2);
 /** Empty reads in a row at the idle pace before it halves with each, and the slowest it gets. */
 const emptyReadsAtIdlePace = 3;
@@ -223,7 +222,7 @@ const makeExternalRequests = Effect.gen(function* () {
     const changes = yield* Latch.make();
     /** Recorded since the list was last asked for, which may not tell of it. */
     const recorded = new Set<TransactionId>();
-    // The host's last answer stands until it gives another.
+    // The host's last answer stands until it gives another or refuses to.
     const progress = new Map<TransactionId, ExternalProgress>();
     let delay: Duration.Duration | null = null;
     let emptyReads = 0;
@@ -278,7 +277,7 @@ const makeExternalRequests = Effect.gen(function* () {
     ) {
       const receipt = yield* operations
         .getTransactionStatus({ transactionId }, { background: true })
-        .pipe(Effect.option);
+        .pipe(Effect.timeout(yieldCallTimeout), Effect.option);
       if (!Option.exists(receipt, isSettled)) return;
       known.broadcast.delete(transactionId);
       known.changed = true;
@@ -319,7 +318,7 @@ const makeExternalRequests = Effect.gen(function* () {
           yield* show;
           return;
         case "NotFound":
-          // A host that no longer shows the request takes its progress back.
+          // A host that doesn't show the request takes its progress back.
           if (progress.delete(transactionId)) yield* show;
           break;
         case "Unanswered":
@@ -346,7 +345,7 @@ const makeExternalRequests = Effect.gen(function* () {
       if (forced || waiting) emptyReads = 0;
       recorded.clear();
       const listed = yield* discover(api, owner).pipe(
-        Effect.timeout(listTimeout),
+        Effect.timeout(yieldCallTimeout),
         Effect.option
       );
       if (Option.isNone(listed)) {
@@ -455,6 +454,7 @@ const makeExternalRequests = Effect.gen(function* () {
     const readReceipt = operations
       .getTransactionStatus({ transactionId: txId }, { background: true })
       .pipe(
+        Effect.timeout(yieldCallTimeout),
         Effect.option,
         Effect.map(
           Option.filter(

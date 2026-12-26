@@ -7,6 +7,7 @@ import {
 } from "../../../src/domain/activity/action-capabilities";
 import type { ActionTransaction } from "../../../src/domain/earn/action-models";
 import { ExternalRequest } from "../../../src/domain/earn/external-request";
+import { ExternalRequestId } from "../../../src/domain/identity/identifiers";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,
@@ -22,9 +23,13 @@ const broadcastExternally = yieldApiTransactionFixture({
   stepIndex: 0,
   status: "CONFIRMED",
   hash: hash as never,
-  external: ExternalRequest.cases.Broadcast.make({ id: "workspace:request-1" }),
+  external: ExternalRequest.cases.Broadcast.make({
+    id: ExternalRequestId.make("workspace:request-1"),
+  }),
 });
-const held = ExternalRequest.cases.Pending.make({ id: "workspace:request-2" });
+const held = ExternalRequest.cases.Pending.make({
+  id: ExternalRequestId.make("workspace:request-2"),
+});
 const nextStep = yieldApiTransactionFixture({
   id: "stake",
   stepIndex: 1,
@@ -74,7 +79,7 @@ describe("nextYieldStep", () => {
     const rejected = yieldApiTransactionFixture({
       ...nextStep,
       external: ExternalRequest.cases.Ended.make({
-        id: "workspace:request-2",
+        id: ExternalRequestId.make("workspace:request-2"),
         outcome: "REJECTED",
       }),
     });

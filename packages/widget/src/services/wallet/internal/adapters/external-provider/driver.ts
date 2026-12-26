@@ -300,8 +300,6 @@ export const makeExternalProviderWalletDriver = ({
             broadcasted: true,
             signedTx: sent,
           } satisfies WalletBroadcastResult)
-        : ({
-            externalId: sent.externalId,
-          } satisfies WalletExternalRequestResult);
+        : sent;
     }),
 });

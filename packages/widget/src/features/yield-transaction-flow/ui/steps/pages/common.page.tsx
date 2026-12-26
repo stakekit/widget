@@ -128,6 +128,7 @@ export const StepsPage = () => {
         steps.awaitingExternal ? null : (
           <PendingApprovalsNotice
             acceptsExternalRequest={steps.acceptsExternalRequest}
+            awaitsWallet={steps.awaitsWallet}
           />
         )
       }

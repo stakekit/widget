@@ -365,7 +365,11 @@ describe("Borrow flow Execution page", () => {
         // does.
         const { workflowAtom } = makeTransactionFlowWorkflowAtoms(
           startBorrowFlowExecution(handle, action.id),
-          { isFinished: () => false, label: "borrowFlowExecution" }
+          {
+            isFinished: () => false,
+            label: "borrowFlowExecution",
+            pages: getBorrowTransactionFlowDestination(handle.intake.entry),
+          }
         );
 
         const workflow = yield* awaitValue(workflowAtom, AsyncResult.isFailure);

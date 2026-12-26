@@ -445,7 +445,11 @@ export type TransactionWorkflowSubmission = {
   readonly source: TransactionWorkflowSource;
 };
 
-/** How far one transaction got. */
+/**
+ * How far one transaction got. `sent` tells whether it is known to have
+ * reached the network: its hash, its status or its host says so. An API that
+ * took what the wallet signed and gave no hash does not.
+ */
 export type TransactionWorkflowTransactionState =
   /** The wallet returned nothing that is kept. */
   | { readonly _tag: "Unsigned" }
@@ -477,23 +481,25 @@ export type TransactionWorkflowTransactionState =
       readonly _tag: "Broadcast";
       readonly hash: TransactionHash;
       readonly link: null;
+      readonly sent: true;
       readonly submitted: false;
     }
   /**
-   * It is on its way and nothing is left to submit, only to confirm. The hash
-   * is null when the API that took its payload gave none, and for one created
-   * as BROADCASTED, whose own hash is not read.
+   * Nothing is left to submit, only to confirm. The hash is null when the API
+   * gave none.
    */
   | {
       readonly _tag: "Broadcast";
       readonly hash: TransactionHash | null;
       readonly link: string | null;
+      readonly sent: boolean;
       readonly submitted: true;
     }
   | {
       readonly _tag: "Confirmed";
       readonly hash: TransactionHash | null;
       readonly link: string | null;
+      readonly sent: boolean;
     }
   /** Nothing needs it, so it was never sent. */
   | { readonly _tag: "Skipped" };
@@ -839,7 +845,7 @@ const projectTransactionState = (
         explorerUrl: explorerUrl ?? state.link,
         external: null,
         hash: state.hash,
-        sent: true,
+        sent: state.sent,
         sentByHost,
       };
     case "Confirmed":
@@ -847,7 +853,7 @@ const projectTransactionState = (
         explorerUrl: state.link,
         external: null,
         hash: state.hash,
-        sent: true,
+        sent: state.sent,
         sentByHost,
       };
     case "Skipped":

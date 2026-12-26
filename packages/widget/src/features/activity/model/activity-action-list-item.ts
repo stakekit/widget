@@ -217,6 +217,19 @@ const VOIDED_STATUS: Record<ActivityStatusLabel, boolean> = {
   request_rejected: true,
 };
 
+/**
+ * An External Request that is still in the host, or ended there without a
+ * broadcast: the action did not do what it set out to.
+ */
+const UNSENT_REQUEST_STATUS: ReadonlySet<ActivityStatusLabel> = new Set([
+  "awaiting_approval",
+  "awaiting_broadcast",
+  "request_cancelled",
+  "request_expired",
+  "request_failed",
+  "request_rejected",
+]);
+
 const REQUEST_OUTCOME_LABEL = {
   CANCELLED: "request_cancelled",
   EXPIRED: "request_expired",
@@ -508,18 +521,20 @@ const resolveTitle = ({
   direction,
   settlement,
   tokenSymbol,
+  unfinished,
 }: {
   readonly action: YieldActivityItem;
   readonly confidentialKind: ConfidentialActionKind | null;
   readonly direction: ActivityDirection;
   readonly settlement: ConfidentialSettlement | null;
   readonly tokenSymbol: string | null;
+  /** It reads as what it does, not what it did. */
+  readonly unfinished: boolean;
 }): ActivityActionTitle => {
-  const waiting = action.actionData.status === ActionStatus.WAITING_FOR_NEXT;
   switch (direction) {
     case "deposit":
       if (confidentialKind !== "deposit" || settlement?._tag === "Settled") {
-        return waiting
+        return unfinished
           ? { _tag: "deposit", tokenSymbol }
           : { _tag: "deposited", tokenSymbol };
       }
@@ -538,7 +553,7 @@ const resolveTitle = ({
       if (confidentialKind === "instantExitPayout") {
         return { _tag: "instant_withdrawal_finalized", tokenSymbol };
       }
-      return waiting
+      return unfinished
         ? { _tag: "withdraw", tokenSymbol }
         : { _tag: "withdrew", tokenSymbol };
     case "rewards":
@@ -694,6 +709,9 @@ export const projectActivityActionListItem = ({
       direction,
       settlement,
       tokenSymbol: titleTokenSymbol,
+      unfinished:
+        action.actionData.status === ActionStatus.WAITING_FOR_NEXT ||
+        (statusLabel !== null && UNSENT_REQUEST_STATUS.has(statusLabel)),
     }),
     token: titleToken,
     amountTokenSymbol,

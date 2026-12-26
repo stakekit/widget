@@ -1,15 +1,17 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import { useTranslation } from "react-i18next";
 
 import { widgetRoutes } from "../../../services/navigation/widget-routes";
+import { formatCompactNumber } from "../../../shared/lib/number-format";
 import { Button, Notice } from "../../../ui/index";
 import {
   useWidgetNavigate,
   useWidgetRoutePrefixMatch,
 } from "../../navigation/index";
+import { filteredActivityRoute } from "../model/activity-route";
+import type { ExternalRequestsCount } from "../model/external-requests";
 import { externalRequestsCountAtom } from "../state/external-requests";
-import { setActivityPageFilterAtom } from "../state/page";
-import { activityFilterAtom } from "../state/page-resources";
+import { activityShownFilterAtom } from "../state/page";
 
 /**
  * The count of the wallet's External Requests, over the shell's tab pages:
@@ -18,37 +20,54 @@ import { activityFilterAtom } from "../state/page-resources";
  * that filter already shows them.
  */
 export const ExternalRequestsBanner = () => {
-  const { t } = useTranslation();
-  const navigation = useWidgetNavigate();
   const count = useAtomValue(externalRequestsCountAtom);
-  const filter = useAtomValue(activityFilterAtom);
-  const selectFilter = useAtomSet(setActivityPageFilterAtom);
   const onActivity = useWidgetRoutePrefixMatch(widgetRoutes.activity) !== null;
 
-  if (count === null || (onActivity && filter === "pending")) return null;
+  if (count === null) return null;
+  // Only Activity reads its filter, which lasts as long as something does.
+  return onActivity ? (
+    <ActivityRequestsNotice count={count} />
+  ) : (
+    <RequestsNotice count={count} />
+  );
+};
 
-  const { pending, ready, total } = count;
+type RequestsNoticeProps = Readonly<{ readonly count: ExternalRequestsCount }>;
+
+const ActivityRequestsNotice = ({ count }: RequestsNoticeProps) =>
+  useAtomValue(activityShownFilterAtom) === "pending" ? null : (
+    <RequestsNotice count={count} />
+  );
+
+const RequestsNotice = ({
+  count: { pending, ready, total },
+}: RequestsNoticeProps) => {
+  const { i18n, t } = useTranslation();
+  const navigation = useWidgetNavigate();
+  const counted = (count: number) => ({
+    count,
+    formatted: formatCompactNumber(count, i18n.language),
+  });
   const parts = [
     ...(pending > 0
-      ? [t("activity.external.banner_pending", { count: pending })]
+      ? [t("activity.external.banner_pending", counted(pending))]
       : []),
-    ...(ready > 0
-      ? [t("activity.external.banner_ready", { count: ready })]
-      : []),
+    ...(ready > 0 ? [t("activity.external.banner_ready", counted(ready))] : []),
   ];
 
   return (
     <Notice
       tone="info"
       testId="external-requests-banner"
-      title={t("activity.external.banner_title", { count: total })}
+      title={t("activity.external.banner_title", counted(total))}
       action={
         <Button
           size="sm"
-          onClick={() => {
-            selectFilter("pending");
-            void navigation.push(widgetRoutes.activity.build());
-          }}
+          onClick={() =>
+            void navigation.push(
+              filteredActivityRoute.build({ filter: "pending" })
+            )
+          }
         >
           {t("activity.external.banner_view")}
         </Button>

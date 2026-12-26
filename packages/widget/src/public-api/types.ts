@@ -408,7 +408,8 @@ export type SKWallet = {
    * Signs and broadcasts a staking transaction. Resolve once it is broadcast,
    * or, when `txMeta.externalRequest` is `true`, once the host accepted it
    * as an External Transaction Request (`pending`). Calls and retries for
-   * the same `txMeta.txId` must resolve to the same request.
+   * the same `txMeta.txId` must resolve to the same request. Once `pending`
+   * was returned, never create another, whatever its outcome.
    */
   sendTransaction(tx: SKTx, txMeta: SKTxMeta): Promise<SKTransactionResult>;
   /**
@@ -416,15 +417,16 @@ export type SKWallet = {
    * `pending` result returned, read-only, for any user the host lets see
    * it. Implementing it lets `sendTransaction` return `pending`. Reject, or
    * resolve to `not_found`, when the status is unavailable; neither ends the
-   * request.
+   * request, and both hide the approvals and link shown for it.
    */
   readonly getTransactionStatus?: (
     externalId: string
   ) => Promise<SKTransactionStatus>;
   /**
    * Called when Yield refuses to register a request the wallet holds, so it
-   * will not track what the wallet broadcasts for it. The widget calls it
-   * after the user left the transaction, never for a failure that may pass.
+   * will not track what the wallet broadcasts for it. The widget calls it on
+   * the wallet that accepted the request, after the user left the transaction,
+   * never for a failure that may pass.
    */
   readonly onExternalRequestUntracked?: (
     request: SKUntrackedExternalRequest

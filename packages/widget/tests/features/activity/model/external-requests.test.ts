@@ -9,7 +9,11 @@ import { describe, expect, it } from "vitest";
 
 import type { ActionTransaction } from "../../../../src/domain/earn/action-models";
 import { ExternalRequest } from "../../../../src/domain/earn/external-request";
-import { TransactionHash } from "../../../../src/domain/identity/identifiers";
+import {
+  ExternalRequestId,
+  TransactionHash,
+  type TransactionId,
+} from "../../../../src/domain/identity/identifiers";
 import type { YieldActivityItem } from "../../../../src/features/activity/model/activity-action";
 import { projectActivityActionDetails } from "../../../../src/features/activity/model/activity-action-details";
 import { projectActivityActionListItem } from "../../../../src/features/activity/model/activity-action-list-item";
@@ -39,7 +43,9 @@ const broadcastExternally = yieldApiTransactionFixture({
   stepIndex: 0,
   status: "CONFIRMED",
   hash,
-  external: ExternalRequest.cases.Broadcast.make({ id: "workspace:request-1" }),
+  external: ExternalRequest.cases.Broadcast.make({
+    id: ExternalRequestId.make("workspace:request-1"),
+  }),
 });
 const nextStep = yieldApiTransactionFixture({
   id: "stake",
@@ -49,12 +55,14 @@ const nextStep = yieldApiTransactionFixture({
 });
 const heldStep = yieldApiTransactionFixture({
   ...nextStep,
-  external: ExternalRequest.cases.Pending.make({ id: "workspace:request-2" }),
+  external: ExternalRequest.cases.Pending.make({
+    id: ExternalRequestId.make("workspace:request-2"),
+  }),
 });
 
 const item = (
   transactions: ReadonlyArray<ActionTransaction>,
-  status: "WAITING_FOR_NEXT" | "FAILED" = "WAITING_FOR_NEXT"
+  status: "WAITING_FOR_NEXT" | "PROCESSING" | "FAILED" = "WAITING_FOR_NEXT"
 ): YieldActivityItem => ({
   _tag: "yield",
   actionData: yieldApiActionFixture({ createdAt, status, transactions }),
@@ -64,7 +72,7 @@ const item = (
 });
 
 const progressOf = (
-  entries: ReadonlyArray<readonly [string, ExternalProgress]>
+  entries: ReadonlyArray<readonly [TransactionId, ExternalProgress]>
 ) => new Map(entries);
 
 const statusOf = (
@@ -88,6 +96,29 @@ describe("External Request status", () => {
     ).toBe("awaiting_broadcast");
   });
 
+  it("titles a stake the host holds, or ended, by what it was to do", () => {
+    const titleOf = (shown: YieldActivityItem) =>
+      projectActivityActionListItem({
+        action: shown,
+        locale: "en-US",
+        presentationTime,
+      }).title._tag;
+    const rejected = yieldApiTransactionFixture({
+      ...nextStep,
+      status: "FAILED",
+      external: ExternalRequest.cases.Ended.make({
+        id: ExternalRequestId.make("workspace:request-2"),
+        outcome: "REJECTED",
+      }),
+    });
+
+    expect(titleOf(item([heldStep], "PROCESSING"))).toBe("deposit");
+    expect(titleOf(item([rejected], "FAILED"))).toBe("deposit");
+    expect(titleOf(item([broadcastExternally], "PROCESSING"))).toBe(
+      "deposited"
+    );
+  });
+
   it("reads ready to continue past seven days after an External Request broadcast", () => {
     expect(statusOf(item([broadcastExternally, nextStep]))).toBe(
       "ready_to_continue"
@@ -103,7 +134,7 @@ describe("External Request status", () => {
           status: "FAILED",
           error: "execution reverted",
           external: ExternalRequest.cases.Ended.make({
-            id: "workspace:request-2",
+            id: ExternalRequestId.make("workspace:request-2"),
             outcome: "REJECTED",
           }),
         }),

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Fiber, Layer, Stream } from "effect";
 import type { DataRouter } from "react-router";
 
 import { ApplicationRouter } from "../../../src/services/navigation/application-router";
@@ -127,6 +127,30 @@ describe("WidgetNavigation", () => {
           });
           yield* commitCurrentPage;
           expect(scrollToTop).not.toHaveBeenCalled();
+        })
+      )
+  );
+
+  it.effect(
+    "tells that the user left a page once the navigation off it is accepted",
+    () =>
+      withRouter(() =>
+        Effect.gen(function* () {
+          const navigation = yield* WidgetNavigation;
+          const left = yield* navigation
+            .untilOff([
+              widgetRoutes.earn.build(),
+              widgetRoutes.activity.build(),
+            ])
+            .pipe(Effect.forkChild({ startImmediately: true }));
+          yield* navigation.push(widgetRoutes.activity.build());
+          const blocker = yield* blockNextNavigation;
+          yield* navigation.push(widgetRoutes.positions.build());
+          yield* Effect.yieldNow;
+          expect(left.pollUnsafe()).toBeUndefined();
+
+          blocker.leave();
+          yield* Fiber.join(left);
         })
       )
   );

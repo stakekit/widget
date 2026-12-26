@@ -112,7 +112,13 @@ const signedState = (
     };
   }
   return signed.broadcasted
-    ? { _tag: "Broadcast", hash: signed.signedTx, link: null, submitted: false }
+    ? {
+        _tag: "Broadcast",
+        hash: signed.signedTx,
+        link: null,
+        sent: true,
+        submitted: false,
+      }
     : { _tag: "Signed", payload: signed.signedTx };
 };
 
@@ -241,7 +247,12 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
       input: Parameters<typeof wallet.signTransaction>[0]
     ) =>
       heldHashes
-        .runWalletRequest(recorded, wallet.signTransaction(input), recordSigned)
+        .runWalletRequest(
+          expectedOwner,
+          recorded,
+          wallet.signTransaction(input),
+          recordSigned
+        )
         .pipe(
           Effect.mapError((cause) =>
             fail(walletSignFailureReason(cause, "transaction"))
@@ -429,11 +440,14 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
       Match.exhaustive
     );
 
-    yield* tracking.trackEvent("txSigned", {
-      network,
-      txId: source.transaction.id,
-      yieldId: getCurrentWorkflowTrackingYieldId(current),
-    });
+    // A host that accepted an External Request has not signed it yet.
+    if (!("externalId" in signed)) {
+      yield* tracking.trackEvent("txSigned", {
+        network,
+        txId: source.transaction.id,
+        yieldId: getCurrentWorkflowTrackingYieldId(current),
+      });
+    }
 
     return withSignedTransaction(context, signed);
   });

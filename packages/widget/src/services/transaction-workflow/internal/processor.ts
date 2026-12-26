@@ -19,7 +19,6 @@ import { makeConfirmCurrent } from "./confirmation";
 import {
   makeAwaitExternalOutcome,
   makeCheckNextStep,
-  settleExternalRequest,
   withExternalProgress,
 } from "./external-request";
 import type { HeldHashRegistration } from "./held-hash-registration";
@@ -44,7 +43,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
   const confirmCurrent = yield* makeConfirmCurrent;
   const { finalizeUnwrap, prepareAction } = yield* makePrepareAction;
   const prepareAndSign = yield* makePrepareAndSign(heldHashes);
-  const submitCurrent = yield* makeSubmitCurrent;
+  const submitCurrent = yield* makeSubmitCurrent(heldHashes);
 
   return ({
     input,
@@ -158,8 +157,22 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
       });
     };
 
-    const sign = (context: TransactionWorkflowContext): Effect.Effect<void> =>
-      runStage({
+    const sign = (context: TransactionWorkflowContext): Effect.Effect<void> => {
+      // What the wallet accepted before the user left is only registered: the
+      // step may have expired since, but the host still holds it.
+      const current = getCurrentTransactionWorkflowTransaction(context);
+      const held =
+        current?.source._tag === "Yield"
+          ? heldHashes.acceptedRequest(
+              input.walletScope,
+              current.source.transaction.id
+            )
+          : null;
+      if (held) {
+        return run({ _tag: "Submit" }, withSignedTransaction(context, held));
+      }
+
+      return runStage({
         active: { _tag: "Signing", context },
         operation: checkNextStep({
           context,
@@ -239,11 +252,16 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
           return run({ _tag: "Submit" }, signed);
         },
       });
+    };
 
     const submit = (context: TransactionWorkflowContext): Effect.Effect<void> =>
       runStage({
         active: { _tag: "Submitting", context },
-        operation: submitCurrent({ context, ledger }),
+        operation: submitCurrent({
+          context,
+          expectedOwner: input.walletScope,
+          ledger,
+        }),
         onFailure: (error) =>
           SubscriptionRef.set(stateRef, {
             _tag: "SubmissionFailed",
@@ -286,24 +304,14 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
           )
         ),
         onFailure: Effect.die,
-        onSuccess: (receipt) => {
-          const settled = settleExternalRequest(context, receipt);
-          if (settled === null) {
-            return Effect.die(
-              new TransactionWorkflowInvariantError({
-                message: "An External Request settled with no outcome.",
-                workflowId: getTransactionWorkflowId(context.domain),
-              })
-            );
-          }
-          return settled._tag === "Broadcast"
+        onSuccess: (settled) =>
+          settled._tag === "Broadcast"
             ? run({ _tag: "Confirm" }, settled.context)
             : settleFailed({
                 _tag: "ExternalEnded",
                 context,
                 error: makeExternalRequestEndedError(context, settled.outcome),
-              });
-        },
+              }),
       });
 
     const confirm = (

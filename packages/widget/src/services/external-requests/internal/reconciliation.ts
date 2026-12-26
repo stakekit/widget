@@ -1,4 +1,4 @@
-import { type DateTime, Effect } from "effect";
+import { type DateTime, Duration, Effect } from "effect";
 
 import { isTransactionError } from "../../../domain/action/rules";
 import {
@@ -10,10 +10,9 @@ import type {
   YieldAction,
 } from "../../../domain/earn/action-models";
 import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request";
-import {
-  type ExternalRequestId,
-  TransactionHash,
-  type TransactionId,
+import type {
+  ExternalRequestId,
+  TransactionId,
 } from "../../../domain/identity/identifiers";
 import {
   sameWalletScopeOwner,
@@ -22,6 +21,12 @@ import {
 import type { YieldOperations } from "../../api/operations";
 import type { YieldResourceSource } from "../../api/resource-sources";
 import type { ExternalProvider } from "../../wallet/external-provider";
+
+/**
+ * How long a call to Yield may take before it counts as failed. One that never
+ * ends would otherwise keep its transaction from being asked about again.
+ */
+export const yieldCallTimeout = Duration.seconds(30);
 
 /**
  * The owner's Yield Actions with a pending External Transaction Request, or
@@ -137,7 +142,8 @@ const outcomeByHostStatus = {
 /**
  * Asks the host about one request and records its outcome with Yield.
  * `isCurrent` is checked once the host answers: an answer for a wallet or
- * provider that was replaced meanwhile is dropped, never recorded.
+ * provider that was replaced meanwhile is dropped, never recorded. A refused
+ * lookup may deny this user the request, so it reads as one not found.
  */
 export const reconcile = Effect.fn("ExternalRequests.reconcile")(function* (
   operations: YieldOperations["Service"],
@@ -145,9 +151,12 @@ export const reconcile = Effect.fn("ExternalRequests.reconcile")(function* (
   { externalId, transactionId }: PendingRequest,
   isCurrent: Effect.Effect<boolean>
 ) {
-  const status = yield* provider
-    .getTransactionStatus(externalId)
-    .pipe(Effect.timeout("10 seconds"));
+  const status = yield* provider.getTransactionStatus(externalId).pipe(
+    Effect.catchTag("ExternalProviderError", () =>
+      Effect.succeed({ status: "not_found" } as const)
+    ),
+    Effect.timeout("10 seconds")
+  );
   if (!(yield* isCurrent)) return { _tag: "Unanswered" } as const;
   switch (status.status) {
     case "not_found":
@@ -165,19 +174,23 @@ export const reconcile = Effect.fn("ExternalRequests.reconcile")(function* (
     case "broadcast":
       return {
         _tag: "Recorded",
-        receipt: yield* operations.submitTransactionHashInBackground({
-          transactionId,
-          payload: { hash: TransactionHash.make(status.txHash) },
-        }),
+        receipt: yield* operations
+          .submitTransactionHashInBackground({
+            transactionId,
+            payload: { hash: status.txHash },
+          })
+          .pipe(Effect.timeout(yieldCallTimeout)),
       } as const;
     default:
       return {
         _tag: "Recorded",
-        receipt: yield* operations.reportExternalTransaction({
-          transactionId,
-          externalId,
-          status: outcomeByHostStatus[status.status],
-        }),
+        receipt: yield* operations
+          .reportExternalTransaction({
+            transactionId,
+            externalId,
+            status: outcomeByHostStatus[status.status],
+          })
+          .pipe(Effect.timeout(yieldCallTimeout)),
       } as const;
   }
 });

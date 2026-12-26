@@ -51,13 +51,17 @@ import {
 
 type HostStatus = NonNullable<SKWallet["getTransactionStatus"]>;
 
+const heldTransactionId = TransactionId.make("tx-held");
+
 const pending: HostStatus = async () => ({ status: "pending" });
 
 const hash = TransactionHash.make(`0x${"11".repeat(32)}`);
 const broadcastReceipt: ActionTransactionReceipt = {
   error: null,
   explorerUrl: null,
-  external: ExternalRequest.cases.Broadcast.make({ id: "held" }),
+  external: ExternalRequest.cases.Broadcast.make({
+    id: ExternalRequestId.make("held"),
+  }),
   hash,
   status: "BROADCASTED",
 };
@@ -67,10 +71,8 @@ const awaitHeld = Effect.gen(function* () {
   const requests = yield* ExternalRequests;
   const progress = yield* Queue.unbounded<ExternalProgress>();
   const outcome = yield* requests
-    .awaitOutcome(
-      TransactionId.make("tx-held"),
-      ExternalRequestId.make("held"),
-      (value) => Queue.offer(progress, value).pipe(Effect.asVoid)
+    .awaitOutcome(heldTransactionId, ExternalRequestId.make("held"), (value) =>
+      Queue.offer(progress, value).pipe(Effect.asVoid)
     )
     .pipe(Effect.forkScoped);
   return { outcome, progress } as const;
@@ -78,7 +80,7 @@ const awaitHeld = Effect.gen(function* () {
 
 describe("ExternalRequests", () => {
   it.effect(
-    "keeps the host's last progress while Yield or the host can't be read, until the host denies the request",
+    "keeps the host's last progress while its answer is late or Yield can't be reached",
     () =>
       Effect.gen(function* () {
         const progress = {
@@ -91,33 +93,112 @@ describe("ExternalRequests", () => {
             status: "approved",
             approvals: { received: 2, required: 2 },
           })
-          .mockRejectedValueOnce(new Error("host offline"))
-          .mockResolvedValue({ status: "not_found" });
+          .mockReturnValueOnce(Promise.withResolvers<never>().promise)
+          .mockResolvedValue({ status: "broadcast", txHash: hash });
+        const submitted = vi.fn(() =>
+          Effect.fail(unreachable("submit-transaction-hash"))
+        );
         let actions: ReadonlyArray<YieldAction> | null = [heldAction("held")];
         const { layer } = yield* externalRequestsKit({
           actions: () => actions,
           getTransactionStatus: host,
+          yieldOperations: { submitTransactionHashInBackground: submitted },
         });
         yield* Effect.gen(function* () {
           const first = yield* firstRead;
-          expect(first.progress.get("tx-held")).toEqual(progress);
+          expect(first.progress.get(heldTransactionId)).toEqual(progress);
 
-          // The host fails, then its request waits out the backoff.
-          const failed = yield* readIn("30 seconds");
+          // The lookup times out, then its request waits out the backoff.
+          yield* readIn("30 seconds");
           expect(host).toHaveBeenCalledTimes(2);
-          expect(failed.progress.get("tx-held")).toEqual(progress);
           const waiting = yield* readIn("30 seconds");
-          expect(waiting.progress.get("tx-held")).toEqual(progress);
+          expect(waiting.progress.get(heldTransactionId)).toEqual(progress);
 
           actions = null;
           const offline = yield* readIn("30 seconds");
           expect(offline.actions.map(({ id }) => id)).toEqual(["action-held"]);
-          expect(offline.progress.get("tx-held")).toEqual(progress);
+          expect(offline.progress.get(heldTransactionId)).toEqual(progress);
 
           actions = [heldAction("held")];
-          const denied = yield* readIn("60 seconds");
-          expect(host).toHaveBeenCalledTimes(3);
+          const unrecorded = yield* readIn("60 seconds");
+          expect(submitted).toHaveBeenCalledTimes(1);
+          expect(unrecorded.progress.get(heldTransactionId)).toEqual(progress);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect.each([
+    {
+      name: "refuses the lookup",
+      deny: () => Promise.reject(new Error("Access denied")),
+    },
+    {
+      name: "no longer finds the request",
+      deny: async () => ({ status: "not_found" }) as const,
+    },
+  ])(
+    "takes back what the host shared once it $name, and keeps asking",
+    ({ deny }) =>
+      Effect.gen(function* () {
+        const shared = {
+          status: "pending",
+          approvals: { received: 1, required: 2 },
+          url: "https://host.example/requests/held",
+        } as const;
+        const host = vi
+          .fn<HostStatus>()
+          .mockResolvedValueOnce(shared)
+          .mockImplementationOnce(deny)
+          .mockResolvedValue(shared);
+        const { layer } = yield* externalRequestsKit({
+          actions: () => [heldAction("held")],
+          getTransactionStatus: host,
+        });
+        yield* Effect.gen(function* () {
+          const first = yield* firstRead;
+          expect(first.progress.get(heldTransactionId)?.url).toBe(shared.url);
+
+          const denied = yield* readIn("30 seconds");
+          expect(denied.actions.map(({ id }) => id)).toEqual(["action-held"]);
           expect(denied.progress.size).toBe(0);
+
+          yield* readIn("30 seconds");
+          const allowed = yield* readIn("30 seconds");
+          expect(host).toHaveBeenCalledTimes(3);
+          expect(allowed.progress.get(heldTransactionId)?.url).toBe(shared.url);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect.each([
+    { answer: { status: "broadcast", txHash: hash }, name: "broadcast" },
+    { answer: { status: "rejected" }, name: "rejection" },
+  ] as const)(
+    "records a $name again after a first write to Yield that hangs",
+    ({ answer }) =>
+      Effect.gen(function* () {
+        let hangs = true;
+        const record = vi.fn(() =>
+          Effect.suspend(() =>
+            hangs ? Effect.never : Effect.succeed(broadcastReceipt)
+          )
+        );
+        const { layer } = yield* externalRequestsKit({
+          actions: () => [heldAction("held")],
+          getTransactionStatus: async () => answer,
+          yieldOperations: {
+            reportExternalTransaction: record,
+            submitTransactionHashInBackground: record,
+          },
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          expect(record).toHaveBeenCalledTimes(1);
+          hangs = false;
+          yield* readIn("30 seconds");
+          const { actions } = yield* readIn("30 seconds");
+          expect(record).toHaveBeenCalledTimes(2);
+          expect(actions).toEqual([]);
         }).pipe(Effect.provide(layer));
       })
   );
@@ -203,7 +284,9 @@ describe("ExternalRequests", () => {
           getTransactionStatus: () =>
             Effect.succeed({
               ...broadcastReceipt,
-              external: ExternalRequest.cases.Pending.make({ id: "held" }),
+              external: ExternalRequest.cases.Pending.make({
+                id: ExternalRequestId.make("held"),
+              }),
             }),
         },
       });
@@ -289,7 +372,9 @@ describe("ExternalRequests", () => {
           transactions: [
             yieldApiTransactionFixture({
               status: "CONFIRMED",
-              external: ExternalRequest.cases.Broadcast.make({ id: "host-1" }),
+              external: ExternalRequest.cases.Broadcast.make({
+                id: ExternalRequestId.make("host-1"),
+              }),
             }),
             yieldApiTransactionFixture({
               stepIndex: 1,
@@ -325,7 +410,7 @@ describe("ExternalRequests", () => {
           yieldApiTransactionFixture({
             status: "SKIPPED",
             external: ExternalRequest.cases.Ended.make({
-              id: "host-1",
+              id: ExternalRequestId.make("host-1"),
               outcome: "REJECTED",
             }),
           }),
@@ -454,7 +539,9 @@ describe("ExternalRequests", () => {
             getTransactionStatus: () =>
               Effect.promise(async () => ({
                 ...broadcastReceipt,
-                external: ExternalRequest.cases.Pending.make({ id: "held" }),
+                external: ExternalRequest.cases.Pending.make({
+                  id: ExternalRequestId.make("held"),
+                }),
                 hash: null,
                 status: "WAITING_FOR_SIGNATURE" as const,
               })),
@@ -470,7 +557,7 @@ describe("ExternalRequests", () => {
           host.mockResolvedValue({ status: "approved" });
           const { progress } = yield* readIn("30 seconds");
           expect(host).toHaveBeenCalledTimes(2);
-          expect(progress.get("tx-held")).toEqual({ approved: true });
+          expect(progress.get(heldTransactionId)).toEqual({ approved: true });
         }).pipe(Effect.provide(layer));
       })
   );
@@ -553,7 +640,7 @@ describe("ExternalRequests", () => {
             const { progress } = yield* readAfter(
               replaceProvider(async () => ({ status: "approved" }))
             );
-            expect(progress.get("tx-held")).toEqual({ approved: true });
+            expect(progress.get(heldTransactionId)).toEqual({ approved: true });
           }
           expect(yield* events).toHaveLength(1);
         }).pipe(Effect.provide(layer));
@@ -596,7 +683,7 @@ describe("ExternalRequests", () => {
   );
 
   it.effect(
-    "keeps following a request while another transaction's receipt read hangs",
+    "keeps following a request while another transaction's receipt read hangs, and reads that again",
     () =>
       Effect.gen(function* () {
         let actions = [heldAction("held"), heldAction("sent")];
@@ -618,9 +705,9 @@ describe("ExternalRequests", () => {
 
           approved = true;
           const { progress } = yield* readIn("30 seconds");
-          expect(progress.get("tx-held")).toEqual({ approved: true });
+          expect(progress.get(heldTransactionId)).toEqual({ approved: true });
           yield* readIn("30 seconds");
-          expect(readReceipt).toHaveBeenCalledTimes(1);
+          expect(readReceipt.mock.calls.length).toBeGreaterThan(1);
         }).pipe(Effect.provide(layer));
       })
   );
@@ -645,7 +732,7 @@ describe("ExternalRequests", () => {
         yield* readIn("30 seconds");
         // Counted as a failed read, it is followed by a backoff.
         const { progress } = yield* readIn("60 seconds");
-        expect(progress.get("tx-held")).toEqual({ approved: true });
+        expect(progress.get(heldTransactionId)).toEqual({ approved: true });
       }).pipe(Effect.provide(layer));
     })
   );
@@ -729,7 +816,9 @@ describe("ExternalRequests", () => {
           network: "solana",
           stepIndex: 0,
           status: "CONFIRMED",
-          external: ExternalRequest.cases.Broadcast.make({ id: "host-1" }),
+          external: ExternalRequest.cases.Broadcast.make({
+            id: ExternalRequestId.make("host-1"),
+          }),
         }),
         step,
       ],
@@ -786,7 +875,9 @@ describe("ExternalRequests", () => {
               yieldApiTransactionFixture({
                 id: "tx-held",
                 network: "solana",
-                external: ExternalRequest.cases.Pending.make({ id: "held" }),
+                external: ExternalRequest.cases.Pending.make({
+                  id: ExternalRequestId.make("held"),
+                }),
               }),
             ],
           });
@@ -822,7 +913,7 @@ describe("ExternalRequests", () => {
             approved = true;
             yield* advance("30 seconds");
             const { progress } = yield* firstReadOf(owner);
-            expect(progress.get("tx-held")).toEqual({ approved: true });
+            expect(progress.get(heldTransactionId)).toEqual({ approved: true });
             expect(yield* ready).toBe(0);
             expect(mostInFlight).toBe(1);
           }).pipe(Effect.provide(layer));
@@ -915,7 +1006,7 @@ describe("ExternalRequests", () => {
           recorded = {
             ...broadcastReceipt,
             external: ExternalRequest.cases.Ended.make({
-              id: "held",
+              id: ExternalRequestId.make("held"),
               outcome: "REJECTED",
             }),
             hash: null,

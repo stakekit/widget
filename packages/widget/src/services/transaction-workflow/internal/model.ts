@@ -1,6 +1,7 @@
 import { Match } from "effect";
 
 import type { DirectTransaction } from "../../../domain/action/direct-transaction";
+import { compareTransactionSteps } from "../../../domain/activity/action-capabilities";
 import type { Action as BorrowAction } from "../../../domain/borrow/action";
 import type { YieldAction } from "../../../domain/earn/action-models";
 import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request";
@@ -67,11 +68,24 @@ type ApiSource = Exclude<
 const createdState = (
   source: ApiSource
 ): TransactionWorkflowTransactionState => {
+  // Borrow does not give one.
+  const hash = source._tag === "Yield" ? source.transaction.hash : null;
   switch (remoteProgress[source.transaction.status]) {
     case "Broadcast":
-      return { _tag: "Broadcast", hash: null, link: null, submitted: true };
+      return {
+        _tag: "Broadcast",
+        hash,
+        link: null,
+        sent: true,
+        submitted: true,
+      };
     case "Confirmed":
-      return { _tag: "Confirmed", hash: null, link: createdLink(source) };
+      return {
+        _tag: "Confirmed",
+        hash,
+        link: createdLink(source),
+        sent: true,
+      };
     case "Skipped":
       return { _tag: "Skipped" };
     case null:
@@ -97,8 +111,14 @@ const recordedState = (
 ): TransactionWorkflowTransactionState => {
   if (!record) return { _tag: "Unsigned" };
   return record._tag === "Confirmed"
-    ? { _tag: "Confirmed", hash: record.hash, link: null }
-    : { _tag: "Broadcast", hash: record.hash, link: null, submitted: true };
+    ? { _tag: "Confirmed", hash: record.hash, link: null, sent: true }
+    : {
+        _tag: "Broadcast",
+        hash: record.hash,
+        link: null,
+        sent: true,
+        submitted: true,
+      };
 };
 
 /**
@@ -130,8 +150,8 @@ const makeYieldTransactionWorkflowBatch = (
   currentStep: 1,
   id: "yield",
   totalSteps: 1,
-  transactions: [...transactions]
-    .sort((first, second) => (first.stepIndex ?? 0) - (second.stepIndex ?? 0))
+  transactions: transactions
+    .toSorted(compareTransactionSteps)
     .map((transaction) => toTransaction({ _tag: "Yield", transaction })),
 });
 
@@ -533,6 +553,7 @@ const confirmedState = (
         _tag: "Confirmed",
         hash: state.hash,
         link: explorerUrl ?? state.link ?? createdLink(source),
+        sent: state.sent,
       };
     case "Unsigned":
     case "Signed":
@@ -541,6 +562,7 @@ const confirmedState = (
         _tag: "Confirmed",
         hash: null,
         link: explorerUrl ?? createdLink(source),
+        sent: state._tag === "HostHeld",
       };
   }
 };

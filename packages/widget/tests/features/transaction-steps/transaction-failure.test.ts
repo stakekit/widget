@@ -202,6 +202,7 @@ describe("Transaction step state", () => {
     getTransactionStepState(t, {
       done: false,
       failure: null,
+      locale: "en",
       phases: phases("idle"),
       slow: false,
       ...input,
@@ -238,6 +239,23 @@ describe("Transaction step state", () => {
       });
     }
   );
+
+  it("groups the approvals a host reports", () => {
+    expect(
+      state({
+        external: {
+          progress: {
+            approved: false,
+            approvals: { received: 1, required: 1200 },
+          },
+          registered: true,
+        },
+      })
+    ).toEqual({
+      message: "Approvals received: 1 of 1,200",
+      state: "active",
+    });
+  });
 
   it("never calls a signature the user has yet to give slow", () => {
     expect(state({ phases: phases("active"), slow: true })).toEqual({

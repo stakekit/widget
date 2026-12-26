@@ -118,7 +118,7 @@ export const TransactionFlowStepsPage = ({
   title,
   wallet,
 }: TransactionFlowStepsPageProps) => {
-  const { t } = useTranslation();
+  const { i18n, t } = useTranslation();
   const leaveConfirmation = useExecutionLeaveConfirmation(completePath, {
     exit: sentByHost || ended ? onLeave : null,
     resumable,
@@ -158,6 +158,7 @@ export const TransactionFlowStepsPage = ({
         done: row.done,
         external: row.external ?? null,
         failure: stepFailure,
+        locale: i18n.language,
         phases: row.phases,
         slow: row.id === slowStepId,
       })),

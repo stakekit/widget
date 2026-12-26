@@ -1,7 +1,8 @@
 import type BigNumber from "bignumber.js";
-import { DateTime } from "effect";
+import type { DateTime } from "effect";
 
 import {
+  compareTransactionSteps,
   isContinuableYieldAction,
   isExternallyExecutedYieldAction,
   nextYieldStep,
@@ -195,16 +196,6 @@ const projectTransactionStatus = (
   }
 };
 
-// Steps run in `stepIndex` order; the API does not guarantee array order.
-const compareTransactionSteps = (
-  left: ActionTransaction,
-  right: ActionTransaction
-) =>
-  (left.stepIndex ?? Number.MAX_SAFE_INTEGER) -
-    (right.stepIndex ?? Number.MAX_SAFE_INTEGER) ||
-  DateTime.toEpochMillis(left.createdAt) -
-    DateTime.toEpochMillis(right.createdAt);
-
 const summarizeTransactions = (
   transactions: ReadonlyArray<ActivityDetailsTransaction>
 ): ActivityDetailsTransactionsSummary => {
@@ -260,9 +251,6 @@ const projectYieldActivityDetails = ({
     locale,
     presentationTime,
   });
-  const canContinue =
-    item.yieldData !== null &&
-    isContinuableYieldAction(action, presentationTime.now);
   const continuationWindowOpen = isContinuableYieldAction(
     action,
     presentationTime.now
@@ -328,7 +316,7 @@ const projectYieldActivityDetails = ({
     amount,
     amountFiat: listItem.amountFiat,
     borrow: null,
-    canContinue,
+    canContinue: item.yieldData !== null && continuationWindowOpen,
     canceledAt:
       settlement?._tag === "Cancelled"
         ? formatDate(settlement.at, locale, presentationTime.timeZone)

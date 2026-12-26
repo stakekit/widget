@@ -3,6 +3,7 @@ import {
   Effect,
   Layer,
   Option,
+  Scheduler,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -11,7 +12,10 @@ import { mainnet } from "viem/chains";
 
 import type { YieldAction } from "../../src/domain/earn/action-models";
 import { ExternalRequest } from "../../src/domain/earn/external-request";
-import { WalletAddress } from "../../src/domain/identity/identifiers";
+import {
+  ExternalRequestId,
+  WalletAddress,
+} from "../../src/domain/identity/identifiers";
 import {
   WalletScopeKey,
   type WalletScopeOwner,
@@ -38,13 +42,49 @@ import { makeConnectedWalletState } from "../fixtures/wallet-state";
 import { yieldResourceSourceLayer } from "./services/resource-sources";
 import { makeTransactionWorkflowTestKit } from "./transaction-workflow-test-kit";
 
-/** A few macrotasks: lets every forked fiber run, and whatever those fork. */
+/** The fiber work queued under `observedScheduler`: in all, and not run yet. */
+const fiberTasks = { queued: 0, waiting: 0 };
+
+/** The test's scheduler, counting in `fiberTasks` what it is given to run. */
+const observedScheduler = Layer.effect(
+  Scheduler.Scheduler,
+  Effect.map(Scheduler.Scheduler, (scheduler): Scheduler.Scheduler => ({
+    executionMode: scheduler.executionMode,
+    shouldYield: (fiber) => scheduler.shouldYield(fiber),
+    makeDispatcher: () => {
+      const dispatcher = scheduler.makeDispatcher();
+      return {
+        flush: () => dispatcher.flush(),
+        scheduleTask: (task, priority) => {
+          fiberTasks.queued += 1;
+          fiberTasks.waiting += 1;
+          dispatcher.scheduleTask(() => {
+            fiberTasks.waiting -= 1;
+            task();
+          }, priority);
+        },
+      };
+    },
+  }))
+);
+
+/**
+ * Lets the service run until it only waits: for the test clock, or for a
+ * promise the test holds. An event loop turn settles every promise that can
+ * settle, so once one passes with no fiber work queued or left, nothing more
+ * can happen by itself.
+ */
 export const flush = Effect.promise(async () => {
-  for (let i = 0; i < 4; i++) {
+  const settled = async (): Promise<void> => {
+    const { queued } = fiberTasks;
     const { promise, resolve } = Promise.withResolvers<void>();
     setTimeout(resolve, 0);
     await promise;
-  }
+    if (fiberTasks.waiting > 0 || fiberTasks.queued !== queued) {
+      await settled();
+    }
+  };
+  await settled();
 });
 
 /** Moves the test clock, letting forked fibers run before and after. */
@@ -89,7 +129,9 @@ export const heldAction = (externalId: string) =>
     transactions: [
       yieldApiTransactionFixture({
         id: `tx-${externalId}`,
-        external: ExternalRequest.cases.Pending.make({ id: externalId }),
+        external: ExternalRequest.cases.Pending.make({
+          id: ExternalRequestId.make(externalId),
+        }),
       }),
     ],
   });
@@ -172,7 +214,8 @@ export const externalRequestsKit = Effect.fn("externalRequestsKit")(function* ({
         Layer.succeed(PageVisibility, {
           changes: SubscriptionRef.changes(visibility),
         }),
-      ])
+      ]),
+      Layer.provideMerge(observedScheduler)
     ),
     events: kit.events.publishedEvents,
     setVisible: (visible: boolean) =>

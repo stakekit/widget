@@ -6,13 +6,14 @@ import type {
   YieldAction,
 } from "../../../src/domain/earn/action-models";
 import { ExternalRequest } from "../../../src/domain/earn/external-request";
+import { ExternalRequestId } from "../../../src/domain/identity/identifiers";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,
 } from "../../fixtures/index";
 
 const { Broadcast, Ended, Pending } = ExternalRequest.cases;
-const request = { id: "workspace:request-1" };
+const request = { id: ExternalRequestId.make("workspace:request-1") };
 
 type Step = Partial<Pick<ActionTransaction, "external" | "status">>;
 
@@ -60,7 +61,11 @@ describe("newestYieldAction", () => {
       newer: read(
         "WAITING_FOR_NEXT",
         { status: "CONFIRMED", external: Broadcast.make(request) },
-        { external: Pending.make({ id: "workspace:request-2" }) }
+        {
+          external: Pending.make({
+            id: ExternalRequestId.make("workspace:request-2"),
+          }),
+        }
       ),
       older: read(
         "WAITING_FOR_NEXT",

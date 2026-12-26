@@ -82,8 +82,14 @@ export type NextYieldStep =
 
 const unavailable: NextYieldStep = { _tag: "Unavailable" };
 
-// Steps run in `stepIndex` order; the API does not guarantee array order.
-const byStep = (left: ActionTransaction, right: ActionTransaction) =>
+/**
+ * The order an action's steps run in, as the API does not guarantee array
+ * order: by `stepIndex`, one without it last, then by creation.
+ */
+export const compareTransactionSteps = (
+  left: ActionTransaction,
+  right: ActionTransaction
+) =>
   (left.stepIndex ?? Number.MAX_SAFE_INTEGER) -
     (right.stepIndex ?? Number.MAX_SAFE_INTEGER) ||
   DateTime.toEpochMillis(left.createdAt) -
@@ -138,7 +144,7 @@ export const nextYieldStep = (
         status !== TransactionStatus.CONFIRMED &&
         status !== TransactionStatus.SKIPPED
     )
-    .toSorted(byStep)[0];
+    .toSorted(compareTransactionSteps)[0];
   if (next === undefined) return unavailable;
   if (next.external?._tag === "Pending") {
     return {

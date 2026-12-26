@@ -71,10 +71,16 @@ export const pendingExternalActions = (
     );
 
 /** How many of the wallet's actions wait in the host, and how many can continue. */
+export type ExternalRequestsCount = Readonly<{
+  readonly pending: number;
+  readonly ready: number;
+  readonly total: number;
+}>;
+
 export const countExternalRequests = (
   snapshot: ExternalRequestsSnapshot,
   now: DateTime.Utc
-) => {
+): ExternalRequestsCount => {
   let pending = 0;
   let ready = 0;
   for (const action of snapshot.actions) {

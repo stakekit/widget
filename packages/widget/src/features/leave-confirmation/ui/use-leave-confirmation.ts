@@ -69,8 +69,9 @@ export const useLeaveConfirmation = () => {
  * before the page unloads, while its Execution is leave-guarded. Moving on to
  * `completePath` never asks. `confirm` asks before Steps' own exit, so
  * leaving asks once. `resumable` says the action can be finished later from
- * Activity. With an `exit`, going back leaves through it: the Review Steps came
- * from would send again what a host already holds.
+ * Activity. With an `exit`, going back leaves through it, and so does a leave
+ * asked about before there was one: the Review Steps came from would send
+ * again what a host already holds.
  */
 export const useExecutionLeaveConfirmation = (
   completePath: WidgetPath,
@@ -121,13 +122,18 @@ export const useExecutionLeaveConfirmation = (
     heldNavigation !== null && heldNavigation !== droppedNavigation;
 
   return {
-    confirm,
+    /** Leaves by `leave`, whose own way back through history is never held. */
+    confirm: (leave: () => void) =>
+      confirm(() => {
+        leaving.current = true;
+        leave();
+      }),
     dialog: {
       onLeave: () => {
         leaving.current = true;
         release();
         if (!asking) {
-          held?.leave();
+          (exit ?? held?.leave)?.();
         } else if (goesBack.current && exit) {
           blocker.reset?.();
           exit();

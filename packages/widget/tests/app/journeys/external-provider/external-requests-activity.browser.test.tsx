@@ -22,7 +22,6 @@ import {
   vi,
 } from "../../../utils/test-extend";
 import { renderApp } from "../../../utils/test-utils";
-import { waitForMs } from "../../../utils/wait";
 
 type ExternalProviders = NonNullable<SKAppProps["externalProviders"]>;
 
@@ -138,13 +137,17 @@ const ended = (outcome: "REJECTED" | "CANCELLED" | "EXPIRED" | "FAILED") =>
     ],
   });
 
-/** Yield answers the wallet's actions, its pending External Requests included. */
+/**
+ * Yield answers the wallet's actions, its pending External Requests included.
+ * `emptyReads` counts the reads that listed no pending request.
+ */
 const answerActions = (
   worker: TestWorker,
   actions: ReadonlyArray<typeof held> = [held, ready],
   discovery = actions,
   readable = actions
-) =>
+) => {
+  const emptyReads = vi.fn();
   worker.use(
     http.get(yieldApiRoute("/v1/actions"), ({ request }) => {
       const params = new URL(request.url).searchParams;
@@ -168,6 +171,7 @@ const answerActions = (
           );
         return statuses.includes(action.status);
       });
+      if (pending && items.length === 0) emptyReads();
       return HttpResponse.json({
         items: items.slice(offset, offset + limit),
         limit,
@@ -182,6 +186,8 @@ const answerActions = (
         : HttpResponse.json(action);
     })
   );
+  return { emptyReads };
+};
 
 const mountTrackingHost = (
   layout: NonNullable<SKAppProps["layout"]> = "compact"
@@ -299,7 +305,7 @@ describe("External Requests in Activity", () => {
     await expect
       .element(app.getByText("Approved, waiting for broadcast"))
       .toBeVisible();
-    await expect.element(app.getByText("2 of 3 approvals")).toBeVisible();
+    await expect.element(app.getByText("Approvals: 2 of 3")).toBeVisible();
     await expect
       .element(app.getByRole("link", { name: /^Open request/ }))
       .toBeVisible();
@@ -326,7 +332,12 @@ describe("External Requests in Activity", () => {
     async (layout, { worker }) => {
       // Too old for the history page: only discovery lists it.
       const discovery = [ready];
-      answerActions(worker, [ended("REJECTED")], discovery, [ready]);
+      const { emptyReads } = answerActions(
+        worker,
+        [ended("REJECTED")],
+        discovery,
+        [ready]
+      );
       const { app: mounted, sendTransaction } = mountTrackingHost(layout);
       const answer = Promise.withResolvers<{ type: "cancelled" }>();
       sendTransaction.mockImplementation(() => answer.promise);
@@ -340,13 +351,21 @@ describe("External Requests in Activity", () => {
       await app.getByRole("button", { exact: true, name: "Continue" }).click();
       await expect.poll(() => sendTransaction.mock.calls.length).toBe(1);
 
-      // Another device sent it: nothing lists it now.
+      // Another device sent it: nothing lists it now. A second read starts
+      // only once the first was taken in.
       discovery.length = 0;
       returnToPage();
       await expect
-        .element(app.getByTestId("external-requests-banner"))
+        .poll(() => emptyReads.mock.calls.length)
+        .toBeGreaterThanOrEqual(1);
+      returnToPage();
+      await expect
+        .poll(() => emptyReads.mock.calls.length)
+        .toBeGreaterThanOrEqual(2);
+      // Beside Steps, the Dashboard's list no longer offers the filter.
+      await expect
+        .element(app.getByRole("button", { name: /^Pending/ }))
         .not.toBeInTheDocument();
-      await waitForMs(300);
 
       answer.resolve({ type: "cancelled" });
       await expect
@@ -355,6 +374,105 @@ describe("External Requests in Activity", () => {
       expect(sendTransaction).toHaveBeenCalledTimes(1);
     }
   );
+
+  it("applies the banner's filter only once the user agrees to leave Steps", async ({
+    worker,
+  }) => {
+    answerActions(worker);
+    const { app: mounted, sendTransaction } = mountTrackingHost("dashboard");
+    sendTransaction.mockImplementation(
+      () => Promise.withResolvers<{ type: "cancelled" }>().promise
+    );
+    const app = await mounted;
+    const chip = (name: RegExp) =>
+      app.getByRole("button", { name, pressed: true });
+    await app.getByRole("tab", { name: "Activity" }).click();
+    await expect.poll(() => rows().length).toBe(2);
+    rows()
+      .find((row) => row.textContent?.includes("Ready to continue"))
+      ?.click();
+    await app.getByRole("button", { exact: true, name: "Continue" }).click();
+    await expect.poll(() => sendTransaction.mock.calls.length).toBe(1);
+
+    const view = app
+      .getByTestId("external-requests-banner")
+      .getByRole("button", { name: "View" });
+    const dialog = app.getByTestId("leave-confirmation");
+    await view.click();
+    await dialog.getByRole("button", { name: "Stay" }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(chip(/^All/)).toBeVisible();
+
+    await view.click();
+    await dialog.getByRole("button", { name: "Leave" }).click();
+    await expect.element(chip(/^Pending/)).toBeVisible();
+  });
+
+  it("keeps the filter chosen after the banner's when going back to the list", async ({
+    worker,
+  }) => {
+    answerActions(worker);
+    const { app: mounted } = mountTrackingHost();
+    const app = await mounted;
+    await app
+      .getByTestId("external-requests-banner")
+      .getByRole("button", { name: "View" })
+      .click();
+    await app.getByRole("button", { name: /^All/ }).click();
+    const all = app.getByRole("button", { name: /^All/, pressed: true });
+    await expect.element(all).toBeVisible();
+
+    rows()[0]?.click();
+    await expect
+      .element(app.getByTestId("activity-details-receipt"))
+      .toBeVisible();
+    await app.getByRole("button", { name: "Back" }).click();
+
+    await expect.element(all).toBeVisible();
+  });
+
+  it("continues with the step that is next now, not the one the receipt opened with", async ({
+    worker,
+  }) => {
+    const lastStep = { ...nextStep, id: "last-stake", stepIndex: 2 };
+    const discovery = [
+      yieldApiActionDtoFixture({
+        ...ready,
+        transactions: [broadcastApproval("ready-approval"), nextStep, lastStep],
+      }),
+    ];
+    answerActions(worker, discovery);
+    const { app: mounted, sendTransaction } = mountTrackingHost();
+    const app = await mounted;
+    await app
+      .getByTestId("external-requests-banner")
+      .getByRole("button", { name: "View" })
+      .click();
+    await expect.poll(() => rows().length).toBe(1);
+    rows()[0]?.click();
+    const proceed = app.getByRole("button", { exact: true, name: "Continue" });
+    await expect.element(proceed).toBeVisible();
+    const confirmedSteps = app.getByRole("img", { name: "Confirmed" });
+    await expect.poll(() => confirmedSteps.elements().length).toBe(1);
+
+    // Another approver sent the step this receipt offered.
+    discovery[0] = yieldApiActionDtoFixture({
+      ...ready,
+      transactions: [
+        broadcastApproval("ready-approval"),
+        { ...broadcastApproval(nextStep.id), stepIndex: 1 },
+        lastStep,
+      ],
+    });
+    returnToPage();
+    await expect.poll(() => confirmedSteps.elements().length).toBe(2);
+    await proceed.click();
+
+    await expect.poll(() => sendTransaction.mock.calls.length).toBe(1);
+    expect(sendTransaction.mock.calls[0]?.[1]).toMatchObject({
+      txId: lastStep.id,
+    });
+  });
 
   it("updates an open receipt as discovery advances beyond the cached history", async ({
     worker,

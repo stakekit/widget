@@ -1,11 +1,15 @@
 import { DateTime, Schema } from "effect";
 import { act } from "react";
 import { I18nextProvider } from "react-i18next";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 import { BorrowActivityAction } from "../../../src/domain/borrow/responses";
-import { TransactionHash } from "../../../src/domain/identity/identifiers";
+import { ExternalRequest } from "../../../src/domain/earn/external-request";
+import {
+  ExternalRequestId,
+  TransactionHash,
+} from "../../../src/domain/identity/identifiers";
 import type {
   BorrowActivityItem,
   YieldActivityItem,
@@ -119,12 +123,17 @@ const makeCompletedItem = (): YieldActivityItem => {
   };
 };
 
+const LocationProbe = () => (
+  <output data-testid="location">{useLocation().pathname}</output>
+);
+
 const renderDetails = async () => {
   atomValue.current = presentationTime;
   return render(
     <I18nextProvider i18n={i18n}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/activity/action"]}>
         <ActivityDetailsPage />
+        <LocationProbe />
       </MemoryRouter>
     </I18nextProvider>
   );
@@ -210,6 +219,57 @@ describe("Activity details receipt", () => {
     );
     expect(text).not.toContain("Withdrew");
   });
+
+  it.each([
+    ["enter", "STAKE", "/"],
+    ["exit", "UNSTAKE", "/positions"],
+    ["manage", "CLAIM_REWARDS", "/positions"],
+  ] as const)(
+    "starts an expired %s again where such actions start",
+    async (intent, type, path) => {
+      const yieldData = yieldApiYieldFixture();
+      route.current = {
+        continuationReady: false,
+        item: {
+          ...makeItem(),
+          actionData: yieldApiActionFixture({
+            intent,
+            status: "WAITING_FOR_NEXT",
+            transactions: [
+              yieldApiTransactionFixture({
+                external: ExternalRequest.cases.Broadcast.make({
+                  id: ExternalRequestId.make("workspace:first"),
+                }),
+                id: "first",
+                status: "CONFIRMED",
+                stepIndex: 0,
+              }),
+              yieldApiTransactionFixture({
+                expiresAt: DateTime.makeUnsafe("2026-08-27T09:00:00.000Z"),
+                id: "next",
+                status: "CREATED",
+                stepIndex: 1,
+                unsignedTransaction: null,
+              }),
+            ],
+            type,
+            yieldId: yieldData.id,
+          }),
+        },
+        receiptPlacement: "page",
+      };
+
+      const app = await renderDetails();
+      const startAgain = Array.from(
+        app.container.querySelectorAll("button")
+      ).find((button) => button.textContent === "Start again");
+      await act(async () => startAgain?.click());
+
+      expect(
+        app.container.querySelector('[data-testid="location"]')?.textContent
+      ).toBe(path);
+    }
+  );
 
   it("renders a Borrow receipt without continuation", async () => {
     trackPage.mockClear();

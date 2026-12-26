@@ -137,6 +137,11 @@ export type WalletSignTransactionInput = WalletSignTransactionInputFields &
  */
 export type WalletExternalRequestResult = {
   readonly externalId: ExternalRequestId;
+  /**
+   * Tells the host wallet that accepted the request, whichever is configured
+   * by then, that Yield refused to register it with the HTTP `status`.
+   */
+  readonly reportUntracked: (status: number) => Effect.Effect<void>;
 };
 
 /** What a wallet answered for a transaction; tell them apart by `externalId` and `broadcasted`. */

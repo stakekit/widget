@@ -21,9 +21,12 @@ import {
 import {
   ConfidentialTransactionWorkflowInput,
   makeDirectTransactionLedger,
+  makeTransactionSignError,
   makeYieldTransactionWorkflowInput,
   TransactionConfirmationError,
+  TransactionExternalRequestError,
   TransactionPrepareError,
+  type TransactionSignFailureReason,
   type TransactionWorkflowState,
 } from "../../../src/services/transaction-workflow/transaction-workflow-model";
 import {
@@ -210,7 +213,12 @@ describe("Yield Steps view", () => {
         ...batch,
         transactions: batch.transactions.map((transaction) => ({
           ...transaction,
-          state: { _tag: "Confirmed" as const, hash: null, link: null },
+          state: {
+            _tag: "Confirmed" as const,
+            hash: null,
+            link: null,
+            sent: true,
+          },
         })),
       })),
     };
@@ -220,6 +228,67 @@ describe("Yield Steps view", () => {
         (context) => view({ _tag: "Signing", context }).resumable
       )
     ).toEqual([false, false, true]);
+  });
+
+  it("promises nothing more once a later step can never be signed", () => {
+    const { context } = initializeTransactionWorkflow(
+      makeYieldTransactionWorkflowInput({
+        action: yieldApiActionFixture({
+          address,
+          status: "WAITING_FOR_NEXT",
+          transactions: [
+            yieldApiTransactionFixture({
+              id: "approval-tx",
+              network: "ethereum",
+              status: "CONFIRMED",
+              stepIndex: 0,
+              type: "APPROVAL",
+            }),
+            { ...deposit, stepIndex: 1 },
+          ],
+          yieldId,
+        }),
+        inputToken: undefined,
+        providersDetails: [],
+        walletScope,
+      })
+    );
+    const failedWith = (reason: TransactionSignFailureReason) => {
+      const { awaitsWallet, resumable } = view({
+        _tag: "SignFailed",
+        context,
+        error: makeTransactionSignError({
+          batchId: "yield",
+          network: "ethereum",
+          reason,
+          transactionId: deposit.id,
+          workflowId: TransactionWorkflowId.make("w"),
+        }),
+      });
+      return { awaitsWallet, resumable };
+    };
+
+    expect(
+      failedWith({ _tag: "WalletRequestCancelled", operation: "transaction" })
+    ).toEqual({ awaitsWallet: true, resumable: true });
+    for (const _tag of ["NextStepExpired", "NextStepInvalid"] as const) {
+      expect(failedWith({ _tag })).toEqual({
+        awaitsWallet: false,
+        resumable: false,
+      });
+    }
+    const ended = view({
+      _tag: "ExternalEnded",
+      context,
+      error: new TransactionExternalRequestError({
+        batchId: "yield",
+        message: "rejected",
+        outcome: "REJECTED",
+        transactionId: deposit.id,
+        workflowId: TransactionWorkflowId.make("w"),
+      }),
+    });
+    expect(ended).toMatchObject({ awaitsWallet: false, resumable: false });
   });
 
   it("links a transaction once it is broadcast, and no longer offers to cancel", () => {
@@ -235,6 +304,7 @@ describe("Yield Steps view", () => {
             _tag: "Broadcast" as const,
             hash,
             link: "https://etherscan.io/tx/0xabc",
+            sent: true,
             submitted: true as const,
           },
         })),
@@ -374,7 +444,12 @@ describe("Yield Steps view", () => {
         ...batch,
         transactions: batch.transactions.map((transaction) => ({
           ...transaction,
-          state: { _tag: "Confirmed" as const, hash: null, link: null },
+          state: {
+            _tag: "Confirmed" as const,
+            hash: null,
+            link: null,
+            sent: true,
+          },
         })),
       })),
     };

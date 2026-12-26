@@ -20,6 +20,7 @@ import {
   retryActivityPageAtom,
   setActivityPageFilterAtom,
 } from "../state/page";
+import { useRequestedActivityFilter } from "./use-requested-activity-filter";
 
 export const useActivityPage = ({
   allowDefaultSelection = false,
@@ -27,6 +28,7 @@ export const useActivityPage = ({
   readonly allowDefaultSelection?: boolean;
 } = {}) => {
   const navigation = useWidgetNavigate();
+  useRequestedActivityFilter();
   const borrowMatch = useWidgetRoutePrefixMatch(
     widgetRoutes.activityBorrowAction
   );

@@ -410,7 +410,7 @@ describe("external-provider wallet driver: External Transaction Requests", () =>
             tx,
             txMeta: evmMeta,
           })
-        ).toEqual({ externalId: "workspace:request-28" });
+        ).toMatchObject({ externalId: "workspace:request-28" });
         expect(metas).toEqual([{ ...evmMeta, externalRequest: true }]);
       })
   );
@@ -490,7 +490,25 @@ describe("external-provider wallet driver: External Transaction Requests", () =>
     })
   );
 
-  it.effect.each(["", "x".repeat(256)])(
+  it.effect("accepts an ID of 255 characters outside the Basic Plane", () =>
+    Effect.gen(function* () {
+      const externalId = "😀".repeat(255);
+      const { wallet } = hostWallet({ type: "pending", externalId });
+
+      expect(
+        yield* driverFor(wallet).signTransaction({
+          address: zeroAddress,
+          externalRequest: true,
+          family: "yield",
+          network: "ethereum",
+          tx,
+          txMeta: evmMeta,
+        })
+      ).toMatchObject({ externalId });
+    })
+  );
+
+  it.effect.each(["", "x".repeat(256), "😀".repeat(256)])(
     "refuses an External Request ID outside 1 to 255 characters (%#)",
     (externalId) =>
       Effect.gen(function* () {

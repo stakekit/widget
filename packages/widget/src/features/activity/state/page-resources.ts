@@ -70,9 +70,21 @@ export const getActivityHistoryKey = (
   });
 };
 
-export const activityFilterAtom = Atom.make<ActivityFilter>("all").pipe(
-  Atom.withLabel("activityFilterAtom")
+/**
+ * The filter chosen on Activity, and the key of the last navigation whose
+ * requested filter it took: going back to that history entry must not undo a
+ * filter chosen since.
+ */
+export const activityFilterChoiceAtom = Atom.make<{
+  readonly filter: ActivityFilter;
+  readonly requestKey: string | null;
+}>({ filter: "all", requestKey: null }).pipe(
+  Atom.withLabel("activityFilterChoiceAtom")
 );
+
+export const activityFilterAtom = Atom.make(
+  (get) => get(activityFilterChoiceAtom).filter
+).pipe(Atom.withLabel("activityFilterAtom"));
 
 class ActivityActionsError extends Data.TaggedError("ActivityActionsError")<{
   readonly cause: ActivityHistoryError | Cause.NoSuchElementError;

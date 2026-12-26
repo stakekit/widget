@@ -213,7 +213,8 @@ Provider passes the host `txMeta.externalRequest: true` only when that call
 opted in and the live host wallet implements `getTransactionStatus`; every
 other call, a Direct Transaction or Borrow included, sends `txMeta`
 unchanged and treats a `pending` result as invalid. An accepted request comes
-back as `{ externalId }` instead of a broadcast hash.
+back as `{ externalId, reportUntracked }` instead of a broadcast hash;
+`reportUntracked` stays bound to the wallet that accepted it.
 
 The External Requests service (`services/external-requests`) reconciles
 accepted requests while their wallet is connected; the
@@ -222,7 +223,8 @@ Reconciliation reads the live host wallet through
 `ExternalProvider.getTransactionStatus`, which validates the host's answer
 (whole approval counts, an http(s) link, a non-empty broadcast hash). A
 rejection, an invalid answer and `not_found` are lookup failures, never
-outcomes. No lookup prompts the wallet.
+outcomes, and each withdraws the approvals and link shown before. A lookup that
+times out, or a Yield failure, keeps them. No lookup prompts the wallet.
 
 ## Wallet availability policy
 

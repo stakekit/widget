@@ -1,15 +1,10 @@
 import { Effect, Layer, PubSub, Ref, Stream } from "effect";
 
-import type {
-  SKUntrackedExternalRequest,
-  SKWallet,
-} from "../../src/public-api/types";
 import {
   type BorrowOperations,
   YieldOperations,
 } from "../../src/services/api/operations";
 import type { YieldResourceSource } from "../../src/services/api/resource-sources";
-import { WidgetConfigService } from "../../src/services/config/widget-config";
 import {
   type WidgetDomainEvent,
   WidgetDomainEvents,
@@ -62,36 +57,15 @@ export type TransactionWorkflowTestKitOptions =
 const unexpectedWorkflowCall = <A>(method: string): Effect.Effect<A> =>
   Effect.die(`makeTransactionWorkflowTestKit: unexpected call to ${method}`);
 
-/** The workflow's own reads, reconciliation and host wallet, never a view's sources. */
+/** The workflow's own reads and reconciliation, never a view's sources. */
 export const workflowRequestLayers = ({
   externalRequests,
-  onUntracked = () => {},
   yieldResources,
 }: Pick<
   TransactionWorkflowTestKitBehavior,
   "externalRequests" | "yieldResources"
-> &
-  Readonly<{
-    onUntracked?: NonNullable<SKWallet["onExternalRequestUntracked"]>;
-  }> = {}) =>
+> = {}) =>
   Layer.mergeAll(
-    WidgetConfigService.layer(
-      {
-        apiKey: "test-api-key",
-        variant: "default",
-        externalProviders: {
-          type: "generic",
-          currentAddress: "",
-          provider: {
-            onExternalRequestUntracked: onUntracked,
-            sendTransaction: async () => ({ type: "cancelled" }),
-            signMessage: async () => ({ type: "cancelled" }),
-            switchChain: async () => {},
-          },
-        },
-      },
-      {}
-    ).pipe(Layer.orDie),
     Layer.succeed(
       ExternalRequests,
       externalRequests ??
@@ -137,7 +111,6 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
   "makeTransactionWorkflowTestKit"
 )(function* (options: TransactionWorkflowTestKitOptions) {
   const events = yield* makeTestDomainEvents();
-  const untracked: Array<SKUntrackedExternalRequest> = [];
   const tracking = yield* makeTestTracking(options.tracking);
   const wallet = yield* Effect.gen(function* () {
     if (options.walletService) {
@@ -208,15 +181,10 @@ export const makeTransactionWorkflowTestKit = Effect.fn(
             ...(options.yieldResources && {
               yieldResources: options.yieldResources,
             }),
-            onUntracked: (request) => {
-              untracked.push(request);
-            },
           }),
         ])
       )
     ),
-    /** The requests the host wallet was told Yield won't track. */
-    untracked: () => [...untracked],
     tracking,
     wallet,
   } as const;

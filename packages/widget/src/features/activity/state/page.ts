@@ -42,6 +42,7 @@ import {
   ActivityFilterOptionsKey,
   activityActionsPullAtom,
   activityFilterAtom,
+  activityFilterChoiceAtom,
   activityFilterOptionsAtom,
   getActivityHistoryKey,
   loadMoreActivityActionsAtom,
@@ -251,9 +252,15 @@ function resolveActivityPageResources(context: Atom.FnContext) {
   } as const;
 }
 
+/** The filter Activity shows: the chosen one while its chip is offered. */
+export const activityShownFilterAtom = Atom.make(
+  (get) => resolveActivityPageResources(get).selectedFilter
+).pipe(Atom.withLabel("activityShownFilterAtom"));
+
 export const setActivityPageFilterAtom = Atom.fnSync(
   (filter: ActivityFilter, context) => {
-    context.set(activityFilterAtom, filter);
+    const { requestKey } = context(activityFilterChoiceAtom);
+    context.set(activityFilterChoiceAtom, { filter, requestKey });
   },
   { initialValue: undefined }
 ).pipe(Atom.withLabel("setActivityPageFilterAtom"));

@@ -19,14 +19,19 @@ import {
   DirectTransactionId,
   makeErc20Approval,
 } from "../../../src/domain/action/direct-transaction";
-import type { ActionTransaction } from "../../../src/domain/earn/action-models";
+import type {
+  ActionTransaction,
+  ActionTransactionReceipt,
+} from "../../../src/domain/earn/action-models";
 import {
   ConfidentialHandle,
   EarnPosition,
 } from "../../../src/domain/earn/balance";
 import { zeroEncryptedBalance } from "../../../src/domain/earn/confidential-balance";
 import type { ConfidentialPreparation } from "../../../src/domain/earn/confidential-vault";
+import { ExternalRequest } from "../../../src/domain/earn/external-request";
 import {
+  ExternalRequestId,
   SignedTransactionPayload,
   TransactionHash,
   WalletAddress,
@@ -39,6 +44,7 @@ import {
   EvmBroadcastRejectedError,
   EvmRpcError,
 } from "../../../src/services/evm-rpc/evm-rpc";
+import { ExternalRequests } from "../../../src/services/external-requests/external-requests";
 import {
   ConfidentialTransactionWorkflowInput,
   type DirectTransactionLedger,
@@ -1312,6 +1318,96 @@ describe("confidential transaction workflow", () => {
             done: true,
             position: 1,
           });
+        }).pipe(Effect.scoped)
+    );
+
+    it.effect(
+      "signs the withdrawal of an unwrap its host broadcast as a fresh action, then reads it before the next step",
+      () =>
+        Effect.gen(function* () {
+          const externalId = ExternalRequestId.make("host-unwrap");
+          const signed: Array<string> = [];
+          const read: Array<readonly [string, ReadonlyArray<string>]> = [];
+          const receipt: ActionTransactionReceipt = {
+            external: ExternalRequest.cases.Broadcast.make({ id: externalId }),
+            hash: TransactionHash.make("0xunwrap"),
+            status: "BROADCASTED",
+          };
+          const withdrawal = (status: ActionTransaction["status"]) =>
+            yieldApiActionFixture({
+              address,
+              id: "withdraw-action",
+              status: status === "CREATED" ? "CREATED" : "WAITING_FOR_NEXT",
+              transactions: [
+                { ...step("withdraw", "WITHDRAW", 0), status },
+                step("redeem", "REDEEM", 1),
+              ],
+              type: "WITHDRAW",
+              yieldId,
+            });
+          const workflow = yield* startWorkflow(
+            {
+              ...capabilities({
+                yieldOperations: {
+                  getYieldBalances: () =>
+                    Effect.succeed(withdrawable(requestId)),
+                  previewAction: (request) =>
+                    Effect.succeed(
+                      request.intent === "exit"
+                        ? yieldApiActionFixture({
+                            address,
+                            id: "unwrap-action",
+                            transactions: [step("unwrap", "UNWRAP", 0)],
+                            type: "UNSTAKE",
+                            yieldId,
+                          })
+                        : withdrawal("CREATED")
+                    ),
+                  reportExternalTransaction: () => Effect.succeed(receipt),
+                },
+                zama: {
+                  decryptCommand: ({ command }) => Effect.succeed(command),
+                  encryptCommand: ({ command }) => Effect.succeed(command),
+                  readUnwrapRequest: () => Effect.succeed(requestId),
+                },
+                signTransaction: ({ txMeta }) =>
+                  Effect.sync(() => signed.push(txMeta.txId)).pipe(
+                    Effect.as(
+                      txMeta.txId === "unwrap"
+                        ? { externalId, reportUntracked: () => Effect.void }
+                        : signedPayload
+                    )
+                  ),
+              }),
+              externalRequests: ExternalRequests.of({
+                awaitOutcome: () => Effect.succeed(receipt),
+                enabled: Effect.succeed(true),
+                refresh: Effect.void,
+                snapshots: () => Stream.empty,
+              }),
+              yieldResources: {
+                getActivityAction: (id) =>
+                  Effect.sync(() => {
+                    read.push([id, [...signed]]);
+                    return Option.some(
+                      withdrawal(
+                        signed.includes("withdraw") ? "CONFIRMED" : "CREATED"
+                      )
+                    );
+                  }),
+              },
+            },
+            instantInput
+          );
+
+          const settled = yield* awaitState(
+            workflow,
+            ({ _tag }) => _tag === "Completed" || _tag === "SignFailed"
+          );
+
+          expect(settled._tag).toBe("Completed");
+          expect(signed).toEqual(["unwrap", "withdraw", "redeem"]);
+          expect(read).toEqual([["withdraw-action", ["unwrap", "withdraw"]]]);
         }).pipe(Effect.scoped)
     );
 

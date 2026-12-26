@@ -22,7 +22,8 @@ resume the same Yield Action without keeping the initiating tab open.
   External Requests service reconciles requests for the current Wallet Scope
   Owner with the host and the Yield API, whether or not Steps is open, and
   follows each broadcast one until the chain confirms or fails it. A lookup
-  failure or loss of access is not permission to sign again.
+  failure or loss of access is not permission to sign again. A rejected lookup
+  may be a denial, so it hides the host's approvals and link.
 - Reconciliation belongs to a service (ADR 0002), not to a Resource, because
   it writes: it registers hashes, reports outcomes and publishes Widget
   Domain Events. It must also run while no component watches it, and the
@@ -38,8 +39,10 @@ the wallet. The cost is a gap: if the Widget Instance disappears between host
 acceptance and registration, the Yield API may never learn which request to
 track. Leave Confirmation therefore stays until the API acknowledges the ID,
 and a failed registration retries with the same ID, never by sending the
-transaction again. If the API still refuses it after the user left, the host is
-told through its wallet adapter, as it holds a request the API won't track.
+transaction again. The Widget keeps an accepted ID in memory until then, so
+reopening the transaction registers it instead of asking the wallet. If the API
+still refuses it after the user left, the wallet that accepted it is told, as it
+holds a request the API won't track.
 
 After registration, leaving ends the Execution, not the request. The host
 can report the outcome directly to the Yield API by External Request ID. Without

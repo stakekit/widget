@@ -31,7 +31,8 @@ A Transaction Flow's pages are such lifetimes. The flow route holds the
 Session: the flow's input and the handoff between its pages. A page's effect
 Atoms — Review's preview request, Execution's workflow — run while the page
 shows them. Steps and Complete show one Execution, so moving between them keeps
-its workflow, and leaving both ends it without a command. Review hands its
+its workflow. Leaving both ends it without a command, as soon as the router
+accepts the navigation, not when the closing page has animated out. Review hands its
 confirmed action to the Execution that follows through the Session, which
 holds it until that Execution ends, so Review cannot hand off a second one
 meanwhile. An Execution revisited through history after it ended finds nothing

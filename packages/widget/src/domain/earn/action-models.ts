@@ -26,6 +26,7 @@ import {
   encodeExternalRequest,
   ExternalRequest,
   externalRequestFields,
+  externalStatusHasId,
 } from "./external-request";
 
 const PendingActionArgumentField = Schema.Struct({
@@ -92,10 +93,11 @@ export const ActionTransaction = Schema.Struct({
   ...actionTransactionFields,
   ...externalRequestFields,
 }).pipe(
+  Schema.check(externalStatusHasId),
   Schema.decodeTo(
     Schema.Struct({
       ...Struct.map(actionTransactionFields, Schema.toType),
-      external: Schema.NullOr(ExternalRequest),
+      external: Schema.NullOr(Schema.toType(ExternalRequest)),
     }),
     SchemaTransformation.transform({
       decode: (transaction) => decodeExternalRequest(transaction),
@@ -123,10 +125,11 @@ export const ActionTransactionReceipt = Schema.Struct({
   ...receiptFields,
   ...externalRequestFields,
 }).pipe(
+  Schema.check(externalStatusHasId),
   Schema.decodeTo(
     Schema.Struct({
       ...Struct.map(receiptFields, Schema.toType),
-      external: Schema.NullOr(ExternalRequest),
+      external: Schema.NullOr(Schema.toType(ExternalRequest)),
     }),
     SchemaTransformation.transform({
       decode: (transaction) => decodeExternalRequest(transaction),

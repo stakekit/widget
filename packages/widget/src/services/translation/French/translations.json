@@ -317,8 +317,8 @@
       "collateral_fee": "Frais de garantie",
       "completed": "Terminée",
       "continuation_expired_title": "Étape suivante expirée",
-      "continuation_expired": "La transaction suivante a expiré avant d'être signée. Commencez une nouvelle vérification depuis Earn pour continuer.",
-      "start_again": "Aller à Earn",
+      "continuation_expired": "La transaction suivante a expiré avant d'être signée. Recommencez pour en vérifier une nouvelle.",
+      "start_again": "Recommencer",
       "continuation_unavailable": "Cette action ne peut pas continuer, car ses informations de rendement sont indisponibles.",
       "created": "Créée",
       "error_details": "Détails",
@@ -459,7 +459,7 @@
     "external": {
       "awaiting_approval": "En attente d'approbation dans votre portefeuille",
       "awaiting_broadcast": "Approuvée, en attente de diffusion",
-      "approvals": "{{received}} approbations sur {{required}}",
+      "approvals": "Approbations : {{received}} sur {{required}}",
       "open_request": "Ouvrir la demande",
       "outcome": {
         "cancelled": "Annulée dans votre portefeuille",
@@ -467,12 +467,12 @@
         "failed": "Échouée dans votre portefeuille",
         "rejected": "Refusée dans votre portefeuille"
       },
-      "banner_title_one": "{{count}} demande au portefeuille",
-      "banner_title_other": "{{count}} demandes au portefeuille",
-      "banner_pending_one": "{{count}} en attente dans votre portefeuille",
-      "banner_pending_other": "{{count}} en attente dans votre portefeuille",
-      "banner_ready_one": "{{count}} prête à continuer",
-      "banner_ready_other": "{{count}} prêtes à continuer",
+      "banner_title_one": "{{formatted}} demande au portefeuille",
+      "banner_title_other": "{{formatted}} demandes au portefeuille",
+      "banner_pending_one": "{{formatted}} en attente dans votre portefeuille",
+      "banner_pending_other": "{{formatted}} en attente dans votre portefeuille",
+      "banner_ready_one": "{{formatted}} prête à continuer",
+      "banner_ready_other": "{{formatted}} prêtes à continuer",
       "banner_view": "Voir"
     },
     "connect_wallet": "Connectez un portefeuille pour voir votre activité"
@@ -946,7 +946,7 @@
     "external": {
       "recording": "Enregistrement de la demande",
       "awaiting_approval": "En attente des approbations dans votre portefeuille",
-      "approvals": "{{received}} approbations reçues sur {{required}}",
+      "approvals": "Approbations reçues : {{received}} sur {{required}}",
       "awaiting_broadcast": "Approuvée. En attente de l'envoi par votre portefeuille",
       "recording_note": "Gardez cette page ouverte jusqu'à l'enregistrement de la demande.",
       "leave_note": "La demande est enregistrée. Vous pouvez quitter et continuer depuis l'Activité.",

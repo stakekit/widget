@@ -15,14 +15,18 @@ import {
   ExternalRequests,
   type ExternalProgress,
 } from "../../external-requests/external-requests";
+import { TrackingService } from "../../tracking/tracking-service";
 import {
-  flattenTransactionWorkflowTransactions,
   getCurrentTransactionWorkflowBatch,
   makeTransactionSignError,
   type TransactionSignFailureReason,
   type TransactionWorkflowContext,
   TransactionWorkflowInvariantError,
 } from "../transaction-workflow-model";
+import {
+  getCurrentWorkflowTrackingYieldId,
+  requireCurrentWorkflow,
+} from "./current";
 import {
   getCurrentTransactionWorkflowTransactionFor,
   getTransactionWorkflowId,
@@ -47,7 +51,7 @@ export const withExternalProgress = (
  * it broadcast, logged as a submission so it is confirmed like any other, or
  * how the host ended the request.
  */
-export const settleExternalRequest = (
+const settleExternalRequest = (
   context: TransactionWorkflowContext,
   receipt: ActionTransactionReceipt
 ):
@@ -81,7 +85,7 @@ export const settleExternalRequest = (
               external: ExternalRequest.cases.Broadcast.make({ id }),
             },
           },
-          state: { _tag: "Broadcast", hash, link, submitted: true },
+          state: { _tag: "Broadcast", hash, link, sent: true, submitted: true },
         }),
       }),
     };
@@ -93,33 +97,57 @@ export const settleExternalRequest = (
 
 /**
  * Awaits the host's answer to a registered External Request through the
- * shared reconciliation, reporting its progress meanwhile.
+ * shared reconciliation, reporting its progress meanwhile. The host signed and
+ * sent the transaction only once it is broadcast, so that is when both are
+ * tracked.
  */
 export const makeAwaitExternalOutcome = Effect.gen(function* () {
-  const requests = yield* ExternalRequests;
+  const [requests, tracking] = yield* Effect.all([
+    ExternalRequests,
+    TrackingService,
+  ]);
 
-  return (
+  return Effect.fn("TransactionWorkflow.awaitExternalOutcome")(function* (
     context: TransactionWorkflowContext,
     onProgress: (progress: ExternalProgress) => Effect.Effect<void>
-  ): Effect.Effect<ActionTransactionReceipt> => {
-    const current = getCurrentTransactionWorkflowTransactionFor(
-      context,
-      "Yield"
-    );
-    if (current?.state._tag !== "HostHeld" || !current.state.registered) {
-      return Effect.die(
+  ) {
+    const current = yield* requireCurrentWorkflow(context);
+    const { workflowId } = current;
+    const { state } = current.transaction;
+    if (
+      current._tag !== "Yield" ||
+      state._tag !== "HostHeld" ||
+      !state.registered
+    ) {
+      return yield* Effect.die(
         new TransactionWorkflowInvariantError({
           message: "Only a registered External Request can be awaited.",
-          workflowId: getTransactionWorkflowId(context.domain),
+          workflowId,
         })
       );
     }
-    return requests.awaitOutcome(
-      current.source.transaction.id,
-      current.state.id,
-      onProgress
-    );
-  };
+    const { id: txId, network } = current.transaction.source.transaction;
+    const receipt = yield* requests.awaitOutcome(txId, state.id, onProgress);
+    const settled = settleExternalRequest(context, receipt);
+    if (settled === null) {
+      return yield* Effect.die(
+        new TransactionWorkflowInvariantError({
+          message: "An External Request settled with no outcome.",
+          workflowId,
+        })
+      );
+    }
+    if (settled._tag === "Broadcast") {
+      const properties = {
+        network,
+        txId,
+        yieldId: getCurrentWorkflowTrackingYieldId(current),
+      };
+      yield* tracking.trackEvent("txSigned", properties);
+      yield* tracking.trackEvent("txSubmitted", properties);
+    }
+    return settled;
+  });
 });
 
 /**
@@ -154,13 +182,16 @@ export const makeCheckNextStep = Effect.gen(function* () {
     const transaction = current.source.transaction;
     const batch = getCurrentTransactionWorkflowBatch(context);
     const index = context.currentTransactionIndex ?? 0;
-    // Neither Direct conversion nor the preceding action of an instant exit
-    // makes the first transaction of a freshly prepared action a next step.
+    // An instant exit's withdrawal is an action of its own, after the unwrap's.
+    const position = context.finalize?.position ?? 0;
+    const actionStart = index >= position ? position : 0;
+    const transactions = batch?.transactions.slice(actionStart) ?? [];
+    // A Direct conversion before it doesn't make the first transaction of a
+    // freshly prepared action a next step.
     const advancing =
-      index !== context.finalize?.position &&
-      batch?.transactions[index - 1]?.source._tag === "Yield";
+      transactions[index - actionStart - 1]?.source._tag === "Yield";
     if (
-      !flattenTransactionWorkflowTransactions(context).some(
+      !transactions.some(
         ({ source }) =>
           source._tag === "Yield" && source.transaction.external !== null
       ) &&

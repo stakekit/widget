@@ -28,7 +28,10 @@ import {
   emptyBorrowExecutionView,
   projectBorrowExecution,
 } from "../model/borrow-transaction-workflow";
-import type { BorrowFlowSession } from "../model/session";
+import {
+  type BorrowFlowSession,
+  getBorrowTransactionFlowDestination,
+} from "../model/session";
 import { leaveBorrowFlow, restartBorrowFlow } from "./borrow-flow-session";
 
 /**
@@ -137,6 +140,7 @@ export const makeBorrowFlowExecutionPage = (
       {
         isFinished: (state) => state._tag === "Completed",
         label: "borrowFlowExecution",
+        pages: getBorrowTransactionFlowDestination(session.intake.entry),
       }
     );
 

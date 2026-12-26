@@ -10,6 +10,7 @@ import {
 } from "../../../src/domain/borrow/ids";
 import {
   ActionId,
+  ExternalRequestId,
   TransactionId,
   WalletAddress,
   YieldId,
@@ -527,9 +528,11 @@ describe("External Transaction Request status lookup", () => {
         const getTransactionStatus = vi.fn(async () => status);
         const provider = statusOf(getTransactionStatus);
 
-        expect(yield* provider.getTransactionStatus("request-28")).toEqual(
-          status
-        );
+        expect(
+          yield* provider.getTransactionStatus(
+            ExternalRequestId.make("request-28")
+          )
+        ).toEqual(status);
         expect(getTransactionStatus).toHaveBeenCalledWith("request-28");
       })
   );
@@ -557,7 +560,9 @@ describe("External Transaction Request status lookup", () => {
   ])("treats $name as an unavailable status, not an outcome", ({ answer }) =>
     Effect.gen(function* () {
       const failure = yield* Effect.flip(
-        statusOf(async () => answer as never).getTransactionStatus("id")
+        statusOf(async () => answer as never).getTransactionStatus(
+          ExternalRequestId.make("id")
+        )
       );
 
       expect(failure).toMatchObject({
@@ -574,7 +579,7 @@ describe("External Transaction Request status lookup", () => {
         const failure = yield* Effect.flip(
           statusOf(async () => {
             throw new Error("Access denied");
-          }).getTransactionStatus("id")
+          }).getTransactionStatus(ExternalRequestId.make("id"))
         );
 
         expect(failure).toMatchObject({
@@ -593,7 +598,9 @@ describe("External Transaction Request status lookup", () => {
       };
       const ref = makeProviderRef(wallet);
       const provider = new ExternalProvider(ref);
-      const lookup = provider.getTransactionStatus("id");
+      const lookup = provider.getTransactionStatus(
+        ExternalRequestId.make("id")
+      );
       expect(canTrackExternalRequests(ref.current)).toBe(false);
 
       ref.current = makeProviderRef({
@@ -608,7 +615,9 @@ describe("External Transaction Request status lookup", () => {
 
   it.effect("fails a lookup on a wallet without the capability", () =>
     Effect.gen(function* () {
-      const failure = yield* Effect.flip(statusOf().getTransactionStatus("id"));
+      const failure = yield* Effect.flip(
+        statusOf().getTransactionStatus(ExternalRequestId.make("id"))
+      );
 
       expect(failure).toMatchObject({
         _tag: "ExternalProviderError",

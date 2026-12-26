@@ -76,7 +76,15 @@ export class ExternalProvider {
               result
             ): HostOutcome<TransactionHash | WalletExternalRequestResult> =>
               result.type === "pending"
-                ? Effect.succeed({ externalId: result.externalId })
+                ? Effect.succeed({
+                    externalId: result.externalId,
+                    reportUntracked: (status) =>
+                      reportUntrackedRequest(provider, {
+                        externalId: result.externalId,
+                        status,
+                        transactionId: txMeta.txId,
+                      }),
+                  })
                 : toTransactionHash("yield")(result)
           )
         );
@@ -97,8 +105,8 @@ export class ExternalProvider {
    * rejection or an invalid answer is an error, never an outcome.
    */
   getTransactionStatus(
-    externalId: string
-  ): Effect.Effect<SKTransactionStatus, ExternalProviderError> {
+    externalId: ExternalRequestId
+  ): Effect.Effect<ExternalTransactionStatus, ExternalProviderError> {
     return Effect.suspend(() => {
       const { provider } = this.variantProvider.current;
       if (!hasTransactionStatusLookup(provider)) {
@@ -115,28 +123,6 @@ export class ExternalProvider {
         catch: toExternalProviderError,
       }).pipe(Effect.flatMap(decodeExternalTransactionStatus));
     });
-  }
-
-  /**
-   * Tells the live host wallet that Yield refused to register a request it
-   * holds. A host without the callback, or whose callback throws, misses it.
-   */
-  reportUntrackedRequest(
-    request: SKUntrackedExternalRequest
-  ): Effect.Effect<void> {
-    return Effect.try({
-      try: () =>
-        this.variantProvider.current.provider.onExternalRequestUntracked?.(
-          request
-        ),
-      catch: toExternalProviderError,
-    }).pipe(
-      Effect.catch((cause) =>
-        Effect.logWarning("Untracked External Request callback failed").pipe(
-          Effect.annotateLogs({ cause, externalId: request.externalId })
-        )
-      )
-    );
   }
 
   sendBorrowTransaction(
@@ -238,6 +224,25 @@ export class ExternalProvider {
     });
   }
 }
+
+/**
+ * Tells `provider` that Yield refused to register a request it holds. A host
+ * without the callback, or whose callback throws, misses it.
+ */
+const reportUntrackedRequest = (
+  provider: ExternalProviderSnapshot["provider"],
+  request: SKUntrackedExternalRequest
+): Effect.Effect<void> =>
+  Effect.try({
+    try: () => provider.onExternalRequestUntracked?.(request),
+    catch: toExternalProviderError,
+  }).pipe(
+    Effect.catch((cause) =>
+      Effect.logWarning("Untracked External Request callback failed").pipe(
+        Effect.annotateLogs({ cause, externalId: request.externalId })
+      )
+    )
+  );
 
 const hasTransactionStatusLookup = <
   P extends Pick<SKWallet, "getTransactionStatus">,
@@ -355,10 +360,13 @@ const ExternalTransactionStatus = Schema.Union([
  * whole numbers with at least one required, `url` is http(s) and a
  * broadcast carries a non-empty hash. Unknown fields are dropped.
  */
+export type ExternalTransactionStatus = typeof ExternalTransactionStatus.Type;
+
+// Taking the public type checks that the schema covers every status it lists.
 const decodeExternalTransactionStatus = (
-  input: unknown
-): Effect.Effect<SKTransactionStatus, ExternalProviderError> =>
-  Schema.decodeUnknownEffect(ExternalTransactionStatus)(input).pipe(
+  answer: SKTransactionStatus
+): Effect.Effect<ExternalTransactionStatus, ExternalProviderError> =>
+  Schema.decodeEffect(ExternalTransactionStatus)(answer).pipe(
     Effect.mapError(
       (cause) =>
         new ExternalProviderError({

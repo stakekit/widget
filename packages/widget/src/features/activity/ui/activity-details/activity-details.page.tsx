@@ -9,6 +9,7 @@ import { widgetRoutes } from "../../../../services/navigation/widget-routes";
 import { presentationClockAtom } from "../../../../shared/effect/presentation-clock";
 import { capitalizeFirstLetters } from "../../../../shared/lib/formatters";
 import { formatTransactionHash } from "../../../../shared/lib/general";
+import { formatCompactNumber } from "../../../../shared/lib/number-format";
 import { useNetworkLogoResolver } from "../../../../shared/react/token-logo";
 import {
   Badge,
@@ -170,7 +171,7 @@ const ExternalRequestFacts = ({
 }: {
   readonly request: NonNullable<ActivityDetailsTransaction["externalRequest"]>;
 }) => {
-  const { t } = useTranslation();
+  const { i18n, t } = useTranslation();
   if (request.approvals === null && request.url === null) return null;
 
   return (
@@ -183,7 +184,16 @@ const ExternalRequestFacts = ({
     >
       {request.approvals === null ? null : (
         <Text variant="caption" tone="muted" numeric>
-          {t("activity.external.approvals", request.approvals)}
+          {t("activity.external.approvals", {
+            received: formatCompactNumber(
+              request.approvals.received,
+              i18n.language
+            ),
+            required: formatCompactNumber(
+              request.approvals.required,
+              i18n.language
+            ),
+          })}
         </Text>
       )}
       {request.url === null ? null : (
@@ -520,6 +530,13 @@ const Receipt = ({
   );
 };
 
+/** Where a new action like the expired one starts: Earn, or its position. */
+const startPathByIntent = {
+  enter: widgetRoutes.earn.build(),
+  exit: widgetRoutes.positions.build(),
+  manage: widgetRoutes.positions.build(),
+} as const;
+
 const YieldReceipt = ({
   item,
   view,
@@ -553,7 +570,9 @@ const YieldReceipt = ({
           action={
             <Button
               size="sm"
-              onClick={() => void navigation.push(widgetRoutes.earn.build())}
+              onClick={() =>
+                void navigation.push(startPathByIntent[item.actionData.intent])
+              }
             >
               {t("activity.details.start_again")}
             </Button>

@@ -191,6 +191,12 @@ export const getYieldTransactionStepsView = (
     type,
   }));
   const transactions = projectTransactionWorkflowTransactions(machineState);
+  const retryable = isTransactionWorkflowRetryable(machineState);
+  // The host ended the request, or Yield no longer offers the step: only a
+  // new action goes on from here.
+  const final =
+    machineState._tag === "ExternalEnded" ||
+    (machineState._tag === "SignFailed" && !retryable);
   const transactionRows = transactions.flatMap(
     ({
       explorerUrl,
@@ -235,6 +241,14 @@ export const getYieldTransactionStepsView = (
     /** Only a Yield transaction, never a message or Direct Transaction. */
     acceptsExternalRequest:
       current?.source._tag === "Yield" && !current.source.transaction.isMessage,
+    /**
+     * The wallet has yet to accept the current step, or Yield to record the
+     * request it accepted.
+     */
+    awaitsWallet:
+      machineState._tag === "Signing" ||
+      (machineState._tag === "SignFailed" && retryable) ||
+      (current?.state._tag === "HostHeld" && !current.state.registered),
     /** What failed, while the workflow waits on Retry. */
     error: "error" in machineState ? machineState.error : null,
     /** Headers count the steps only when the list is known upfront. */
@@ -244,13 +258,16 @@ export const getYieldTransactionStepsView = (
      * and Activity offers Continue. A preparation, a direct transaction or
      * a skipped approval leaves the API action untouched. A request the
      * host holds resumes once Yield recorded it, and not before, whatever
-     * confirmed earlier.
+     * confirmed earlier; nor does a step that can never be signed.
      */
     resumable:
-      transactions.find(({ external }) => external !== null)?.external
+      !final &&
+      (transactions.find(({ external }) => external !== null)?.external
         ?.registered ??
-      transactions.some(({ done, source }) => source._tag === "Yield" && done),
-    retryable: isTransactionWorkflowRetryable(machineState),
+        transactions.some(
+          ({ done, source }) => source._tag === "Yield" && done
+        )),
+    retryable,
     /** What is sent cannot be called back, so Steps no longer offers Cancel. */
     sent: isTransactionWorkflowSent(transactions),
     /** The host holds or broadcast a request of the action. */
