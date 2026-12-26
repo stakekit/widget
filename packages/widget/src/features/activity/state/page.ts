@@ -14,7 +14,10 @@ import {
 } from "../../wallet/index";
 import type { ActivityActionItem } from "../model/activity-action";
 import { getActivitySettlement } from "../model/activity-action-list-item";
-import { projectYieldActivityItem } from "../model/activity-enrichment";
+import {
+  noActivityEnrichmentFacts,
+  projectYieldActivityItem,
+} from "../model/activity-enrichment";
 import { pendingExternalActions } from "../model/external-requests";
 import {
   type ActivityFilter,
@@ -117,29 +120,28 @@ const pendingActionsAtom = Atom.family((allActionsKey: ActivityActionsKey) =>
 );
 
 /**
- * The Pending filter's rows, each once the facts it needs are known; null
- * until any is. Each action has its own facts, so a new one never hides the
- * rows already shown.
+ * The Pending filter's rows, each once the facts it needs are known, or have
+ * failed: a request the wallet holds never goes missing for lack of them. Null
+ * until any row is. Each action has its own facts, so a new one never hides
+ * the rows already shown.
  */
 const pendingItemsAtom = Atom.family((allActionsKey: ActivityActionsKey) =>
   Atom.make((get): ReadonlyArray<ActivityActionItem> | null => {
     const { scope } = allActionsKey;
     if (!scope) return [];
     const actions = get(pendingActionsAtom(allActionsKey));
-    const items = actions.flatMap((action): ReadonlyArray<ActivityActionItem> =>
-      Option.match(
-        AsyncResult.value(
-          get(
-            activityEnrichmentFactsAtom(
-              new ActivityEnrichmentKey([{ _tag: "yield", action }])
-            )
+    const items = actions.flatMap(
+      (action): ReadonlyArray<ActivityActionItem> => {
+        const result = get(
+          activityEnrichmentFactsAtom(
+            new ActivityEnrichmentKey([{ _tag: "yield", action }])
           )
-        ),
-        {
-          onNone: () => [],
-          onSome: (facts) => [projectYieldActivityItem(action, scope, facts)],
-        }
-      )
+        );
+        const facts = Option.getOrElse(AsyncResult.value(result), () =>
+          AsyncResult.isFailure(result) ? noActivityEnrichmentFacts : null
+        );
+        return facts ? [projectYieldActivityItem(action, scope, facts)] : [];
+      }
     );
     return actions.length > 0 && items.length === 0 ? null : items;
   }).pipe(Atom.withLabel("activityPendingItemsAtom"))

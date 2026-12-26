@@ -4,8 +4,11 @@ import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
+import { ExternalRequest } from "../../../src/domain/earn/external-request";
+import { ExternalRequestId } from "../../../src/domain/identity/identifiers";
 import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope";
 import type { ActivityFilterOption } from "../../../src/features/activity/model/filters";
+import { externalRequestsAtom } from "../../../src/features/activity/state/external-requests";
 import {
   activityPageViewAtom,
   loadMoreActivityAtom,
@@ -29,6 +32,7 @@ import type { YieldResourceSource } from "../../../src/services/api/resource-sou
 import {
   confidentialYieldFixture,
   yieldApiActionFixture,
+  yieldApiTransactionFixture,
   yieldApiYieldFixture,
 } from "../../fixtures";
 import { unconfiguredBorrowResourceSourceLayer } from "../../utils/services/borrow-resource-source";
@@ -66,33 +70,33 @@ const filterOptionsAtom = activityFilterOptionsAtom(
 );
 
 type ListActivity = YieldResourceSource["Service"]["listActivity"];
+const registryValues = (
+  source: Partial<YieldResourceSource["Service"]>,
+  filterOptions: ActivityFilterOption[] = []
+) => [
+  Atom.initialValue(
+    appRuntime.layer,
+    Layer.merge(
+      yieldResourceSourceLayer({ listProviders: emptyProviderList, ...source }),
+      unconfiguredBorrowResourceSourceLayer
+    )
+  ),
+  Atom.initialValue(filterOptionsAtom, AsyncResult.success(filterOptions)),
+  Atom.initialValue(walletConfigResultAtom, AsyncResult.success({} as never)),
+  Atom.initialValue(walletConnectionStateAtom, connectedWallet),
+  Atom.initialValue(walletScopeAtom, walletScope),
+  applicationRuntimeInitInitialValue(),
+];
 const makeRegistry = (
   listActivity: ListActivity,
   filterOptions: ActivityFilterOption[] = [],
   opportunity = yieldApiYieldFixture()
 ) =>
   AtomRegistry.make({
-    initialValues: [
-      Atom.initialValue(
-        appRuntime.layer,
-        Layer.merge(
-          yieldResourceSourceLayer({
-            getOpportunity: () => Effect.succeed(opportunity),
-            listProviders: emptyProviderList,
-            listActivity,
-          }),
-          unconfiguredBorrowResourceSourceLayer
-        )
-      ),
-      Atom.initialValue(filterOptionsAtom, AsyncResult.success(filterOptions)),
-      Atom.initialValue(
-        walletConfigResultAtom,
-        AsyncResult.success({} as never)
-      ),
-      Atom.initialValue(walletConnectionStateAtom, connectedWallet),
-      Atom.initialValue(walletScopeAtom, walletScope),
-      applicationRuntimeInitInitialValue(),
-    ],
+    initialValues: registryValues(
+      { getOpportunity: () => Effect.succeed(opportunity), listActivity },
+      filterOptions
+    ),
   });
 
 describe("Activity page commands", () => {
@@ -128,6 +132,49 @@ describe("Activity page commands", () => {
       unmount();
       registry.dispose();
     }
+  });
+
+  it("lists a request the wallet holds even when its yield can't be read", async () => {
+    const held = yieldApiActionFixture({
+      id: "held",
+      transactions: [
+        yieldApiTransactionFixture({
+          external: ExternalRequest.cases.Pending.make({
+            id: ExternalRequestId.make("workspace:request-1"),
+          }),
+        }),
+      ],
+    });
+    const registry = AtomRegistry.make({
+      initialValues: [
+        ...registryValues({
+          getOpportunity: () => Effect.die(new Error("enrichment defect")),
+          listActivity: (request) =>
+            Effect.succeed({
+              items: [],
+              limit: request.limit ?? 50,
+              offset: request.offset ?? 0,
+              total: 0,
+            }),
+        }),
+        Atom.initialValue(externalRequestsAtom, {
+          actions: [held],
+          progress: new Map(),
+        }),
+      ],
+    });
+    const unmount = registry.mount(activityPageViewAtom);
+    registry.set(setActivityPageFilterAtom, "pending");
+
+    await vi.waitFor(() =>
+      expect(registry.get(activityPageViewAtom)).toMatchObject({
+        actions: [{ actionData: { id: "held" }, yieldData: null }],
+        selectedFilter: "pending",
+        status: "ready",
+      })
+    );
+    unmount();
+    registry.dispose();
   });
 
   it("discards the selected filter when its observing surface is released", async () => {
