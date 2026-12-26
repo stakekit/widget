@@ -1,23 +1,23 @@
 import type BigNumber from "bignumber.js";
 
-import type { MarketPosition } from "../../../domain/borrow/market-position";
+import type { MarketPosition } from "../../../domain/borrow/market-position.ts";
 import {
   classifyRiskBand,
   type RiskBand,
-} from "../../../domain/borrow/risk-band";
-import type { EarnBalance } from "../../../domain/earn/balance";
-import type { YieldCampaign } from "../../../domain/earn/campaign";
-import { isCampaignRewardsBalance } from "../../../domain/earn/campaign-rewards";
-import { isEncryptedBalance } from "../../../domain/earn/confidential-vault";
-import type { TokenAmount } from "../../../domain/earn/denomination";
-import { getPositionHeadlineRate } from "../../../domain/earn/position-rate";
-import type { YieldRewardRate } from "../../../domain/earn/reward-rate";
-import { exactDecimal } from "../../../domain/finance/exact";
-import type { YieldId } from "../../../domain/identity/identifiers";
+} from "../../../domain/borrow/risk-band.ts";
+import type { EarnBalance } from "../../../domain/earn/balance.ts";
+import { isCampaignRewardsBalance } from "../../../domain/earn/campaign-rewards.ts";
+import type { YieldCampaign } from "../../../domain/earn/campaign.ts";
+import { isEncryptedBalance } from "../../../domain/earn/confidential-vault.ts";
+import type { TokenAmount } from "../../../domain/earn/denomination.ts";
+import { getPositionHeadlineRate } from "../../../domain/earn/position-rate.ts";
+import type { YieldRewardRate } from "../../../domain/earn/reward-rate.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import {
   getPositionAttention,
   type PositionAttention,
-} from "../../../domain/portfolio/position-callout";
+} from "../../../domain/portfolio/position-callout.ts";
 import {
   type BalanceDataKey,
   getEarningPositionBalances,
@@ -27,7 +27,7 @@ import {
   type PositionData,
   type PositionTokenSum,
   type PositionValidators,
-} from "../../../domain/portfolio/positions";
+} from "../../../domain/portfolio/positions.ts";
 
 /**
  * One balance group of an Earn position, with what it asks of the user

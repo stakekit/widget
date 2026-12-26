@@ -1,34 +1,31 @@
 import { Match } from "effect";
 
-import type { DirectTransaction } from "../../../domain/action/direct-transaction";
-import { compareTransactionSteps } from "../../../domain/activity/action-capabilities";
-import type { Action as BorrowAction } from "../../../domain/borrow/action";
-import type { YieldAction } from "../../../domain/earn/action-models";
-import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request";
-import { TransactionWorkflowId } from "../../../domain/identity/identifiers";
-import { sameWalletScopeOwner } from "../../../domain/wallet/wallet-scope";
+import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
+import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
+import type { YieldAction } from "../../../domain/earn/action-models.ts";
+import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
+import { TransactionWorkflowId } from "../../../domain/identity/identifiers.ts";
+import { sameWalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import {
-  createdLink,
   type DirectTransactionRecord,
+  TransactionExternalRequestError,
+  type TransactionWorkflowInput,
+  TransactionWorkflowInputError,
+  type YieldTransactionWorkflowInput,
+} from "../transaction-workflow-model.ts";
+import {
   getCurrentTransactionWorkflowBatch,
   getCurrentTransactionWorkflowTransaction,
   isTransactionDone,
-  isTransactionWorkflowRetryable,
-  TransactionExternalRequestError,
+  type TransactionWorkflowBatch,
   type TransactionWorkflowContext,
-  type TransactionWorkflowInput,
-  TransactionWorkflowInputError,
+  type TransactionWorkflowDomainContext,
+  type TransactionWorkflowSource,
+  type TransactionWorkflowTransaction,
   type TransactionWorkflowState,
   type TransactionWorkflowTransactionFor,
   type TransactionWorkflowTransactionState,
-  type YieldTransactionWorkflowInput,
-} from "../transaction-workflow-model";
-
-type TransactionWorkflowBatch = TransactionWorkflowContext["batches"][number];
-type TransactionWorkflowTransaction =
-  TransactionWorkflowBatch["transactions"][number];
-type TransactionWorkflowSource = TransactionWorkflowTransaction["source"];
-type TransactionWorkflowDomainContext = TransactionWorkflowContext["domain"];
+} from "./state.ts";
 
 // Yield and Borrow transactions share one status set.
 type TransactionWorkflowRemoteStatus =
@@ -60,6 +57,10 @@ export const isTransactionWorkflowDoneStatus = (
   remoteProgress[status] === "Confirmed" ||
   remoteProgress[status] === "Skipped";
 
+/** The explorer link a Yield transaction was created with. */
+export const createdLink = (source: TransactionWorkflowSource): string | null =>
+  source._tag === "Yield" ? (source.transaction.explorerUrl ?? null) : null;
+
 type ApiSource = Exclude<
   TransactionWorkflowSource,
   { readonly _tag: "Direct" }
@@ -68,24 +69,11 @@ type ApiSource = Exclude<
 const createdState = (
   source: ApiSource
 ): TransactionWorkflowTransactionState => {
-  // Borrow does not give one.
-  const hash = source._tag === "Yield" ? source.transaction.hash : null;
   switch (remoteProgress[source.transaction.status]) {
     case "Broadcast":
-      return {
-        _tag: "Broadcast",
-        hash,
-        link: null,
-        sent: true,
-        submitted: true,
-      };
+      return { _tag: "Broadcast", hash: null, link: null, submitted: true };
     case "Confirmed":
-      return {
-        _tag: "Confirmed",
-        hash,
-        link: createdLink(source),
-        sent: true,
-      };
+      return { _tag: "Confirmed", hash: null, link: createdLink(source) };
     case "Skipped":
       return { _tag: "Skipped" };
     case null:
@@ -111,14 +99,8 @@ const recordedState = (
 ): TransactionWorkflowTransactionState => {
   if (!record) return { _tag: "Unsigned" };
   return record._tag === "Confirmed"
-    ? { _tag: "Confirmed", hash: record.hash, link: null, sent: true }
-    : {
-        _tag: "Broadcast",
-        hash: record.hash,
-        link: null,
-        sent: true,
-        submitted: true,
-      };
+    ? { _tag: "Confirmed", hash: record.hash, link: null }
+    : { _tag: "Broadcast", hash: record.hash, link: null, submitted: true };
 };
 
 /**
@@ -150,8 +132,8 @@ const makeYieldTransactionWorkflowBatch = (
   currentStep: 1,
   id: "yield",
   totalSteps: 1,
-  transactions: transactions
-    .toSorted(compareTransactionSteps)
+  transactions: [...transactions]
+    .sort((first, second) => (first.stepIndex ?? 0) - (second.stepIndex ?? 0))
     .map((transaction) => toTransaction({ _tag: "Yield", transaction })),
 });
 
@@ -553,7 +535,6 @@ const confirmedState = (
         _tag: "Confirmed",
         hash: state.hash,
         link: explorerUrl ?? state.link ?? createdLink(source),
-        sent: state.sent,
       };
     case "Unsigned":
     case "Signed":
@@ -562,7 +543,6 @@ const confirmedState = (
         _tag: "Confirmed",
         hash: null,
         link: explorerUrl ?? createdLink(source),
-        sent: state._tag === "HostHeld",
       };
   }
 };
@@ -782,25 +762,31 @@ export const getNextTransactionWorkflowStage = (
 
   const { state } = step;
   const retry = step._tag === "Retry";
-  if (retry && !isTransactionWorkflowRetryable(state)) return null;
 
   switch (state._tag) {
     case "Preparing":
-      return { _tag: "Prepare" };
+      return retry ? null : { _tag: "Prepare" };
     case "Signing":
-      return { _tag: "Sign" };
+      return retry ? null : { _tag: "Sign" };
     case "AwaitingExternal":
-      return { _tag: "AwaitExternal" };
+      return retry ? null : { _tag: "AwaitExternal" };
+    // The action ended with the request: a new attempt is a new action.
+    case "ExternalEnded":
+      return null;
     case "Confirming":
-      return { _tag: "Confirm" };
+      return retry ? null : { _tag: "Confirm" };
     case "Advancing":
-      return { _tag: "Advance", reconcile: false };
+      return retry ? null : { _tag: "Advance", reconcile: false };
     case "Completed":
-      return { _tag: "Complete" };
+      return retry ? null : { _tag: "Complete" };
     case "PrepareFailed":
-      return retry ? { _tag: "Prepare" } : null;
+      return retry && state.error.retryable ? { _tag: "Prepare" } : null;
     case "SignFailed":
-      return retry ? { _tag: "Sign" } : null;
+      return retry &&
+        state.error.reason._tag !== "NextStepInvalid" &&
+        state.error.reason._tag !== "NextStepExpired"
+        ? { _tag: "Sign" }
+        : null;
     case "SubmissionFailed":
       if (!retry) return null;
       // Nothing is left to submit once the node refused what was signed.
@@ -821,7 +807,6 @@ export const getNextTransactionWorkflowStage = (
       return retry ? { _tag: "Advance", reconcile: true } : null;
     // A workflow never starts mid-submission: its signature was not kept.
     case "Disabled":
-    case "ExternalEnded":
     case "Submitting":
       return null;
   }

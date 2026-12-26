@@ -4,20 +4,20 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
-import { BorrowApiError } from "../../../src/generated/api/borrow-client";
+import { BorrowApiError } from "../../../src/generated/api/borrow-client.ts";
 import {
   decodeOptionalApiResponse,
   withApiRequestError,
-} from "../../../src/services/api/internal/api-operation";
+} from "../../../src/services/api/internal/api-operation.ts";
 import {
   getApiRejectionReason,
   isTransientApiFailure,
-} from "../../../src/services/api/operations";
+} from "../../../src/services/api/operations.ts";
 import {
   type ApiFailure,
   ApiRequestError,
   ResponseDecodeError,
-} from "../../../src/services/api/resource-sources";
+} from "../../../src/services/api/resource-sources.ts";
 
 const request = HttpClientRequest.post("https://borrow.test/v1/actions");
 const response = (status: number, body?: unknown) =>

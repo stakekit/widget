@@ -1,6 +1,7 @@
 {
   "shared": {
     "amount": "Montant",
+    "amount_paste_error": "Collage refusé. Utilisez un nombre comme 1234,56.",
     "clear_search": "Effacer la recherche",
     "search": "Rechercher",
     "search_tokens": "Rechercher des jetons",
@@ -285,6 +286,7 @@
     "copied": "Copié !",
     "confirm": "Confirmer dans le portefeuille",
     "confirm_error": "Erreur de changement de réseau",
+    "switch_failed": "Changement impossible. Réessayez",
     "wrong_network": "Mauvais réseau détecté, changez ou déconnectez-vous pour continuer.",
     "connect_wallet": "Connectez un portefeuille",
     "ecosystems": "Écosystèmes",
@@ -317,8 +319,8 @@
       "collateral_fee": "Frais de garantie",
       "completed": "Terminée",
       "continuation_expired_title": "Étape suivante expirée",
-      "continuation_expired": "La transaction suivante a expiré avant d'être signée. Recommencez pour en vérifier une nouvelle.",
-      "start_again": "Recommencer",
+      "continuation_expired": "La transaction suivante a expiré avant d'être signée. Commencez une nouvelle vérification depuis Earn pour continuer.",
+      "start_again": "Aller à Earn",
       "continuation_unavailable": "Cette action ne peut pas continuer, car ses informations de rendement sont indisponibles.",
       "created": "Créée",
       "error_details": "Détails",
@@ -459,7 +461,7 @@
     "external": {
       "awaiting_approval": "En attente d'approbation dans votre portefeuille",
       "awaiting_broadcast": "Approuvée, en attente de diffusion",
-      "approvals": "Approbations : {{received}} sur {{required}}",
+      "approvals": "{{received}} approbations sur {{required}}",
       "open_request": "Ouvrir la demande",
       "outcome": {
         "cancelled": "Annulée dans votre portefeuille",
@@ -467,12 +469,12 @@
         "failed": "Échouée dans votre portefeuille",
         "rejected": "Refusée dans votre portefeuille"
       },
-      "banner_title_one": "{{formatted}} demande au portefeuille",
-      "banner_title_other": "{{formatted}} demandes au portefeuille",
-      "banner_pending_one": "{{formatted}} en attente dans votre portefeuille",
-      "banner_pending_other": "{{formatted}} en attente dans votre portefeuille",
-      "banner_ready_one": "{{formatted}} prête à continuer",
-      "banner_ready_other": "{{formatted}} prêtes à continuer",
+      "banner_title_one": "{{count}} demande au portefeuille",
+      "banner_title_other": "{{count}} demandes au portefeuille",
+      "banner_pending_one": "{{count}} en attente dans votre portefeuille",
+      "banner_pending_other": "{{count}} en attente dans votre portefeuille",
+      "banner_ready_one": "{{count}} prête à continuer",
+      "banner_ready_other": "{{count}} prêtes à continuer",
       "banner_view": "Voir"
     },
     "connect_wallet": "Connectez un portefeuille pour voir votre activité"
@@ -678,7 +680,7 @@
       "receive": "Vous recevrez des <symbols1></symbols1> via",
       "receive_output": "Vous recevrez",
       "yearly": "Gains annuels estimés",
-      "usd_per_year": "+{{amount}} / an"
+      "on_amount": "Gains estimés sur ce montant"
     },
     "tron_resources": {
       "label": "Ressource",
@@ -712,16 +714,22 @@
     "selected_validators_other": "{{providerName}} + {{count}} autres",
     "selected_validators_summary_other": "{{providerName}} et autres",
     "confidential_incentives": "Consultez les incitations et les options de délégation de ce vault sur Zama. <link0>En savoir plus</link0>.",
-    "lockup_period_one": "La période de blocage minimum est de {{count}} jour.",
-    "lockup_period_other": "La période de blocage minimum est de {{count}} jours.",
+    "impact": {
+      "active": "Solde actif estimé",
+      "yearly": "Gains annuels estimés",
+      "added_yearly": "Gain annuel en plus (est.)",
+      "lockup": "Blocage minimum : {{duration}}.",
+      "available": "Les retraits sont actuellement possibles.",
+      "unavailable": "Les retraits sont actuellement indisponibles.",
+      "no_cooldown": "Aucun délai de retrait.",
+      "withdrawal_time": "Délai de retrait estimé : {{duration}}.",
+      "batch": "Retraits : {{timing}}."
+    },
     "native_staking": {
       "earn_after_warmup_one": "Vous commencerez à être récompensé {{count}} jour après avoir fourni vos actifs.",
       "earn_after_warmup_other": "Vous commencerez à être récompensé {{count}} jours après avoir fourni vos actifs.",
       "earn_rewards_auto": "Les récompenses gagnées sont distribuées chaque {{rewardSchedule}} et cumulées à votre position automatiquement.",
-      "earn_rewards_manual": "Les récompenses gagnées sont distribuées chaque {{rewardSchedule}} et doivent être réclamées manuellement. Vos gains se cumulent si vous les réclamez et restakez rapidement.",
-      "unstake_time_immediately": "En les déstakant, vos actifs seront disponibles immédiatement.",
-      "unstake_time_one": "En les déstakant, il faut {{count}} jour pour que vos tokens soient disponibles.",
-      "unstake_time_other": "En les déstakant, il faut {{count}} jours pour que vos tokens soient disponibles."
+      "earn_rewards_manual": "Les récompenses gagnées sont distribuées chaque {{rewardSchedule}} et doivent être réclamées manuellement. Vos gains se cumulent si vous les réclamez et restakez rapidement."
     },
     "vault": {
       "description": "En déposant du {{stakeToken}} vous recevrez du {{depositToken}}. Vous pouvez trader cet actif liquide à tout moment.",
@@ -738,9 +746,6 @@
       "earn_after_warmup_other": "Vous commencerez à être récompensé {{count}} jours après avoir fourni vos actifs.",
       "earn_yield_auto": "Le yield gagné est mis à jour chaque {{rewardSchedule}} et se cumule automatiquement.",
       "earn_yield_manual": "Le yield gagné est mis à jour chaque {{rewardSchedule}} et doit être réclamé manuellement.",
-      "withdrawn_time_immediately": "Après leur retrait, vos actifs seront disponibles immédiatement.",
-      "withdrawn_time_one": "Après leur retrait, vos actifs seront disponibles sous {{count}} jour.",
-      "withdrawn_time_other": "Après leur retrait, vos actifs seront disponibles sous {{count}} jours.",
       "withdrawn_time_confidential": "Retirez en privé au règlement du prochain lot, ou instantanément avec un montant public.",
       "withdrawn_time_confidential_imminent": "Retirez en privé au règlement du prochain lot, attendu d'un instant à l'autre, ou instantanément avec un montant public.",
       "withdrawn_time_confidential_timed": "Retirez en privé au règlement du prochain lot dans {{duration}}, ou instantanément avec un montant public."
@@ -755,10 +760,7 @@
       "earn_after_warmup_one": "Vous commencerez à être récompensé {{count}} jour après avoir fourni vos actifs.",
       "earn_after_warmup_other": "Vous commencerez à être récompensé {{count}} jours après avoir fourni vos actifs.",
       "earn_interest_auto": "Les intérêts gagnés sont distribués chaque {{rewardSchedule}} et se cumulent automatiquement.",
-      "earn_interest_manual": "Les intérêts gagnés sont distribués chaque {{rewardSchedule}} et doivent être réclamés manuellement.",
-      "withdrawn_time_immediately": "En les retirant, vos actifs seront disponibles immédiatement.",
-      "withdrawn_time_one": "Après leur retrait, vos actifs seront disponibles sous {{count}} jour.",
-      "withdrawn_time_other": "Après leur retrait, vos actifs seront disponibles sous {{count}} jours."
+      "earn_interest_manual": "Les intérêts gagnés sont distribués chaque {{rewardSchedule}} et doivent être réclamés manuellement."
     },
     "restake": {
       "description": "En déposant du {{stakeToken}} vous recevrez des {{rewardTokens}}. Vous pouvez trader cet actif liquide à tout moment.",
@@ -767,11 +769,7 @@
       "earn_after_warmup_other": "Vous commencerez à être récompensé {{count}} jours après avoir staké.",
       "earn_rewards_auto": "Les récompenses gagnées sont distribuées chaque {{rewardSchedule}} et cumulées à votre position automatiquement.",
       "earn_rewards_manual": "Les récompenses gagnées sont distribuées chaque {{rewardSchedule}} et doivent être réclamées manuellement.",
-      "unstake_time_immediately": "En les déstakant, vos actifs seront disponibles immédiatement.",
-      "unstake_time_one": "En les déstakant, il faut {{count}} jour pour que vos tokens soient disponibles.",
-      "unstake_time_other": "En les déstakant, il faut {{count}} jours pour que vos tokens soient disponibles.",
-      "withdrawn_not_available": "Les retraits ne sont pas disponibles pour le moment. Pour liquider votre position, vous pouvez vendre {{rewardTokens}} à tout moment sur les DEXs.",
-      "withdrawn_not_available_without_receipt": "Les retraits ne sont pas disponibles pour le moment."
+      "withdrawn_not_available": "Les retraits ne sont pas disponibles pour le moment. Vous pouvez éventuellement vendre vos {{rewardTokens}} sur une plateforme d’échange décentralisée."
     },
     "extra_tezos": "Vous pouvez utiliser ou envoyer des XTZ stakés normalement.",
     "opportunity_search_title": "Sélectionnez un rendement",
@@ -832,6 +830,13 @@
     "estimated_yearly_rewards": "Récompenses annuelles estimées",
     "estimated_monthly_rewards": "Récompenses mensuelles estimées",
     "estimated_gas_fee": "Frais de gas estimés",
+    "exit_position": "Sortir de la position",
+    "checking_details": "Vérification des détails de la transaction…",
+    "preparing_preview": "Préparation de l’aperçu de la transaction…",
+    "details_failed": "Impossible de charger les détails du rendement. Rien n’a été envoyé.",
+    "preview_failed": "Impossible de préparer l’aperçu de la transaction. Rien n’a été envoyé.",
+    "preview_invalid": "Cette transaction ne peut pas être confirmée. Revenez en arrière et vérifiez les détails.",
+    "gas_check_failed": "Impossible de vérifier si vous avez assez de fonds pour les frais de gas.",
     "gas_fee_unavailable": "Indisponible",
     "wallet_fee": "Frais de {{wallet}}",
     "claim": "Réclamer",
@@ -946,7 +951,7 @@
     "external": {
       "recording": "Enregistrement de la demande",
       "awaiting_approval": "En attente des approbations dans votre portefeuille",
-      "approvals": "Approbations reçues : {{received}} sur {{required}}",
+      "approvals": "{{received}} approbations reçues sur {{required}}",
       "awaiting_broadcast": "Approuvée. En attente de l'envoi par votre portefeuille",
       "recording_note": "Gardez cette page ouverte jusqu'à l'enregistrement de la demande.",
       "leave_note": "La demande est enregistrée. Vous pouvez quitter et continuer depuis l'Activité.",
@@ -1464,8 +1469,6 @@
     "rwa": "RWA",
     "borrow": "Emprunter",
     "manage": "Gérer",
-    "overview": "Aperçu",
-    "rewards": "Récompenses",
     "activity": "Activité"
   },
   "earn_details": {
@@ -1490,7 +1493,10 @@
     "period_3m": "3M",
     "period_1y": "1A",
     "period_all": "Tout",
-    "no_chart_data": "Aucune donnée de graphique",
+    "no_chart_data": "Données insuffisantes pour cette période.",
+    "show_all_history": "Voir tout l’historique : {{chart}}",
+    "chart_failed": "Impossible de charger l’historique.",
+    "retry_chart": "Recharger l’historique : {{chart}}",
     "chart_data_to": "Données jusqu'au {{date}}",
     "tvl_in_token": "≈ {{amount}}",
     "reward_token": "Token de récompense",
@@ -1505,6 +1511,7 @@
     "type": "Type",
     "reward_schedule": "Fréquence des récompenses",
     "cooldown": "Temps de rachat",
+    "no_cooldown": "Aucun délai",
     "cooldown_days_one": "{{count}} jour",
     "cooldown_days_other": "{{count}} jours",
     "daily_batch": "Lot quotidien · {{time}} {{timezone}}",
@@ -1517,7 +1524,6 @@
     "fee_of_earnings": "{{fee}} des gains",
     "vault": "Vault",
     "asset": "Actif ({{symbol}})",
-    "instant": "Instantané",
     "no_minimum": "Aucun minimum",
     "available": "Disponible",
     "unavailable": "Indisponible",
@@ -1533,6 +1539,13 @@
       "withdraw": "Vérifier le retrait"
     },
     "enter_amounts": "Saisissez les montants",
+    "enter_repayment": "Saisissez un montant ou choisissez de rembourser la totalité de la dette.",
+    "enter_withdrawal": "Saisissez le montant à retirer.",
+    "amount_too_small": "Saisissez un montant plus élevé",
+    "checking_position": "Vérification de votre position…",
+    "checking_balance": "Vérification de votre solde…",
+    "position_unavailable": "Impossible de charger votre position",
+    "balance_unavailable": "Impossible de charger votre solde",
     "connect_title": "Connecter un portefeuille",
     "connect_description": "Connectez un portefeuille pour consulter les marchés d'emprunt et démarrer une action d'emprunt.",
     "unsupported_network": "Réseau non pris en charge",
@@ -1730,7 +1743,7 @@
       "outstanding_debt": "{{amount}} {{symbol}} dus",
       "withdrawable": "{{amount}} {{symbol}} retirable",
       "repay_full": "Rembourser le montant total",
-      "repay_full_description": "Utilise la sémantique de remboursement total du protocole.",
+      "repay_full_description": "Le protocole calcule le montant total au moment du remboursement, intérêts courus inclus.",
       "validation": {
         "collateral_toggle_risk": {
           "healthFactor": "Désactiver cette garantie ferait passer le facteur de santé sous 1. Remboursez la dette ou ajoutez d'abord une autre garantie.",
@@ -1870,5 +1883,9 @@
       }
     },
     "complete_terms_link": "Pour les Conditions d'utilisation complètes, veuillez visiter : <link0>https://docs.yield.xyz/docs/terms-of-use</link0>"
+  },
+  "widget_refused": {
+    "title": "Un seul widget par page",
+    "description": "Cette page affiche déjà un widget Yield."
   }
 }

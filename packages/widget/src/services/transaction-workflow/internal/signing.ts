@@ -1,29 +1,30 @@
 import { Effect, Match, Schema } from "effect";
 import { isAddress } from "viem";
 
-import type { Action as BorrowAction } from "../../../domain/borrow/action";
+import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import {
   decodeBorrowTransactionForWallet,
   decodeBorrowTypedDataForWallet,
-} from "../../../domain/borrow/transaction";
+} from "../../../domain/borrow/transaction.ts";
 import {
   TransactionId,
   type WalletSignature,
-} from "../../../domain/identity/identifiers";
-import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope";
-import { EvmRpc, EvmRpcError } from "../../evm-rpc/evm-rpc";
-import { TrackingService } from "../../tracking/tracking-service";
+} from "../../../domain/identity/identifiers.ts";
+import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
+import { EvmRpc, EvmRpcError } from "../../evm-rpc/evm-rpc.ts";
+import { TrackingService } from "../../tracking/tracking-service.ts";
+import { trackEventDetail } from "../../tracking/types.ts";
 import type {
   WalletOwnerMismatchError,
   WalletRuntimeInvariantError,
-} from "../../wallet/wallet-errors";
-import { WalletService } from "../../wallet/wallet-service";
+} from "../../wallet/wallet-errors.ts";
+import { WalletService } from "../../wallet/wallet-service.ts";
 import type {
   BorrowTransactionMeta,
   WalletBroadcastResult,
   WalletSignedPayloadResult,
   WalletTransactionResult,
-} from "../../wallet/wallet-transactions";
+} from "../../wallet/wallet-transactions.ts";
 import {
   type DirectTransactionLedger,
   makeTransactionSignError,
@@ -31,19 +32,21 @@ import {
   type TransactionSignError,
   type TransactionSignFailureReason,
   type TransactionSignWalletOperationCause,
-  type TransactionWorkflowContext,
-  type TransactionWorkflowTransactionState,
-} from "../transaction-workflow-model";
+} from "../transaction-workflow-model.ts";
 import {
   getCurrentWorkflowTrackingYieldId,
   requireCurrentWorkflow,
-} from "./current";
+} from "./current.ts";
 import type {
   ApiRecordedSource,
   HeldHashRegistration,
-} from "./held-hash-registration";
-import { recordDirectTransaction } from "./ledger";
-import { updateCurrentTransactionWorkflowTransaction } from "./model";
+} from "./held-hash-registration.ts";
+import { recordDirectTransaction } from "./ledger.ts";
+import { updateCurrentTransactionWorkflowTransaction } from "./model.ts";
+import type {
+  TransactionWorkflowContext,
+  TransactionWorkflowTransactionState,
+} from "./state.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -112,13 +115,7 @@ const signedState = (
     };
   }
   return signed.broadcasted
-    ? {
-        _tag: "Broadcast",
-        hash: signed.signedTx,
-        link: null,
-        sent: true,
-        submitted: false,
-      }
+    ? { _tag: "Broadcast", hash: signed.signedTx, link: null, submitted: false }
     : { _tag: "Signed", payload: signed.signedTx };
 };
 
@@ -247,12 +244,7 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
       input: Parameters<typeof wallet.signTransaction>[0]
     ) =>
       heldHashes
-        .runWalletRequest(
-          expectedOwner,
-          recorded,
-          wallet.signTransaction(input),
-          recordSigned
-        )
+        .runWalletRequest(recorded, wallet.signTransaction(input), recordSigned)
         .pipe(
           Effect.mapError((cause) =>
             fail(walletSignFailureReason(cause, "transaction"))
@@ -440,14 +432,13 @@ export const makePrepareAndSign = Effect.fn("makePrepareAndSign")(function* (
       Match.exhaustive
     );
 
-    // A host that accepted an External Request has not signed it yet.
-    if (!("externalId" in signed)) {
-      yield* tracking.trackEvent("txSigned", {
+    yield* tracking.trackEvent(
+      trackEventDetail("Transaction signed", {
         network,
         txId: source.transaction.id,
         yieldId: getCurrentWorkflowTrackingYieldId(current),
-      });
-    }
+      })
+    );
 
     return withSignedTransaction(context, signed);
   });

@@ -1,39 +1,22 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  Effect,
-  Fiber,
-  Layer,
-  Logger,
-  References,
-  Result,
-  Stream,
-} from "effect";
+import { Effect, Fiber, Stream } from "effect";
 
-import type { SKHostConfiguration } from "../../../src/public-api/react-types";
-import type { SettingsProps } from "../../../src/public-api/types";
+import type { YieldWidgetConfiguration } from "../../../src/public-api/types.ts";
+import type { HostConfiguration } from "../../../src/services/config/host-configuration.ts";
 import {
   diffWidgetWalletConfig,
   selectWidgetBootstrapSnapshot,
-  WidgetConfigService,
-} from "../../../src/services/config/widget-config";
-import { InvalidHostConfiguration } from "../../../src/services/config/widget-config-boundary";
+} from "../../../src/services/config/widget-bootstrap-snapshot.ts";
+import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
+import {
+  getTestWidgetConfig,
+  widgetConfigLayer,
+} from "../../support/widget-config.ts";
 
-const walletTopology = (overrides: Partial<SKHostConfiguration> = {}) => {
-  return Effect.gen(function* () {
-    const config = yield* WidgetConfigService;
-    const settings = yield* config.current;
-
-    return selectWidgetBootstrapSnapshot(settings).wallet;
-  }).pipe(
-    Effect.provide(
-      WidgetConfigService.layer({
-        ...overrides,
-        apiKey: "api-key",
-        variant: "default",
-      })
-    )
-  );
-};
+const walletTopology = (overrides: HostConfiguration = {}) =>
+  selectWidgetBootstrapSnapshot(
+    getTestWidgetConfig({ ...overrides, apiKey: "api-key", variant: "default" })
+  ).wallet;
 
 describe("WidgetConfigService", () => {
   it.effect(
@@ -44,9 +27,9 @@ describe("WidgetConfigService", () => {
           (config) => config.current
         ).pipe(
           Effect.provide(
-            WidgetConfigService.layer({
+            widgetConfigLayer({
               apiKey: "api-key",
-              dashboardVariant: true,
+              layout: "dashboard",
               yieldCategoryOrder: ["stake", "stake", "rwa"],
               preferredTokenYieldsPerNetwork: {
                 ethereum: {
@@ -81,7 +64,7 @@ describe("WidgetConfigService", () => {
           (config) => config.current
         ).pipe(
           Effect.provide(
-            WidgetConfigService.layer({
+            widgetConfigLayer({
               apiKey: "api-key",
               variant: "default",
               yieldGrouping: "category",
@@ -98,44 +81,25 @@ describe("WidgetConfigService", () => {
   );
 
   it.effect(
-    "fails startup when initial Host Configuration is semantically invalid",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* WidgetConfigService.use(
-          (config) => config.current
-        ).pipe(
-          Effect.provide(
-            WidgetConfigService.layer({
-              apiKey: "api-key",
-              borrowEnabled: true,
-              variant: "default",
-            })
-          ),
-          Effect.result
-        );
-
-        expect(Result.isFailure(result)).toBe(true);
-        if (Result.isFailure(result)) {
-          expect(result.failure).toBeInstanceOf(InvalidHostConfiguration);
-          expect(result.failure.issues).toEqual(["borrow-requires-dashboard"]);
-        }
-      })
-  );
-
-  it.effect(
     "canonicalizes external-provider chains and resolved Borrow API URLs",
     () =>
       Effect.gen(function* () {
         const provider = {
-          sendTransaction: async () => "hash",
-          signMessage: async () => "0xSignature",
+          sendTransaction: async () => ({
+            type: "success" as const,
+            txHash: "hash",
+          }),
+          signMessage: async () => ({
+            type: "success" as const,
+            signature: "0xSignature",
+          }),
           switchChain: async () => {},
         };
         const current = yield* WidgetConfigService.use(
           (config) => config.current
         ).pipe(
           Effect.provide(
-            WidgetConfigService.layer({
+            widgetConfigLayer({
               apiKey: "api-key",
               borrowApiUrl: "  https://borrow.example.com///  ",
               externalProviders: {
@@ -163,7 +127,7 @@ describe("WidgetConfigService", () => {
         (config) => config.current
       ).pipe(
         Effect.provide(
-          WidgetConfigService.layer({
+          widgetConfigLayer({
             apiKey: "api-key",
             validatorsConfig: {
               cosmos: {
@@ -214,23 +178,22 @@ describe("WidgetConfigService", () => {
           );
 
           yield* Effect.yieldNow;
-          const outcome = yield* config.update({
-            apiKey: "api-key",
-            hideNetworkLogo: true,
-            variant: "default",
-          });
-          const values = yield* Fiber.join(collected);
-
-          return { outcome, values };
+          yield* config.apply(
+            getTestWidgetConfig({
+              apiKey: "api-key",
+              hideNetworkLogo: true,
+              variant: "default",
+            })
+          );
+          return yield* Fiber.join(collected);
         }).pipe(
           Effect.provide(
-            WidgetConfigService.layer({ apiKey: "api-key", variant: "default" })
+            widgetConfigLayer({ apiKey: "api-key", variant: "default" })
           ),
           Effect.scoped
         );
 
-        expect(values.outcome).toEqual({ _tag: "Updated" });
-        expect(values.values.map((value) => value.hideNetworkLogo)).toEqual([
+        expect(values.map((value) => value.hideNetworkLogo)).toEqual([
           false,
           true,
         ]);
@@ -238,295 +201,129 @@ describe("WidgetConfigService", () => {
   );
 
   it.effect(
-    "rejects structurally invalid updates and retains the last valid value",
+    "keeps a held Layout's settings, applies the rest, and shows the latest Layout once released",
     () =>
       Effect.gen(function* () {
-        const result = yield* Effect.gen(function* () {
-          const config = yield* WidgetConfigService;
-          const outcome = yield* config.update({
-            apiKey: "api-key",
-            hideNetworkLogo: "yes",
-            variant: "default",
-          } as unknown as SKHostConfiguration);
-          const current = yield* config.current;
+        const config = yield* WidgetConfigService;
+        const shown = Effect.map(config.current, (current) => ({
+          layout: current.layout,
+          grouping: current.yieldGrouping,
+          categoryTabs: current.earnCategoryGrouping,
+          condensed: current.hostProfile.earnPresentation.condensed,
+          hideNetworkLogo: current.hideNetworkLogo,
+        }));
+        const dashboard = {
+          layout: "Dashboard",
+          grouping: "category",
+          categoryTabs: true,
+          condensed: true,
+        };
 
-          return { current, outcome };
-        }).pipe(
-          Effect.provide(
-            WidgetConfigService.layer({ apiKey: "api-key", variant: "default" })
-          )
+        yield* config.holdLayout(true);
+        yield* config.apply(
+          getTestWidgetConfig({ apiKey: "api-key", hideNetworkLogo: true })
         );
+        expect(yield* shown).toEqual({ ...dashboard, hideNetworkLogo: true });
 
-        expect(result.outcome).toMatchObject({
-          _tag: "RejectedInvalid",
-          error: {
-            issuePaths: ["hideNetworkLogo"],
-            issues: ["host-configuration-decode-failed"],
-          },
+        yield* config.holdLayout(false);
+        expect(yield* shown).toEqual({
+          layout: "Compact",
+          grouping: "flat",
+          categoryTabs: false,
+          condensed: false,
+          hideNetworkLogo: true,
         });
-        expect(result.current.hideNetworkLogo).toBe(false);
-      })
+      }).pipe(
+        Effect.provide(
+          widgetConfigLayer({ apiKey: "api-key", layout: "dashboard" })
+        )
+      )
   );
 
   it.effect("treats a changed host function identity as an update", () =>
     Effect.gen(function* () {
-      const first: NonNullable<SettingsProps["mapWalletFn"]> = (wallet) =>
-        wallet;
-      const second: NonNullable<SettingsProps["mapWalletFn"]> = (wallet) =>
-        wallet;
-      const result = yield* WidgetConfigService.use((config) =>
+      const first: NonNullable<YieldWidgetConfiguration["mapWalletFn"]> = (
+        wallet
+      ) => wallet;
+      const second: NonNullable<YieldWidgetConfiguration["mapWalletFn"]> = (
+        wallet
+      ) => wallet;
+      const values = yield* WidgetConfigService.use((config) =>
         Effect.gen(function* () {
-          const outcome = yield* config.update({
-            apiKey: "api-key",
-            mapWalletFn: second,
-            variant: "default",
-          });
-          const current = yield* config.current;
-          return { current, outcome };
-        })
-      ).pipe(
-        Effect.provide(
-          WidgetConfigService.layer({
-            apiKey: "api-key",
-            mapWalletFn: first,
-            variant: "default",
-          })
-        )
-      );
-
-      expect(result.outcome).toEqual({ _tag: "Updated" });
-      expect(result.current.mapWalletFn).toBe(second);
-    })
-  );
-
-  it.effect(
-    "keeps mount-fixed values on update, applies the rest, and warns once naming the keys",
-    () =>
-      Effect.gen(function* () {
-        const warnings: Array<{ message: unknown; annotations: object }> = [];
-        const logger = Logger.make<unknown, void>((options) => {
-          if (options.logLevel !== "Warn") return;
-          warnings.push({
-            annotations: {
-              ...options.fiber.getRef(References.CurrentLogAnnotations),
-            },
-            message: options.message,
-          });
-        });
-        const mounted = {
-          apiKey: "api-key",
-          baseUrl: "https://api.example.com",
-          borrowApiUrl: "https://borrow.example.com",
-          dashboardVariant: true,
-          variant: "default",
-          yieldsApiUrl: "https://yields.example.com",
-        } as const;
-        const changed = {
-          apiKey: "rotated-api-key",
-          baseUrl: "https://api.other.example.com",
-          borrowApiUrl: "https://borrow.other.example.com",
-          borrowEnabled: true,
-          dashboardVariant: true,
-          hideNetworkLogo: true,
-          variant: "default",
-          yieldsApiUrl: "https://yields.other.example.com",
-        } as const;
-
-        const result = yield* Effect.gen(function* () {
-          const config = yield* WidgetConfigService;
           const collected = yield* config.values.pipe(
             Stream.take(2),
             Stream.runCollect,
             Effect.forkScoped({ startImmediately: true })
           );
           yield* Effect.yieldNow;
-          const outcome = yield* config.update(changed);
-          const values = yield* Fiber.join(collected);
-          yield* config.update(changed);
-          const current = yield* config.current;
-
-          return { current, outcome, values };
-        }).pipe(
-          Effect.provide(
-            Layer.merge(
-              WidgetConfigService.layer(mounted),
-              Logger.layer([logger])
-            )
-          ),
-          Effect.scoped
-        );
-
-        const mountFixed = {
-          apiKey: "api-key",
-          baseUrl: "https://api.example.com",
-          borrowApiUrl: "https://borrow.example.com",
-          borrowEnabled: false,
-          yieldsApiUrl: "https://yields.example.com",
-        };
-        expect(result.outcome).toEqual({ _tag: "Updated" });
-        expect(result.current).toMatchObject({
-          ...mountFixed,
-          hideNetworkLogo: true,
-        });
-        expect(result.values[1]).toMatchObject({
-          ...mountFixed,
-          hideNetworkLogo: true,
-        });
-        expect(warnings).toEqual([
-          {
-            annotations: {
-              event: "mount_fixed_configuration_changed",
-              keys: [
-                "apiKey",
-                "baseUrl",
-                "borrowApiUrl",
-                "borrowEnabled",
-                "yieldsApiUrl",
-              ],
-            },
-            message: [
-              "Mount-fixed Widget Configuration changed after mount and was ignored",
-            ],
-          },
-        ]);
-      })
-  );
-
-  it.effect("does not warn when mount-fixed values are unchanged", () =>
-    Effect.gen(function* () {
-      const warnings: Array<unknown> = [];
-      const logger = Logger.make<unknown, void>((options) => {
-        if (options.logLevel === "Warn") warnings.push(options.message);
-      });
-
-      const current = yield* Effect.gen(function* () {
-        const config = yield* WidgetConfigService;
-        yield* config.update({
-          apiKey: "api-key",
-          hideNetworkLogo: true,
-          variant: "default",
-        });
-        return yield* config.current;
-      }).pipe(
-        Effect.provide(
-          Layer.merge(
-            WidgetConfigService.layer({
+          yield* config.apply(
+            getTestWidgetConfig({
               apiKey: "api-key",
-              variant: "default",
-            }),
-            Logger.layer([logger])
-          )
-        )
-      );
-
-      expect(current.hideNetworkLogo).toBe(true);
-      expect(warnings).toEqual([]);
-    })
-  );
-
-  it.effect(
-    "validates an update against the mount-fixed Borrow enablement",
-    () =>
-      Effect.gen(function* () {
-        const result = yield* Effect.gen(function* () {
-          const config = yield* WidgetConfigService;
-          const outcome = yield* config.update({
-            apiKey: "api-key",
-            borrowEnabled: false,
-            dashboardVariant: false,
-            variant: "default",
-          });
-          const current = yield* config.current;
-
-          return { current, outcome };
-        }).pipe(
-          Effect.provide(
-            WidgetConfigService.layer({
-              apiKey: "api-key",
-              borrowEnabled: true,
-              dashboardVariant: true,
+              mapWalletFn: second,
               variant: "default",
             })
-          )
-        );
+          );
+          return yield* Fiber.join(collected);
+        })
+      ).pipe(
+        Effect.provide(
+          widgetConfigLayer({
+            apiKey: "api-key",
+            mapWalletFn: first,
+            variant: "default",
+          })
+        ),
+        Effect.scoped
+      );
 
-        expect(result.outcome).toMatchObject({
-          _tag: "RejectedInvalid",
-          error: { issues: ["borrow-requires-dashboard"] },
-        });
-        expect(result.current).toMatchObject({
-          borrowEnabled: true,
-          layout: "Dashboard",
-        });
-      })
+      expect(values.map((value) => value.mapWalletFn)).toEqual([first, second]);
+    })
   );
 });
 
 describe("wallet topology difference", () => {
-  it.effect(
-    "reports nothing for separately built but equal configurations",
-    () =>
-      Effect.gen(function* () {
-        const difference = diffWidgetWalletConfig(
-          yield* walletTopology({ chainIconMapping: { ethereum: "eth.svg" } }),
-          yield* walletTopology({ chainIconMapping: { ethereum: "eth.svg" } })
-        );
+  it("reports nothing for separately built but equal configurations", () => {
+    const difference = diffWidgetWalletConfig(
+      walletTopology({ chainIconMapping: { ethereum: "eth.svg" } }),
+      walletTopology({ chainIconMapping: { ethereum: "eth.svg" } })
+    );
 
-        expect(difference).toEqual({ material: [], opaque: [] });
+    expect(difference).toEqual({ material: [], opaque: [] });
+  });
+
+  it("reports record mappings by value", () => {
+    const difference = diffWidgetWalletConfig(
+      walletTopology({ chainIconMapping: { ethereum: "next.svg" } }),
+      walletTopology({ chainIconMapping: { ethereum: "eth.svg" } })
+    );
+
+    expect(difference.material).toEqual(["chainIconMapping"]);
+    expect(difference.opaque).toEqual([]);
+  });
+
+  it("reports host functions as opaque rather than material", () => {
+    const difference = diffWidgetWalletConfig(
+      walletTopology({
+        chainIconMapping: () => "eth.svg",
+        mapWalletFn: (wallet) => wallet,
+      }),
+      walletTopology({
+        chainIconMapping: () => "eth.svg",
+        mapWalletFn: (wallet) => wallet,
       })
-  );
+    );
 
-  it.effect("reports record mappings by value", () =>
-    Effect.gen(function* () {
-      const difference = diffWidgetWalletConfig(
-        yield* walletTopology({ chainIconMapping: { ethereum: "next.svg" } }),
-        yield* walletTopology({ chainIconMapping: { ethereum: "eth.svg" } })
-      );
+    expect(difference.material).toEqual([]);
+    expect(difference.opaque).toEqual(["chainIconMapping", "mapWalletFn"]);
+  });
 
-      expect(difference.material).toEqual(["chainIconMapping"]);
-      expect(difference.opaque).toEqual([]);
-    })
-  );
+  it("separates a material change from a simultaneous function change", () => {
+    const difference = diffWidgetWalletConfig(
+      walletTopology({ isSafe: true, mapWalletFn: (wallet) => wallet }),
+      walletTopology({ isSafe: false, mapWalletFn: (wallet) => wallet })
+    );
 
-  it.effect("reports host functions as opaque rather than material", () =>
-    Effect.gen(function* () {
-      const difference = diffWidgetWalletConfig(
-        yield* walletTopology({
-          chainIconMapping: () => "eth.svg",
-          mapWalletFn: (
-            wallet: Parameters<NonNullable<SettingsProps["mapWalletFn"]>>[0]
-          ) => wallet,
-        }),
-        yield* walletTopology({
-          chainIconMapping: () => "eth.svg",
-          mapWalletFn: (
-            wallet: Parameters<NonNullable<SettingsProps["mapWalletFn"]>>[0]
-          ) => wallet,
-        })
-      );
-
-      expect(difference.material).toEqual([]);
-      expect(difference.opaque).toEqual(["chainIconMapping", "mapWalletFn"]);
-    })
-  );
-
-  it.effect(
-    "separates a material change from a simultaneous function change",
-    () =>
-      Effect.gen(function* () {
-        const difference = diffWidgetWalletConfig(
-          yield* walletTopology({
-            isSafe: true,
-            mapWalletFn: (wallet) => wallet,
-          }),
-          yield* walletTopology({
-            isSafe: false,
-            mapWalletFn: (wallet) => wallet,
-          })
-        );
-
-        expect(difference.material).toEqual(["isSafe"]);
-        expect(difference.opaque).toEqual(["mapWalletFn"]);
-      })
-  );
+    expect(difference.material).toEqual(["isSafe"]);
+    expect(difference.opaque).toEqual(["mapWalletFn"]);
+  });
 });

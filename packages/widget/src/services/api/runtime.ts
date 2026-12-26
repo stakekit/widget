@@ -1,23 +1,23 @@
 import { Effect, Layer } from "effect";
 
-import { WidgetConfigService } from "../config/widget-config";
-import { RichErrorService } from "../errors/rich-error-service";
+import { WidgetConfigService } from "../config/widget-config.ts";
+import { RichErrorService } from "../errors/rich-error-service.ts";
 import {
   WalletBootstrapSource,
   WalletBootstrapSourceReadError,
-} from "../wallet/wallet-bootstrap-source";
-import { makeBorrowOperations } from "./internal/borrow-operations";
-import { makeBorrowResourceSource } from "./internal/borrow-resource-source";
-import { makeLegacyResourceSource } from "./internal/legacy-resource-source";
-import { ApiTransportService } from "./internal/transport";
-import { makeYieldOperations } from "./internal/yield-operations";
-import { makeYieldResourceSource } from "./internal/yield-resource-source";
-import { BorrowOperations, YieldOperations } from "./operations";
+} from "../wallet/wallet-bootstrap-source.ts";
+import { makeBorrowOperations } from "./internal/borrow-operations.ts";
+import { makeBorrowResourceSource } from "./internal/borrow-resource-source.ts";
+import { makeLegacyResourceSource } from "./internal/legacy-resource-source.ts";
+import { ApiTransportService } from "./internal/transport.ts";
+import { makeYieldOperations } from "./internal/yield-operations.ts";
+import { makeYieldResourceSource } from "./internal/yield-resource-source.ts";
+import { BorrowOperations, YieldOperations } from "./operations.ts";
 import {
   BorrowResourceSource,
   LegacyResourceSource,
   YieldResourceSource,
-} from "./resource-sources";
+} from "./resource-sources.ts";
 
 const borrowOperationsLayer = Layer.effect(
   BorrowOperations,

@@ -1,15 +1,15 @@
 import { Effect, Schema, SchemaTransformation, Struct } from "effect";
 
-import * as BorrowApi from "../../generated/api/borrow";
-import { TolerantNullOr } from "../decoding/response-schema";
-import { ExactBaseUnitAmount } from "../finance/scalars";
+import * as BorrowApi from "../../generated/api/borrow.ts";
+import { TolerantNullOr } from "../decoding/response-schema.ts";
+import { ExactBaseUnitAmount } from "../finance/scalars.ts";
 import {
   SignedTransactionPayload,
   TransactionHash,
   WalletSignature,
-} from "../identity/identifiers";
-import { TransactionId, WalletAddress } from "./ids";
-import { BorrowNetwork } from "./network";
+} from "../identity/identifiers.ts";
+import { TransactionId, WalletAddress } from "./ids.ts";
+import { BorrowNetwork } from "./network.ts";
 
 export const Transaction = Schema.Struct({
   ...Struct.pick(BorrowApi.TransactionDto.fields, [

@@ -1,6 +1,6 @@
-import type { Network } from "../../../../domain/network/network";
-import { networkLogoUrl } from "../../../../shared/assets/network-logo";
-import { config } from "../../../../shared/config/widget-defaults";
+import type { Network } from "../../../../domain/network/network.ts";
+import { networkLogoUrl } from "../../../../shared/assets/network-logo.ts";
+import { config } from "../../../../shared/config/widget-defaults.ts";
 
 export const getWalletNetworkLogo = (network: Network) =>
   networkLogoUrl(network);

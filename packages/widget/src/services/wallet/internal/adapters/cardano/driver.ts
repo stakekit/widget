@@ -1,16 +1,16 @@
+import type { Connector } from "@wagmi/core";
 import { Effect } from "effect";
-import type { Connector } from "wagmi";
 
 import type {
   WalletCapabilityUnavailableError,
   WalletSigningError,
-} from "../../../wallet-errors";
-import type { WalletSignedPayloadResult } from "../../../wallet-transactions";
+} from "../../../wallet-errors.ts";
+import type { WalletSignedPayloadResult } from "../../../wallet-transactions.ts";
 import {
   requireTransactionSigner,
   signedPayloadResult,
-} from "../transaction-signing";
-import { isCardanoConnector } from "./cardano-connector-meta";
+} from "../transaction-signing.ts";
+import { isCardanoConnector } from "./cardano-connector-meta.ts";
 
 export const makeCardanoWalletDriver = ({
   connector,

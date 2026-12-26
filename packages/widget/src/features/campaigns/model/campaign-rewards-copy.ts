@@ -1,4 +1,5 @@
 import type BigNumber from "bignumber.js";
+import { Predicate } from "effect";
 import type { TFunction } from "i18next";
 
 import {
@@ -8,14 +9,14 @@ import {
   getCampaignQualificationState,
   type CampaignRewardsStage,
   getCampaignRewardsAmounts,
-} from "../../../domain/earn/campaign-rewards";
-import type { Token } from "../../../domain/token/token";
-import { formatTokenAmountWithSymbol } from "../../../shared/lib/number-format";
-import { formatCampaignDate } from "./campaign-copy";
+} from "../../../domain/earn/campaign-rewards.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import { formatTokenAmountWithSymbol } from "../../../shared/lib/number-format.ts";
+import { formatCampaignDate } from "./campaign-copy.ts";
 import type {
   PositionCampaignRow,
   ReadyCampaignRewardsView,
-} from "./campaign-rewards-view";
+} from "./campaign-rewards-view.ts";
 
 type RewardsMetric = {
   readonly id: "earned" | "paid" | "pending";
@@ -244,7 +245,7 @@ export const getCampaignRewardsSectionModel = (
     notices: [
       getQualificationNotice(state, yieldToken, t, locale),
       getStageNotice(view.stage, t),
-    ].filter((notice): notice is RewardsNotice => notice !== null),
+    ].filter(Predicate.isNotNull),
     compoundNote: paidIntoPosition
       ? t("campaign.rewards.compound_payouts", {
           symbol: rewards.rewardToken.symbol,

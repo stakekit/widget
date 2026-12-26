@@ -7,20 +7,20 @@ import {
   type Scope,
 } from "effect";
 
-import { getProtocolChainIdentity } from "../../../../domain/wallet/network";
-import type { WalletAvailability } from "../../wallet-descriptors";
+import { getProtocolChainIdentity } from "../../../../domain/wallet/network.ts";
+import type { WalletAvailability } from "../../wallet-descriptors.ts";
 import {
   WalletIntegrationError,
   WalletNotAvailableError,
-} from "../../wallet-errors";
-import { runLatest } from "./wallet-connect-attempts";
+} from "../../wallet-errors.ts";
+import { runLatest } from "./wallet-connect-attempts.ts";
 import {
   CaipChainId,
   caipAddresses,
   type WalletConnectProtocol,
   type WalletConnectSession,
   type WalletConnectTopic,
-} from "./wallet-connect-protocol";
+} from "./wallet-connect-protocol.ts";
 
 const publicNetworkPassphrase =
   getProtocolChainIdentity("stellar").networkPassphrase;

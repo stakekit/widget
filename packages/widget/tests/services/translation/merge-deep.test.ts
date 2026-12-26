@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mergeDeep } from "../../../src/services/translation/internal/merge-deep";
+import { mergeDeep } from "../../../src/services/translation/internal/merge-deep.ts";
 
 describe("mergeDeep", () => {
   it("overlays nested records without mutating inputs", () => {

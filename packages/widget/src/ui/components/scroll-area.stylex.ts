@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 
-import { space } from "../tokens/space.stylex";
+import { space } from "../tokens/space.stylex.ts";
 
 /**
  * `ScrollArea`'s gutter while its content fits: its scrollbar's width, so

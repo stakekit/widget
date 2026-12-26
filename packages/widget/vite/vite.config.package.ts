@@ -1,94 +1,67 @@
 import path from "node:path";
 
-import { defineConfig, esmExternalRequirePlugin } from "vite";
+import { defineConfig, mergeConfig } from "vite";
 
-import { chunkRelativeAssetUrls, getConfig } from "./vite.config.base.ts";
+import { hostBundlerOutputPlugin } from "./host-bundler-output.ts";
+import { optionalPeerDependenciesPlugin } from "./optional-peer-dependencies.ts";
+import { splitStylexCssPlugin } from "./split-css.ts";
+import { stylexPlugin } from "./stylex.ts";
+import {
+  baseConfig,
+  chunkRelativeAssetUrls,
+  nodePolyfillsPlugin,
+  packageRoot,
+} from "./vite.config.base.ts";
 
-// These packages coordinate work with the embedding application. Bundling a
-// private copy separates React's cleanup queue. Base UI is deliberately
-// absent: the Widget bundles its own copy, and its popups coexist with host
-// dialogs through the portal container inside the Widget root
-// (tests/app/journeys/overlays-in-host-dialogs).
-const sharedDependencies = ["scheduler"];
-
-const config = getConfig({
-  experimental: chunkRelativeAssetUrls,
-  define: {
-    // Drop dead AMD branches from bundled UMD dependencies so Next Turbopack
-    // does not resolve their dependency arrays as real relative imports.
-    define: "undefined",
-  },
-  build: {
-    lib: {
-      entry: path.resolve(import.meta.dirname, "..", "src/index.package.ts"),
-      name: "StakeKit",
-      fileName: "index.package",
-      formats: ["es"],
-    },
-    rolldownOptions: {
-      output: {
-        banner: '"use client";\n',
-        // The dependencies the entry loads statically share one chunk, which
-        // hosts download in one request.
-        codeSplitting: {
-          groups: [
-            {
-              name: "vendor",
-              tags: ["$initial"],
-              test: /[/\\]node_modules[/\\]/,
-            },
-          ],
+/**
+ * The package build (spec §8): one minified ESM build with every dependency
+ * bundled and two entries, the side-effect-free root (`dist/index.js`) and
+ * `/define` (`dist/yield-widget.js`, also the CDN file), with their chunks in
+ * `dist/chunks`. No stylesheet ships: the StyleX output is split into the
+ * element's shadow sheet and page part and inlined (`split-css.ts`).
+ */
+export default defineConfig(
+  mergeConfig(baseConfig, {
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    // Asset and worker URLs relative to the chunk that loads them
+    // (`new URL("./…", import.meta.url)`), which host bundlers such as
+    // Turbopack and webpack resolve and copy; an absolute `/assets/…` URL
+    // breaks them (Zama's encrypt worker).
+    experimental: chunkRelativeAssetUrls,
+    plugins: [
+      nodePolyfillsPlugin(),
+      ...stylexPlugin("build"),
+      splitStylexCssPlugin(),
+      hostBundlerOutputPlugin(),
+      optionalPeerDependenciesPlugin(),
+    ],
+    build: {
+      outDir: "dist",
+      emptyOutDir: true,
+      copyPublicDir: false,
+      // `.vite/manifest.json` for check:bundle-size; `files` in package.json
+      // keeps it out of the published package.
+      manifest: true,
+      // Library builds keep whitespace unless the output minifies too.
+      minify: true,
+      rolldownOptions: {
+        output: {
+          minify: true,
+          // Their own directory, so `sideEffects` in package.json can name
+          // them: AppKit's chunks register its dialog's elements on import,
+          // and a host drops them if the package calls them side-effect-free.
+          chunkFileNames: "chunks/[name]-[hash].js",
         },
       },
-      plugins: [
-        esmExternalRequirePlugin({
-          // Keep React and ReactDOM external for the host. Bundle
-          // `react/compiler-runtime`: it is CommonJS, and hosts that exclude this
-          // package from optimizeDeps otherwise fail to prebundle that subpath.
-          external: [
-            /^react(-dom)?(?!\/compiler-runtime)(\/.+)?$/,
-            ...sharedDependencies.map((name) => new RegExp(`^${name}(/.*)?$`)),
-          ],
-        }),
-        {
-          name: "check-shared-dependencies",
-          generateBundle() {
-            const paths = [...this.getModuleIds()].map((id) =>
-              id.replaceAll("\\", "/")
-            );
-            const bundled = paths.find((path) =>
-              sharedDependencies.some((name) =>
-                path.includes(`/node_modules/${name}/`)
-              )
-            );
-            if (bundled) {
-              this.error(`Shared dependency was bundled: ${bundled}`);
-            }
-            // Worker bundles reuse these plugins; only the package entry
-            // renders Design System popups.
-            const isPackageEntry = paths.some((path) =>
-              path.endsWith("/src/index.package.ts")
-            );
-            if (
-              isPackageEntry &&
-              !paths.some((path) =>
-                path.includes("/node_modules/@base-ui/react/")
-              )
-            ) {
-              this.error("Base UI must be bundled into the package output.");
-            }
-          },
+      sourcemap: false,
+      reportCompressedSize: false,
+      lib: {
+        entry: {
+          index: path.join(packageRoot, "src/index.ts"),
+          "yield-widget": path.join(packageRoot, "src/define.ts"),
         },
-      ],
+        formats: ["es"],
+      },
     },
-    copyPublicDir: false,
-    // `.vite/manifest.json` for check:bundle-size; `files` in package.json
-    // keeps dot directories out of the published package.
-    manifest: true,
-    minify: false,
-    outDir: "dist/package",
-    sourcemap: false,
-  },
-});
-
-export default defineConfig(config);
+  })
+);

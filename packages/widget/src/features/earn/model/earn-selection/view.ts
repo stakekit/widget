@@ -1,38 +1,40 @@
 import { Option, Schema } from "effect";
 
-import { getConfidentialAssetToken } from "../../../../domain/earn/confidential";
-import type { YieldCategory } from "../../../../domain/earn/contract";
-import { filterValidators } from "../../../../domain/earn/yield";
-import { orderYieldsByProvider } from "../../../../domain/earn/yield-provider-order";
-import { YieldId } from "../../../../domain/identity/identifiers";
+import type { YieldCategory } from "../../../../domain/earn/contract.ts";
 import {
-  hostTokenKey,
-  sameTokenContract,
-} from "../../../../domain/token/token";
+  orderYieldsByProvider,
+  type YieldProviderOrder,
+} from "../../../../domain/earn/yield-provider-order.ts";
+import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
+import { filterValidators } from "../../../../domain/earn/yield.ts";
+import { YieldId } from "../../../../domain/identity/identifiers.ts";
+import { hostTokenKey } from "../../../../domain/token/token.ts";
 import {
   type Presentable,
   toPresentable,
-} from "../../../../shared/effect/async-result";
-import { canSubmitEarnForm, resolveForm } from "./form";
-import { findReachableDefaultToken, resolveToken } from "./token";
+} from "../../../../shared/effect/async-result.ts";
+import { identityMemo } from "../../../../shared/identity-memo.ts";
+import { confidentialEntryUnderlying } from "../../../yield-entry/index.ts";
+import { findReachableDefaultToken, resolveToken } from "./token.ts";
 import type {
   EarnCatalogError,
   EarnEntry,
   EarnEntryIntent,
   EarnSelectionView,
   EarnTokenOption,
-} from "./types";
-import { resolveValidators } from "./validators";
+  SelectionIdentity,
+} from "./types.ts";
+import { resolveValidators } from "./validators.ts";
 import {
   disabledValidatorsViewResource,
   type EarnViewObservations,
-} from "./view-inputs";
+} from "./view-inputs.ts";
 import {
   type EarnViewFacts,
   makeEarnView,
   makeEmptyPositionsData,
-} from "./view-model";
-import { resolveYield, resolveYieldOptions } from "./yield";
+} from "./view-model.ts";
+import { resolveYield, resolveYieldOptions } from "./yield.ts";
 
 type EarnPresentable<A> = Presentable<A, EarnCatalogError>;
 
@@ -114,7 +116,7 @@ const resolveCategorySelection = ({
   readonly entry: EarnEntry;
   readonly intent: EarnEntryIntent;
   readonly observations: EarnViewObservations;
-  readonly previous: EarnSelectionView | null;
+  readonly previous: SelectionIdentity | null;
 }): {
   readonly available: ReadonlyArray<YieldCategory>;
   readonly blockingFailure: boolean;
@@ -140,7 +142,7 @@ const resolveCategorySelection = ({
           option.availableYields.includes(initYieldId)
         )
       : null,
-    previous?.selection.category ?? null,
+    previous?.category ?? null,
     preferred
       ? findCategory(
           catalogs,
@@ -174,6 +176,14 @@ const resolveCategorySelection = ({
   };
 };
 
+const noYieldProviderOrder: YieldProviderOrder = {};
+
+/** The yields in the providers' order; the same for the same yields and order. */
+const providerOrdered = identityMemo(
+  (yields: ReadonlyArray<EarnYieldWithProvider>, order: YieldProviderOrder) =>
+    orderYieldsByProvider(yields, order)
+);
+
 export const resolveEarnView = ({
   entry,
   intent,
@@ -183,7 +193,7 @@ export const resolveEarnView = ({
   readonly entry: EarnEntry;
   readonly intent: EarnEntryIntent;
   readonly observations: EarnViewObservations;
-  readonly previous?: EarnSelectionView | null;
+  readonly previous?: SelectionIdentity | null;
 }): EarnSelectionView => {
   const positions = observations.initial.positions;
   const presentedPositions = toPresentable(positions);
@@ -257,10 +267,8 @@ export const resolveEarnView = ({
     return makeEarnView({ ...tokenFacts, intent });
   }
 
-  const previousToken =
-    previous?.selection.category === category.category
-      ? previous.selection.token
-      : null;
+  const previousTokenKey =
+    previous?.category === category.category ? previous.tokenKey : null;
   const selectedToken =
     (reachableDefaultYields
       ? findReachableDefaultToken({
@@ -272,7 +280,7 @@ export const resolveEarnView = ({
       : null) ??
     resolveToken({
       entry,
-      previousToken,
+      previousTokenKey,
       selectedTokenKey: intent.selectedTokenKey,
       tokenOptions,
     });
@@ -283,20 +291,18 @@ export const resolveEarnView = ({
 
   const yieldResult = observations.yieldCatalog;
   const presentedYields = toPresentable(yieldResult);
-  const yieldCatalog = readyValue(presentedYields, []);
   const yieldOptions = resolveYieldOptions({
     selectedToken,
-    yieldsById: yieldCatalog,
+    yieldsById: readyValue(presentedYields, []),
   });
-  const previousYield =
-    previous?.selection.token &&
-    previous.selection.token.token.network === selectedToken.token.network
-      ? previous.selection.yield
+  const previousYieldId =
+    previous?.directory?.network === selectedToken.token.network
+      ? previous.yieldId
       : null;
   const selectedYield = resolveYield({
     entry,
     positions: positionsData,
-    previousYield,
+    previousYieldId,
     selectedToken,
     selectedYieldId: intent.selectedYieldId,
     yieldOptions,
@@ -314,9 +320,9 @@ export const resolveEarnView = ({
     resources: {
       ...tokenFacts.resources,
       yields: {
-        items: orderYieldsByProvider(
+        items: providerOrdered(
           yieldOptions,
-          entry.yieldProviderOrder ?? {}
+          entry.yieldProviderOrder ?? noYieldProviderOrder
         ),
         waiting: yieldResult.waiting,
       },
@@ -348,27 +354,15 @@ export const resolveEarnView = ({
   const validatorInput = observations.validators;
   const validatorOptions =
     validatorInput._tag === "enabled" ? validatorInput.options : [];
-  const confidentialAsset = getConfidentialAssetToken(selectedYield);
   // Unknown to the API (not zero); checked at review.
-  const hiddenTokenBalance =
-    confidentialAsset !== null &&
-    sameTokenContract(confidentialAsset, selectedToken.token);
-  const selectionToken = hiddenTokenBalance
+  const selectionToken = confidentialEntryUnderlying(
+    selectedYield,
+    selectedToken.token
+  )
     ? { ...selectedToken, amount: null }
     : selectedToken;
-  const availableAmount =
-    entry.walletScope && selectionToken.amount !== null
-      ? selectionToken.amount
-      : null;
-  const form = resolveForm({
-    availableAmount,
-    intent,
-    positionsData,
-    selectedYield,
-  });
   const validatorFacts: EarnViewFacts = {
     ...yieldFacts,
-    form,
     resources: {
       ...yieldFacts.resources,
       validators:
@@ -428,16 +422,9 @@ export const resolveEarnView = ({
     ...validatorFacts,
     can: {
       selectValidator: validatorInput._tag === "enabled",
-      submit:
+      enter:
         entry.walletScope !== null &&
-        (availableAmount !== null || hiddenTokenBalance) &&
-        (validatorInput._tag === "disabled" || selectedValidators.length > 0) &&
-        canSubmitEarnForm({
-          availableAmount,
-          form,
-          positionsData,
-          selectedYield,
-        }),
+        (validatorInput._tag === "disabled" || selectedValidators.length > 0),
     },
     empty: { ...validatorFacts.empty, validators: validatorsEmpty },
     intent,

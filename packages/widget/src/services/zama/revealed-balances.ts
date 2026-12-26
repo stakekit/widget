@@ -8,12 +8,12 @@ import {
   SubscriptionRef,
 } from "effect";
 
-import type { ConfidentialHandle } from "../../domain/earn/balance";
+import type { ConfidentialHandle } from "../../domain/earn/balance.ts";
 import type {
   ConfidentialTokenBalanceKey,
   RevealedBalances as Values,
-} from "../../domain/earn/confidential-balance";
-import type { WalletScopeOwner } from "../../domain/wallet/wallet-scope";
+} from "../../domain/earn/confidential-balance.ts";
+import type { WalletScopeOwner } from "../../domain/wallet/wallet-scope.ts";
 
 type RevealedBalancesApi = Readonly<{
   readonly addHandles: (

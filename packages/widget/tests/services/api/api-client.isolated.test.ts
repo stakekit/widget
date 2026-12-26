@@ -12,27 +12,25 @@ import {
 import { HttpResponse, http } from "msw";
 
 import { version as widgetVersion } from "../../../package.json";
-import { ActionCommand } from "../../../src/domain/earn/action-models";
+import { ActionCommand } from "../../../src/domain/earn/action-models.ts";
 import {
   BorrowOperations,
   YieldOperations,
-} from "../../../src/services/api/operations";
+} from "../../../src/services/api/operations.ts";
 import {
   BorrowResourceSource,
   LegacyResourceSource,
   YieldResourceSource,
-} from "../../../src/services/api/resource-sources";
-import { apiLayer } from "../../../src/services/api/runtime";
-import {
-  type ApplicationApiIdentity,
-  WidgetConfigService,
-} from "../../../src/services/config/widget-config";
-import { RichErrorService } from "../../../src/services/errors/rich-error-service";
-import { GeoBlockService } from "../../../src/services/geoblocking";
-import { RevealedBalances } from "../../../src/services/zama/revealed-balances";
-import { config } from "../../../src/shared/config/widget-defaults";
-import { yieldApiActionDtoFixture } from "../../fixtures";
-import { describe, expect, it } from "../../utils/test-extend.dom.ts";
+} from "../../../src/services/api/resource-sources.ts";
+import { apiLayer } from "../../../src/services/api/runtime.ts";
+import type { ApplicationApiIdentity } from "../../../src/services/config/widget-bootstrap-snapshot.ts";
+import { RichErrorService } from "../../../src/services/errors/rich-error-service.ts";
+import { GeoBlockService } from "../../../src/services/geoblocking.ts";
+import { RevealedBalances } from "../../../src/services/zama/revealed-balances.ts";
+import { config } from "../../../src/shared/config/widget-defaults.ts";
+import { yieldApiActionDtoFixture } from "../../fixtures/index.ts";
+import { describe, expect, it } from "../../support/test-extend.ts";
+import { widgetConfigLayer } from "../../support/widget-config.ts";
 
 const waitForEffectValue = <A, E, R>(
   self: Effect.Effect<A, E, R>,
@@ -53,15 +51,13 @@ const createTestClient = (options: Partial<ApplicationApiIdentity> = {}) =>
       baseUrl: "https://api.example.com",
       borrowEnabled: true,
       borrowApiUrl: "https://borrow.example.com",
-      dashboardVariant: true,
+      layout: "dashboard" as const,
       yieldsApiUrl: "https://yield.example.com",
       variant: "default" as const,
       ...options,
     };
-    const configLayer = WidgetConfigService.layer(config);
-    const richErrorLayer = RichErrorService.layer.pipe(
-      Layer.provide(configLayer)
-    );
+    const configLayer = widgetConfigLayer(config);
+    const richErrorLayer = RichErrorService.layer;
     const geoBlockLayer = GeoBlockService.layer;
     const clientLayer = apiLayer.pipe(
       Layer.provide(RevealedBalances.layer),

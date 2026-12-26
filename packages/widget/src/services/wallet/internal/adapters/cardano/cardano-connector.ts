@@ -1,23 +1,23 @@
+import { createConnector } from "@wagmi/core";
 import { Effect, Stream } from "effect";
 import type { Chain } from "viem";
-import { createConnector } from "wagmi";
 
 import type {
   WalletDetailsParams,
   WalletList,
-} from "../../../wallet-descriptors";
-import { WalletIntegrationError } from "../../../wallet-errors";
-import { getWalletNetworkLogo } from "../../runtime/assets";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import { toWagmiAccount } from "../../wagmi-seam";
-import { cardano } from "../configured-chains";
-import { wagmiConnectResult } from "../wagmi-connect-result";
-import { makeWagmiConnectorEvents } from "../wagmi-connector-events";
+} from "../../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import { getWalletNetworkLogo } from "../../runtime/assets.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import { toWagmiAccount } from "../../wagmi-seam.ts";
+import { cardano } from "../configured-chains.ts";
+import { wagmiConnectResult } from "../wagmi-connect-result.ts";
+import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
 import {
   configMeta,
   type ExtraProps,
   type StorageItem,
-} from "./cardano-connector-meta";
+} from "./cardano-connector-meta.ts";
 import {
   type Cip30Api,
   enableCardanoWallet,
@@ -25,7 +25,7 @@ import {
   isCardanoWalletInjected,
   signCardanoTransaction,
   usedAddress,
-} from "./cip30";
+} from "./cip30.ts";
 // Wallet logos from the wallets' Chrome Web Store listings, bundled because
 // the store's image CDN rate-limits hotlinked requests.
 import eternlIcon from "./icons/eternl.png";

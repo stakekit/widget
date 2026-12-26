@@ -1,0 +1,382 @@
+/**
+ * A Widget-like world for Plays of the Yield flow (spec §5): a host drawing
+ * a page per route (Earn's Stake button and the flow under one key on its
+ * routes, by default), a memory Router, the reads a Review makes answered
+ * at once, and Executions that never report unless a scenario provides its
+ * own, such as `scriptedWorkflows`'.
+ */
+import { Effect, Layer, Ref, Schema, Stream } from "effect";
+import { Command, Component, Router, UiSchema, type View } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { HtmlLocator } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+
+import {
+  type InstanceSeed,
+  WidgetInstanceState,
+} from "../../../src/app/widget-instance.ts";
+import { ExternalRequest } from "../../../src/domain/earn/external-request.ts";
+import { exactDecimal } from "../../../src/domain/finance/exact.ts";
+import { Prices } from "../../../src/domain/finance/prices.ts";
+import {
+  ExternalRequestId,
+  SignedTransactionPayload,
+} from "../../../src/domain/identity/identifiers.ts";
+import type { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
+import { TrackEvent } from "../../../src/features/tracking/views.ts";
+import { WalletShareSchema } from "../../../src/features/wallet/components/wallet-key.ts";
+import { WalletKey } from "../../../src/features/wallet/views.ts";
+import { OpenLedgerLiveEarn } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
+import {
+  PlanConfidentialHandoff,
+  PlanReviewConversion,
+} from "../../../src/features/yield-transaction-flow/components/confidential-handoff.ts";
+import {
+  type PreviewYieldAction,
+  reviewPageLayers,
+} from "../../../src/features/yield-transaction-flow/components/review-page.ts";
+import {
+  FinishFlow,
+  YieldFlowNoDeps,
+  YieldFlowRoute,
+} from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
+import { GasTokenBalances } from "../../../src/queries/gas-token-balances/gas-token-balances.ts";
+import { ProjectCampaigns } from "../../../src/queries/project-campaigns/project-campaigns.ts";
+import { TokenPrices } from "../../../src/queries/token-prices/token-prices.ts";
+import { ValidatorsAtAddresses } from "../../../src/queries/validator-directory/validator-directory.ts";
+import { YieldKycStatus } from "../../../src/queries/yield-insights/yield-insights.ts";
+import { YieldOpportunity } from "../../../src/queries/yield-opportunity/yield-opportunity.ts";
+import { YieldPositions } from "../../../src/queries/yield-positions/yield-positions.ts";
+import { YieldProviders } from "../../../src/queries/yield-provider/yield-provider.ts";
+import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
+import { RichErrorService } from "../../../src/services/errors/rich-error-service.ts";
+import { ExternalRequests } from "../../../src/services/external-requests/external-requests.ts";
+import { GeoBlockService } from "../../../src/services/geoblocking.ts";
+import { ExternalNavigation } from "../../../src/services/navigation/external-navigation.ts";
+import { TrackingService } from "../../../src/services/tracking/tracking-service.ts";
+import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
+import {
+  standaloneTranslator,
+  WidgetTranslation,
+} from "../../../src/services/translation/widget-translation.ts";
+import { WalletRequestCancelledError } from "../../../src/services/wallet/wallet-errors.ts";
+import type {
+  WalletSignTransactionInput,
+  WalletTransactionResult,
+} from "../../../src/services/wallet/wallet-transactions.ts";
+import { queryTestLayer } from "../../support/queries.ts";
+import {
+  makeTransactionWorkflowKit,
+  ownerWalletState,
+} from "../../support/transaction-workflow.ts";
+import { connectedWallet, walletShare } from "../../support/wallet.ts";
+import { enterIntake, owner, stake } from "./fixtures.ts";
+
+/** Earn's Review of the default stake. */
+export const review = YieldFlowRoute.EarnReview({
+  search: { intake: enterIntake() },
+});
+
+const AppMessage = UiSchema.TaggedEnum({
+  ChangedRoute: { route: YieldFlowRoute },
+  Pressed: { to: YieldFlowRoute },
+});
+type AppMessage = typeof AppMessage.Type;
+
+/** A button that goes to `to`, as a tab or a list row would. */
+export const link = (
+  h: Html.H<AppMessage>,
+  label: string,
+  to: YieldFlowRoute
+) => h.button.on("click", AppMessage.Pressed({ to })).children(label);
+
+/** Shares a connected wallet with the flow. */
+const TestWallet = Component.define({
+  name: "Wallet",
+  model: WalletShareSchema,
+  message: UiSchema.TaggedEnum({ Never: {} }),
+  shares: {
+    key: WalletKey,
+    value: ({ model }) => model,
+    schema: WalletShareSchema,
+  },
+}).make({
+  init: () => walletShare(connectedWallet()),
+  update: ($) => $.model,
+});
+
+/**
+ * A Widget-like host for `seed` with a connected wallet, drawing `page` for
+ * the Router's route.
+ */
+export const routedApp = <R>(
+  seed: InstanceSeed,
+  page: (
+    h: Html.H<AppMessage>,
+    route: YieldFlowRoute
+  ) => View.Content<AppMessage, R>
+) => {
+  const App = Html.component({
+    name: "App",
+    props: Schema.Struct({ route: YieldFlowRoute }),
+    model: Schema.Struct({ route: YieldFlowRoute }),
+    message: AppMessage,
+  }).make({
+    init: ($) => ({ route: $.props.route }),
+    update: {
+      ChangedRoute: (_, { route }) => ({ route }),
+      Pressed: ($, { to }) =>
+        $.run(Router.push(YieldFlowRoute, to).pipe(Command.asNoop)),
+    },
+    subscriptions: ({ model }) => [
+      Router.subscription(YieldFlowRoute, model.route, (route) =>
+        AppMessage.ChangedRoute({ route })
+      ),
+    ],
+    view: (h, { route }) => page(h, route),
+  });
+  const translator = standaloneTranslator();
+  return Component.provide(
+    Component.provide(App, [
+      { provider: WidgetInstanceState, props: () => ({ seed, translator }) },
+      TestWallet,
+    ]),
+    Layer.mergeAll(
+      Layer.succeed(WidgetConfigService, seed.service),
+      Layer.succeed(
+        WidgetTranslation,
+        WidgetTranslation.of({ translators: Stream.make(translator) })
+      ),
+      GeoBlockService.layer
+    )
+  );
+};
+
+/**
+ * Earn's Stake button, which opens `start`'s Review, and the flow under one
+ * key on its routes, previewing with `preview`. A position's own page is the
+ * same button.
+ */
+export const app = (
+  preview: Layer.Layer<PreviewYieldAction>,
+  seed: InstanceSeed,
+  start: YieldFlowRoute = review,
+  placement: "page" | "pane" = "page"
+) => {
+  const Flow = Component.provide(YieldFlowNoDeps, [
+    preview,
+    ...reviewPageLayers,
+    FinishFlow.layer,
+    OpenLedgerLiveEarn.layer,
+    PlanReviewConversion.toLayer(
+      Effect.succeed(() => Effect.die("no confidential conversion"))
+    ),
+    PlanConfidentialHandoff.toLayer(
+      Effect.succeed(() => Effect.die("no confidential handoff"))
+    ),
+  ]);
+  return routedApp(seed, (h, route) =>
+    route._tag === "Earn" || route._tag === "PositionDetails"
+      ? link(h, "Stake", start)
+      : Flow(h, { key: "flow", props: { route, owner, placement } })
+  );
+};
+
+/** Executions that never report: Steps stays on its first page. */
+const pendingExecutions = Layer.succeed(
+  TransactionExecutions,
+  TransactionExecutions.of({
+    run: () => Stream.never,
+    retry: () => Effect.void,
+  })
+);
+
+/** A query fetcher answering `value` for any args. */
+export const answering = <A>(value: A) =>
+  Effect.succeed(() => Effect.succeed(value));
+
+/** The reads a Review and Complete make, answered at once. */
+const flowQueries = Layer.mergeAll(
+  YieldOpportunity.toLayer(answering(stake)),
+  YieldProviders.toLayer(answering(new Map())),
+  ProjectCampaigns.toLayer(answering([])),
+  ValidatorsAtAddresses.toLayer(answering([])),
+  YieldKycStatus.toLayer(Effect.succeed(() => Effect.die("no KYC read"))),
+  GasTokenBalances.toLayer(
+    answering([
+      { token: stake.token, amount: exactDecimal("10"), availableYields: [] },
+    ])
+  ),
+  TokenPrices.toLayer(answering(new Prices(new Map()))),
+  YieldPositions.toLayer(answering({ items: [] }))
+);
+
+/** The memory history a scenario moves through, as the back button would. */
+export type TestHistory = Router.History & {
+  readonly entries: () => ReadonlyArray<string>;
+  readonly index: () => number;
+};
+
+/**
+ * Runs a scenario's body in a Widget-like world: memory history, the flow's
+ * services and the test host, with `pageQueries` answering the reads of the
+ * pages a scenario draws besides the flow's (the query cache reads its
+ * fetchers from here). Executions never report unless the body provides its
+ * own `TransactionExecutions`.
+ */
+export const scenarioOver =
+  <Q>(pageQueries: Layer.Layer<Q>) =>
+  <A, E, R>(body: (history: TestHistory) => Effect.Effect<A, E, R>) => {
+    const history = Router.memoryHistory("/");
+    return body(history).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Router.memory({ routes: YieldFlowRoute, history, restore: false }),
+          queryTestLayer(Layer.merge(flowQueries, pageQueries)),
+          pendingExecutions,
+          RichErrorService.layer,
+          Layer.succeed(
+            ExternalNavigation,
+            ExternalNavigation.of({
+              assign: () => Effect.void,
+              openTab: () => Effect.void,
+            })
+          ),
+          Layer.succeed(
+            TrackingService,
+            TrackingService.of({
+              trackEvent: () => Effect.void,
+              trackPageView: () => Effect.void,
+            })
+          ),
+          TrackEvent.toLayer(Effect.succeed(() => Effect.void))
+        ).pipe(Layer.provideMerge(TestHost.layer()))
+      ),
+      Effect.scoped
+    );
+  };
+
+/** A scenario drawing only Earn's Stake button and the flow. */
+export const scenario = scenarioOver(Layer.empty);
+
+/** How the wallet answers a signature request. */
+export type WalletAnswer = Effect.Effect<
+  WalletTransactionResult,
+  WalletRequestCancelledError
+>;
+
+const signed: WalletAnswer = Effect.succeed({
+  broadcasted: false,
+  signedTx: SignedTransactionPayload.make("0xsigned"),
+});
+
+/** A host's wallet holds the transaction, to broadcast it later. */
+export const heldByHost: WalletAnswer = Effect.succeed({
+  externalId: ExternalRequestId.make("host-request"),
+});
+
+/** The user turns the request down in the wallet. */
+export const cancelled: WalletAnswer = Effect.fail(
+  new WalletRequestCancelledError({ operation: "transaction" })
+);
+
+/**
+ * Executions over the real Transaction Workflow service for `scope`'s
+ * wallet, with the Yield API operations Review and Steps call: the wallet
+ * answers each request with the next of `answers` (signing once they run
+ * out), and the API confirms every transaction, unless `confirms` is false:
+ * they then stay unconfirmed. A request the host holds is registered and
+ * never settles. Records the wallet's
+ * requests, the previews asked for (none are answered), the workflows
+ * started and ended, and the Held Hashes registered.
+ */
+export const scriptedWorkflows = Effect.fn("scriptedWorkflows")(function* (
+  answers: ReadonlyArray<WalletAnswer>,
+  scope: WalletScopeKey = owner,
+  { confirms = true }: Readonly<{ confirms?: boolean }> = {}
+) {
+  const queued = yield* Ref.make(answers);
+  const requests = yield* Ref.make<ReadonlyArray<string>>([]);
+  const heldHashes = yield* Ref.make<ReadonlyArray<string>>([]);
+  const previews = yield* Ref.make(0);
+  const kit = yield* makeTransactionWorkflowKit({
+    wallet: ownerWalletState(scope),
+    signing: {
+      signTransaction: (input: WalletSignTransactionInput) =>
+        Ref.update(requests, (ids) => [...ids, input.txMeta.txId]).pipe(
+          Effect.andThen(
+            Ref.modify(queued, ([next, ...rest]) => [next ?? signed, rest])
+          ),
+          Effect.flatten
+        ),
+    },
+    externalRequests: ExternalRequests.of({
+      enabled: Effect.succeed(false),
+      awaitOutcome: () => Effect.never,
+      refresh: Effect.void,
+      snapshots: () => Stream.die("scriptedWorkflows: no snapshots"),
+    }),
+    yieldOperations: {
+      reportExternalTransaction: ({ externalId }) =>
+        Effect.succeed({
+          error: null,
+          explorerUrl: null,
+          external: ExternalRequest.cases.Pending.make({ id: externalId }),
+          hash: null,
+          status: "WAITING_FOR_SIGNATURE",
+        } as never),
+      previewAction: () =>
+        Ref.update(previews, (count) => count + 1).pipe(
+          Effect.andThen(Effect.die("scriptedWorkflows: no preview"))
+        ),
+      submitSignedTransaction: () =>
+        Effect.succeed({
+          explorerUrl: null,
+          hash: null,
+          status: "BROADCASTED",
+        } as never),
+      submitTransactionHash: () =>
+        Effect.succeed({
+          explorerUrl: null,
+          hash: null,
+          status: "BROADCASTED",
+        } as never),
+      submitTransactionHashInBackground: ({ payload }) =>
+        Ref.update(heldHashes, (hashes) => [...hashes, payload.hash]).pipe(
+          Effect.as({
+            explorerUrl: null,
+            hash: payload.hash,
+            status: "BROADCASTED",
+          } as never)
+        ),
+      getTransactionStatus: () =>
+        Effect.succeed({
+          explorerUrl: null,
+          status: confirms ? "CONFIRMED" : "BROADCASTED",
+        } as never),
+    },
+  });
+  const workflows = (
+    tag: "TransactionWorkflowStarted" | "TransactionWorkflowEnded"
+  ) =>
+    Effect.map(
+      kit.published,
+      (events) => events.filter((event) => event._tag === tag).length
+    );
+  return {
+    /** `TransactionExecutions` and the operations the flow's Commands call. */
+    services: yield* Layer.build(
+      TransactionExecutions.layer.pipe(Layer.provideMerge(kit.layer))
+    ),
+    requests: Ref.get(requests),
+    heldHashes: Ref.get(heldHashes),
+    previews: Ref.get(previews),
+    started: workflows("TransactionWorkflowStarted"),
+    ended: workflows("TransactionWorkflowEnded"),
+  } as const;
+});
+
+export const confirm = HtmlLocator.role("button", { name: "Confirm" });
+export const stakeButton = HtmlLocator.role("button", { name: "Stake" });
+export const steps = Locator.testId("yield-steps");
+export const complete = Locator.testId("yield-complete");

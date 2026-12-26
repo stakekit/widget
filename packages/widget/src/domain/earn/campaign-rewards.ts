@@ -1,16 +1,20 @@
 import type BigNumber from "bignumber.js";
 import { DateTime, Schema, SchemaGetter, Struct } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
-import { TolerantArray, TolerantNullOr } from "../decoding/response-schema";
-import { exactZero } from "../finance/exact";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
+import { TolerantArray, TolerantNullOr } from "../decoding/response-schema.ts";
+import { exactZero } from "../finance/exact.ts";
 import {
   NonNegativeExactDecimal,
   TolerantNullableUtcDateTimeFromString,
-} from "../finance/scalars";
-import { CampaignId, TransactionHash, YieldId } from "../identity/identifiers";
-import { Token, type TokenString, tokenString } from "../token/token";
-import type { EarnBalance } from "./balance";
+} from "../finance/scalars.ts";
+import {
+  CampaignId,
+  TransactionHash,
+  YieldId,
+} from "../identity/identifiers.ts";
+import { Token, type TokenString, tokenString } from "../token/token.ts";
+import type { EarnBalance } from "./balance.ts";
 
 const rewardsOperation = "campaign-rewards";
 const payoutsOperation = "campaign-payouts";

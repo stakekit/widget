@@ -1,15 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
-import type { SKHostConfiguration } from "../../../src/public-api/react-types";
+import type { HostConfiguration } from "../../../src/services/config/host-configuration.ts";
 import {
   variantHostProfiles,
   type WidgetVariant,
-} from "../../../src/services/config/host-profile";
-import {
-  selectWidgetBootstrapSnapshot,
-  WidgetConfigService,
-} from "../../../src/services/config/widget-config";
+} from "../../../src/services/config/host-profile.ts";
+import { selectWidgetBootstrapSnapshot } from "../../../src/services/config/widget-bootstrap-snapshot.ts";
+import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
+import { widgetConfigLayer } from "../../support/widget-config.ts";
 
 const variants: ReadonlyArray<WidgetVariant> = [
   "default",
@@ -22,16 +21,14 @@ const variants: ReadonlyArray<WidgetVariant> = [
 const hostConfiguration = (
   variant: WidgetVariant,
   dashboard: boolean
-): SKHostConfiguration => {
+): HostConfiguration => {
   const layout = dashboard ? "dashboard" : "compact";
-  return variant === "zerion"
-    ? { apiKey: "api-key", chainModal: () => null, layout, variant }
-    : { apiKey: "api-key", layout, variant };
+  return { apiKey: "api-key", layout, variant };
 };
 
-const currentConfig = (configuration: SKHostConfiguration) =>
+const currentConfig = (configuration: HostConfiguration) =>
   WidgetConfigService.use((config) => config.current).pipe(
-    Effect.provide(WidgetConfigService.layer(configuration))
+    Effect.provide(widgetConfigLayer(configuration))
   );
 
 describe("Host Profile resolution", () => {
@@ -76,9 +73,6 @@ describe("Host Profile resolution", () => {
       const finery = selectWidgetBootstrapSnapshot(
         yield* currentConfig(hostConfiguration("finery", false))
       );
-      const zerion = selectWidgetBootstrapSnapshot(
-        yield* currentConfig(hostConfiguration("zerion", false))
-      );
 
       expect(porto.wallet).toMatchObject({
         institutionalWallets: false,
@@ -88,8 +82,6 @@ describe("Host Profile resolution", () => {
         institutionalWallets: true,
         walletCatalogue: "default",
       });
-      expect(zerion.tracking.hostTracking).toBe(true);
-      expect(porto.tracking.hostTracking).toBe(false);
     })
   );
 });

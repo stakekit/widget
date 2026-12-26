@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
+import type { EarnYieldWithProvider } from "../../../src/domain/earn/yield-schema.ts";
 import {
   getApiYieldTypesForYieldCategory,
   getYieldCategory,
   getYieldTypesSortRank,
   yieldCategories,
-} from "../../../src/domain/earn/yield";
-import type { EarnYieldWithProvider } from "../../../src/domain/earn/yield-schema";
+} from "../../../src/domain/earn/yield.ts";
 
 const allApiYieldTypes = [
   "staking",

@@ -1,20 +1,20 @@
 import BigNumber from "bignumber.js";
 
-import { decodeTokenId } from "../../../../domain/borrow/ids";
-import { getBorrowMarketPairLabel } from "../../../../domain/borrow/market";
-import { assessRiskGate } from "../../../../domain/borrow/risk-gate";
+import { decodeTokenId } from "../../../../domain/borrow/ids.ts";
+import { getBorrowMarketPairLabel } from "../../../../domain/borrow/market.ts";
+import { assessRiskGate } from "../../../../domain/borrow/risk-gate.ts";
 import {
   exactZero,
   truncateToTokenDecimals,
-} from "../../../../domain/finance/exact";
-import { toBorrowTransactionFlowReview } from "./review";
-import { toBorrowRiskProjection } from "./risk-projection";
+} from "../../../../domain/finance/exact.ts";
+import { toBorrowTransactionFlowReview } from "./review.ts";
+import { projectedTotals, toBorrowRiskProjection } from "./risk-projection.ts";
 import type {
   BorrowActionPreparation,
   BorrowConstraintWarning,
   WithdrawDraft,
   WithdrawProjection,
-} from "./types";
+} from "./types.ts";
 
 export const prepareWithdrawAction = (
   input: WithdrawDraft
@@ -39,8 +39,7 @@ export const prepareWithdrawAction = (
     },
   ]);
   const projectedCollateralUsd =
-    assessment.projection.totalCollateralUsd ??
-    BigNumber.maximum(currentCollateralUsd.minus(withdrawUsd), exactZero());
+    projectedTotals(assessment.projection)?.totalCollateralUsd ?? null;
   const risk = toBorrowRiskProjection({
     current: position.risk.current,
     projected: assessment.projection,
@@ -76,6 +75,14 @@ export const prepareWithdrawAction = (
       _tag: "Withdraw",
       address,
       amount: executableAmount,
+      amountUsd: withdrawUsd,
+      suppliedBalance: {
+        before: token.supplyBalance.balance,
+        after: BigNumber.maximum(
+          token.supplyBalance.balance.minus(executableAmount),
+          exactZero()
+        ),
+      },
       collateralTokenAddress: token.action.args.tokenAddress,
       collateralTokenSymbol: token.supplyBalance.tokenSymbol,
       existingCollateralUsd: currentCollateralUsd,

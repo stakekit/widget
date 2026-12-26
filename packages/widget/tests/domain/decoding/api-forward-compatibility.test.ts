@@ -4,25 +4,25 @@ import { Effect, Logger, References, Schema } from "effect";
 import {
   ActionTransactionReceipt,
   YieldAction,
-} from "../../../src/domain/earn/action-models";
-import { EarnBalance } from "../../../src/domain/earn/balance";
-import { YieldCampaignPage } from "../../../src/domain/earn/campaign";
+} from "../../../src/domain/earn/action-models.ts";
+import { EarnBalance } from "../../../src/domain/earn/balance.ts";
 import {
   CampaignPayoutPage,
   WalletCampaignRewardsPage,
-} from "../../../src/domain/earn/campaign-rewards";
+} from "../../../src/domain/earn/campaign-rewards.ts";
+import { YieldCampaignPage } from "../../../src/domain/earn/campaign.ts";
 import {
   EarnPositionsResponse,
   EarnYieldPage,
-} from "../../../src/domain/earn/responses";
-import { EarnYield } from "../../../src/domain/earn/yield-schema";
-import { TokenBalancesResponse } from "../../../src/domain/finance/models";
-import { PriceResponse } from "../../../src/domain/finance/prices";
+} from "../../../src/domain/earn/responses.ts";
+import { EarnYield } from "../../../src/domain/earn/yield-schema.ts";
+import { TokenBalancesResponse } from "../../../src/domain/finance/models.ts";
+import { PriceResponse } from "../../../src/domain/finance/prices.ts";
 import {
   RewardRateHistoryResponse,
   TvlHistoryResponse,
   YieldRewardsSummary,
-} from "../../../src/domain/portfolio/models";
+} from "../../../src/domain/portfolio/models.ts";
 import {
   yieldApiActionDtoFixture,
   yieldApiCampaignDtoFixture,
@@ -32,7 +32,7 @@ import {
   yieldApiValidatorFixture,
   yieldApiYieldDtoFixture,
   yieldBalanceFixture,
-} from "../../fixtures";
+} from "../../fixtures/index.ts";
 
 // The API adds enum values independently of the generated client. These
 // fixtures carry values no generated literal knows about.

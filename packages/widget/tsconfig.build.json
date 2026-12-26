@@ -1,12 +1,14 @@
 {
   "extends": "./tsconfig.json",
+  // The hand-written host declarations and the Domain contracts they read;
+  // `scripts/declarations/emit-declarations.ts` moves them under `dist/types`.
   "include": ["src/public-api"],
   "compilerOptions": {
     "declaration": true,
     "emitDeclarationOnly": true,
-    "rootDir": "src",
-    "outDir": "dist/types",
     "noEmit": false,
+    "rootDir": "src",
+    "outDir": "dist/types-build",
     "tsBuildInfoFile": "dist/.tsbuildinfo/tsconfig.build.tsbuildinfo"
   }
 }

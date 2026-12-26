@@ -1,0 +1,189 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { Component } from "effect/ui";
+import { HtmlScene } from "effect/ui/html/testing";
+import { Locator, Story } from "effect/ui/testing";
+
+import {
+  AccountModal,
+  AccountModalMessage,
+  CopyAddress,
+  TrackAccountDialog,
+} from "../../../../src/features/wallet/components/account-dialog.ts";
+import { DisconnectWallet } from "../../../../src/features/wallet/components/chain-dialog.ts";
+import { WalletKey } from "../../../../src/features/wallet/components/wallet-key.ts";
+import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { walletCommandIdentity } from "../../../../src/services/wallet/wallet-command-identity.ts";
+import { instanceShare } from "../../../support/instance-share.ts";
+import { connectedWallet, walletShare } from "../../../support/wallet.ts";
+
+const first = connectedWallet();
+const second = connectedWallet({
+  address: "0x2222222222222222222222222222222222222222",
+});
+
+const copied = Locator.text("Copied!", { exact: true });
+
+describe("AccountModal", () => {
+  it.effect("opens from its pill and reports it, and closes", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountModal, { size: "sm" });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(first))
+        .send(AccountModalMessage.PressedTrigger())
+        .expectExact(TrackAccountDialog)
+        .resolve(TrackAccountDialog, Component.noop)
+        // The open dialog reads the gas token balance.
+        .loaded("balances", []);
+      assert.isTrue(s.model.open);
+
+      s.send(AccountModalMessage.RequestedClose());
+      assert.isFalse(s.model.open);
+    })
+  );
+
+  it.effect(
+    "shows copied feedback for the copied wallet until it expires",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(AccountModal, { size: "sm" });
+        const owner = walletCommandIdentity(first);
+        s.shared(WidgetInstanceKey, yield* instanceShare())
+          .shared(WalletKey, walletShare(first))
+          .given({
+            open: true,
+            copy: null,
+            copies: 0,
+            guarded: false,
+            held: null,
+          })
+          .loaded("balances", [])
+          .click(Locator.testId("wallet-account-copy"))
+          .resolve(CopyAddress, AccountModalMessage.CopiedAddress({ owner }))
+          .expect(copied)
+          .toExist()
+          .subscription("copied:1", AccountModalMessage.ExpiredCopy({ id: 1 }))
+          .expect(copied)
+          .toBeAbsent();
+      })
+  );
+
+  it.effect("restarts the expiry on another copy", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountModal, { size: "sm" });
+      const owner = walletCommandIdentity(first);
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(first))
+        .send(AccountModalMessage.CopiedAddress({ owner }))
+        .send(AccountModalMessage.CopiedAddress({ owner }))
+        .send(AccountModalMessage.ExpiredCopy({ id: 1 }));
+
+      assert.strictEqual(s.model.copy?.id, 2);
+    })
+  );
+
+  it.effect("shows no copied feedback once the wallet changed", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountModal, { size: "sm" });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(second))
+        .given({
+          open: true,
+          copy: { id: 1, owner: walletCommandIdentity(first) },
+          copies: 1,
+          guarded: false,
+          held: null,
+        })
+        .loaded("balances", [])
+        .expect(copied)
+        .toBeAbsent();
+    })
+  );
+
+  it.effect("keeps its feedback when nothing was copied", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountModal, { size: "sm" });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(first))
+        .send(AccountModalMessage.PressedCopy())
+        .resolve(CopyAddress, AccountModalMessage.FailedCopy());
+
+      assert.isNull(s.model.copy);
+    })
+  );
+
+  it.effect("disconnects and closes", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountModal, { size: "sm" });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(first))
+        .given({
+          open: true,
+          copy: null,
+          copies: 0,
+          guarded: false,
+          held: null,
+        })
+        .loaded("balances", [])
+        .send(AccountModalMessage.PressedDisconnect())
+        .expectExact(DisconnectWallet)
+        .resolve(DisconnectWallet, Component.noop);
+
+      assert.isFalse(s.model.open);
+    })
+  );
+
+  it.effect(
+    "asks before a disconnect ends a guarded Execution, and stays in the dialog",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* Story.make(AccountModal, { size: "sm" });
+        s.shared(WidgetInstanceKey, yield* instanceShare())
+          .shared(WalletKey, walletShare(first))
+          .send(AccountModalMessage.PressedTrigger())
+          .resolve(TrackAccountDialog, Component.noop)
+          .loaded("balances", [])
+          .send(AccountModalMessage.ChangedLeaveGuarded({ guarded: true }))
+          .send(AccountModalMessage.PressedDisconnect())
+          .expectNone();
+        assert.deepStrictEqual(s.model.held, { _tag: "Disconnect" });
+
+        s.send(AccountModalMessage.CancelledLeave()).expectNone();
+        assert.isNull(s.model.held);
+        assert.isTrue(s.model.open);
+
+        s.send(AccountModalMessage.PressedDisconnect())
+          .send(AccountModalMessage.ConfirmedLeave())
+          .expectExact(DisconnectWallet)
+          .resolve(DisconnectWallet, Component.noop);
+        assert.isNull(s.model.held);
+        assert.isFalse(s.model.open);
+      })
+  );
+
+  it.effect("drops its question once nothing is guarded any more", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountModal, { size: "sm" });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(first))
+        .send(AccountModalMessage.ChangedLeaveGuarded({ guarded: true }))
+        .send(AccountModalMessage.PressedDisconnect())
+        .send(AccountModalMessage.ChangedLeaveGuarded({ guarded: false }));
+      assert.isNull(s.model.held);
+
+      s.send(AccountModalMessage.PressedDisconnect())
+        .expectExact(DisconnectWallet)
+        .resolve(DisconnectWallet, Component.noop);
+    })
+  );
+
+  it.effect("switches nothing for an account the wallet does not hold", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AccountModal, { size: "sm" });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(first))
+        .send(AccountModalMessage.PressedAccount({ address: "0x3" }))
+        .expectNone();
+    })
+  );
+});

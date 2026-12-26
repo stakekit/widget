@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 
-import type { YieldRiskDisplay } from "../../../domain/earn/yield";
-import type { Tone } from "../../../ui/index";
+import type { YieldRiskDisplay } from "../../../domain/earn/yield.ts";
+import type { Tone } from "../../../ui/index.ts";
 
 /**
  * The tone a rating reads in, wherever it shows, such as a picker's badge:

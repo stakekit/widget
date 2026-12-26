@@ -1,9 +1,8 @@
 import { Data } from "effect";
 
-import type { YieldCategory } from "../../../../domain/earn/contract";
-import type { YieldId } from "../../../../domain/identity/identifiers";
-import type { Network } from "../../../../domain/network/network";
-import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope";
+import type { YieldCategory } from "../../../../domain/earn/contract.ts";
+import type { YieldId } from "../../../../domain/identity/identifiers.ts";
+import type { Network } from "../../../../domain/network/network.ts";
 
 export class YieldCatalogKey extends Data.TaggedClass("YieldCatalogKey")<{
   category: YieldCategory | null;
@@ -26,15 +25,6 @@ export class YieldCatalogKey extends Data.TaggedClass("YieldCatalogKey")<{
   }
 }
 
-export class PositionsDataKey extends Data.TaggedClass("PositionsDataKey")<{
-  scope: WalletScopeKey | null;
-}> {}
-
-export class TokenOptionsKey extends Data.TaggedClass("TokenOptionsKey")<{
-  scope: WalletScopeKey | null;
-  category: YieldCategory | null;
-}> {}
-
 export class YieldValidatorsKey extends Data.TaggedClass("YieldValidatorsKey")<{
   network: Network | null;
   selectedYieldId: YieldId;
@@ -46,9 +36,3 @@ export class YieldValidatorsKey extends Data.TaggedClass("YieldValidatorsKey")<{
     super({ ...input, network: input.network ?? null });
   }
 }
-
-export class YieldValidatorsPullKey extends Data.TaggedClass(
-  "YieldValidatorsPullKey"
-)<{
-  search: string | null;
-}> {}

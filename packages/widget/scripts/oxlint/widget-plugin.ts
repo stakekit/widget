@@ -1,13 +1,12 @@
 /**
- * Widget rules that need no type information: persistence, formatting,
- * finance, React Compiler, Module interface and suppression conventions
- * (ARCHITECTURE.md, Enforcement).
+ * Rules that need no type information: persistence, formatting, finance,
+ * Module interface, suppression and test-isolation conventions. Ported from
+ * the old package without its React Compiler rule (spec §3).
  */
 import { moduleInterfaceGlobs } from "../architecture/module-map.ts";
 import {
   excluding,
   type FileScope,
-  hasAncestor,
   isMemberPath,
   memberName,
   memberPath,
@@ -135,54 +134,11 @@ const noFinancialFiniteFromString: Rule = nodeRule(
   })
 );
 
-const memoHooks: Record<string, true> = {
-  useMemo: true,
-  useCallback: true,
-  memo: true,
-};
-
-const reactMemoHooks: Record<string, true> = {
-  "React.useMemo": true,
-  "React.useCallback": true,
-  "React.memo": true,
-};
-
-/** A function whose body holds a `"use no memo"` expression statement. */
-const optsOutOfMemo = (node: Node) =>
-  (node.type === "FunctionDeclaration" ||
-    node.type === "FunctionExpression" ||
-    node.type === "ArrowFunctionExpression") &&
-  node.body?.type === "BlockStatement" &&
-  node.body.body.some(
-    (statement) =>
-      statement.type === "ExpressionStatement" &&
-      statement.expression.type === "Literal" &&
-      statement.expression.value === "use no memo"
-  );
-
-/** React Compiler memoizes; only `"use no memo"` functions call memo hooks. */
-const noManualMemo: Rule = nodeRule(
-  sourceFiles,
-  'React Compiler memoizes components and hooks; remove useMemo, useCallback, and memo. Only functions that opt out with a "use no memo" directive may memoize by hand.',
-  (report) => ({
-    CallExpression(node) {
-      const { callee } = node;
-      const memoizes =
-        callee.type === "Identifier"
-          ? memoHooks[callee.name] === true
-          : isMemberPath(callee, reactMemoHooks);
-      if (memoizes && !hasAncestor(node, optsOutOfMemo)) {
-        report(node);
-      }
-    },
-  })
-);
-
 /** `export type { A }` and `export { type A }` without a `from` re-export a type away from its source. */
 const noSourceLessTypeExport: Rule = nodeRule(
   {
     files: sourceFiles.files,
-    ignores: ["src/index.package.ts", "src/index.bundle.ts"],
+    ignores: ["src/index.ts", "src/define.ts"],
   },
   "Export local types at their definition and import external types from their defining module.",
   (report) => ({
@@ -287,13 +243,7 @@ const noWildcardModuleInterfaceExport: Rule = nodeRule(
 const noBarrelFile: Rule = nodeRule(
   {
     files: ["src/**"],
-    ignores: [
-      "src/index.package.ts",
-      "src/index.bundle.ts",
-      "src/public-api/index.package.ts",
-      "src/public-api/index.bundle.ts",
-      ...moduleInterfaceGlobs,
-    ],
+    ignores: ["src/index.ts", "src/define.ts", ...moduleInterfaceGlobs],
   },
   "Barrel re-exports are reserved for Module interfaces; import from the defining module.",
   (report) => ({
@@ -336,8 +286,7 @@ const isBlanketDisable = (comment: string) => {
 /** Suppressions name their rules and say why. */
 const noBlanketDisable: Rule = scopedRule(
   {
-    // `**` skips dot directories, so `.storybook` is listed explicitly.
-    files: ["**/*.ts", "**/*.tsx", ".storybook/**/*.ts", ".storybook/**/*.tsx"],
+    files: ["**/*.ts"],
     ignores: ["src/generated/**"],
   },
   (context) => ({
@@ -362,12 +311,8 @@ const moduleMocks: Record<string, true> = {
 /** Node unit tests share workers; module mocks stay in isolated files. */
 const noModuleMockInSharedTest: Rule = nodeRule(
   {
-    files: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
-    ignores: [
-      "tests/**/*.isolated.test.*",
-      "tests/**/*.dom.test.*",
-      "tests/**/*.browser.test.*",
-    ],
+    files: ["tests/**/*.test.ts"],
+    ignores: ["tests/**/*.isolated.test.*", "tests/**/*.browser.test.*"],
   },
   "Node test files share workers, so a module mock leaks into later files. Inject the dependency through a Layer, or move the mock to a *.isolated.test.* file.",
   (report) => ({
@@ -377,9 +322,50 @@ const noModuleMockInSharedTest: Rule = nodeRule(
   })
 );
 
+// Built-ins newer than the browser floor (README: Safari 17, Chrome 114,
+// Firefox 125), with the first release of each that has them. The Set
+// methods are matched by name; `union`, `intersection` and `difference` are
+// left out, as Effect modules (`HashSet`, `Record`, `Route`) share those.
+const staticsAboveFloor: Record<string, true> = {
+  "Promise.withResolvers": true, // Safari 17.4, Chrome 119
+  "Promise.try": true, // Safari 18.2, Chrome 128
+  "Map.groupBy": true, // Safari 17.4, Chrome 117
+  "Object.groupBy": true, // Safari 17.4, Chrome 117
+  "Array.fromAsync": true, // Chrome 121
+  "URL.canParse": true, // Safari 17, Chrome 120
+  "URL.parse": true, // Safari 18, Chrome 126
+  "AbortSignal.any": true, // Safari 17.4, Chrome 116
+  "Iterator.from": true, // Safari 18.4, Chrome 122, Firefox 131
+  "RegExp.escape": true, // Safari 18.2, Chrome 136, Firefox 134
+};
+const setMethodsAboveFloor: Record<string, true> = {
+  // Chrome 122, Firefox 127
+  isSubsetOf: true,
+  isSupersetOf: true,
+  isDisjointFrom: true,
+  symmetricDifference: true,
+};
+
+/** `src` runs in the host's browser, down to the floor the README states. */
+const noApiAboveBrowserFloor: Rule = nodeRule(
+  sourceFiles,
+  "This API is newer than the browser floor (README: Safari 17, Chrome 114, Firefox 125); use an older equivalent.",
+  (report) => ({
+    MemberExpression(node) {
+      if (
+        isMemberPath(node, staticsAboveFloor) ||
+        setMethodsAboveFloor[memberName(node) ?? ""] === true
+      ) {
+        report(node);
+      }
+    },
+  })
+);
+
 export default {
   meta: { name: "widget" },
   rules: {
+    "no-api-above-browser-floor": noApiAboveBrowserFloor,
     "no-barrel-file": noBarrelFile,
     "no-blanket-disable": noBlanketDisable,
     "no-direct-bignumber-construction": noDirectBignumberConstruction,
@@ -387,7 +373,6 @@ export default {
     "no-direct-number-format": noDirectNumberFormat,
     "no-financial-finite-from-string": noFinancialFiniteFromString,
     "no-local-storage": noLocalStorage,
-    "no-manual-memo": noManualMemo,
     "no-module-mock-in-shared-test": noModuleMockInSharedTest,
     "no-source-less-type-export": noSourceLessTypeExport,
     "no-tonumber-outside-representation": noTonumberOutsideRepresentation,

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { EarnBalance, EarnPosition } from "../../../src/domain/earn/balance";
+import { EarnBalance, EarnPosition } from "../../../src/domain/earn/balance.ts";
 import {
   BalanceDataKey,
   getHeldValidators,
@@ -14,12 +14,12 @@ import {
   sumBalancesByToken,
   toPositionBalancesByType,
   toPositionsData,
-} from "../../../src/domain/portfolio/positions";
+} from "../../../src/domain/portfolio/positions.ts";
 import {
   yieldApiValidatorFixture,
   yieldApiYieldFixture,
   yieldBalanceFixture,
-} from "../../fixtures";
+} from "../../fixtures/index.ts";
 
 const makePosition = () => {
   const yieldDto = yieldApiYieldFixture();

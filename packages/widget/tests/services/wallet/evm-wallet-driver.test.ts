@@ -6,8 +6,8 @@ import {
   decodeBorrowEvmTransaction,
   decodeEvmTransaction,
   makeEvmWalletDriver,
-} from "../../../src/services/wallet/internal/adapters/evm/driver";
-import { WalletBroadcastError } from "../../../src/services/wallet/wallet-errors";
+} from "../../../src/services/wallet/internal/adapters/evm/driver.ts";
+import { WalletBroadcastError } from "../../../src/services/wallet/wallet-errors.ts";
 
 const transaction = (fees: object) =>
   JSON.stringify({

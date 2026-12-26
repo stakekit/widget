@@ -1,18 +1,18 @@
-import { DateTime, Equal, Schema } from "effect";
+import { Equal, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { nextYieldStep } from "../../../src/domain/activity/action-capabilities";
-import { Action } from "../../../src/domain/borrow/action";
-import { Transaction } from "../../../src/domain/borrow/transaction";
-import type { ActionTransaction } from "../../../src/domain/earn/action-models";
+import { Action } from "../../../src/domain/borrow/action.ts";
+import { Transaction } from "../../../src/domain/borrow/transaction.ts";
+import type { ActionTransaction } from "../../../src/domain/earn/action-models.ts";
 import {
   SignedTransactionPayload,
   TransactionId,
   TransactionWorkflowId,
   WalletAddress,
   YieldId,
-} from "../../../src/domain/identity/identifiers";
-import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope";
+} from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
+import { projectTransactionExecution } from "../../../src/services/transaction-workflow/internal/execution.ts";
 import {
   appendTransactionWorkflowBatch,
   getNextTransactionWorkflowStage,
@@ -20,35 +20,31 @@ import {
   makeBorrowTransactionWorkflowBatch,
   updateCurrentTransactionWorkflowTransaction,
   validateTransactionWorkflowInput,
-} from "../../../src/services/transaction-workflow/internal/model";
+} from "../../../src/services/transaction-workflow/internal/model.ts";
+import {
+  getCurrentTransactionWorkflowTransaction,
+  isTransactionWorkflowLeaveGuarded,
+  type TransactionWorkflowState,
+} from "../../../src/services/transaction-workflow/internal/state.ts";
 import {
   BorrowTransactionWorkflowInput,
-  getCurrentTransactionWorkflowTransaction,
   getTransactionSignCustomMessage,
-  getTransactionStepProgress,
-  isTransactionWorkflowLeaveGuarded,
-  isTransactionWorkflowSent,
   makeTransactionSignError,
-  projectTransactionWorkflowTransactions,
   TransactionAdvanceError,
   TransactionConfirmationError,
   type TransactionPhaseProgress,
   type TransactionPhaseStatus,
   TransactionSignError,
   TransactionSubmissionError,
-  type TransactionWorkflowState,
   YieldTransactionWorkflowInput,
-} from "../../../src/services/transaction-workflow/transaction-workflow-model";
-import { ExternalProviderError } from "../../../src/services/wallet/external-provider";
+} from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import { ExternalProviderError } from "../../../src/services/wallet/external-provider.ts";
 import {
   WalletBroadcastError,
   WalletSigningError,
-} from "../../../src/services/wallet/wallet-errors";
-import type { YieldActionMeta } from "../../../src/services/wallet/wallet-transactions";
-import {
-  yieldApiActionFixture,
-  yieldApiTransactionFixture,
-} from "../../fixtures";
+} from "../../../src/services/wallet/wallet-errors.ts";
+import type { YieldActionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
+import { yieldApiTransactionFixture } from "../../fixtures/index.ts";
 
 const address = Schema.decodeSync(WalletAddress)(
   "0x0000000000000000000000000000000000000001"
@@ -266,49 +262,6 @@ describe("transaction workflow model", () => {
     });
   });
 
-  it("starts at the step Activity offers, when steps share an index or have none", () => {
-    const step = (id: string, minute: number, stepIndex?: number) =>
-      yieldApiTransactionFixture({
-        id,
-        network: "ethereum",
-        status: "CREATED",
-        createdAt: DateTime.makeUnsafe(minute * 60_000),
-        unsignedTransaction: "unsigned-payload",
-        stepIndex: stepIndex as never,
-      });
-    const transactions = [
-      step("unindexed", 0),
-      step("indexed-later", 2, 1),
-      step("indexed-first", 1, 1),
-    ];
-    const next = nextYieldStep(
-      yieldApiActionFixture({
-        address,
-        status: "WAITING_FOR_NEXT",
-        transactions,
-      }),
-      DateTime.makeUnsafe(0)
-    );
-    const { context } = initializeTransactionWorkflow(
-      new YieldTransactionWorkflowInput({
-        actionMeta,
-        transactions,
-        walletScope: yieldWalletScope,
-        yieldId,
-      })
-    );
-
-    expect(next).toMatchObject({
-      _tag: "Signable",
-      transaction: { id: "indexed-first" },
-    });
-    expect(
-      context.batches[0]?.transactions.map(
-        ({ source }) => source.transaction.id
-      )
-    ).toEqual(["indexed-first", "indexed-later", "unindexed"]);
-  });
-
   it("appends a borrow batch while retaining history and deduplicating a server step", () => {
     const firstAction = borrowAction();
     const initial = initializeTransactionWorkflow(
@@ -501,17 +454,13 @@ describe("transaction workflow model", () => {
         yieldId,
       })
     ).context;
-    const [current, waiting] = context.batches[0]?.transactions ?? [];
-    if (!current || !waiting) throw new Error("Expected two transactions.");
-    const done = {
-      ...current,
-      state: {
-        _tag: "Confirmed" as const,
-        hash: null,
-        link: null,
-        sent: true,
-      },
-    };
+    const firstDone = updateCurrentTransactionWorkflowTransaction({
+      context,
+      update: ({ source }) => ({
+        source,
+        state: { _tag: "Confirmed", hash: null, link: null },
+      }),
+    });
     const common = {
       batchId: "yield",
       message: "failed",
@@ -581,36 +530,33 @@ describe("transaction workflow model", () => {
     it.each(
       states.map(([state, expected]) => [state._tag, state, expected] as const)
     )("projects the current transaction in %s", (_tag, state, expected) => {
-      expect(getTransactionStepProgress(state, current)).toEqual({
-        disabled: false,
-        phases: expected,
-      });
+      expect(
+        projectTransactionExecution(state).transactions[0]?.phases
+      ).toEqual(expected);
     });
 
     it("keeps transactions other than the current one idle or done", () => {
       for (const [state] of states) {
-        expect(getTransactionStepProgress(state, waiting)).toEqual({
-          disabled: false,
-          phases: phases("idle", "idle", "idle"),
-        });
-        expect(getTransactionStepProgress(state, done)).toEqual({
-          disabled: false,
-          phases: phases("done", "done", "done"),
-        });
+        expect(
+          projectTransactionExecution(state).transactions[1]?.phases
+        ).toEqual(phases("idle", "idle", "idle"));
+        expect(
+          projectTransactionExecution({ ...state, context: firstDone })
+            .transactions[0]?.phases
+        ).toEqual(phases("done", "done", "done"));
       }
     });
 
     it("marks every transaction of a Disabled workflow as disabled", () => {
-      const disabled: TransactionWorkflowState = { _tag: "Disabled", context };
-
-      expect(getTransactionStepProgress(disabled, current)).toEqual({
-        disabled: true,
-        phases: phases("idle", "idle", "idle"),
+      const disabled = projectTransactionExecution({
+        _tag: "Disabled",
+        context: firstDone,
       });
-      expect(getTransactionStepProgress(disabled, done)).toEqual({
-        disabled: true,
-        phases: phases("done", "done", "done"),
-      });
+      expect(disabled.phase).toBe("disabled");
+      expect(disabled.transactions.map(({ phases }) => phases)).toEqual([
+        phases("done", "done", "done"),
+        phases("idle", "idle", "idle"),
+      ]);
 
       const settled = initializeTransactionWorkflow(
         new YieldTransactionWorkflowInput({
@@ -620,14 +566,11 @@ describe("transaction workflow model", () => {
           yieldId,
         })
       );
-      const [confirmed] = settled.context.batches[0]?.transactions ?? [];
-      if (!confirmed) throw new Error("Expected one transaction.");
-
-      expect(settled._tag).toBe("Disabled");
-      expect(getTransactionStepProgress(settled, confirmed)).toEqual({
-        disabled: true,
-        phases: phases("done", "done", "done"),
-      });
+      const execution = projectTransactionExecution(settled);
+      expect(execution.phase).toBe("disabled");
+      expect(execution.transactions[0]?.phases).toEqual(
+        phases("done", "done", "done")
+      );
     });
   });
 
@@ -645,15 +588,13 @@ describe("transaction workflow model", () => {
         })
       );
     const sentFlags = (state: TransactionWorkflowState) =>
-      projectTransactionWorkflowTransactions(state).map(({ sent }) => sent);
+      projectTransactionExecution(state).transactions.map(({ sent }) => sent);
 
     it("counts nothing sent before the first broadcast", () => {
       const state = makeState("CREATED");
 
       expect(sentFlags(state)).toEqual([false, false]);
-      expect(
-        isTransactionWorkflowSent(projectTransactionWorkflowTransactions(state))
-      ).toBe(false);
+      expect(projectTransactionExecution(state).sent).toBe(false);
     });
 
     it("counts the transaction being broadcast as sent", () => {
@@ -666,10 +607,9 @@ describe("transaction workflow model", () => {
       const state = makeState("BROADCASTED");
 
       expect(
-        projectTransactionWorkflowTransactions(state).map(({ hash, sent }) => [
-          hash,
-          sent,
-        ])
+        projectTransactionExecution(state).transactions.map(
+          ({ hash, sent }) => [hash, sent]
+        )
       ).toEqual([
         [null, true],
         [null, false],
@@ -693,7 +633,7 @@ describe("transaction workflow model", () => {
       context,
       update: ({ source }) => ({
         source,
-        state: { _tag: "Confirmed", hash: null, link: null, sent: true },
+        state: { _tag: "Confirmed", hash: null, link: null },
       }),
     });
     const signError = new TransactionSignError({

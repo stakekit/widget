@@ -1,9 +1,9 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 
-import { exactDecimal } from "../../../src/domain/finance/exact";
-import { PriceResponse } from "../../../src/domain/finance/prices";
-import { Token } from "../../../src/domain/token/token";
+import { exactDecimal } from "../../../src/domain/finance/exact.ts";
+import { PriceResponse } from "../../../src/domain/finance/prices.ts";
+import { Token } from "../../../src/domain/token/token.ts";
 
 describe("price application schemas", () => {
   it.effect(

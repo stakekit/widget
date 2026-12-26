@@ -8,13 +8,16 @@ import {
   SubscriptionRef,
 } from "effect";
 
-type GeoBlockState =
-  | false
-  | {
-      readonly countryCode: string;
-      readonly regionCode?: string;
-      readonly tags: Set<string>;
-    };
+/** Whether the API refused this region, and where the user is. */
+export const GeoBlockState = Schema.Union([
+  Schema.Literal(false),
+  Schema.Struct({
+    countryCode: Schema.String,
+    regionCode: Schema.optionalKey(Schema.String),
+    tags: Schema.ReadonlySet(Schema.String),
+  }),
+]);
+export type GeoBlockState = typeof GeoBlockState.Type;
 
 const GeoLocationError = Schema.StructWithRest(
   Schema.Struct({

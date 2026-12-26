@@ -1,17 +1,17 @@
 import { Option, Schema } from "effect";
 
-import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema";
-import { YieldId } from "../../../../domain/identity/identifiers";
-import type { PositionsData } from "../../../../domain/portfolio/positions";
-import { hostTokenKey, tokenString } from "../../../../domain/token/token";
-import type { InitToken } from "../../../../services/wallet/init-params";
+import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
+import { YieldId } from "../../../../domain/identity/identifiers.ts";
+import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
+import { hostTokenKey, tokenString } from "../../../../domain/token/token.ts";
+import type { InitParams } from "../../../../services/config/init-params.ts";
 import type {
   EarnEntry,
   EarnEntryIntent,
   EarnTokenKey,
   EarnTokenOption,
-} from "./types";
-import { isReachableDefaultYield, resolveYieldOptions } from "./yield";
+} from "./types.ts";
+import { isReachableDefaultYield, resolveYieldOptions } from "./yield.ts";
 
 /**
  * The tokens a default selection may land on, in their listed order: the
@@ -75,12 +75,12 @@ export const findReachableDefaultToken = ({
 
 export const resolveToken = ({
   entry,
-  previousToken = null,
+  previousTokenKey = null,
   selectedTokenKey,
   tokenOptions,
 }: {
   entry: EarnEntry;
-  previousToken?: EarnTokenOption | null;
+  previousTokenKey?: EarnTokenKey | null;
   selectedTokenKey: EarnTokenKey | null;
   tokenOptions: ReadonlyArray<EarnTokenOption>;
 }) => {
@@ -91,34 +91,13 @@ export const resolveToken = ({
     }
   }
 
-  if (entry.initParams?.yieldId) {
-    const initYieldId = Schema.decodeOption(YieldId)(
-      entry.initParams.yieldId
-    ).pipe(Option.getOrNull);
-    const selected = tokenOptions.find((option) =>
-      initYieldId ? option.availableYields.includes(initYieldId) : false
-    );
-    if (selected) {
-      return selected;
-    }
+  if (entry.initParams) {
+    const selected = findInitToken(entry.initParams, tokenOptions, "ranked");
+    if (selected) return selected;
   }
 
-  if (entry.initParams?.token) {
-    const selected = findTokenByInitToken({
-      network: entry.initParams.network ?? null,
-      token: entry.initParams.token,
-      tokenOptions,
-    });
-    if (selected) {
-      return selected;
-    }
-  }
-
-  if (previousToken) {
-    const selected = findTokenByKey(
-      tokenOptions,
-      tokenString(previousToken.token)
-    );
+  if (previousTokenKey) {
+    const selected = findTokenByKey(tokenOptions, previousTokenKey);
     if (selected) {
       return selected;
     }
@@ -151,35 +130,46 @@ const findTokenByKey = (
   tokenKey: EarnTokenKey
 ) => tokens.find((token) => tokenString(token.token) === tokenKey) ?? null;
 
-/**
- * A host key identifies one token. A symbol needs the network and is not
- * unique even then (Ethereum lists both `USDA` and `USDa`), so the exact
- * symbol wins over a case-insensitive one.
- */
-const findTokenByInitToken = ({
-  network,
-  token,
-  tokenOptions,
-}: {
-  network: string | null;
-  token: InitToken;
-  tokenOptions: ReadonlyArray<EarnTokenOption>;
-}) => {
-  if (token._tag === "HostKey") {
-    return (
-      tokenOptions.find((option) => hostTokenKey(option.token) === token.key) ??
-      null
-    );
+/** Before ranking, a tie must wait rather than fall through to a weaker match. */
+export const findInitToken = <
+  A extends Pick<EarnTokenOption, "token" | "availableYields">,
+>(
+  { network, token, yieldId }: InitParams,
+  options: ReadonlyArray<A>,
+  order: "ranked" | "unranked"
+) => {
+  const match = (matches: (option: A) => boolean) => {
+    const index = options.findIndex(matches);
+    if (index < 0) return undefined;
+    if (order === "unranked" && options.findLastIndex(matches) !== index) {
+      return null;
+    }
+    return options[index];
+  };
+
+  if (yieldId) {
+    const id = Schema.decodeOption(YieldId)(yieldId).pipe(Option.getOrNull);
+    if (id) {
+      const selected = match((option) => option.availableYields.includes(id));
+      if (selected !== undefined) return selected;
+    }
   }
 
-  const onNetwork = tokenOptions.filter(
-    (option) => option.token.network === network
-  );
-  const symbol = token.symbol.toLowerCase();
+  if (!token) return null;
+  if (token._tag === "HostKey") {
+    return match((option) => hostTokenKey(option.token) === token.key);
+  }
 
-  return (
-    onNetwork.find((option) => option.token.symbol === token.symbol) ??
-    onNetwork.find((option) => option.token.symbol.toLowerCase() === symbol) ??
-    null
+  // Ethereum lists both USDA and USDa: exact case wins on the named network.
+  const exact = match(
+    (option) =>
+      option.token.network === network && option.token.symbol === token.symbol
+  );
+  if (exact !== undefined) return exact;
+  const symbol = token.symbol.toLowerCase();
+  return match(
+    (option) =>
+      option.token.network === network &&
+      option.token.symbol.toLowerCase() === symbol
   );
 };

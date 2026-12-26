@@ -6,43 +6,43 @@ import {
   findYieldToken,
   getActionInputToken,
   TransactionStatus,
-} from "../../../domain/action/rules";
+} from "../../../domain/action/rules.ts";
 import {
   isContinuableYieldAction,
   isExternallyExecutedYieldAction,
-} from "../../../domain/activity/action-capabilities";
-import { toBorrowNetworkToken } from "../../../domain/borrow/token";
+} from "../../../domain/activity/action-capabilities.ts";
+import { toBorrowNetworkToken } from "../../../domain/borrow/token.ts";
 import {
   type ConfidentialActionKind,
   type ConfidentialSettlement,
   getConfidentialActionKind,
   getConfidentialSettlement,
-} from "../../../domain/earn/confidential";
-import { getExitAmountToken } from "../../../domain/earn/denomination";
-import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import { fromBaseUnits } from "../../../domain/finance/base-units";
-import type { Token } from "../../../domain/token/token";
+} from "../../../domain/earn/confidential.ts";
+import { getExitAmountToken } from "../../../domain/earn/denomination.ts";
+import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { fromBaseUnits } from "../../../domain/finance/base-units.ts";
+import type { Token } from "../../../domain/token/token.ts";
 import {
   formatDateTime,
   getActivityRelativeTime,
-} from "../../../shared/lib/date";
-import { sentenceCaseEnumValue } from "../../../shared/lib/formatters";
+} from "../../../shared/lib/date.ts";
+import { sentenceCaseEnumValue } from "../../../shared/lib/formatters.ts";
 import {
   formatTokenAmount,
   formatUsd,
-} from "../../../shared/lib/number-format";
+} from "../../../shared/lib/number-format.ts";
 import type {
   ActivityActionItem,
   BorrowActivityItem,
   YieldActivityItem,
-} from "./activity-action";
-import { getActivityDayKey } from "./activity-days";
+} from "./activity-action.ts";
+import { getActivityDayKey } from "./activity-days.ts";
 import {
   awaitingExternalStage,
   type ExternalProgressById,
   noExternalProgress,
-} from "./external-requests";
+} from "./external-requests.ts";
 
 export type ActivityDirection = "deposit" | "withdraw" | "rewards" | "neutral";
 
@@ -216,19 +216,6 @@ const VOIDED_STATUS: Record<ActivityStatusLabel, boolean> = {
   request_failed: true,
   request_rejected: true,
 };
-
-/**
- * An External Request that is still in the host, or ended there without a
- * broadcast: the action did not do what it set out to.
- */
-const UNSENT_REQUEST_STATUS: ReadonlySet<ActivityStatusLabel> = new Set([
-  "awaiting_approval",
-  "awaiting_broadcast",
-  "request_cancelled",
-  "request_expired",
-  "request_failed",
-  "request_rejected",
-]);
 
 const REQUEST_OUTCOME_LABEL = {
   CANCELLED: "request_cancelled",
@@ -521,20 +508,18 @@ const resolveTitle = ({
   direction,
   settlement,
   tokenSymbol,
-  unfinished,
 }: {
   readonly action: YieldActivityItem;
   readonly confidentialKind: ConfidentialActionKind | null;
   readonly direction: ActivityDirection;
   readonly settlement: ConfidentialSettlement | null;
   readonly tokenSymbol: string | null;
-  /** It reads as what it does, not what it did. */
-  readonly unfinished: boolean;
 }): ActivityActionTitle => {
+  const waiting = action.actionData.status === ActionStatus.WAITING_FOR_NEXT;
   switch (direction) {
     case "deposit":
       if (confidentialKind !== "deposit" || settlement?._tag === "Settled") {
-        return unfinished
+        return waiting
           ? { _tag: "deposit", tokenSymbol }
           : { _tag: "deposited", tokenSymbol };
       }
@@ -553,7 +538,7 @@ const resolveTitle = ({
       if (confidentialKind === "instantExitPayout") {
         return { _tag: "instant_withdrawal_finalized", tokenSymbol };
       }
-      return unfinished
+      return waiting
         ? { _tag: "withdraw", tokenSymbol }
         : { _tag: "withdrew", tokenSymbol };
     case "rewards":
@@ -709,9 +694,6 @@ export const projectActivityActionListItem = ({
       direction,
       settlement,
       tokenSymbol: titleTokenSymbol,
-      unfinished:
-        action.actionData.status === ActionStatus.WAITING_FOR_NEXT ||
-        (statusLabel !== null && UNSENT_REQUEST_STATUS.has(statusLabel)),
     }),
     token: titleToken,
     amountTokenSymbol,

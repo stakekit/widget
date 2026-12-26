@@ -2,8 +2,8 @@ import BigNumber from "bignumber.js";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { checkGasAmount } from "../../../src/domain/finance/gas";
-import { TokenBalance } from "../../../src/domain/finance/models";
+import { checkGasAmount } from "../../../src/domain/finance/gas.ts";
+import { TokenBalance } from "../../../src/domain/finance/models.ts";
 
 const gasTokenBalance = Schema.decodeSync(TokenBalance)({
   amount: "1",
@@ -17,14 +17,14 @@ const gasTokenBalance = Schema.decodeSync(TokenBalance)({
 });
 
 describe("gas balance warning", () => {
-  it("warns when the decoded gas-token balance is absent or insufficient", () => {
+  it("distinguishes a missing balance from a known shortfall", () => {
     expect(
       checkGasAmount({
         gasEstimate: new BigNumber("0.1"),
         gasTokenBalance: undefined,
         isStake: false,
       })
-    ).toBe(true);
+    ).toBeNull();
     expect(
       checkGasAmount({
         gasEstimate: new BigNumber("1.1"),

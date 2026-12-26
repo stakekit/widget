@@ -1,10 +1,10 @@
+import { mock } from "@wagmi/connectors";
+import { createConfig, http } from "@wagmi/core";
+import { mainnet } from "viem/chains";
 import { describe, expect, it } from "vitest";
-import { createConfig, http } from "wagmi";
-import { mainnet } from "wagmi/chains";
-import { mock } from "wagmi/connectors";
 
-import type { CreateWalletDescriptor } from "../../../src/services/wallet/wallet-descriptors";
-import { connectorsForWallets } from "../../../src/services/wallet/wallet-descriptors";
+import type { CreateWalletDescriptor } from "../../../src/services/wallet/wallet-descriptors.ts";
+import { connectorsForWallets } from "../../../src/services/wallet/wallet-descriptors.ts";
 
 const wallet =
   (id: string): CreateWalletDescriptor =>

@@ -1,18 +1,18 @@
+import type { Config, Connector, CreateConnectorFn } from "@wagmi/core";
 import { Effect, Ref, type Scope, Semaphore, Stream } from "effect";
-import type { Config, Connector, CreateConnectorFn } from "wagmi";
 
-import { WalletIntegrationError } from "../../wallet-errors";
+import { WalletIntegrationError } from "../../wallet-errors.ts";
 import {
   isSolanaConnector,
   type SolanaConnector,
-} from "../adapters/solana/solana-connector-meta";
-import type { SolanaRuntime } from "../platform/solana-platform";
-import type { WagmiCoreObservation } from "../platform/wagmi-platform";
+} from "../adapters/solana/solana-connector-meta.ts";
+import type { SolanaRuntime } from "../platform/solana-platform.ts";
+import type { WagmiCoreObservation } from "../platform/wagmi-platform.ts";
 import type {
   SolanaWalletDescriptor,
   SolanaWalletSnapshot,
-} from "./solana-runtime";
-import type { WagmiActions } from "./wagmi-actions";
+} from "./solana-runtime.ts";
+import type { WagmiActions } from "./wagmi-actions.ts";
 
 type DescribedSolanaConnector = SolanaConnector & {
   readonly walletDetails: unknown;

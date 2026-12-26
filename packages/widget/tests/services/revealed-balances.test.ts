@@ -1,10 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, HashMap, Option, Schema } from "effect";
 
-import { ConfidentialTokenBalanceKey } from "../../src/domain/earn/confidential-balance";
-import { WalletAddress } from "../../src/domain/identity/identifiers";
-import { RevealedBalances } from "../../src/services/zama/revealed-balances";
-import { confidentialYieldFixture } from "../fixtures";
+import { ConfidentialTokenBalanceKey } from "../../src/domain/earn/confidential-balance.ts";
+import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
+import { RevealedBalances } from "../../src/services/zama/revealed-balances.ts";
+import { confidentialYieldFixture } from "../fixtures/index.ts";
 
 const token = confidentialYieldFixture().inputTokens[0]!;
 const decodeWalletAddress = Schema.decodeSync(WalletAddress);

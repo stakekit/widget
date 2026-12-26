@@ -1,17 +1,17 @@
 import { DateTime } from "effect";
 import type { TFunction } from "i18next";
 
-import { isConfidentialYield } from "../../../domain/earn/confidential";
-import { isMakinaYield } from "../../../domain/earn/yield";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import type { PositionBalanceRow } from "../../../domain/portfolio/positions";
-import type { PresentationTime } from "../../../shared/effect/presentation-clock";
-import { formatDateTime } from "../../../shared/lib/date";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { isMakinaYield } from "../../../domain/earn/yield.ts";
+import type { PositionBalanceRow } from "../../../domain/portfolio/positions.ts";
+import type { PresentationTime } from "../../../shared/effect/presentation-clock.ts";
+import { formatDateTime } from "../../../shared/lib/date.ts";
 import {
   formatDurationUntil,
   formatNextBatchLabel,
   formatNextBatchTiming,
-} from "../../yield-presentation/index";
+} from "../../yield-presentation/index.ts";
 
 /**
  * When a pending balance settles: its own date first, else the vault's next

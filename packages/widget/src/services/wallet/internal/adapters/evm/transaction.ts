@@ -1,18 +1,21 @@
 import { Effect, Schema, SchemaTransformation } from "effect";
 import { type Address, type Hex, hexToBigInt, isHex, numberToHex } from "viem";
 
-import { ExactBaseUnitAmount } from "../../../../../domain/finance/scalars";
+import { ExactBaseUnitAmount } from "../../../../../domain/finance/scalars.ts";
 
-const HexString = Schema.declare<Hex>(
-  (input): input is Hex => typeof input === "string" && input.startsWith("0x"),
-  { expected: "a 0x-prefixed hex string" }
+const HexString = Schema.String.pipe(
+  Schema.refine((input): input is Hex => input.startsWith("0x"), {
+    expected: "a 0x-prefixed hex string",
+  })
 );
 /** An EVM account as wallets and the API quote it: a 0x-prefixed string. */
 export const isEvmAddress = (input: unknown): input is Address =>
   typeof input === "string" && input.startsWith("0x");
-const EvmAddress = Schema.declare<Address>(isEvmAddress, {
-  expected: "a 0x-prefixed address",
-});
+const EvmAddress = Schema.String.pipe(
+  Schema.refine((input): input is Address => isEvmAddress(input), {
+    expected: "a 0x-prefixed address",
+  })
+);
 
 /**
  * EVM nodes quote transaction quantities as hex, while the API quotes them as

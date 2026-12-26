@@ -8,6 +8,8 @@ frontend:
 
     build:
       commands:
+        # The playground loads the package build's `/define` entry.
+        - pnpm --filter=@stakekit/widget build:package
         - pnpm --filter=@stakekit/widget build:website
 
   artifacts:

@@ -1,16 +1,19 @@
 /**
- * Type-checks the packed Widget from isolated consumer projects.
+ * Type-checks the packed package from an isolated consumer project, with
+ * Bundler and NodeNext module resolution. Source checks resolve unpublished
+ * files from the workspace; this consumer installs only the tarball, so
+ * resolution follows the package manifest and packed contents. Run after
+ * `build:types`.
  *
- * Run via `pnpm check:package-types` after `build:types`. Source checks can
- * resolve unpublished files and undeclared dependencies from the workspace.
- * These consumers install only the tarball and their declared peer setup, so
- * resolution follows the package manifest and packed contents.
+ * - `root-consumer.ts` compiles with no other package installed: the root
+ *   and `/define` need no React or other types.
+ * - `react-consumer.tsx` and `react-opt-out.tsx` then compile with React's
+ *   types: `/react` types `<yield-widget>` in JSX, and without it React's
+ *   JSX has no such element.
  */
-
-import { spawn } from "node:child_process";
-import { once } from "node:events";
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
-  access,
   copyFile,
   mkdir,
   mkdtemp,
@@ -24,401 +27,132 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { widgetRoot } from "../paths";
-import {
-  declarationSpecifiers,
-  resolveDeclarationImport,
-} from "./declaration-graph.ts";
+import { installPackedPackage } from "../pack.ts";
+import { packageRoot } from "../paths.ts";
 
-const fixtureRoot = join(widgetRoot, "tests/package-types");
-const requireFromWidget = createRequire(import.meta.url);
-const typescriptCli = requireFromWidget.resolve("typescript/lib/tsc.js");
+const require = createRequire(import.meta.url);
 
-type ModuleResolution = "Bundler" | "NodeNext";
-type Consumer = {
-  readonly allowedExternalTypes: ReadonlyArray<string>;
-  readonly declarationEntry: string;
-  readonly fixture: string;
-  readonly label: string;
-  readonly reactPeers: boolean;
-};
+const resolutions = ["Bundler", "NodeNext"] as const;
+const reactConsumers = ["react-consumer.tsx", "react-opt-out.tsx"] as const;
 
-const consumers = [
-  {
-    allowedExternalTypes: [],
-    declarationEntry: "dist/types/index.bundle.d.ts",
-    fixture: "bundle-consumer.ts",
-    label: "standalone bundle",
-    reactPeers: false,
-  },
-  {
-    allowedExternalTypes: ["react"],
-    declarationEntry: "dist/types/index.package.d.ts",
-    fixture: "package-consumer.ts",
-    label: "React package",
-    reactPeers: true,
-  },
-] as const satisfies ReadonlyArray<Consumer>;
-
-const moduleResolutions = ["Bundler", "NodeNext"] as const;
-
-const packageNameFromSpecifier = (specifier: string) => {
-  const firstSeparator = specifier.indexOf("/");
-  if (!specifier.startsWith("@") || firstSeparator === -1) {
-    return firstSeparator === -1
-      ? specifier
-      : specifier.slice(0, firstSeparator);
-  }
-
-  const secondSeparator = specifier.indexOf("/", firstSeparator + 1);
-  return secondSeparator === -1
-    ? specifier
-    : specifier.slice(0, secondSeparator);
-};
-
-const checkDeclarationGraph = async (
-  widgetDirectory: string,
-  consumer: Consumer
+const typeCheck = async (
+  consumer: string,
+  file: string,
+  resolution: (typeof resolutions)[number]
 ) => {
-  const declarationRoot = join(widgetDirectory, "dist/types");
-  const pending = [join(widgetDirectory, consumer.declarationEntry)];
-  const visited = new Set<string>();
-  const externalTypes = new Set<string>();
-
-  while (pending.length > 0) {
-    const declarationPath = pending.pop();
-    if (!declarationPath || visited.has(declarationPath)) continue;
-    visited.add(declarationPath);
-
-    const sourceText = await readFile(declarationPath, "utf8");
-    for (const specifier of declarationSpecifiers(
-      declarationPath,
-      sourceText
-    )) {
-      if (specifier.startsWith(".")) {
-        pending.push(
-          (
-            await resolveDeclarationImport({
-              declarationRoot,
-              fromPath: declarationPath,
-              specifier,
-            })
-          ).declarationPath
-        );
-      } else {
-        externalTypes.add(packageNameFromSpecifier(specifier));
-      }
-    }
-  }
-
-  const actual = [...externalTypes].sort();
-  const expected = [...consumer.allowedExternalTypes].sort();
-  if (actual.join("\n") !== expected.join("\n")) {
-    throw new Error(
-      `${consumer.label} declarations reference [${actual.join(
-        ", "
-      )}], expected only [${expected.join(", ")}]`
-    );
-  }
-};
-
-const checkPackedManifest = async (
-  widgetDirectory: string,
-  consumer: Consumer
-) => {
-  const manifest = JSON.parse(
-    await readFile(join(widgetDirectory, "package.json"), "utf8")
-  ) as {
-    readonly dependencies?: Readonly<Record<string, string>>;
-    readonly peerDependencies?: Readonly<Record<string, string>>;
-  };
-
-  for (const packageName of consumer.allowedExternalTypes) {
-    const classification =
-      packageName === "react" ? "peerDependencies" : "dependencies";
-    if (!manifest[classification]?.[packageName]) {
-      throw new Error(
-        `${consumer.label} declarations require ${packageName}, but the packed ` +
-          `manifest does not declare it in ${classification}`
-      );
-    }
-  }
-};
-
-const run = async (
-  label: string,
-  command: string,
-  args: ReadonlyArray<string>,
-  cwd: string,
-  options: { readonly quiet?: boolean } = {}
-) => {
-  console.log(`[package-types] ${label}`);
-  console.log(`[package-types] $ ${command} ${args.join(" ")}`);
-
-  const child = spawn(command, [...args], {
-    cwd,
-    env: process.env,
-    stdio: options.quiet
-      ? (["inherit", "ignore", "inherit"] as const)
-      : "inherit",
-  });
-  const [code, signal] = await once(child, "exit");
-
-  if (code !== 0) {
-    throw new Error(
-      `${label} failed with ${signal ? `signal ${signal}` : `exit code ${code}`}`
-    );
-  }
-};
-
-// npm_execpath is a JavaScript entry for npm-installed pnpm and a native
-// executable for the standalone pnpm binary pinned by mise.
-const packageManagerCommand = () => {
-  const pnpmCli = process.env.npm_execpath;
-  if (!pnpmCli) {
-    return { argsPrefix: [], command: "pnpm" } as const;
-  }
-
-  if (/\.[cm]?js$/.test(pnpmCli)) {
-    return { argsPrefix: [pnpmCli], command: process.execPath } as const;
-  }
-
-  return { argsPrefix: [], command: pnpmCli } as const;
-};
-
-const runPnpm = async (
-  label: string,
-  args: ReadonlyArray<string>,
-  cwd: string,
-  options?: { readonly quiet?: boolean }
-) => {
-  const { argsPrefix, command } = packageManagerCommand();
-  await run(label, command, [...argsPrefix, ...args], cwd, options);
-};
-
-const findInstalledPackage = async (packageName: string) => {
-  const linkedDirectory = join(
-    widgetRoot,
-    "node_modules",
-    ...packageName.split("/")
+  const name = `${file.replace(/\.tsx?$/u, "")}.${resolution.toLowerCase()}`;
+  const project = join(consumer, `tsconfig.${name}.json`);
+  await writeFile(
+    project,
+    JSON.stringify({
+      compilerOptions: {
+        exactOptionalPropertyTypes: true,
+        jsx: "react-jsx",
+        lib: ["ES2022", "DOM", "DOM.Iterable"],
+        module: resolution === "NodeNext" ? "NodeNext" : "ESNext",
+        moduleResolution: resolution,
+        // Declarations, as a wrapper library emits them: every type the
+        // consumer exports must be nameable through the package exports.
+        declaration: true,
+        emitDeclarationOnly: true,
+        outDir: `./out-${name}`,
+        skipLibCheck: false,
+        strict: true,
+        target: "ES2022",
+        types: [],
+        verbatimModuleSyntax: true,
+      },
+      files: [`./${file}`],
+    })
   );
-  try {
-    const packageJson = JSON.parse(
-      await readFile(join(linkedDirectory, "package.json"), "utf8")
-    ) as { readonly name?: string; readonly version?: string };
-    if (packageJson.name === packageName && packageJson.version) {
-      return {
-        directory: await realpath(linkedDirectory),
-        version: packageJson.version,
-      } as const;
-    }
-  } catch (error) {
-    if (!(
-      error instanceof Error &&
-      "code" in error &&
-      error.code === "ENOENT"
-    )) {
-      throw error;
-    }
-  }
-
-  let currentDirectory = dirname(requireFromWidget.resolve(packageName));
-
-  while (currentDirectory !== dirname(currentDirectory)) {
-    const packageJsonPath = join(currentDirectory, "package.json");
-    try {
-      const packageJson = JSON.parse(
-        await readFile(packageJsonPath, "utf8")
-      ) as { readonly name?: string; readonly version?: string };
-      if (packageJson.name === packageName && packageJson.version) {
-        return {
-          directory: currentDirectory,
-          version: packageJson.version,
-        } as const;
-      }
-    } catch (error) {
-      if (!(
-        error instanceof Error &&
-        "code" in error &&
-        error.code === "ENOENT"
-      )) {
-        throw error;
-      }
-    }
-
-    currentDirectory = dirname(currentDirectory);
-  }
-
-  throw new Error(`Could not resolve the installed version of ${packageName}`);
-};
-
-const writeJson = async (path: string, value: unknown) => {
-  await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-};
-
-const writeConsumerPackage = async (
-  directory: string,
-  tarballPath: string,
-  reactPeers: boolean
-) => {
-  const dependencies: Record<string, string> = {
-    "@stakekit/widget": `file:${tarballPath}`,
-  };
-  const devDependencies: Record<string, string> = {};
-
-  if (reactPeers) {
-    for (const packageName of ["react", "react-dom"] as const) {
-      dependencies[packageName] = (
-        await findInstalledPackage(packageName)
-      ).version;
-    }
-    for (const packageName of ["@types/react", "@types/react-dom"] as const) {
-      devDependencies[packageName] = (
-        await findInstalledPackage(packageName)
-      ).version;
-    }
-  }
-
-  await writeJson(join(directory, "package.json"), {
-    name: "@stakekit/package-types-consumer",
-    private: true,
-    type: "module",
-    dependencies,
-    ...(reactPeers ? { devDependencies } : {}),
+  console.log(
+    `[package-types] type-check ${file} with ${resolution} resolution`
+  );
+  execFileSync("tsc", ["--project", project, "--pretty", "false"], {
+    cwd: consumer,
+    stdio: "inherit",
   });
 };
 
-const writeTsConfig = async (
-  directory: string,
-  moduleResolution: ModuleResolution
-) => {
-  const module = moduleResolution === "NodeNext" ? "NodeNext" : "ESNext";
-  const configPath = join(
-    directory,
-    `tsconfig.${moduleResolution.toLowerCase()}.json`
+const root = await mkdtemp(join(tmpdir(), "yield-widget-package-types-"));
+try {
+  const consumer = join(root, "consumer");
+  console.log("[package-types] pack and install");
+  const installed = join(consumer, "node_modules/@stakekit/widget");
+  await installPackedPackage(installed);
+  await writeFile(
+    join(consumer, "package.json"),
+    JSON.stringify({
+      name: "package-types-consumer",
+      private: true,
+      type: "module",
+    })
   );
-
-  await writeJson(configPath, {
-    compilerOptions: {
-      exactOptionalPropertyTypes: true,
-      lib: ["ES2022", "ESNext.Disposable", "DOM", "DOM.Iterable"],
-      module,
-      moduleResolution,
-      noEmit: true,
-      skipLibCheck: false,
-      strict: true,
-      target: "ES2022",
-      types: [],
-      verbatimModuleSyntax: true,
-    },
-    files: ["./consumer.ts"],
+  // Editors follow `customElements`; tools can import the same file directly.
+  const metadata: { customElements: string } = JSON.parse(
+    await readFile(join(installed, "package.json"), "utf8")
+  );
+  const host = createRequire(join(consumer, "package.json"));
+  const manifest = host.resolve("@stakekit/widget/custom-elements.json");
+  assert.equal(
+    manifest,
+    await realpath(join(installed, metadata.customElements))
+  );
+  assert.partialDeepStrictEqual(JSON.parse(await readFile(manifest, "utf8")), {
+    modules: [
+      {
+        declarations: [
+          {
+            tagName: "yield-widget",
+            customElement: true,
+            members: [
+              {
+                kind: "field",
+                name: "config",
+                type: { text: "YieldWidgetConfiguration" },
+              },
+              {
+                kind: "method",
+                name: "update",
+                parameters: [{ type: { text: "YieldWidgetUpdate" } }],
+              },
+            ],
+            attributes: [{ name: "api-key", fieldName: "apiKey" }],
+            events: [{ name: "yield-track" }],
+            slots: [{ name: "chain-picker" }, { name: "footer" }],
+            cssParts: [{ name: "frame" }],
+          },
+        ],
+        exports: [{ kind: "custom-element-definition", name: "yield-widget" }],
+      },
+    ],
   });
 
-  return configPath;
-};
-
-const linkConsumerPeer = async (directory: string, packageName: string) => {
-  const peer = await findInstalledPackage(packageName);
-  const pathSegments = packageName.split("/");
-  const peerPath = join(directory, "node_modules", ...pathSegments);
-  await mkdir(dirname(peerPath), { recursive: true });
-  await symlink(peer.directory, peerPath, "dir");
-};
-
-const installPackedWidget = async (
-  directory: string,
-  tarballPath: string,
-  consumer: Consumer
-) => {
-  const widgetDirectory = join(directory, "node_modules/@stakekit/widget");
-  await mkdir(widgetDirectory, { recursive: true });
-  await run(
-    "extract packed Widget",
-    "tar",
-    ["-xzf", tarballPath, "-C", widgetDirectory, "--strip-components", "1"],
-    directory
-  );
-  await checkPackedManifest(widgetDirectory, consumer);
-
-  for (const packageName of consumer.allowedExternalTypes) {
-    if (packageName !== "react") {
-      await linkConsumerPeer(widgetDirectory, packageName);
-    }
-  }
-
-  if (consumer.reactPeers) {
-    for (const packageName of [
-      "react",
-      "react-dom",
-      "@types/react",
-      "@types/react-dom",
-    ] as const) {
-      await linkConsumerPeer(directory, packageName);
-    }
-  }
-
-  return widgetDirectory;
-};
-
-const checkConsumer = async (
-  rootDirectory: string,
-  tarballPath: string,
-  consumer: Consumer
-) => {
-  const consumerDirectory = join(
-    rootDirectory,
-    consumer.reactPeers ? "package-consumer" : "bundle-consumer"
-  );
-  await mkdir(consumerDirectory, { recursive: true });
-  await copyFile(
-    join(fixtureRoot, consumer.fixture),
-    join(consumerDirectory, "consumer.ts")
-  );
-  await writeConsumerPackage(
-    consumerDirectory,
-    tarballPath,
-    consumer.reactPeers
-  );
-  const widgetDirectory = await installPackedWidget(
-    consumerDirectory,
-    tarballPath,
-    consumer
-  );
-  await checkDeclarationGraph(widgetDirectory, consumer);
-
-  for (const moduleResolution of moduleResolutions) {
-    const configPath = await writeTsConfig(consumerDirectory, moduleResolution);
-    await run(
-      `type-check ${consumer.label} with ${moduleResolution} resolution`,
-      process.execPath,
-      [typescriptCli, "--project", configPath, "--pretty", "false"],
-      consumerDirectory
+  for (const file of ["root-consumer.ts", ...reactConsumers]) {
+    await copyFile(
+      join(packageRoot, "tests/package-types", file),
+      join(consumer, file)
     );
   }
-};
 
-const main = async () => {
-  const temporaryRoot = await mkdtemp(
-    join(tmpdir(), "stakekit-package-types-")
-  );
-  const tarballPath = join(temporaryRoot, "stakekit-widget.tgz");
-
-  try {
-    await access(join(widgetRoot, "dist/types/index.package.d.ts"));
-    await access(join(widgetRoot, "dist/types/index.bundle.d.ts"));
-    await runPnpm("pack Widget", ["pack", "--out", tarballPath], widgetRoot, {
-      quiet: true,
-    });
-    for (const consumer of consumers) {
-      await checkConsumer(temporaryRoot, tarballPath, consumer);
-    }
-
-    console.log(
-      "[package-types] Packed declarations resolve for every consumer"
-    );
-  } finally {
-    await rm(temporaryRoot, { force: true, recursive: true });
+  for (const resolution of resolutions) {
+    await typeCheck(consumer, "root-consumer.ts", resolution);
   }
-};
 
-await main();
+  // React's types as a React host installs them; the link resolves to the
+  // store, beside `csstype`.
+  await mkdir(join(consumer, "node_modules/@types"), { recursive: true });
+  await symlink(
+    dirname(require.resolve("@types/react/package.json")),
+    join(consumer, "node_modules/@types/react"),
+    "dir"
+  );
+  for (const file of reactConsumers) {
+    for (const resolution of resolutions) {
+      await typeCheck(consumer, file, resolution);
+    }
+  }
+  console.log("[package-types] Packed declarations resolve for every consumer");
+} finally {
+  await rm(root, { recursive: true, force: true });
+}

@@ -1,33 +1,33 @@
 import { Duration, Effect, Schedule, Schema } from "effect";
 
-import type { EarnYield } from "../../../../domain/earn/yield-schema";
-import { hostTokenKey } from "../../../../domain/token/token";
-import type { EnabledWalletNetworks } from "../../../../domain/wallet/models";
+import type { EarnYield } from "../../../../domain/earn/yield-schema.ts";
+import { hostTokenKey } from "../../../../domain/token/token.ts";
+import type { EnabledWalletNetworks } from "../../../../domain/wallet/models.ts";
+import type { ExternalProviderSnapshot } from "../../../config/external-provider-snapshot.ts";
 import {
   decodeInitParams,
   type InitParams,
   InitParams as InitParamsSchema,
-} from "../../../../services/wallet/init-params";
-import type { ExternalProviderSnapshot } from "../../../config/external-provider-snapshot";
+} from "../../../config/init-params.ts";
 import {
   selectWidgetBootstrapSnapshot,
   type WidgetBootstrapSnapshot as WidgetConfigBootstrapSnapshot,
-  WidgetConfigService,
-} from "../../../config/widget-config";
-import { WidgetPersistence } from "../../../persistence/widget-persistence";
+} from "../../../config/widget-bootstrap-snapshot.ts";
+import { WidgetConfigService } from "../../../config/widget-config.ts";
+import { WidgetPersistence } from "../../../persistence/widget-persistence.ts";
 import {
   WalletBootstrapSource,
   type WalletBootstrapSourceReadError,
-} from "../../wallet-bootstrap-source";
-import { WalletConnectorSource } from "../../wallet-connector-source";
-import { SolanaPlatform } from "../platform/solana-platform";
+} from "../../wallet-bootstrap-source.ts";
+import { WalletConnectorSource } from "../../wallet-connector-source.ts";
+import { SolanaPlatform } from "../platform/solana-platform.ts";
 import {
   type WagmiCoreObservation,
   WagmiPlatform,
-} from "../platform/wagmi-platform";
-import { WalletEnvironment } from "../platform/wallet-environment";
-import { installSolanaConnectorMembership } from "./solana-connector-membership";
-import type { WalletController } from "./wagmi-config";
+} from "../platform/wagmi-platform.ts";
+import { WalletEnvironment } from "../platform/wallet-environment.ts";
+import { installSolanaConnectorMembership } from "./solana-connector-membership.ts";
+import type { WalletController } from "./wagmi-config.ts";
 
 export class WalletBootstrapError extends Schema.TaggedError<
   WalletBootstrapError,
@@ -129,26 +129,27 @@ export const bootstrapWallet = Effect.gen(function* () {
         current: externalProviderSnapshot,
       } satisfies MutableExternalProviderRef)
     : undefined;
-  const enabledNetworks = yield* bootstrapSource.getEnabledWalletNetworks.pipe(
-    Effect.retry(enabledNetworksRetrySchedule),
-    Effect.mapError((cause) =>
-      WalletBootstrapError.make({ cause, stage: "enabled-networks" })
-    )
-  );
-  const queryParams = yield* resolveWalletInitParams(
-    initParams,
-    bootstrapSource.getOpportunity
-  ).pipe(
-    Effect.mapError((cause) =>
-      WalletBootstrapError.make({ cause, stage: "initial-parameters" })
-    )
+  const [enabledNetworks, queryParams] = yield* Effect.all(
+    [
+      bootstrapSource.getEnabledWalletNetworks.pipe(
+        Effect.retry(enabledNetworksRetrySchedule),
+        Effect.mapError((cause) =>
+          WalletBootstrapError.make({ cause, stage: "enabled-networks" })
+        )
+      ),
+      resolveWalletInitParams(initParams, bootstrapSource.getOpportunity).pipe(
+        Effect.mapError((cause) =>
+          WalletBootstrapError.make({ cause, stage: "initial-parameters" })
+        )
+      ),
+    ],
+    { concurrency: "unbounded" }
   );
   const snapshot = Object.freeze({
     browser,
     config: Object.freeze({
       ...configSnapshot,
       api: Object.freeze(configSnapshot.api),
-      tracking: Object.freeze(configSnapshot.tracking),
       wallet: Object.freeze(configSnapshot.wallet),
     }),
     enabledNetworks: new Set(enabledNetworks),

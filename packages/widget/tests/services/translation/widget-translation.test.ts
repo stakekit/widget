@@ -1,45 +1,51 @@
 import { afterEach, describe, expect, it, vi } from "@effect/vitest";
-import { Deferred, Effect, Layer, Ref } from "effect";
+import { Deferred, Effect, Layer, Ref, Stream } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
-import type { SKAppProps } from "../../../src/public-api/react-types";
-import type {
-  SettingsProps,
-  SKHostVariant,
-} from "../../../src/public-api/types";
-import { WidgetConfigService } from "../../../src/services/config/widget-config";
-import translationEN from "../../../src/services/translation/English/translations.json";
-import translationFR from "../../../src/services/translation/French/translations.json";
 import {
-  composeWidgetTranslationResources,
-  createWidgetI18nInstance,
-  reconcileWidgetI18n,
+  checkHostConfiguration,
+  type HostInput,
+} from "../../../src/services/config/host-configuration.ts";
+import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
+import translationEN from "../../../src/services/translation/English/translations.json" with { type: "json" };
+import translationFR from "../../../src/services/translation/French/translations.json" with { type: "json" };
+import {
+  standaloneTranslator,
+  type Translator,
   WidgetTranslation,
-} from "../../../src/services/translation/widget-translation";
+} from "../../../src/services/translation/widget-translation.ts";
+import { plainConnect } from "../../support/instance-seed.ts";
 
-const makeSettings = (
-  overrides: Partial<
-    Pick<
-      SettingsProps,
-      "customTranslations" | "disableInjectedProviderDiscovery" | "language"
-    >
-  > & { readonly variant?: Exclude<SKHostVariant, "zerion"> } = {}
-): SKAppProps => ({
-  apiKey: "test-key",
-  variant: "default",
-  ...overrides,
-});
+type Host = Omit<HostInput, "apiKey">;
 
+/** The Widget Configuration the element checks for `host`. */
+const configurationOf = (host: Host = {}) => {
+  const check = checkHostConfiguration(
+    { apiKey: "test-key", ...host },
+    undefined,
+    plainConnect
+  );
+  if (check._tag !== "Accepted") throw new Error("rejected configuration");
+  return check;
+};
+
+/**
+ * The translation service over a configuration starting at `host`, loading
+ * the API's error copy for a language with `load`.
+ */
 const makeTranslationLayer = (
-  initial: SKAppProps,
+  host: Host,
   load: (language: string) => Effect.Effect<Readonly<Record<string, unknown>>>
 ) => {
-  const configLayer = WidgetConfigService.layer(initial);
+  const initial = configurationOf(host);
+  const configLayer = Layer.effect(
+    WidgetConfigService,
+    WidgetConfigService.make(initial.configuration, initial.initParams)
+  );
   const httpClientLayer = Layer.succeed(
     HttpClient.HttpClient,
     HttpClient.make((request, url) => {
       const language = url.pathname.split("/").at(-2) ?? "";
-
       return load(language).pipe(
         Effect.map((body) =>
           HttpClientResponse.fromWeb(
@@ -53,12 +59,38 @@ const makeTranslationLayer = (
       );
     })
   );
-
   const translationLayer = WidgetTranslation.layerNoDeps.pipe(
     Layer.provide(Layer.merge(configLayer, httpClientLayer))
   );
   return Layer.merge(configLayer, translationLayer);
 };
+
+/**
+ * The latest `Translator` the service published, followed for the rest of
+ * the scope, as the root holds it.
+ */
+const followTranslator = Effect.gen(function* () {
+  const translation = yield* WidgetTranslation;
+  let latest: Translator | undefined;
+  yield* translation.translators.pipe(
+    Stream.runForEach((translator) =>
+      Effect.sync(() => {
+        latest = translator;
+      })
+    ),
+    Effect.forkScoped({ startImmediately: true })
+  );
+  return () => {
+    if (latest === undefined) throw new Error("no translator yet");
+    return latest;
+  };
+});
+
+/** Applies the configuration the host changed to. */
+const updateHost = (host: Host) =>
+  Effect.flatMap(WidgetConfigService, (config) =>
+    config.apply(configurationOf(host).configuration)
+  );
 
 const expectEventually = <T>(read: () => T, expected: T) =>
   Effect.promise(() => expect.poll(read).toBe(expected));
@@ -68,32 +100,34 @@ describe("WidgetTranslation", () => {
     "exposes initialized local resources while enrichment is pending",
     () =>
       Effect.gen(function* () {
-        const initial = makeSettings({
-          customTranslations: {
-            en: {
-              translation: {
-                details: { rewards: { receive_output: "INITIALIZED" } },
-              },
-            },
-          },
-        });
         const loadStarted = yield* Deferred.make<void>();
 
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const translation = yield* WidgetTranslation;
+            const translator = yield* followTranslator;
 
-            expect(translation.i18n.t("details.rewards.receive_output")).toBe(
+            expect(translator().t("details.rewards.receive_output")).toBe(
               "INITIALIZED"
             );
             yield* Deferred.await(loadStarted);
           })
         ).pipe(
           Effect.provide(
-            makeTranslationLayer(initial, () =>
-              Deferred.succeed(loadStarted, undefined).pipe(
-                Effect.andThen(Effect.never)
-              )
+            makeTranslationLayer(
+              {
+                customTranslations: {
+                  en: {
+                    translation: {
+                      details: { rewards: { receive_output: "INITIALIZED" } },
+                    },
+                  },
+                },
+                language: "en",
+              },
+              () =>
+                Deferred.succeed(loadStarted, undefined).pipe(
+                  Effect.andThen(Effect.never)
+                )
             )
           )
         );
@@ -102,54 +136,55 @@ describe("WidgetTranslation", () => {
 
   it.effect("owns exact live reconciliation and API/host precedence", () =>
     Effect.gen(function* () {
-      const initial = makeSettings({
-        customTranslations: {
-          en: {
-            translation: {
-              details: { rewards: { receive_output: "CUSTOM" } },
-              errors: { shared: "HOST" },
-            },
-          },
-        },
-        variant: "utila",
-      });
       const loaded = yield* Deferred.make<void>();
 
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const translation = yield* WidgetTranslation;
-          const config = yield* WidgetConfigService;
+          const translator = yield* followTranslator;
 
-          expect(translation.i18n.t("details.rewards.receive_output")).toBe(
+          expect(translator().t("details.rewards.receive_output")).toBe(
             "CUSTOM"
           );
           // Utila renames only the Earn tab; the form keeps "Earn" so a
           // lending yield never reads as staking.
-          expect(translation.i18n.t("details.tabs.earn")).toBe("Stake");
-          expect(translation.i18n.t("details.earn")).toBe("Earn");
+          expect(translator().t("details.tabs.earn")).toBe("Stake");
+          expect(translator().t("details.earn")).toBe("Earn");
 
           yield* Deferred.await(loaded);
           yield* expectEventually(
-            () => translation.i18n.t("errors.shared"),
+            () => translator().t("errors.shared"),
             "HOST"
           );
-          expect(translation.i18n.t("errors.stale")).toBe("API");
+          expect(translator().t("errors.stale")).toBe("API");
 
-          yield* config.update(makeSettings());
+          yield* updateHost({ language: "en" });
           yield* expectEventually(
-            () => translation.i18n.t("details.rewards.receive_output"),
+            () => translator().t("details.rewards.receive_output"),
             "You'll receive"
           );
-          expect(translation.i18n.t("details.tabs.earn")).toBe("Earn");
-          expect(translation.i18n.t("errors.shared")).toBe("REMOTE");
-          expect(translation.i18n.t("errors.stale")).toBe("API");
+          expect(translator().t("details.tabs.earn")).toBe("Earn");
+          expect(translator().t("errors.shared")).toBe("REMOTE");
+          expect(translator().t("errors.stale")).toBe("API");
         })
       ).pipe(
         Effect.provide(
-          makeTranslationLayer(initial, () =>
-            Deferred.succeed(loaded, undefined).pipe(
-              Effect.as({ shared: "REMOTE", stale: "API" })
-            )
+          makeTranslationLayer(
+            {
+              customTranslations: {
+                en: {
+                  translation: {
+                    details: { rewards: { receive_output: "CUSTOM" } },
+                    errors: { shared: "HOST" },
+                  },
+                },
+              },
+              language: "en",
+              variant: "utila",
+            },
+            () =>
+              Deferred.succeed(loaded, undefined).pipe(
+                Effect.as({ shared: "REMOTE", stale: "API" })
+              )
           )
         )
       );
@@ -160,38 +195,35 @@ describe("WidgetTranslation", () => {
     "does not apply a stale language response after config changes",
     () =>
       Effect.gen(function* () {
-        const initial = makeSettings({ language: "en" });
         const englishStarted = yield* Deferred.make<void>();
         const releaseEnglish = yield* Deferred.make<void>();
         const frenchStarted = yield* Deferred.make<void>();
 
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const translation = yield* WidgetTranslation;
-            const config = yield* WidgetConfigService;
+            const translator = yield* followTranslator;
             yield* Deferred.await(englishStarted);
 
-            yield* config.update(makeSettings({ language: "fr" }));
+            yield* updateHost({ language: "fr" });
             yield* Deferred.await(frenchStarted);
             yield* expectEventually(
-              () => translation.i18n.t("errors.shared"),
+              () => translator().t("errors.shared"),
               "FR_CURRENT"
             );
 
             yield* Deferred.succeed(releaseEnglish, undefined);
             yield* Effect.yieldNow;
-            expect(translation.i18n.language).toBe("fr");
-            expect(translation.i18n.t("errors.shared")).toBe("FR_CURRENT");
+            expect(translator().language).toBe("fr");
+            expect(translator().t("errors.shared")).toBe("FR_CURRENT");
           })
         ).pipe(
           Effect.provide(
-            makeTranslationLayer(initial, (language) => {
+            makeTranslationLayer({ language: "en" }, (language) => {
               if (language === "fr") {
                 return Deferred.succeed(frenchStarted, undefined).pipe(
                   Effect.as({ shared: "FR_CURRENT" })
                 );
               }
-
               return Deferred.succeed(englishStarted, undefined).pipe(
                 Effect.andThen(Deferred.await(releaseEnglish)),
                 Effect.as({ shared: "EN_STALE" })
@@ -204,30 +236,27 @@ describe("WidgetTranslation", () => {
 
   it.effect("interrupts in-flight enrichment when the language changes", () =>
     Effect.gen(function* () {
-      const initial = makeSettings({ language: "en" });
       const englishStarted = yield* Deferred.make<void>();
       const englishInterrupted = yield* Deferred.make<void>();
 
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const translation = yield* WidgetTranslation;
-          const config = yield* WidgetConfigService;
+          const translator = yield* followTranslator;
           yield* Deferred.await(englishStarted);
 
-          yield* config.update(makeSettings({ language: "fr" }));
+          yield* updateHost({ language: "fr" });
           yield* Deferred.await(englishInterrupted);
           yield* expectEventually(
-            () => translation.i18n.t("errors.shared"),
+            () => translator().t("errors.shared"),
             "FR_CURRENT"
           );
         })
       ).pipe(
         Effect.provide(
-          makeTranslationLayer(initial, (language) => {
+          makeTranslationLayer({ language: "en" }, (language) => {
             if (language === "fr") {
               return Effect.succeed({ shared: "FR_CURRENT" });
             }
-
             return Deferred.succeed(englishStarted, undefined).pipe(
               Effect.andThen(Effect.never),
               Effect.onInterrupt(() =>
@@ -244,27 +273,23 @@ describe("WidgetTranslation", () => {
 
   it.live("ignores unrelated config changes while enrichment is pending", () =>
     Effect.gen(function* () {
-      const initial = makeSettings({ language: "en" });
       const loadCount = yield* Ref.make(0);
       const loadStarted = yield* Deferred.make<void>();
       const releaseLoad = yield* Deferred.make<void>();
 
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const translation = yield* WidgetTranslation;
-          const config = yield* WidgetConfigService;
+          const translator = yield* followTranslator;
           yield* Deferred.await(loadStarted);
 
-          yield* config.update(
-            makeSettings({
-              disableInjectedProviderDiscovery: true,
-              language: "en",
-            })
-          );
+          yield* updateHost({
+            disableInjectedProviderDiscovery: true,
+            language: "en",
+          });
           yield* Effect.sleep("20 millis");
           yield* Deferred.succeed(releaseLoad, undefined);
           yield* expectEventually(
-            () => translation.i18n.t("errors.shared"),
+            () => translator().t("errors.shared"),
             "REMOTE"
           );
 
@@ -272,7 +297,7 @@ describe("WidgetTranslation", () => {
         })
       ).pipe(
         Effect.provide(
-          makeTranslationLayer(initial, () =>
+          makeTranslationLayer({ language: "en" }, () =>
             Ref.updateAndGet(loadCount, (count) => count + 1).pipe(
               Effect.tap(() => Deferred.succeed(loadStarted, undefined)),
               Effect.andThen(Deferred.await(releaseLoad)),
@@ -288,7 +313,6 @@ describe("WidgetTranslation", () => {
     "does not cache an older same-language response that resolves last",
     () =>
       Effect.gen(function* () {
-        const initial = makeSettings({ language: "en" });
         const loadCount = yield* Ref.make(0);
         const firstStarted = yield* Deferred.make<void>();
         const releaseFirst = yield* Deferred.make<void>();
@@ -296,39 +320,34 @@ describe("WidgetTranslation", () => {
 
         yield* Effect.scoped(
           Effect.gen(function* () {
-            const translation = yield* WidgetTranslation;
-            const config = yield* WidgetConfigService;
+            const translator = yield* followTranslator;
             yield* Deferred.await(firstStarted);
 
-            yield* config.update(
-              makeSettings({
-                customTranslations: {
-                  en: { translation: { details: { earn: "CUSTOM" } } },
-                },
-                language: "en",
-              })
-            );
+            yield* updateHost({
+              customTranslations: {
+                en: { translation: { details: { earn: "CUSTOM" } } },
+              },
+              language: "en",
+            });
             yield* Deferred.await(secondStarted);
             yield* expectEventually(
-              () => translation.i18n.t("errors.shared"),
+              () => translator().t("errors.shared"),
               "NEW"
             );
 
             yield* Deferred.succeed(releaseFirst, undefined);
             yield* Effect.yieldNow;
-            yield* config.update(
-              makeSettings({ language: "en", variant: "utila" })
-            );
+            yield* updateHost({ language: "en", variant: "utila" });
             yield* expectEventually(
-              () => translation.i18n.t("details.tabs.earn"),
+              () => translator().t("details.tabs.earn"),
               "Stake"
             );
-            expect(translation.i18n.t("errors.shared")).toBe("NEW");
+            expect(translator().t("errors.shared")).toBe("NEW");
             expect(yield* Ref.get(loadCount)).toBe(2);
           })
         ).pipe(
           Effect.provide(
-            makeTranslationLayer(initial, () =>
+            makeTranslationLayer({ language: "en" }, () =>
               Ref.updateAndGet(loadCount, (count) => count + 1).pipe(
                 Effect.flatMap((call) => {
                   if (call === 1) {
@@ -337,7 +356,6 @@ describe("WidgetTranslation", () => {
                       Effect.as({ shared: "OLD" })
                     );
                   }
-
                   return Deferred.succeed(secondStarted, undefined).pipe(
                     Effect.as({ shared: "NEW" })
                   );
@@ -349,44 +367,173 @@ describe("WidgetTranslation", () => {
       })
   );
 
-  it.effect("creates a clean i18next instance for each scoped generation", () =>
+  it.effect("keeps each Widget Instance's copy apart", () =>
     Effect.gen(function* () {
-      const acquire = (settings: SKAppProps) =>
-        Effect.scoped(WidgetTranslation).pipe(
-          Effect.provide(
-            makeTranslationLayer(settings, () => Effect.succeed({}))
-          )
+      const acquire = (host: Host) =>
+        Effect.scoped(followTranslator).pipe(
+          Effect.provide(makeTranslationLayer(host, () => Effect.succeed({})))
         );
-      const first = yield* acquire(
-        makeSettings({
-          customTranslations: {
-            en: {
-              translation: {
-                details: { rewards: { receive_output: "FIRST" } },
-              },
-            },
+      const first = yield* acquire({
+        customTranslations: {
+          en: {
+            translation: { details: { rewards: { receive_output: "FIRST" } } },
           },
-        })
-      );
-      const second = yield* acquire(makeSettings());
+        },
+        language: "en",
+      });
+      const second = yield* acquire({ language: "en" });
 
-      expect(first.i18n).not.toBe(second.i18n);
-      expect(first.i18n.t("details.rewards.receive_output")).toBe("FIRST");
-      expect(second.i18n.t("details.rewards.receive_output")).toBe(
+      expect(first().t("details.rewards.receive_output")).toBe("FIRST");
+      expect(second().t("details.rewards.receive_output")).toBe(
         "You'll receive"
       );
     })
   );
+
+  it.effect(
+    "gives a Utila host its staking wording in French as in English",
+    () =>
+      Effect.gen(function* () {
+        const wording = (language: "en" | "fr") =>
+          Effect.scoped(followTranslator).pipe(
+            Effect.map((translator) => translator().t("details.earn_with")),
+            Effect.provide(
+              makeTranslationLayer({ language, variant: "utila" }, () =>
+                Effect.succeed({})
+              )
+            )
+          );
+        expect(yield* wording("en")).toBe("Stake with");
+        expect(yield* wording("fr")).toBe("Staker avec");
+      })
+  );
+
+  it.effect(
+    "uses local error copy only while the API catalog omits the identity",
+    () =>
+      Effect.gen(function* () {
+        const loaded = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const translator = yield* followTranslator;
+            const copy = () => ({
+              title: translator().t(
+                "errors.KaminoLendingInsufficientSolForRentError.title"
+              ),
+              details: translator().t(
+                "errors.KaminoLendingInsufficientSolForRentError.details"
+              ),
+            });
+            yield* Deferred.await(loaded);
+            expect(copy().title).toBe("HOST TITLE");
+            expect(copy().details).not.toBe("REMOTE DETAILS");
+
+            yield* Deferred.succeed(release, undefined);
+            yield* expectEventually(() => copy().details, "REMOTE DETAILS");
+            // The host's copy wins over the API's.
+            expect(copy().title).toBe("HOST TITLE");
+
+            yield* updateHost({ language: "fr" });
+            yield* expectEventually(
+              () => copy().title,
+              "SOL insuffisant pour le loyer du compte"
+            );
+          })
+        ).pipe(
+          Effect.provide(
+            makeTranslationLayer(
+              {
+                customTranslations: {
+                  en: {
+                    translation: {
+                      errors: {
+                        KaminoLendingInsufficientSolForRentError: {
+                          title: "HOST TITLE",
+                        },
+                      },
+                    },
+                  },
+                },
+                language: "en",
+              },
+              (language) =>
+                language === "en"
+                  ? Deferred.succeed(loaded, undefined).pipe(
+                      Effect.andThen(Deferred.await(release)),
+                      Effect.as({
+                        KaminoLendingInsufficientSolForRentError: {
+                          title: "REMOTE TITLE",
+                          details: "REMOTE DETAILS",
+                          solution: "REMOTE SOLUTION",
+                        },
+                      })
+                    )
+                  : Effect.never
+            )
+          )
+        );
+      })
+  );
+
+  it.effect("drops copy a host no longer provides", () =>
+    Effect.gen(function* () {
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const translator = yield* followTranslator;
+          expect(translator().t("errors.removed")).toBe("OLD");
+
+          yield* updateHost({ language: "en" });
+          yield* expectEventually(
+            () => translator().t("errors.removed"),
+            "errors.removed"
+          );
+        })
+      ).pipe(
+        Effect.provide(
+          makeTranslationLayer(
+            {
+              customTranslations: {
+                en: { translation: { errors: { removed: "OLD" } } },
+              },
+              language: "en",
+            },
+            () => Effect.never
+          )
+        )
+      );
+    })
+  );
+
+  it.effect("renders a host override of an empty string as blank copy", () =>
+    Effect.gen(function* () {
+      const translator = yield* Effect.scoped(followTranslator).pipe(
+        Effect.provide(
+          makeTranslationLayer(
+            {
+              customTranslations: {
+                en: { translation: { shared: { amount: "" } } },
+              },
+              language: "en",
+            },
+            () => Effect.never
+          )
+        )
+      );
+      expect(translator().t("shared.amount")).toBe("");
+    })
+  );
 });
 
-const translationKeyPaths = (tree: object, prefix = ""): string[] =>
+const translationKeyPaths = (tree: object, prefix = ""): Array<string> =>
   Object.entries(tree).flatMap(([key, value]) =>
     typeof value === "object" && value !== null
       ? translationKeyPaths(value, `${prefix}${key}.`)
       : [`${prefix}${key}`]
   );
 
-describe("WidgetTranslation resource ownership", () => {
+describe("WidgetTranslation resources", () => {
   it("defines the same full key tree in English and French", () => {
     expect(translationKeyPaths(translationFR).sort()).toEqual(
       translationKeyPaths(translationEN).sort()
@@ -405,127 +552,6 @@ describe("WidgetTranslation resource ownership", () => {
       });
     }
   });
-
-  it("gives a Utila host its staking wording in French as in English", () => {
-    const resources = composeWidgetTranslationResources({
-      apiErrors: undefined,
-      customTranslations: undefined,
-      language: "fr",
-      translationOverlay: "utila",
-    });
-    expect(resources).toMatchObject({
-      en: { translation: { details: { earn_with: "Stake with" } } },
-      fr: { translation: { details: { earn_with: "Staker avec" } } },
-    });
-  });
-
-  it("uses local error copy only while the API catalog omits the identity", () => {
-    const local = composeWidgetTranslationResources({
-      apiErrors: undefined,
-      customTranslations: undefined,
-      language: "en",
-      translationOverlay: "none",
-    });
-    expect(local).toMatchObject({
-      en: {
-        translation: {
-          errors: {
-            KaminoLendingInsufficientSolForRentError: {
-              title: "Insufficient SOL for account rent",
-            },
-          },
-        },
-      },
-    });
-
-    const enriched = composeWidgetTranslationResources({
-      apiErrors: {
-        KaminoLendingInsufficientSolForRentError: {
-          title: "REMOTE TITLE",
-          details: "REMOTE DETAILS",
-          solution: "REMOTE SOLUTION",
-        },
-      },
-      customTranslations: {
-        en: {
-          translation: {
-            errors: {
-              KaminoLendingInsufficientSolForRentError: {
-                title: "HOST TITLE",
-              },
-            },
-          },
-        },
-      },
-      language: "en",
-      translationOverlay: "none",
-    });
-    expect(enriched).toMatchObject({
-      en: {
-        translation: {
-          errors: {
-            KaminoLendingInsufficientSolForRentError: {
-              title: "HOST TITLE",
-              details: "REMOTE DETAILS",
-              solution: "REMOTE SOLUTION",
-            },
-          },
-        },
-      },
-      fr: {
-        translation: {
-          errors: {
-            KaminoLendingInsufficientSolForRentError: {
-              title: "SOL insuffisant pour le loyer du compte",
-            },
-          },
-        },
-      },
-    });
-  });
-
-  it("replaces omitted keys when reconciling a live generation", () => {
-    const i18n = createWidgetI18nInstance();
-    reconcileWidgetI18n({
-      i18n,
-      language: "en",
-      resources: composeWidgetTranslationResources({
-        apiErrors: { removed: "OLD" },
-        customTranslations: undefined,
-        language: "en",
-        translationOverlay: "none",
-      }),
-    });
-    expect(i18n.t("errors.removed")).toBe("OLD");
-
-    reconcileWidgetI18n({
-      i18n,
-      language: "en",
-      resources: composeWidgetTranslationResources({
-        apiErrors: undefined,
-        customTranslations: undefined,
-        language: "en",
-        translationOverlay: "none",
-      }),
-    });
-    expect(i18n.exists("errors.removed")).toBe(false);
-  });
-
-  it("renders a host override of an empty string as blank copy", () => {
-    const i18n = createWidgetI18nInstance();
-    reconcileWidgetI18n({
-      i18n,
-      language: "en",
-      resources: composeWidgetTranslationResources({
-        apiErrors: undefined,
-        customTranslations: { en: { translation: { shared: { amount: "" } } } },
-        language: "en",
-        translationOverlay: "none",
-      }),
-    });
-
-    expect(i18n.t("shared.amount")).toBe("");
-  });
 });
 
 describe("WidgetTranslation browser language", () => {
@@ -542,49 +568,33 @@ describe("WidgetTranslation browser language", () => {
     { languages: ["de-DE", "fr-FR"], expected: "en" },
     { languages: [], expected: "en" },
   ])(
-    "starts a standalone instance in $expected for $languages",
+    "starts a standalone translator in $expected for $languages",
     ({ languages, expected }) => {
       browserLanguages(languages);
 
-      expect(createWidgetI18nInstance().language).toBe(expected);
+      expect(standaloneTranslator().language).toBe(expected);
     }
   );
 
   it.effect("follows the browser when the host sets no language", () =>
     Effect.gen(function* () {
       browserLanguages(["fr-BE", "en"]);
-
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const translation = yield* WidgetTranslation;
-
-          expect(translation.i18n.language).toBe("fr");
-        })
-      ).pipe(
-        Effect.provide(
-          makeTranslationLayer(makeSettings(), () => Effect.succeed({}))
-        )
+      const translator = yield* Effect.scoped(followTranslator).pipe(
+        Effect.provide(makeTranslationLayer({}, () => Effect.succeed({})))
       );
+      expect(translator().language).toBe("fr");
     })
   );
 
   it.effect("prefers the host's language over the browser's", () =>
     Effect.gen(function* () {
       browserLanguages(["fr-FR"]);
-
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const translation = yield* WidgetTranslation;
-
-          expect(translation.i18n.language).toBe("en");
-        })
-      ).pipe(
+      const translator = yield* Effect.scoped(followTranslator).pipe(
         Effect.provide(
-          makeTranslationLayer(makeSettings({ language: "en" }), () =>
-            Effect.succeed({})
-          )
+          makeTranslationLayer({ language: "en" }, () => Effect.succeed({}))
         )
       );
+      expect(translator().language).toBe("en");
     })
   );
 });

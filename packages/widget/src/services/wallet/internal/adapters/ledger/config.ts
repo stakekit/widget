@@ -1,10 +1,10 @@
 import { Effect } from "effect";
 
-import type { InitParams } from "../../../../../services/wallet/init-params";
-import type { WalletList } from "../../../wallet-descriptors";
-import { WalletIntegrationError } from "../../../wallet-errors";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import type { EnabledChainsMap } from "./utils";
+import type { InitParams } from "../../../../config/init-params.ts";
+import type { WalletList } from "../../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import type { EnabledChainsMap } from "./utils.ts";
 
 const queryFn = ({
   enabledChainsMap,
@@ -26,7 +26,7 @@ const queryFn = ({
   if (!isLedgerDappBrowser) return Effect.succeed(null);
 
   return Effect.tryPromise({
-    try: () => import("./ledger-connector"),
+    try: () => import("./ledger-connector.ts"),
     catch: (cause) =>
       new WalletIntegrationError({
         cause,

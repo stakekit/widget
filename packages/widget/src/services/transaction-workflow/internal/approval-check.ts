@@ -3,18 +3,16 @@ import { Effect } from "effect";
 import {
   decideErc20Approval,
   makeErc20Approval,
-} from "../../../domain/action/direct-transaction";
-import { EvmRpc } from "../../evm-rpc/evm-rpc";
-import {
-  makeTransactionSignError,
-  type TransactionWorkflowContext,
-} from "../transaction-workflow-model";
+} from "../../../domain/action/direct-transaction.ts";
+import { EvmRpc } from "../../evm-rpc/evm-rpc.ts";
+import { makeTransactionSignError } from "../transaction-workflow-model.ts";
 import {
   getCurrentTransactionWorkflowTransactionFor,
   getTransactionWorkflowId,
   insertBeforeCurrentTransactionWorkflowTransaction,
   skipCurrentTransactionWorkflowTransaction,
-} from "./model";
+} from "./model.ts";
+import type { TransactionWorkflowContext } from "./state.ts";
 
 /**
  * Reads the allowance a Direct approval serves again before it is signed: an

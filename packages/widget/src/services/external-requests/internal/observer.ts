@@ -1,12 +1,12 @@
-import { isEvmWalletNetwork } from "../../../domain/wallet/network";
+import { isEvmWalletNetwork } from "../../../domain/wallet/network.ts";
 import {
   sameWalletScopeOwner,
   walletScopeOwnerKey,
   type WalletScopeOwnerKey,
-} from "../../../domain/wallet/wallet-scope";
-import type { ExternalProviderSnapshot } from "../../config/external-provider-snapshot";
-import { canTrackExternalRequests } from "../../wallet/external-provider";
-import type { WalletState } from "../../wallet/wallet-state";
+} from "../../../domain/wallet/wallet-scope.ts";
+import type { ExternalProviderSnapshot } from "../../config/external-provider-snapshot.ts";
+import { canTrackExternalRequests } from "../../wallet/external-provider.ts";
+import type { WalletState } from "../../wallet/wallet-state.ts";
 
 /** Whose requests are followed, and the host wallet that answers for them. */
 export type Observer = {

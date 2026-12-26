@@ -1,0 +1,279 @@
+import type BigNumber from "bignumber.js";
+
+import type { EarnBalance } from "../../../domain/earn/balance.ts";
+import {
+  getExitUnit,
+  getSharesExitBalance,
+  type SharesExitBalance,
+} from "../../../domain/earn/denomination.ts";
+import {
+  isForceMaxAmount,
+  isYieldActionAmountEditable,
+} from "../../../domain/earn/stake.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldActionArg } from "../../../domain/earn/yield.ts";
+import {
+  exactDecimal,
+  truncateToTokenDecimals,
+} from "../../../domain/finance/exact.ts";
+import type {
+  TokenAddress,
+  WalletAddress,
+} from "../../../domain/identity/identifiers.ts";
+import {
+  getSingleExitTokenSum,
+  type PositionBalancesByType,
+  type PositionTokenSum,
+} from "../../../domain/portfolio/positions.ts";
+import type { AdditionalAddresses } from "../../../domain/wallet/address.ts";
+import { fromAmountValue } from "../../../shared/lib/amount-value.ts";
+import { getYieldAmountConstraints } from "../../yield-entry/index.ts";
+import { resolvePositionDetailsExitReceiveTokenSelection } from "./exit-receive-token.ts";
+import { resolvePositionDetailsExitSubmission } from "./flow-actions.ts";
+
+/** What the exit form holds: the typed amount, Max, the receive token. */
+export type PositionExitForm = Readonly<{
+  /** The amount as typed, a decimal string; `""` for none. */
+  amount: string;
+  /** Max was pressed: the amount follows the most the position allows. */
+  useMax: boolean;
+  /** The Exit Receive Token chosen; null for the yield's default. */
+  receiveToken: TokenAddress | null;
+  /** The exit was submitted with an amount it could not use. */
+  submitted: boolean;
+}>;
+
+export const emptyPositionExitForm: PositionExitForm = {
+  amount: "",
+  useMax: false,
+  receiveToken: null,
+  submitted: false,
+};
+
+/**
+ * Why the exit cannot run yet, the first the user can act on, as the Stake
+ * button's blocker reads: the exit's call to action says it in place of the
+ * verb while disabled.
+ */
+type PositionExitBlocker =
+  | "AboveMaximum"
+  | "BelowMinimum"
+  | "EnterAmount"
+  | "InsufficientBalance"
+  | "VerifyIdentity";
+
+/** An exit in Shares also carries its value in the Value Token. */
+type ExitBalance = PositionTokenSum & Partial<Pick<SharesExitBalance, "value">>;
+
+const getExitBalance = (
+  integration: EarnYieldWithProvider,
+  activeBalances: ReadonlyArray<EarnBalance & { tokenPriceInUsd: BigNumber }>
+): ExitBalance | null =>
+  getExitUnit(integration, activeBalances) === "shares"
+    ? getSharesExitBalance(activeBalances)
+    : getSingleExitTokenSum(activeBalances);
+
+/**
+ * The amount the exit uses: the most it allows after Max, and the live
+ * balance when the amount cannot change or must be the whole balance.
+ */
+const resolveExitAmount = ({
+  canChangeAmount,
+  forceMax,
+  liveBalance,
+  maximum,
+  typed,
+  useMax,
+}: {
+  readonly canChangeAmount: boolean;
+  readonly forceMax: boolean;
+  readonly liveBalance: BigNumber | null;
+  readonly maximum: BigNumber;
+  readonly typed: BigNumber;
+  readonly useMax: boolean;
+}) => {
+  if (useMax) return maximum;
+  if (liveBalance && (!canChangeAmount || forceMax)) return liveBalance;
+  return typed;
+};
+
+/** The share of `value` that `part` of `whole` holds. */
+const prorate = ({
+  part,
+  value,
+  whole,
+}: {
+  readonly part: BigNumber;
+  readonly value: BigNumber;
+  readonly whole: BigNumber;
+}) =>
+  whole.isZero() ? exactDecimal(0) : value.dividedBy(whole).multipliedBy(part);
+
+const getExitBlocker = ({
+  amount,
+  amountError,
+  amountGreaterThanAvailable,
+  kycBlocking,
+  minimum,
+}: {
+  readonly amount: BigNumber;
+  readonly amountError: boolean;
+  readonly amountGreaterThanAvailable: boolean;
+  readonly kycBlocking: boolean;
+  readonly minimum: BigNumber;
+}): PositionExitBlocker | null => {
+  if (kycBlocking) return "VerifyIdentity";
+  if (amount.isZero()) return "EnterAmount";
+  if (amountGreaterThanAvailable) return "InsufficientBalance";
+  if (amount.isLessThan(minimum)) return "BelowMinimum";
+  return amountError ? "AboveMaximum" : null;
+};
+
+/** The connected wallet an exit is submitted from. */
+type ExitWallet = Readonly<{
+  address: WalletAddress;
+  additionalAddresses: AdditionalAddresses | null;
+}>;
+
+/**
+ * A position's exit form as its page shows it: the amount within the
+ * yield's limits and the position's balance, its value, what it pays out
+ * in, why it cannot run yet, and the exit it submits once it can. Null
+ * while the yield or the position is missing, or the position holds
+ * several active tokens (no scalar amount to exit).
+ */
+export const positionExit = ({
+  balancesByType,
+  form,
+  integration,
+  kycBlocking,
+  wallet,
+}: {
+  readonly balancesByType: PositionBalancesByType | null;
+  readonly form: PositionExitForm;
+  readonly integration: EarnYieldWithProvider | null;
+  readonly kycBlocking: boolean;
+  readonly wallet: ExitWallet | null;
+}) => {
+  const active = balancesByType?.get("active") ?? null;
+  if (integration === null || active === null) return null;
+  const exitBalance = getExitBalance(integration, active);
+  if (exitBalance === null) return null;
+  const constraints = getYieldAmountConstraints({
+    availableAmount: exitBalance.amount,
+    pricePerShare: null,
+    type: "exit",
+    yield: integration,
+  });
+  const canChangeAmount = isYieldActionAmountEditable(integration, "exit");
+  const amount = truncateToTokenDecimals(
+    resolveExitAmount({
+      canChangeAmount,
+      forceMax: constraints.forceMax,
+      liveBalance: exitBalance.amount,
+      maximum: constraints.allowedMaximum,
+      typed: fromAmountValue(form.amount),
+      useMax: form.useMax,
+    }),
+    exitBalance.token.decimals
+  );
+  const minimum = constraints.allowedMinimum;
+  const greaterThanMax = amount.isGreaterThan(constraints.allowedMaximum);
+  const belowMinimumShown = !amount.isZero() && amount.isLessThan(minimum);
+  const amountValid =
+    amount.isGreaterThanOrEqualTo(minimum) &&
+    amount.isLessThanOrEqualTo(constraints.allowedMaximum) &&
+    !amount.isZero();
+  // Distinct from the yield's limits: more than the position holds.
+  const greaterThanAvailable = amount.isGreaterThan(exitBalance.amount);
+  const submittedInvalid = form.submitted && !amountValid;
+  const blocker = getExitBlocker({
+    amount,
+    amountError: belowMinimumShown || greaterThanMax,
+    amountGreaterThanAvailable: greaterThanAvailable,
+    kycBlocking,
+    minimum,
+  });
+  const canExit = integration.status.exit;
+  const amountArgument = getYieldActionArg(integration, "exit", "amount");
+  const forceMax = amountArgument ? isForceMaxAmount(amountArgument) : false;
+  const receiveTokenSelection = resolvePositionDetailsExitReceiveTokenSelection(
+    {
+      integration,
+      selectedAddress: form.receiveToken,
+    }
+  );
+  const receiveToken = receiveTokenSelection?.selected ?? null;
+  const submission = resolvePositionDetailsExitSubmission({
+    amountValid,
+    canMount: true,
+    facts:
+      wallet === null
+        ? null
+        : {
+            additionalAddresses: wallet.additionalAddresses,
+            address: wallet.address,
+            amount,
+            integration,
+            receiveToken,
+            stakedOrLiquidBalances: active,
+            token: exitBalance.token,
+            useMaxAmount: form.useMax || constraints.forceMax,
+          },
+    kycBlocking,
+    token: exitBalance.token,
+  });
+
+  return {
+    amount,
+    /** The amount as the amount field shows it. */
+    amountValue: amount.toFixed(),
+    balance: exitBalance,
+    token: exitBalance.token,
+    canChangeAmount,
+    canExit,
+    blocker,
+    disabled: !canExit || blocker !== null,
+    /** The amount is out of the yield's limits, or was submitted unusable. */
+    amountError: submittedInvalid || belowMinimumShown || greaterThanMax,
+    greaterThanAvailable,
+    /** Over the yield's maximum, or under its minimum once typed. */
+    limitError:
+      (constraints.maximum
+        ? amount.isGreaterThan(constraints.maximum)
+        : false) ||
+      belowMinimumShown ||
+      (form.submitted && amount.isLessThan(minimum)),
+    maximum:
+      amountArgument && !forceMax ? (amountArgument.maximum ?? null) : null,
+    minimum:
+      amountArgument && !forceMax && minimum.isGreaterThan(0) ? minimum : null,
+    /** What Max fills in. */
+    maxAmount: constraints.allowedMaximum,
+    amountUsd: prorate({
+      part: amount,
+      value: exitBalance.amountUsd,
+      whole: exitBalance.amount,
+    }),
+    /** An exit in Shares, restated in the Value Token it redeems to. */
+    amountValueToken: exitBalance.value
+      ? {
+          amount: prorate({
+            part: amount,
+            value: exitBalance.value.amount,
+            whole: exitBalance.amount,
+          }),
+          token: exitBalance.value.token,
+        }
+      : null,
+    receiveTokenSelection,
+    receiveToken,
+    /** The exit submission would start, or why not. */
+    submission,
+    /** The exit to estimate the network fee of, once its amount is usable. */
+    simulation:
+      amountValid && submission._tag === "Start"
+        ? submission.prepared.request
+        : null,
+  } as const;
+};

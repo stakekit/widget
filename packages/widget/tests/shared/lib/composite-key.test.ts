@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { compositeKey } from "../../../src/shared/lib/composite-key";
+import { compositeKey } from "../../../src/shared/lib/composite-key.ts";
 
 describe("compositeKey", () => {
   it("gives equal parts the same key", () => {

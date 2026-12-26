@@ -1,7 +1,10 @@
 import { Option, Schema } from "effect";
 
-import type { SKAppearance, SKColorRole } from "../../public-api/appearance";
-import { exhaustiveLiterals } from "./exhaustive-literals";
+import type {
+  SKAppearance,
+  SKColorRole,
+} from "../../domain/configuration/contract.ts";
+import { exhaustiveLiterals } from "./exhaustive-literals.ts";
 
 type Colors = NonNullable<SKAppearance["colors"]>;
 

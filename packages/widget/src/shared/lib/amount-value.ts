@@ -1,7 +1,7 @@
 import type BigNumber from "bignumber.js";
 
-import { exactDecimal, exactZero } from "../../domain/finance/exact";
-import { getLocaleNumberSymbols } from "./number-format";
+import { exactDecimal, exactZero } from "../../domain/finance/exact.ts";
+import { getLocaleNumberSymbols } from "./number-format.ts";
 
 /**
  * Maps exact amounts onto the Design System's `AmountInput`/`AmountPanel`,

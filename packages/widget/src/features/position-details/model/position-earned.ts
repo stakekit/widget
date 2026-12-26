@@ -1,14 +1,14 @@
 import type BigNumber from "bignumber.js";
 
-import { isEncryptedBalance } from "../../../domain/earn/confidential-vault";
-import { exactDecimal } from "../../../domain/finance/exact";
-import type { YieldRewardsSummary } from "../../../domain/portfolio/models";
-import type { PositionBalancesByType } from "../../../domain/portfolio/positions";
-import { equalTokens, sameTokenContract } from "../../../domain/token/token";
+import { isEncryptedBalance } from "../../../domain/earn/confidential-vault.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import type { YieldRewardsSummary } from "../../../domain/portfolio/models.ts";
+import type { PositionBalancesByType } from "../../../domain/portfolio/positions.ts";
+import { equalTokens, sameTokenContract } from "../../../domain/token/token.ts";
 import {
   formatTokenAmount,
   formatUsd,
-} from "../../../shared/lib/number-format";
+} from "../../../shared/lib/number-format.ts";
 
 /** One Earned amount, as the position's page shows it. */
 type PositionEarnedFigure = {

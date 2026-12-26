@@ -1,13 +1,13 @@
 import { Effect, Schema, SchemaTransformation, Struct } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
-import { TolerantArray, TolerantNullOr } from "../decoding/response-schema";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
+import { TolerantArray, TolerantNullOr } from "../decoding/response-schema.ts";
 import {
   ExactBaseUnitAmount,
   ExactDecimal,
   TolerantNullableUtcDateTimeFromString,
   UtcDateTimeFromString,
-} from "../finance/scalars";
+} from "../finance/scalars.ts";
 import {
   ActionId,
   ExternalRequestId,
@@ -19,15 +19,14 @@ import {
   WalletAddress,
   WalletSignature,
   YieldId,
-} from "../identity/identifiers";
-import { Token } from "../token/token";
+} from "../identity/identifiers.ts";
+import { Token } from "../token/token.ts";
 import {
   decodeExternalRequest,
   encodeExternalRequest,
   ExternalRequest,
   externalRequestFields,
-  externalStatusHasId,
-} from "./external-request";
+} from "./external-request.ts";
 
 const PendingActionArgumentField = Schema.Struct({
   ...Struct.pick(YieldApi.ArgumentFieldDto.fields, ["name", "required"]),
@@ -93,11 +92,10 @@ export const ActionTransaction = Schema.Struct({
   ...actionTransactionFields,
   ...externalRequestFields,
 }).pipe(
-  Schema.check(externalStatusHasId),
   Schema.decodeTo(
     Schema.Struct({
       ...Struct.map(actionTransactionFields, Schema.toType),
-      external: Schema.NullOr(Schema.toType(ExternalRequest)),
+      external: Schema.NullOr(ExternalRequest),
     }),
     SchemaTransformation.transform({
       decode: (transaction) => decodeExternalRequest(transaction),
@@ -125,11 +123,10 @@ export const ActionTransactionReceipt = Schema.Struct({
   ...receiptFields,
   ...externalRequestFields,
 }).pipe(
-  Schema.check(externalStatusHasId),
   Schema.decodeTo(
     Schema.Struct({
       ...Struct.map(receiptFields, Schema.toType),
-      external: Schema.NullOr(Schema.toType(ExternalRequest)),
+      external: Schema.NullOr(ExternalRequest),
     }),
     SchemaTransformation.transform({
       decode: (transaction) => decodeExternalRequest(transaction),

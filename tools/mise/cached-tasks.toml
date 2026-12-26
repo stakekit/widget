@@ -9,28 +9,17 @@
 # `mise run --force <task>` reruns a task; `--task-cache off` skips stored
 # results for one run.
 
+# The package build (`dist`) and its checks: StyleX CSS split, `/define`
+# bundle size, packed declarations, esbuild and Vite hosts, and the playground
+# website.
 ["build:widget"]
 run = "pnpm --filter @stakekit/widget build"
 sources = ["@group:widget-build"]
 outputs = ["packages/widget/dist"]
 
-# The examples consume the built widget from packages/widget/dist. When
-# build:widget rebuilds or restores dist, they run again.
-[build]
-depends = ["build:widget"]
-run = "pnpm --filter './packages/examples/*' run build"
-sources = ["@group:examples"]
-outputs = []
-
 ["lint:widget"]
 run = "pnpm --filter @stakekit/widget lint"
 sources = ["@group:widget"]
-outputs = []
-
-["lint:examples"]
-depends = ["build:widget"]
-run = "pnpm --filter './packages/examples/*' run lint"
-sources = ["@group:examples"]
 outputs = []
 
 # actionlint (with shellcheck) and zizmor's offline audits on the workflows
@@ -50,19 +39,33 @@ run = "pnpm --filter @stakekit/widget test:unit"
 sources = ["@group:widget"]
 outputs = []
 
-["test:dom"]
-run = "pnpm --filter @stakekit/widget test:dom"
-sources = ["@group:widget"]
-outputs = []
-
+# One Chromium suite at a time: the browser, dist and journey suites and the
+# smoke run one after another.
 ["test:browser"]
 run = "pnpm --filter @stakekit/widget test:browser"
 sources = ["@group:widget"]
 outputs = []
 
-# One Chromium suite at a time: a failed browser suite does not skip the stories.
-["test:storybook"]
+# Chromium and WebKit against `dist`: the CDN file and the split StyleX CSS.
+["test:dist"]
+depends = ["build:widget"]
 wait_for = ["test:browser"]
-run = "pnpm --filter @stakekit/widget test:storybook"
-sources = ["@group:widget-stories"]
+run = "pnpm --filter @stakekit/widget test:dist"
+sources = ["@group:widget"]
+outputs = []
+
+# The journeys (spec §9): the Widget mounted as a host mounts it.
+["test:journeys"]
+wait_for = ["test:browser", "test:dist"]
+run = "pnpm --filter @stakekit/widget test:journeys"
+sources = ["@group:widget"]
+outputs = []
+
+# Builds the example hosts (`packages/examples`) against `dist` and loads
+# them in Chromium.
+["test:smoke"]
+depends = ["build:widget"]
+wait_for = ["test:browser", "test:dist", "test:journeys"]
+run = "pnpm --filter @stakekit/widget test:smoke"
+sources = ["@group:widget", "@group:examples"]
 outputs = []

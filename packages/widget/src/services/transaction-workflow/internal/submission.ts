@@ -5,28 +5,28 @@ import {
   type SignedTransactionPayload,
   TransactionHash,
   type WalletSignature,
-} from "../../../domain/identity/identifiers";
-import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope";
-import { BorrowOperations, YieldOperations } from "../../api/operations";
-import { EvmRpc } from "../../evm-rpc/evm-rpc";
-import { TrackingService } from "../../tracking/tracking-service";
+} from "../../../domain/identity/identifiers.ts";
+import { BorrowOperations, YieldOperations } from "../../api/operations.ts";
+import { EvmRpc } from "../../evm-rpc/evm-rpc.ts";
+import { TrackingService } from "../../tracking/tracking-service.ts";
+import { trackEventDetail } from "../../tracking/types.ts";
 import {
   type DirectTransactionLedger,
   TransactionSubmissionError,
-  type TransactionWorkflowContext,
-  type TransactionWorkflowSubmission,
-} from "../transaction-workflow-model";
+} from "../transaction-workflow-model.ts";
 import {
   getCurrentWorkflowTrackingYieldId,
   requireCurrentWorkflow,
-} from "./current";
-import type { HeldHashRegistration } from "./held-hash-registration";
-import { recordDirectTransaction } from "./ledger";
-import { updateCurrentTransactionWorkflowTransaction } from "./model";
+} from "./current.ts";
+import { registerPendingRequest } from "./held-hash-registration.ts";
+import { recordDirectTransaction } from "./ledger.ts";
+import { updateCurrentTransactionWorkflowTransaction } from "./model.ts";
+import type {
+  TransactionWorkflowContext,
+  TransactionWorkflowSubmission,
+} from "./state.ts";
 
-export const makeSubmitCurrent = Effect.fn("makeSubmitCurrent")(function* (
-  heldHashes: HeldHashRegistration
-) {
+export const makeSubmitCurrent = Effect.gen(function* () {
   const [borrowOperations, evmRpc, tracking, yieldOperations] =
     yield* Effect.all([
       BorrowOperations,
@@ -37,11 +37,9 @@ export const makeSubmitCurrent = Effect.fn("makeSubmitCurrent")(function* (
 
   return Effect.fn("TransactionWorkflow.submitCurrent")(function* ({
     context,
-    expectedOwner,
     ledger,
   }: {
     readonly context: TransactionWorkflowContext;
-    readonly expectedOwner: WalletScopeOwner;
     readonly ledger: DirectTransactionLedger;
   }) {
     const current = yield* requireCurrentWorkflow(context);
@@ -65,17 +63,15 @@ export const makeSubmitCurrent = Effect.fn("makeSubmitCurrent")(function* (
       state._tag === "HostHeld" &&
       !state.registered
     ) {
-      yield* heldHashes
-        .registerCurrentRequest(
-          expectedOwner,
-          current.transaction.source.transaction.id,
-          state.id
+      yield* registerPendingRequest(
+        yieldOperations,
+        current.transaction.source,
+        state.id
+      ).pipe(
+        Effect.mapError((cause) =>
+          fail("The External Request could not be registered.", cause)
         )
-        .pipe(
-          Effect.mapError((cause) =>
-            fail("The External Request could not be registered.", cause)
-          )
-        );
+      );
       return updateCurrentTransactionWorkflowTransaction({
         context,
         update: ({ source }) => ({
@@ -229,21 +225,17 @@ export const makeSubmitCurrent = Effect.fn("makeSubmitCurrent")(function* (
       },
       update: ({ source }) => ({
         source,
-        state: {
-          _tag: "Broadcast",
-          hash,
-          link,
-          sent: hash !== null,
-          submitted: true,
-        },
+        state: { _tag: "Broadcast", hash, link, submitted: true },
       }),
     });
 
-    yield* tracking.trackEvent("txSubmitted", {
-      network: source.transaction.network,
-      txId: source.transaction.id,
-      yieldId: getCurrentWorkflowTrackingYieldId(current),
-    });
+    yield* tracking.trackEvent(
+      trackEventDetail("Transaction submitted", {
+        network: source.transaction.network,
+        txId: source.transaction.id,
+        yieldId: getCurrentWorkflowTrackingYieldId(current),
+      })
+    );
 
     return updated;
   });

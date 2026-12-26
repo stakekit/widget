@@ -7,31 +7,31 @@ import {
   Schema,
 } from "effect";
 
-import { exactZero } from "../finance/exact";
-import type { PriceRequest } from "../finance/prices";
+import { exactZero } from "../finance/exact.ts";
+import type { PriceRequest } from "../finance/prices.ts";
 import {
   type ProviderOption,
   ValidatorAddress,
   YieldId,
-} from "../identity/identifiers";
-import type { Network } from "../network/network";
+} from "../identity/identifiers.ts";
+import type { Network } from "../network/network.ts";
 import {
   equalTokens,
   type HostTokenKey,
   type Token,
   tokenString,
-} from "../token/token";
+} from "../token/token.ts";
 import {
   YieldCategory,
   type YieldCategory as YieldCategoryType,
   YieldProviderId,
-} from "./contract";
-import type { EarnProvider } from "./provider";
+} from "./contract.ts";
+import type { EarnProvider } from "./provider.ts";
 import {
   validatorAddressIdentities,
   validatorAddressIdentity,
-} from "./validator";
-import type { EarnYieldWithProvider } from "./yield-schema";
+} from "./validator.ts";
+import type { EarnYieldWithProvider } from "./yield-schema.ts";
 
 type YieldRiskEntry = NonNullable<
   EarnYieldWithProvider["risk"]
@@ -64,9 +64,13 @@ const knownApiYieldTypes = [
 ] as const satisfies ReadonlyArray<EarnYieldWithProvider["mechanics"]["type"]>;
 
 export type KnownApiYieldType = (typeof knownApiYieldTypes)[number];
-type LocallyDerivedYieldType = "native_staking" | "pooled_staking";
-type KnownExtendedYieldType = KnownApiYieldType | LocallyDerivedYieldType;
-export type ExtendedYieldType = KnownExtendedYieldType | "unknown";
+export const ExtendedYieldType = Schema.Literals([
+  ...knownApiYieldTypes,
+  "native_staking",
+  "pooled_staking",
+  "unknown",
+]);
+export type ExtendedYieldType = typeof ExtendedYieldType.Type;
 type YieldActionType = "enter" | "exit";
 type YieldArguments = NonNullable<
   EarnYieldWithProvider["mechanics"]["arguments"]
@@ -400,9 +404,6 @@ export const hasYieldFeeConfigurationEnabled = (
   yieldDto: EarnYieldWithProvider
 ) => Object.values(yieldDto.mechanics.fee ?? {}).some((fee) => fee != null);
 
-export const getYieldCooldownPeriod = (yieldDto: EarnYieldWithProvider) =>
-  secondsToDays(yieldDto.mechanics.cooldownPeriod?.seconds);
-
 export const getYieldWarmupPeriod = (yieldDto: EarnYieldWithProvider) =>
   secondsToDays(yieldDto.mechanics.warmupPeriod?.seconds);
 
@@ -413,19 +414,12 @@ export const getYieldTvlUsd = (yieldDto: EarnYieldWithProvider) =>
 export const getYieldTvl = (yieldDto: EarnYieldWithProvider) =>
   yieldDto.statistics?.tvl ?? null;
 
-export const getYieldLockupPeriod = (yieldDto: EarnYieldWithProvider) =>
-  secondsToDays(yieldDto.mechanics.lockupPeriod?.seconds);
-
 const secondsToDuration = (seconds: number | undefined) =>
   seconds !== undefined && seconds > 0 ? Duration.seconds(seconds) : null;
 
 /** The yield's exact cooldown, to the second; null without one. */
 export const getYieldCooldownDuration = (yieldDto: EarnYieldWithProvider) =>
   secondsToDuration(yieldDto.mechanics.cooldownPeriod?.seconds);
-
-/** The yield's exact lockup, to the second; null without one. */
-export const getYieldLockupDuration = (yieldDto: EarnYieldWithProvider) =>
-  secondsToDuration(yieldDto.mechanics.lockupPeriod?.seconds);
 
 const knownApiYieldTypeValues = new Set<string>(knownApiYieldTypes);
 
@@ -619,9 +613,11 @@ const displayOnlyYields = new Map<
   ],
 ]);
 
+export const isDisplayOnlyYield = (id: YieldId) => displayOnlyYields.has(id);
+
 export const isYieldVisible = (
   yieldDto: Pick<EarnYieldWithProvider, "id" | "status">
-) => yieldDto.status.enter || displayOnlyYields.has(yieldDto.id);
+) => yieldDto.status.enter || isDisplayOnlyYield(yieldDto.id);
 
 /**
  * API yield types that can hold a display-only yield within a token-catalog
@@ -658,9 +654,8 @@ export const withDisplayOnlyYields = <Option extends TokenYieldOption>(
   const options = [...enterable];
 
   for (const offeredOption of offered) {
-    const displayOnly = offeredOption.availableYields.filter((id) =>
-      displayOnlyYields.has(id)
-    );
+    const displayOnly =
+      offeredOption.availableYields.filter(isDisplayOnlyYield);
     if (displayOnly.length === 0) continue;
 
     const index = options.findIndex((option) =>

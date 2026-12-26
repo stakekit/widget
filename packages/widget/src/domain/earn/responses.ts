@@ -1,12 +1,12 @@
 import { Schema, SchemaGetter, Struct } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
-import { TolerantArray } from "../decoding/response-schema";
-import { ValidatorAddress, YieldId } from "../identity/identifiers";
-import { Token } from "../token/token";
-import { EarnPosition } from "./balance";
-import { EarnValidator } from "./validator";
-import { EarnYield } from "./yield-schema";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
+import { TolerantArray } from "../decoding/response-schema.ts";
+import { ValidatorAddress, YieldId } from "../identity/identifiers.ts";
+import { Token } from "../token/token.ts";
+import { EarnPosition } from "./balance.ts";
+import { EarnValidator } from "./validator.ts";
+import { EarnYield } from "./yield-schema.ts";
 
 export const EarnYieldBalancesResponse = EarnPosition;
 export type EarnYieldBalancesResponse = EarnPosition;

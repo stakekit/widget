@@ -12,22 +12,23 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import ts from "typescript";
+import { isTypeAliasDeclaration } from "typescript/ast/is";
+import { API } from "typescript/sync";
 import { parse, stringify } from "yaml";
 
-import { repositoryRoot, widgetRoot } from "../paths";
+import { repositoryRoot, packageRoot } from "../paths.ts";
 import {
   assertGeneratedSchemasSafe,
   findUnsafeGeneratedSchemaUnions,
   normalizeGeneratedTypeOnlySource,
   normalizeOpenApiUnionObjects,
-} from "./generated-schema-safety";
+} from "./generated-schema-safety.ts";
 import {
   type OpenApiPruneConfig,
   pruneOpenApiDocument,
   stripExtraSchemaRoots,
   withExtraSchemaRoots,
-} from "./prune-openapi-document";
+} from "./prune-openapi-document.ts";
 
 type JsonPatchOperation = {
   op: "replace";
@@ -81,7 +82,7 @@ const binaryPath = (root: string, name: string) =>
     "node_modules/.bin",
     `${name}${process.platform === "win32" ? ".CMD" : ""}`
   );
-const openApiGeneratorBin = binaryPath(widgetRoot, "openapigen");
+const openApiGeneratorBin = binaryPath(packageRoot, "openapigen");
 const oxfmtBin = binaryPath(repositoryRoot, "oxfmt");
 // oxlint ignores src/generated/api (packages/widget/.oxlintrc.json), so the
 // files carry no lint directives.
@@ -95,7 +96,7 @@ const specs: SpecConfig[] = [
   {
     name: "LegacyApi",
     networksOutputPath: path.join(
-      widgetRoot,
+      packageRoot,
       "src/generated/api/legacy-networks.ts"
     ),
     url: process.env.LEGACY_API_SPEC_URL ?? "https://api.stakek.it/docs.yaml",
@@ -103,11 +104,14 @@ const specs: SpecConfig[] = [
     outputs: [
       {
         format: "httpclient-type-only",
-        outputPath: path.join(widgetRoot, "src/generated/api/legacy.ts"),
+        outputPath: path.join(packageRoot, "src/generated/api/legacy.ts"),
       },
       {
         format: "httpclient",
-        outputPath: path.join(widgetRoot, "src/generated/api/legacy-schema.ts"),
+        outputPath: path.join(
+          packageRoot,
+          "src/generated/api/legacy-schema.ts"
+        ),
         schemaOnly: true,
       },
     ],
@@ -132,7 +136,7 @@ const specs: SpecConfig[] = [
   {
     name: "YieldApi",
     networksOutputPath: path.join(
-      widgetRoot,
+      packageRoot,
       "src/generated/api/yield-networks.ts"
     ),
     url: process.env.YIELD_API_SPEC_URL ?? "https://api.yield.xyz/docs.yaml",
@@ -140,11 +144,11 @@ const specs: SpecConfig[] = [
     outputs: [
       {
         format: "httpclient-type-only",
-        outputPath: path.join(widgetRoot, "src/generated/api/yield.ts"),
+        outputPath: path.join(packageRoot, "src/generated/api/yield.ts"),
       },
       {
         format: "httpclient",
-        outputPath: path.join(widgetRoot, "src/generated/api/yield-schema.ts"),
+        outputPath: path.join(packageRoot, "src/generated/api/yield-schema.ts"),
         schemaOnly: true,
       },
     ],
@@ -349,11 +353,14 @@ const specs: SpecConfig[] = [
     outputs: [
       {
         format: "httpclient-type-only",
-        outputPath: path.join(widgetRoot, "src/generated/api/borrow-client.ts"),
+        outputPath: path.join(
+          packageRoot,
+          "src/generated/api/borrow-client.ts"
+        ),
       },
       {
         format: "httpclient",
-        outputPath: path.join(widgetRoot, "src/generated/api/borrow.ts"),
+        outputPath: path.join(packageRoot, "src/generated/api/borrow.ts"),
         schemaOnly: true,
       },
     ],
@@ -410,7 +417,7 @@ const run = async (
 ) =>
   new Promise<{ stderr: string; stdout: string }>((resolve, reject) => {
     const child = spawn(command, args, {
-      cwd: widgetRoot,
+      cwd: packageRoot,
       stdio: ["pipe", "pipe", "pipe"],
     });
 
@@ -534,16 +541,16 @@ const extractSchemaOnlyOutput = (output: string, specName: string) => {
 
 // openapigen emits declarations without semicolons, so locate the alias by
 // syntax rather than by text.
-const extractNetworksTypeDeclaration = (output: string, specName: string) => {
-  const source = ts.createSourceFile(
-    "generated.ts",
-    output,
-    ts.ScriptTarget.Latest,
-    true
-  );
+const extractNetworksTypeDeclaration = (
+  api: API,
+  output: string,
+  specName: string
+) => {
+  using lease = api.createSourceFile("generated.ts", output);
+  const { sourceFile: source } = lease;
   const declaration = source.statements.find(
-    (statement): statement is ts.TypeAliasDeclaration =>
-      ts.isTypeAliasDeclaration(statement) && statement.name.text === "Networks"
+    (statement) =>
+      isTypeAliasDeclaration(statement) && statement.name.text === "Networks"
   );
 
   if (!declaration) {
@@ -555,7 +562,7 @@ const extractNetworksTypeDeclaration = (output: string, specName: string) => {
   return `${declaration.getText(source)}\n`;
 };
 
-const generateSpec = async (spec: SpecConfig, tempDir: string) => {
+const generateSpec = async (api: API, spec: SpecConfig, tempDir: string) => {
   const specPath = path.join(tempDir, spec.specFileName);
   const schemaSpecPath = path.join(tempDir, `schema-${spec.specFileName}`);
   const patchPath = path.join(tempDir, `${spec.specFileName}.patch.json`);
@@ -574,7 +581,7 @@ const generateSpec = async (spec: SpecConfig, tempDir: string) => {
     await mkdir(path.dirname(output.outputPath), { recursive: true });
 
     console.log(
-      `Generating ${path.relative(widgetRoot, output.outputPath)} (${output.format})`
+      `Generating ${path.relative(packageRoot, output.outputPath)} (${output.format})`
     );
     const { stdout, stderr } = await run(openApiGeneratorBin, [
       "--spec",
@@ -605,10 +612,8 @@ const generateSpec = async (spec: SpecConfig, tempDir: string) => {
       : normalizeGeneratedTypeOnlySource(stdout);
 
     if (output.schemaOnly) {
-      const issues = findUnsafeGeneratedSchemaUnions(
-        generatedOutput,
-        path.relative(widgetRoot, output.outputPath)
-      );
+      using file = api.createSourceFile(output.outputPath, generatedOutput);
+      const issues = findUnsafeGeneratedSchemaUnions(file.sourceFile);
       if (issues.length > 0) {
         throw new Error(
           `${spec.name} generated unsafe schema unions:\n${issues
@@ -621,7 +626,7 @@ const generateSpec = async (spec: SpecConfig, tempDir: string) => {
     // Extract before writing so a missing declaration leaves no partial output.
     const networksDeclaration =
       spec.networksOutputPath && !output.schemaOnly
-        ? extractNetworksTypeDeclaration(stdout, spec.name)
+        ? extractNetworksTypeDeclaration(api, stdout, spec.name)
         : undefined;
 
     await writeFile(
@@ -650,20 +655,22 @@ const main = async () => {
     );
   }
 
+  // One compiler parses every generated file this run checks.
+  using api = new API();
   const tempDir = await mkdtemp(path.join(tmpdir(), "stakekit-openapi-"));
   try {
     for (const spec of selectedSpecs) {
-      await generateSpec(spec, tempDir);
+      await generateSpec(api, spec, tempDir);
     }
 
     await run(
       oxfmtBin,
       selectedSpecs.flatMap((spec) => [
         ...spec.outputs.map((output) =>
-          path.relative(widgetRoot, output.outputPath)
+          path.relative(packageRoot, output.outputPath)
         ),
         ...(spec.networksOutputPath
-          ? [path.relative(widgetRoot, spec.networksOutputPath)]
+          ? [path.relative(packageRoot, spec.networksOutputPath)]
           : []),
       ])
     );
@@ -671,7 +678,7 @@ const main = async () => {
     await rm(tempDir, { force: true, recursive: true });
   }
 
-  await assertGeneratedSchemasSafe();
+  assertGeneratedSchemasSafe(api);
 };
 
 main().catch((error: unknown) => {

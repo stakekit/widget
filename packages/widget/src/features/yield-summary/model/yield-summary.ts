@@ -3,12 +3,12 @@ import type BigNumber from "bignumber.js";
 import type {
   EarnValidator,
   EarnValidatorKey,
-} from "../../../domain/earn/validator";
+} from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
   getYieldRewardTokens,
-} from "../../../domain/earn/yield";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
+} from "../../../domain/earn/yield.ts";
 
 export type YieldSummaryProvider = Readonly<{
   readonly address?: EarnValidator["address"];
@@ -83,7 +83,7 @@ const getYieldSummaryProviders = ({
   return values.map(getValidatorProvider);
 };
 
-export const getYieldSummaryRewardToken = (
+const getYieldSummaryRewardToken = (
   selectedYield: EarnYieldWithProvider | null
 ): YieldSummaryRewardToken | null => {
   const provider = selectedYield?.provider;

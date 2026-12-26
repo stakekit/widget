@@ -1,0 +1,972 @@
+/**
+ * Earn's selection as the Earn page resolves it from its query results:
+ * the default token, yield and category, init params, host preferences and
+ * the form the user's intent leaves.
+ */
+import { AsyncResult } from "effect/reactivity";
+import { describe, expect, it } from "vitest";
+
+import type { EarnYield } from "../../../../src/domain/earn/yield-schema.ts";
+import {
+  ProviderId,
+  ProviderOption,
+} from "../../../../src/domain/identity/identifiers.ts";
+import {
+  hostTokenKey,
+  tokenString,
+} from "../../../../src/domain/token/token.ts";
+import { earnYieldSelection } from "../../../../src/features/earn/model/earn-page.ts";
+import {
+  selectProviderOption,
+  selectToken,
+  setAmount,
+} from "../../../../src/features/earn/model/earn-selection/transitions.ts";
+import type { EarnSelectionView } from "../../../../src/features/earn/model/earn-selection/types.ts";
+import { disconnectedNormalizedWalletState } from "../../../../src/services/wallet/wallet-state.ts";
+import {
+  confidentialYieldFixture,
+  yieldApiProviderFixture,
+  yieldApiYieldDtoFixture,
+  yieldApiYieldFixture,
+} from "../../../fixtures/index.ts";
+import {
+  catalogOf,
+  earnReads,
+  type EarnResolver,
+  type FakeEarnApi,
+  loading,
+  positionIn,
+  pricesOf,
+  shownEntry,
+} from "../../../support/earn-reads.ts";
+import { unreachable } from "../../../support/queries.ts";
+import { connectedWallet } from "../../../support/wallet.ts";
+
+const firstYield = yieldApiYieldFixture();
+const usdcAddress = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+// Tie the USDC yields on rate so directory order breaks the ranking tie.
+const usdcRate = { total: 0.03 };
+const secondYield = yieldApiYieldFixture({
+  id: "ethereum-usdc-lending",
+  rewardRate: usdcRate,
+  token: {
+    ...yieldApiYieldDtoFixture().token,
+    address: usdcAddress.toLowerCase(),
+    name: "USD Coin",
+    symbol: "USDC",
+  },
+});
+const eth = firstYield.token;
+const usdc = secondYield.token;
+
+/** The ETH and USDC yields, with the wallet holding `eth` and `usdc`. */
+const api = ({
+  eth: ethAmount = "2",
+  usdc: usdcAmount = "1",
+  ...rest
+}: FakeEarnApi & { readonly eth?: string; readonly usdc?: string } = {}) =>
+  ({
+    catalog: catalogOf([firstYield, secondYield]),
+    yields: [firstYield, secondYield],
+    prices: { USDC: 1 },
+    balances: [
+      { token: eth, amount: ethAmount, availableYields: [firstYield.id] },
+      { token: usdc, amount: usdcAmount, availableYields: [secondYield.id] },
+    ],
+    ...rest,
+  }) satisfies FakeEarnApi;
+
+const deepLink = (query: string) => `https://host.test/?tab=earn&${query}`;
+
+const selected = ({ selection }: EarnSelectionView) => ({
+  token: selection.token?.token.symbol,
+  yieldId: selection.yield?.id,
+});
+
+const tokenList = (view: EarnSelectionView) =>
+  view.resources.tokenOptions.items.map(({ amount, source, token }) => ({
+    amount: amount?.toFixed() ?? null,
+    source,
+    symbol: token.symbol,
+  }));
+
+describe("Earn selection", () => {
+  it("waits for the first balance scan before choosing the initial token", () => {
+    const earn = earnReads();
+    expect(
+      earn.resolve(api({ balances: loading() })).view.selection.token
+    ).toBe(null);
+
+    const { view } = earn.resolve(
+      api({ balances: [{ token: usdc, amount: "5" }] })
+    );
+    expect(view.selection.token?.token.symbol).toBe("USDC");
+  });
+
+  it("keeps browsing available with unknown amounts after the balance scan fails", () => {
+    const { reads, view } = earnReads().resolve(
+      api({ balances: AsyncResult.fail(unreachable("token-balances-scan")) })
+    );
+
+    expect(tokenList(view).map(({ amount }) => amount)).toEqual([null, null]);
+    expect(shownEntry(view).cta).toMatchObject({
+      _tag: "Submit",
+      disabled: true,
+    });
+    expect(view.blockingFailure).toBe(false);
+    expect(reads.tokenCatalog).toEqual({ network: "ethereum", category: null });
+  });
+
+  it("clears the yield's form as the user chooses another token", () => {
+    const earn = earnReads();
+    // Unpriced, the larger ETH balance leads.
+    const unpriced = api({ prices: {} });
+    expect(earn.resolve(unpriced).view.selection.yield?.id).toBe(firstYield.id);
+
+    earn.change((intent) => setAmount(intent, "1.25"));
+    earn.change((intent) => selectToken(intent, tokenString(usdc)));
+    const { view } = earn.resolve(unpriced);
+
+    expect(view.form).toMatchObject({ stakeAmount: "", useMaxAmount: false });
+    expect(selected(view)).toEqual({ token: "USDC", yieldId: secondYield.id });
+  });
+
+  describe("host token keys use network and address", () => {
+    const usdcVault = yieldApiYieldFixture({
+      id: "ethereum-usdc-vault",
+      token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+    });
+    const withVault = api({
+      catalog: catalogOf([firstYield, secondYield, usdcVault]),
+      yields: [firstYield, secondYield, usdcVault],
+    });
+
+    it("preselects the token and yield a host prefers", () => {
+      const { view } = earnReads({
+        host: {
+          preferredTokenYieldsPerNetwork: {
+            ethereum: { [`ethereum-${usdcAddress}`]: usdcVault.id },
+          },
+        },
+      }).resolve(withVault);
+
+      expect(selected(view)).toEqual({ token: "USDC", yieldId: usdcVault.id });
+    });
+
+    it("preselects the initial token, whatever the address case", () => {
+      const { view } = earnReads({
+        href: deepLink(`token=ethereum-${usdcAddress}`),
+      }).resolve(withVault);
+
+      expect(view.selection.token?.token.symbol).toBe("USDC");
+    });
+
+    it("prefers the exact symbol case for a symbol and network reference", () => {
+      // Symbols are not unique: Ethereum lists distinct `USDA` and `USDa` tokens.
+      const usdaYield = (id: string, symbol: string, address: string) =>
+        yieldApiYieldFixture({
+          id,
+          token: { ...yieldApiYieldDtoFixture().token, address, symbol },
+        });
+      const yields = [
+        usdaYield(
+          "ethereum-usda-vault",
+          "USDA",
+          "0x0000206329b97db379d5e1bf586bbdb969c63274"
+        ),
+        usdaYield(
+          "ethereum-usda-lower-vault",
+          "USDa",
+          "0x8a60e489004ca22d775c5f2c657598278d17d9c2"
+        ),
+      ];
+
+      const { view } = earnReads({
+        href: deepLink("token=USDa&network=ethereum"),
+      }).resolve({ catalog: catalogOf(yields), yields });
+
+      expect(view.selection.token?.token.symbol).toBe("USDa");
+    });
+  });
+
+  const closed = (id: string) =>
+    yieldApiYieldFixture({
+      id,
+      rewardRate: usdcRate,
+      status: { enter: false, exit: true },
+      token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+    });
+  const displayOnly = closed("ethereum-usdc-midas-mglobal-vault");
+
+  it("lists display-only yields closed to deposits without defaulting to them", () => {
+    const usdcYields = [
+      displayOnly,
+      closed("ethereum-usdc-closed-vault"),
+      secondYield,
+    ];
+
+    const { view } = earnReads().resolve({
+      catalog: catalogOf(usdcYields),
+      yields: usdcYields,
+      balances: [{ token: usdc, amount: "1" }],
+    });
+
+    expect(view.selection.yield?.id).toBe(secondYield.id);
+    expect(view.resources.yields.items.map(({ id }) => id).sort()).toEqual(
+      [displayOnly.id, secondYield.id].sort()
+    );
+  });
+
+  it("keeps a shown yield through late display-only enrichment and takes the new directory's order", () => {
+    const earn = earnReads();
+    const balances = [{ token: usdc, amount: "5" }];
+    const initial = catalogOf([secondYield]);
+    earn.resolve({ balances, catalog: initial, yields: [secondYield] });
+    earn.change((intent) => setAmount(intent, "2"));
+
+    const catalog = catalogOf([secondYield, displayOnly]);
+    // The original query stays resolved while the wider key loads or fails.
+    const pending = earn.resolve({
+      balances,
+      catalog,
+      yields: (ids) =>
+        ids.includes(displayOnly.id)
+          ? loading<ReadonlyArray<EarnYield>>()
+          : [secondYield],
+    });
+    expect(pending.reads.tokenYields?.yieldIds).toEqual([
+      secondYield.id,
+      displayOnly.id,
+    ]);
+    expect(pending.view.loading.yields).toBe(false);
+    expect(pending.view.selection.yield?.id).toBe(secondYield.id);
+
+    const failure = AsyncResult.fail(unreachable("earn-yield-catalog"));
+    const failed = earn.resolve({
+      balances,
+      catalog,
+      yields: (ids) => (ids.includes(displayOnly.id) ? failure : [secondYield]),
+    });
+    expect(failed.view.blockingFailure).toBe(false);
+    expect(failed.view.selection.yield?.id).toBe(secondYield.id);
+    expect(failed.view.form.stakeAmount).toBe("2");
+
+    const { view } = earn.resolve({
+      balances,
+      catalog,
+      yields: [displayOnly, secondYield],
+    });
+    expect(view.resources.yields.items.map(({ id }) => id)).toEqual([
+      displayOnly.id,
+      secondYield.id,
+    ]);
+    expect(view.selection.yield?.id).toBe(secondYield.id);
+    expect(view.form.stakeAmount).toBe("2");
+    expect(
+      earn.resolve({ balances, catalog: initial, yields: failure }).view
+        .blockingFailure
+    ).toBe(true);
+  });
+
+  it("does not hide directory failures for another token or unrelated catalog additions", () => {
+    const yields = AsyncResult.fail(unreachable("earn-yield-catalog"));
+    for (const catalog of [
+      [{ token: eth, availableYields: [secondYield.id, displayOnly.id] }],
+      catalogOf([secondYield, closed("ethereum-usdc-unrelated-vault")]),
+    ]) {
+      const earn = earnReads();
+      earn.resolve({
+        catalog: catalogOf([secondYield]),
+        yields: [secondYield],
+      });
+      const { view } = earn.resolve({ catalog, yields });
+      expect(view.blockingFailure).toBe(true);
+      expect(view.selection.yield).toBeNull();
+    }
+  });
+
+  describe("Yield Provider Order", () => {
+    const usdcYield = (
+      id: string,
+      providerId: string,
+      total: number,
+      type: "lending" | "vault"
+    ) =>
+      yieldApiYieldFixture({
+        id,
+        mechanics: { ...yieldApiYieldDtoFixture().mechanics, type },
+        providerId,
+        rewardRate: { total },
+        token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+      });
+    const makeYields = ([morpho, morphoLow] = [0.03, 0.02]) => [
+      usdcYield("ethereum-usdc-upshift-vault", "upshift", 0.06, "vault"),
+      usdcYield("ethereum-usdc-morpho-vault", "morpho", morpho, "vault"),
+      usdcYield("ethereum-usdc-morpho-low-vault", "morpho", morphoLow, "vault"),
+      usdcYield("ethereum-usdc-aave-lending", "aave", 0.05, "lending"),
+    ];
+    /** The DeFi yields Dashboard Earn lists and selects under `order`. */
+    const yieldSelection = (
+      order: Readonly<Record<string, ReadonlyArray<string>>>,
+      yields: ReadonlyArray<EarnYield> = makeYields(),
+      preferred: Readonly<Record<string, string>> = {}
+    ) => {
+      const { view } = earnReads({
+        host: {
+          layout: "dashboard",
+          yieldCategoryOrder: ["defi", "stake", "rwa"],
+          yieldProviderOrder: order,
+          preferredTokenYieldsPerNetwork: { ethereum: preferred },
+        },
+      }).resolve({
+        categoryCatalogs: { defi: catalogOf(yields), stake: [], rwa: [] },
+        yields,
+        balances: [{ token: usdc, amount: "1" }],
+      });
+      const { filtered } = earnYieldSelection({
+        campaignYieldIds: new Set(),
+        categoryGrouping: true,
+        search: "",
+        sort: "recommended",
+        view,
+      });
+      return {
+        listed: filtered.map(({ id }) => id),
+        selected: view.selection.yield?.id,
+      };
+    };
+
+    it("lists and selects ranked providers first, keeping type groups together", () => {
+      expect(yieldSelection({ defi: ["morpho", "aave"] })).toEqual({
+        listed: [
+          "ethereum-usdc-morpho-vault",
+          "ethereum-usdc-morpho-low-vault",
+          "ethereum-usdc-upshift-vault",
+          "ethereum-usdc-aave-lending",
+        ],
+        selected: "ethereum-usdc-morpho-vault",
+      });
+    });
+
+    it("keeps the default order for a category without a ranking", () => {
+      expect(yieldSelection({ stake: ["morpho"] })).toEqual({
+        listed: [
+          "ethereum-usdc-aave-lending",
+          "ethereum-usdc-upshift-vault",
+          "ethereum-usdc-morpho-vault",
+          "ethereum-usdc-morpho-low-vault",
+        ],
+        selected: "ethereum-usdc-upshift-vault",
+      });
+    });
+
+    it("defaults to the next ranked provider when the first has no reward rate", () => {
+      expect(
+        yieldSelection({ defi: ["morpho", "aave"] }, makeYields([0, 0]))
+          .selected
+      ).toBe("ethereum-usdc-aave-lending");
+    });
+
+    it("defaults to the best-ranked provider even in a later type group", () => {
+      expect(
+        yieldSelection({ defi: ["morpho", "aave"] }, [
+          usdcYield("ethereum-usdc-morpho-lending", "morpho", 0, "lending"),
+          usdcYield("ethereum-usdc-aave-lending", "aave", 0.05, "lending"),
+          usdcYield("ethereum-usdc-morpho-vault", "morpho", 0.03, "vault"),
+        ])
+      ).toEqual({
+        listed: [
+          "ethereum-usdc-morpho-lending",
+          "ethereum-usdc-aave-lending",
+          "ethereum-usdc-morpho-vault",
+        ],
+        selected: "ethereum-usdc-morpho-vault",
+      });
+    });
+
+    it("lets a host-preferred yield win over the ranking", () => {
+      expect(
+        yieldSelection({ defi: ["morpho", "aave"] }, makeYields(), {
+          [hostTokenKey(usdc)]: "ethereum-usdc-aave-lending",
+        }).selected
+      ).toBe("ethereum-usdc-aave-lending");
+    });
+  });
+
+  it("keeps the seed across remounts until the user's intent replaces it", () => {
+    const earn = earnReads({
+      href: deepLink(`network=ethereum&yieldId=${secondYield.id}`),
+    });
+    expect(earn.resolve(api()).view.selection.yield?.id).toBe(secondYield.id);
+    earn.remount();
+    expect(earn.resolve(api()).view.selection.yield?.id).toBe(secondYield.id);
+
+    earn.change((intent) => selectToken(intent, tokenString(eth)));
+    expect(earn.resolve(api()).view.selection.yield?.id).toBe(firstYield.id);
+    earn.remount();
+    expect(earn.resolve(api()).view.selection.yield?.id).toBe(firstYield.id);
+  });
+
+  it("continues the init params' seed across a remount while the yields load", () => {
+    const seededYield = yieldApiYieldFixture({
+      id: "ethereum-eth-route-seed",
+      token: yieldApiYieldDtoFixture().token,
+    });
+    const seeded = (yields: FakeEarnApi["yields"]) => ({
+      catalog: catalogOf([firstYield, seededYield]),
+      yields,
+      balances: [{ token: eth, amount: "1" }],
+    });
+    const earn = earnReads({
+      href: deepLink(`network=ethereum&yieldId=${seededYield.id}`),
+    });
+
+    expect(earn.resolve(seeded(loading())).view.loading.yields).toBe(true);
+    earn.remount();
+
+    expect(
+      earn.resolve(seeded([firstYield, seededYield])).view.selection.yield?.id
+    ).toBe(seededYield.id);
+  });
+
+  it("submits and prices a confidential token whose balance the API cannot read", () => {
+    const confidentialYield = confidentialYieldFixture();
+    const cUsdc = confidentialYield.inputTokens[0]!;
+    const sepoliaWallet = {
+      ...connectedWallet(),
+      network: "ethereum-sepolia",
+    } as const;
+    const earn = earnReads({ wallet: sepoliaWallet });
+    const confidential = {
+      catalog: [{ token: cUsdc, availableYields: [confidentialYield.id] }],
+      yields: [confidentialYield],
+    };
+    expect(earn.resolve(confidential).view.selection.yield?.id).toBe(
+      confidentialYield.id
+    );
+
+    earn.change((intent) => setAmount(intent, "5"));
+    const { view } = earn.resolve(confidential);
+
+    const entry = shownEntry(view, {
+      prices: pricesOf({ USDC: 1 }, [cUsdc, confidentialYield.token]),
+      wallet: sepoliaWallet,
+    });
+    expect(entry.submission._tag).toBe("StartYieldFlow");
+    expect(entry.priceUsd?.toFixed()).toBe("5");
+  });
+
+  it("fills the balance of a yield that takes all of it", () => {
+    const base = yieldApiYieldDtoFixture();
+    const forceMaxYield = yieldApiYieldFixture({
+      mechanics: {
+        ...base.mechanics,
+        arguments: {
+          ...base.mechanics.arguments,
+          enter: {
+            fields: [
+              {
+                label: "Amount",
+                maximum: "-1",
+                minimum: "-1",
+                name: "amount",
+                required: true,
+                type: "string",
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    const { view } = earnReads().resolve({
+      catalog: catalogOf([forceMaxYield]),
+      yields: [forceMaxYield],
+      balances: [{ token: eth, amount: "10" }],
+    });
+
+    expect(shownEntry(view).submission).toMatchObject({
+      _tag: "StartYieldFlow",
+      intake: { request: { arguments: { amount: "10", useMaxAmount: true } } },
+    });
+  });
+
+  it("neither ranks nor defaults to a dust balance", () => {
+    const { view } = earnReads().resolve(
+      api({ eth: "0.000000000000000001", usdc: "5" })
+    );
+
+    expect(view.selection.token?.token.symbol).toBe("USDC");
+    expect(
+      tokenList(view).map(({ amount, symbol }) => [symbol, amount])
+    ).toEqual([
+      ["USDC", "5"],
+      ["ETH", "0.000000000000000001"],
+    ]);
+  });
+
+  it("judges a priced balance under a cent as dust when defaulting too", () => {
+    const { view } = earnReads().resolve(api({ eth: "0", usdc: "0.005" }));
+
+    expect(view.selection.token?.token.symbol).toBe("ETH");
+  });
+
+  it("reports a zero balance for a token missing from a successful scan", () => {
+    const { view } = earnReads().resolve(
+      api({ balances: [{ token: usdc, amount: "5" }] })
+    );
+
+    expect(tokenList(view)).toEqual([
+      { amount: "5", source: "balance", symbol: "USDC" },
+      { amount: "0", source: "balance", symbol: "ETH" },
+    ]);
+  });
+
+  describe("the entry's available amount", () => {
+    const availableOnEth = (balances: FakeEarnApi["balances"]) => {
+      const earn = earnReads();
+      earn.change((intent) => selectToken(intent, tokenString(eth)));
+      const { view } = earn.resolve(api({ balances }));
+      expect(view.selection.token?.token).toEqual(eth);
+      return shownEntry(view);
+    };
+
+    it("shows a zero amount when the scan succeeded without the token", () => {
+      const available = availableOnEth([{ token: usdc, amount: "5" }]);
+
+      expect(available.availableAmount?.toString(10)).toBe("0");
+      expect(available.symbol).toBe("ETH");
+    });
+
+    it("hides the available amount when the scan failed", () => {
+      expect(
+        availableOnEth(AsyncResult.fail(unreachable("token-balances-scan")))
+          .availableAmount
+      ).toBeNull();
+    });
+  });
+
+  describe("provider options", () => {
+    const providerOptionsYield = (
+      options: ReadonlyArray<string>,
+      required: boolean
+    ) => {
+      const base = yieldApiYieldDtoFixture();
+      return yieldApiYieldFixture({
+        mechanics: {
+          ...base.mechanics,
+          arguments: {
+            ...base.mechanics.arguments,
+            enter: {
+              fields: [
+                {
+                  label: "Provider",
+                  name: "providerId",
+                  options: [...options],
+                  required,
+                  type: "string",
+                },
+              ],
+            },
+          },
+        },
+      });
+    };
+    const offering = (yieldDto: EarnYield) => ({
+      catalog: catalogOf([yieldDto]),
+      yields: [yieldDto],
+      balances: [{ token: eth, amount: "10" }],
+      providers: AsyncResult.success(
+        new Map([
+          [
+            ProviderId.make("P2P"),
+            yieldApiProviderFixture({ id: "P2P", name: "P2P.org" }),
+          ],
+        ])
+      ),
+    });
+
+    it("defaults a single required option", () => {
+      const { view } = earnReads().resolve(
+        offering(providerOptionsYield(["P2P"], true))
+      );
+
+      expect(shownEntry(view).selectedProviderOption).toBe("P2P");
+    });
+
+    it("leaves optional options to the user's choice", () => {
+      const earn = earnReads();
+      const options = offering(
+        providerOptionsYield(["unlisted-operator", "P2P"], false)
+      );
+      expect(
+        shownEntry(earn.resolve(options).view).selectedProviderOption
+      ).toBeNull();
+
+      earn.change((intent) =>
+        selectProviderOption(intent, ProviderOption.make("unlisted-operator"))
+      );
+
+      expect(
+        shownEntry(earn.resolve(options).view).selectedProviderOption
+      ).toBe("unlisted-operator");
+    });
+  });
+
+  describe("default selection", () => {
+    const usdcYield = (
+      id: string,
+      {
+        kycRequired = false,
+        minimum,
+      }: { readonly kycRequired?: boolean; readonly minimum?: string } = {}
+    ) =>
+      yieldApiYieldFixture({
+        id,
+        mechanics: {
+          ...yieldApiYieldDtoFixture().mechanics,
+          arguments: {
+            enter: {
+              fields:
+                minimum === undefined
+                  ? []
+                  : [
+                      {
+                        label: "Amount",
+                        minimum,
+                        name: "amount",
+                        type: "string",
+                      },
+                    ],
+            },
+            exit: { fields: [] },
+          },
+          requirements: { kycRequired },
+        },
+        token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+      });
+    const kycYield = usdcYield("ethereum-usdc-kyc-fund", { kycRequired: true });
+    const largeMinimumYield = usdcYield("ethereum-usdc-large-minimum", {
+      minimum: "50000",
+    });
+    /** ETH's staking and `usdcYields`, with the wallet holding `amounts`. */
+    const holding = (
+      usdcYields: ReadonlyArray<EarnYield>,
+      amounts: { readonly eth: string; readonly usdc: string },
+      rest: FakeEarnApi = {}
+    ) =>
+      api({
+        ...amounts,
+        catalog: [
+          { token: eth, availableYields: [firstYield.id] },
+          { token: usdc, availableYields: usdcYields.map(({ id }) => id) },
+        ],
+        yields: [firstYield, ...usdcYields],
+        ...rest,
+      });
+    const priced = { prices: { ETH: 3000, USDC: 1 } };
+
+    it("starts with no amount, whatever the yield's minimum", () => {
+      const { view } = earnReads().resolve(
+        holding([largeMinimumYield], { eth: "0", usdc: "100000" })
+      );
+
+      expect(selected(view)).toEqual({
+        token: "USDC",
+        yieldId: largeMinimumYield.id,
+      });
+      expect(view.form.stakeAmount).toBe("");
+      expect(shownEntry(view).cta).toMatchObject({
+        _tag: "Submit",
+        disabled: true,
+      });
+    });
+
+    it.each([
+      { eth: "1", expected: "ETH", name: "ETH worth more" },
+      { eth: "0.01", expected: "USDC", name: "USDC worth more" },
+    ])(
+      "defaults to the token held the most of by value, with $name",
+      ({ eth: ethAmount, expected }) => {
+        const { view } = earnReads().resolve(
+          api({ eth: ethAmount, usdc: "100", ...priced })
+        );
+
+        expect(view.selection.token?.token.symbol).toBe(expected);
+        expect(view.resources.tokenOptions.items[0]?.token.symbol).toBe(
+          expected
+        );
+      }
+    );
+
+    it("skips a KYC-gated yield and a minimum above the balance", () => {
+      const { view } = earnReads().resolve(
+        holding([kycYield, largeMinimumYield, secondYield], {
+          eth: "0",
+          usdc: "100",
+        })
+      );
+
+      expect(selected(view)).toEqual({
+        token: "USDC",
+        yieldId: secondYield.id,
+      });
+    });
+
+    it("moves to the next funded token when the largest has no yield the user can reach", () => {
+      const { view } = earnReads().resolve(
+        holding(
+          [kycYield, largeMinimumYield],
+          { eth: "0.01", usdc: "100" },
+          priced
+        )
+      );
+
+      expect(selected(view)).toEqual({ token: "ETH", yieldId: firstYield.id });
+    });
+
+    it("keeps a gated yield when no funded token has another", () => {
+      const { view } = earnReads().resolve(
+        holding([kycYield], { eth: "0", usdc: "100" }, { yields: [kycYield] })
+      );
+
+      expect(selected(view)).toEqual({ token: "USDC", yieldId: kycYield.id });
+    });
+
+    it("never opens on a KYC-gated yield without a wallet when another is open", () => {
+      const usdcYields = [kycYield, secondYield];
+      const { view } = earnReads({
+        wallet: disconnectedNormalizedWalletState,
+      }).resolve({ catalog: catalogOf(usdcYields), yields: usdcYields });
+
+      expect(selected(view)).toEqual({
+        token: "USDC",
+        yieldId: secondYield.id,
+      });
+    });
+
+    it.each([
+      { name: "a KYC-gated yield", seeded: kycYield },
+      {
+        name: "a yield whose minimum is above the balance",
+        seeded: largeMinimumYield,
+      },
+    ])(
+      "keeps a deep-linked $name once the user enters an amount",
+      ({ seeded }) => {
+        const earn = earnReads({
+          href: deepLink(`network=ethereum&yieldId=${seeded.id}`),
+        });
+        const linked = holding([seeded], { eth: "1", usdc: "100" }, priced);
+        expect(selected(earn.resolve(linked).view)).toEqual({
+          token: "USDC",
+          yieldId: seeded.id,
+        });
+
+        // Entering an amount ends initialization; the deep link still holds.
+        earn.change((intent) => setAmount(intent, "5"));
+        const { view } = earn.resolve(linked);
+
+        expect({
+          ...selected(view),
+          stakeAmount: view.form.stakeAmount,
+        }).toEqual({ token: "USDC", yieldId: seeded.id, stakeAmount: "5" });
+      }
+    );
+
+    it("keeps the largest token for a holder whose next deposit fits the subsequent minimum", () => {
+      const holderYield = yieldApiYieldFixture({
+        id: "ethereum-usdc-holder",
+        mechanics: {
+          ...yieldApiYieldDtoFixture().mechanics,
+          entryLimits: {
+            maximum: null,
+            minimum: "50000",
+            subsequentMinimum: "1",
+          },
+        },
+        token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+      });
+
+      const { view } = earnReads().resolve(
+        holding(
+          [holderYield],
+          { eth: "0.01", usdc: "100" },
+          { ...priced, positions: [positionIn(holderYield.id, usdc, "10")] }
+        )
+      );
+
+      expect(selected(view)).toEqual({
+        token: "USDC",
+        yieldId: holderYield.id,
+      });
+    });
+
+    it("opens without a wallet on the first token with a yield open to everyone", () => {
+      const { view } = earnReads({
+        wallet: disconnectedNormalizedWalletState,
+      }).resolve({
+        catalog: [
+          { token: usdc, availableYields: [kycYield.id] },
+          { token: eth, availableYields: [firstYield.id] },
+        ],
+        yields: [kycYield, firstYield],
+      });
+
+      expect(selected(view)).toEqual({ token: "ETH", yieldId: firstYield.id });
+    });
+
+    it("validates the amount from the first input on, even once cleared", () => {
+      const earn = earnReads();
+      expect(earn.resolve(api()).view.form.amountTouched).toBe(false);
+
+      earn.change((intent) => setAmount(intent, "5"));
+      earn.change((intent) => setAmount(intent, ""));
+
+      expect(earn.resolve(api()).view.form).toMatchObject({
+        amountTouched: true,
+        stakeAmount: "",
+      });
+    });
+  });
+
+  describe("default Yield Category", () => {
+    const rwaYield = yieldApiYieldFixture({
+      id: "ethereum-usdc-rwa",
+      token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+    });
+    const catalogs = {
+      defi: catalogOf([secondYield]),
+      rwa: catalogOf([rwaYield]),
+      stake: catalogOf([firstYield]),
+    };
+    const offline = AsyncResult.fail(unreachable("earn-token-catalog"));
+    const grouped = (href?: string) =>
+      earnReads({
+        host: {
+          layout: "dashboard",
+          yieldCategoryOrder: ["defi", "stake", "rwa"],
+        },
+        ...(href === undefined ? {} : { href }),
+      });
+    /** What the tab bar and the Earn page show of the Yield Category. */
+    const categoryView = (
+      earn: EarnResolver,
+      categoryCatalogs: FakeEarnApi["categoryCatalogs"]
+    ) => {
+      const { view } = earn.resolve({
+        categoryCatalogs,
+        yields: [firstYield, secondYield, rwaYield],
+      });
+      return {
+        blockingFailure: view.blockingFailure,
+        category: view.selection.category,
+        empty: view.empty.categories,
+        loading: view.loading.categories,
+        tabs: view.availableCategories,
+        yieldId: view.selection.yield?.id,
+      };
+    };
+    const undecided = {
+      blockingFailure: false,
+      category: null,
+      empty: false,
+      loading: true,
+      tabs: [],
+      yieldId: undefined,
+    };
+
+    it("selects DeFi as soon as its catalog lists tokens, while the others load", () => {
+      expect(categoryView(grouped(), { defi: catalogs.defi })).toMatchObject({
+        category: "defi",
+        yieldId: secondYield.id,
+      });
+    });
+
+    it("waits for Stake when DeFi lists nothing, even once RWA lists tokens", () => {
+      const earn = grouped();
+      expect(categoryView(earn, { defi: [], rwa: catalogs.rwa })).toEqual(
+        undecided
+      );
+
+      expect(
+        categoryView(earn, {
+          defi: [],
+          rwa: catalogs.rwa,
+          stake: catalogs.stake,
+        })
+      ).toMatchObject({
+        blockingFailure: false,
+        category: "stake",
+        empty: false,
+        loading: false,
+        tabs: ["stake", "rwa"],
+      });
+    });
+
+    it("waits for the catalog of the deep-linked yield", () => {
+      const earn = grouped(deepLink(`yieldId=${rwaYield.id}`));
+      expect(
+        categoryView(earn, { defi: catalogs.defi, stake: catalogs.stake })
+      ).toEqual(undecided);
+
+      expect(categoryView(earn, catalogs)).toMatchObject({
+        category: "rwa",
+        yieldId: rwaYield.id,
+      });
+    });
+
+    it("skips a failed DeFi catalog for Stake while RWA loads", () => {
+      expect(
+        categoryView(grouped(), { defi: offline, stake: catalogs.stake })
+      ).toMatchObject({
+        blockingFailure: false,
+        category: "stake",
+        empty: false,
+        loading: false,
+        tabs: ["stake"],
+      });
+    });
+
+    it("shows no categories only once every catalog answers empty", () => {
+      const earn = grouped();
+      expect(categoryView(earn, { defi: [], stake: [] })).toEqual(undecided);
+
+      expect(categoryView(earn, { defi: [], stake: [], rwa: [] })).toEqual({
+        ...undecided,
+        empty: true,
+        loading: false,
+      });
+    });
+
+    it("fails only once every catalog answers without tokens and one failed", () => {
+      const earn = grouped();
+      expect(categoryView(earn, { defi: offline, stake: [] })).toEqual(
+        undecided
+      );
+
+      expect(categoryView(earn, { defi: offline, stake: [], rwa: [] })).toEqual(
+        {
+          ...undecided,
+          blockingFailure: true,
+          loading: false,
+        }
+      );
+    });
+
+    it("shows tabs once the category is decided, adding one as each catalog lists tokens", () => {
+      const earn = grouped();
+      expect(categoryView(earn, { stake: catalogs.stake })).toMatchObject({
+        category: null,
+        tabs: [],
+      });
+      expect(
+        categoryView(earn, { stake: catalogs.stake, defi: catalogs.defi })
+      ).toMatchObject({ category: "defi", tabs: ["defi", "stake"] });
+      expect(categoryView(earn, catalogs)).toMatchObject({
+        category: "defi",
+        tabs: ["defi", "stake", "rwa"],
+      });
+    });
+  });
+});

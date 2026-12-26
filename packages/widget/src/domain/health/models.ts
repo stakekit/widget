@@ -1,7 +1,7 @@
 import { Schema, Struct } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
-import { UtcDateTimeFromString } from "../finance/scalars";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
+import { UtcDateTimeFromString } from "../finance/scalars.ts";
 
 export const HealthStatus = Schema.Struct({
   ...Struct.pick(YieldApi.HealthStatusDto.fields, ["status"]),

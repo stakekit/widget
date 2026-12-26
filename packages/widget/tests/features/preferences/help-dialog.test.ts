@@ -1,0 +1,114 @@
+import { assert, describe, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { Component } from "effect/ui";
+import { Story } from "effect/ui/testing";
+
+import {
+  HelpDialog,
+  helpTitles,
+} from "../../../src/features/preferences/views.ts";
+import { TrackEvent } from "../../../src/features/tracking/views.ts";
+import {
+  WidgetInstanceKey,
+  type WidgetInstanceShare,
+} from "../../../src/features/widget-instance/index.ts";
+import { standaloneTranslator } from "../../../src/services/translation/widget-translation.ts";
+import { instanceSeed } from "../../support/instance-seed.ts";
+
+const translator = standaloneTranslator();
+
+const share: Effect.Effect<WidgetInstanceShare> = Effect.map(
+  instanceSeed({ apiKey: "key" }),
+  (seed) => ({
+    configuration: seed.configuration,
+    initParams: seed.initParams,
+    translator,
+    geoBlock: false,
+  })
+);
+
+const geoBlock = (tags: ReadonlyArray<string>, countryCode = "US") =>
+  ({
+    _tag: "GeoBlock",
+    geoBlock: { countryCode, regionCode: "US-CA", tags },
+  }) as const;
+
+describe("helpTitles", () => {
+  it("names each help topic", () => {
+    assert.strictEqual(
+      helpTitles(translator, { _tag: "Help", topic: "getInTouch" }, null).title,
+      "Need help?"
+    );
+    assert.strictEqual(
+      helpTitles(translator, { _tag: "Help", topic: "whatIsStakeKit" }, null)
+        .title,
+      "What is Yield.xyz?"
+    );
+  });
+
+  it("names the blocked country, or the region under litigation once known", () => {
+    assert.deepStrictEqual(
+      helpTitles(translator, geoBlock(["OFAC", "OFSI"], "CU"), null),
+      {
+        title: "Not available in Cuba",
+        trackedTitle: "Not available in your region",
+      }
+    );
+    assert.strictEqual(
+      helpTitles(translator, geoBlock(["Pending Litigation"]), null).title,
+      "Not available in your region"
+    );
+    assert.strictEqual(
+      helpTitles(translator, geoBlock(["Pending Litigation"]), "California")
+        .title,
+      "Not available in California"
+    );
+  });
+});
+
+describe("HelpDialog", () => {
+  it.effect("records Help modal opened as it opens, and asks to close", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(HelpDialog, {
+        open: true,
+        content: { _tag: "Help", topic: "getInTouch" },
+        trackedTitle: "Need help?",
+      });
+      s.shared(WidgetInstanceKey, yield* share);
+
+      s.expectExact(TrackEvent).resolve(TrackEvent, Component.noop);
+      assert.deepStrictEqual(s.pending, []);
+
+      s.send({ _tag: "RequestedClose" });
+      s.emitted({ _tag: "Closed" });
+    })
+  );
+
+  it.effect("records nothing mounted closed", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(HelpDialog, {
+        open: false,
+        content: { _tag: "Help", topic: "getInTouch" },
+        trackedTitle: "Need help?",
+      });
+      s.shared(WidgetInstanceKey, yield* share).expectNone();
+    })
+  );
+
+  it.effect("looks up the region a geo block under litigation names", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(HelpDialog, {
+        open: true,
+        content: geoBlock(["Pending Litigation"]),
+        trackedTitle: "Not available in your region",
+      });
+      s.shared(WidgetInstanceKey, yield* share)
+        .expectExact(TrackEvent)
+        .resolve(TrackEvent, Component.noop);
+      assert.deepStrictEqual(s.subscriptions, ['region-name:"US-CA"']);
+
+      s.send({ _tag: "ResolvedRegion", name: "California" });
+      assert.strictEqual(s.model.regionName, "California");
+    })
+  );
+});

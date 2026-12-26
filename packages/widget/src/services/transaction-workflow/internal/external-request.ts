@@ -1,37 +1,35 @@
 import { DateTime, Effect, Equal, Option } from "effect";
 
-import { nextYieldStep } from "../../../domain/activity/action-capabilities";
-import type { ActionTransactionReceipt } from "../../../domain/earn/action-models";
+import { nextYieldStep } from "../../../domain/activity/action-capabilities.ts";
+import type { ActionTransactionReceipt } from "../../../domain/earn/action-models.ts";
 import {
   ExternalRequest,
   type UnsuccessfulExternalStatus,
-} from "../../../domain/earn/external-request";
+} from "../../../domain/earn/external-request.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
-} from "../../../domain/wallet/wallet-scope";
-import { YieldResourceSource } from "../../api/resource-sources";
+} from "../../../domain/wallet/wallet-scope.ts";
+import { YieldResourceSource } from "../../api/resource-sources.ts";
 import {
   ExternalRequests,
   type ExternalProgress,
-} from "../../external-requests/external-requests";
-import { TrackingService } from "../../tracking/tracking-service";
+} from "../../external-requests/external-requests.ts";
 import {
-  getCurrentTransactionWorkflowBatch,
   makeTransactionSignError,
   type TransactionSignFailureReason,
-  type TransactionWorkflowContext,
   TransactionWorkflowInvariantError,
-} from "../transaction-workflow-model";
-import {
-  getCurrentWorkflowTrackingYieldId,
-  requireCurrentWorkflow,
-} from "./current";
+} from "../transaction-workflow-model.ts";
 import {
   getCurrentTransactionWorkflowTransactionFor,
   getTransactionWorkflowId,
   updateCurrentTransactionWorkflowTransaction,
-} from "./model";
+} from "./model.ts";
+import {
+  findTransaction,
+  getCurrentTransactionWorkflowBatch,
+  type TransactionWorkflowContext,
+} from "./state.ts";
 
 /** `context` with the host's latest progress on its current request. */
 export const withExternalProgress = (
@@ -51,7 +49,7 @@ export const withExternalProgress = (
  * it broadcast, logged as a submission so it is confirmed like any other, or
  * how the host ended the request.
  */
-const settleExternalRequest = (
+export const settleExternalRequest = (
   context: TransactionWorkflowContext,
   receipt: ActionTransactionReceipt
 ):
@@ -85,7 +83,7 @@ const settleExternalRequest = (
               external: ExternalRequest.cases.Broadcast.make({ id }),
             },
           },
-          state: { _tag: "Broadcast", hash, link, sent: true, submitted: true },
+          state: { _tag: "Broadcast", hash, link, submitted: true },
         }),
       }),
     };
@@ -97,57 +95,33 @@ const settleExternalRequest = (
 
 /**
  * Awaits the host's answer to a registered External Request through the
- * shared reconciliation, reporting its progress meanwhile. The host signed and
- * sent the transaction only once it is broadcast, so that is when both are
- * tracked.
+ * shared reconciliation, reporting its progress meanwhile.
  */
 export const makeAwaitExternalOutcome = Effect.gen(function* () {
-  const [requests, tracking] = yield* Effect.all([
-    ExternalRequests,
-    TrackingService,
-  ]);
+  const requests = yield* ExternalRequests;
 
-  return Effect.fn("TransactionWorkflow.awaitExternalOutcome")(function* (
+  return (
     context: TransactionWorkflowContext,
     onProgress: (progress: ExternalProgress) => Effect.Effect<void>
-  ) {
-    const current = yield* requireCurrentWorkflow(context);
-    const { workflowId } = current;
-    const { state } = current.transaction;
-    if (
-      current._tag !== "Yield" ||
-      state._tag !== "HostHeld" ||
-      !state.registered
-    ) {
-      return yield* Effect.die(
+  ): Effect.Effect<ActionTransactionReceipt> => {
+    const current = getCurrentTransactionWorkflowTransactionFor(
+      context,
+      "Yield"
+    );
+    if (current?.state._tag !== "HostHeld" || !current.state.registered) {
+      return Effect.die(
         new TransactionWorkflowInvariantError({
           message: "Only a registered External Request can be awaited.",
-          workflowId,
+          workflowId: getTransactionWorkflowId(context.domain),
         })
       );
     }
-    const { id: txId, network } = current.transaction.source.transaction;
-    const receipt = yield* requests.awaitOutcome(txId, state.id, onProgress);
-    const settled = settleExternalRequest(context, receipt);
-    if (settled === null) {
-      return yield* Effect.die(
-        new TransactionWorkflowInvariantError({
-          message: "An External Request settled with no outcome.",
-          workflowId,
-        })
-      );
-    }
-    if (settled._tag === "Broadcast") {
-      const properties = {
-        network,
-        txId,
-        yieldId: getCurrentWorkflowTrackingYieldId(current),
-      };
-      yield* tracking.trackEvent("txSigned", properties);
-      yield* tracking.trackEvent("txSubmitted", properties);
-    }
-    return settled;
-  });
+    return requests.awaitOutcome(
+      current.source.transaction.id,
+      current.state.id,
+      onProgress
+    );
+  };
 });
 
 /**
@@ -182,16 +156,14 @@ export const makeCheckNextStep = Effect.gen(function* () {
     const transaction = current.source.transaction;
     const batch = getCurrentTransactionWorkflowBatch(context);
     const index = context.currentTransactionIndex ?? 0;
-    // An instant exit's withdrawal is an action of its own, after the unwrap's.
-    const position = context.finalize?.position ?? 0;
-    const actionStart = index >= position ? position : 0;
-    const transactions = batch?.transactions.slice(actionStart) ?? [];
-    // A Direct conversion before it doesn't make the first transaction of a
-    // freshly prepared action a next step.
+    // Neither Direct conversion nor the preceding action of an instant exit
+    // makes the first transaction of a freshly prepared action a next step.
     const advancing =
-      transactions[index - actionStart - 1]?.source._tag === "Yield";
+      index !== context.finalize?.position &&
+      batch?.transactions[index - 1]?.source._tag === "Yield";
     if (
-      !transactions.some(
+      !findTransaction(
+        context,
         ({ source }) =>
           source._tag === "Yield" && source.transaction.external !== null
       ) &&

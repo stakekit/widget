@@ -1,4 +1,4 @@
-import type { EarnYieldWithProvider } from "./yield-schema";
+import type { EarnYieldWithProvider } from "./yield-schema.ts";
 
 const zamaIncentivesUrl = (vault: string, slug: string) =>
   `https://app.zama.org/earn/ethereum/${vault}/${slug}`;

@@ -1,27 +1,30 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import { Deferred, Effect, Stream } from "effect";
 import { mainnet } from "viem/chains";
-import type { Connector } from "wagmi";
 
 import type {
-  SettingsProps,
   SKExternalProviders,
-} from "../../../src/public-api/types";
-import {
-  selectWidgetBootstrapSnapshot,
-  WidgetConfigService,
-} from "../../../src/services/config/widget-config";
-import { makeDefaultConfig } from "../../../src/services/wallet/default-wagmi-config";
-import type { WalletBootstrapResult } from "../../../src/services/wallet/internal/runtime/bootstrap";
-import { installExternalProviderSynchronization } from "../../../src/services/wallet/internal/runtime/external-provider-sync";
+  YieldWidgetConfiguration,
+} from "../../../src/public-api/types.ts";
+import { selectWidgetBootstrapSnapshot } from "../../../src/services/config/widget-bootstrap-snapshot.ts";
+import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
+import type { WalletBootstrapResult } from "../../../src/services/wallet/internal/runtime/bootstrap.ts";
+import { installExternalProviderSynchronization } from "../../../src/services/wallet/internal/runtime/external-provider-sync.ts";
 import type {
   WalletStateContext,
   WalletStateRuntime,
-} from "../../../src/services/wallet/internal/runtime/state";
-import type { WalletCoreState } from "../../../src/services/wallet/wallet-state";
-import { disconnectedNormalizedWalletState } from "../../../src/services/wallet/wallet-state";
-import { getTestWidgetConfig } from "../../utils/widget-config";
-import { makeWalletTestController } from "./wallet-test-controller";
+} from "../../../src/services/wallet/internal/runtime/state.ts";
+import type { WalletCoreState } from "../../../src/services/wallet/wallet-state.ts";
+import { disconnectedNormalizedWalletState } from "../../../src/services/wallet/wallet-state.ts";
+import {
+  getTestWidgetConfig,
+  widgetConfigLayer,
+} from "../../support/widget-config.ts";
+import {
+  makeDefaultConfig,
+  makeWalletTestController,
+} from "./wallet-test-controller.ts";
 
 const firstAddress = "0x0000000000000000000000000000000000000001";
 const secondAddress = "0x0000000000000000000000000000000000000002";
@@ -32,8 +35,14 @@ const externalProviders = (
   currentAddress: firstAddress,
   currentChain: 1,
   provider: {
-    sendTransaction: async () => "transaction-hash",
-    signMessage: async () => "signature",
+    sendTransaction: async () => ({
+      type: "success" as const,
+      txHash: "transaction-hash",
+    }),
+    signMessage: async () => ({
+      type: "success" as const,
+      signature: "signature",
+    }),
     switchChain: async () => undefined,
   },
   supportedChainIds: [1],
@@ -96,10 +105,7 @@ const makeHarness = ({
   readonly connector: Connector | undefined;
   readonly connected: boolean;
   readonly settings?: Partial<
-    Omit<
-      Extract<SettingsProps, { readonly borrowEnabled?: false }>,
-      "externalProviders"
-    >
+    Omit<YieldWidgetConfiguration, "borrowEnabled" | "externalProviders">
   >;
 }) =>
   Effect.gen(function* () {
@@ -144,7 +150,7 @@ const makeHarness = ({
         initParams: {} as never,
       },
     } satisfies WalletBootstrapResult;
-    const configLayer = WidgetConfigService.layer({
+    const configLayer = widgetConfigLayer({
       ...settings,
       apiKey: "api-key",
       borrowEnabled: false,
@@ -186,11 +192,13 @@ describe("external-provider synchronization", () => {
           Effect.gen(function* () {
             yield* installExternalProviderSynchronization(harness);
             const config = yield* WidgetConfigService;
-            yield* config.update({
-              apiKey: "api-key",
-              externalProviders: nextProviders,
-              variant: "default",
-            });
+            yield* config.apply(
+              getTestWidgetConfig({
+                apiKey: "api-key",
+                externalProviders: nextProviders,
+                variant: "default",
+              })
+            );
             yield* Effect.promise(() => notified.promise);
             yield* Effect.yieldNow;
           }).pipe(Effect.provide(harness.configLayer))
@@ -244,11 +252,13 @@ describe("external-provider synchronization", () => {
             yield* installExternalProviderSynchronization(harness);
             yield* Deferred.await(started);
             const config = yield* WidgetConfigService;
-            yield* config.update({
-              apiKey: "api-key",
-              externalProviders: externalProviders({ currentChain: 10 }),
-              variant: "default",
-            });
+            yield* config.apply(
+              getTestWidgetConfig({
+                apiKey: "api-key",
+                externalProviders: externalProviders({ currentChain: 10 }),
+                variant: "default",
+              })
+            );
             yield* Effect.yieldNow;
             expect(connect).toHaveBeenCalledOnce();
             yield* Deferred.succeed(release, undefined);
@@ -303,14 +313,16 @@ describe("external-provider synchronization", () => {
           Effect.gen(function* () {
             yield* installExternalProviderSynchronization(harness);
             const config = yield* WidgetConfigService;
-            yield* config.update({
-              ...update,
-              apiKey: "api-key",
-              externalProviders: externalProviders({
-                currentAddress: secondAddress,
-              }),
-              variant: "default",
-            });
+            yield* config.apply(
+              getTestWidgetConfig({
+                ...update,
+                apiKey: "api-key",
+                externalProviders: externalProviders({
+                  currentAddress: secondAddress,
+                }),
+                variant: "default",
+              })
+            );
             yield* Effect.promise(() => notified.promise);
             yield* Effect.yieldNow;
 

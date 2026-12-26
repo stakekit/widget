@@ -1,24 +1,28 @@
 import { Effect } from "effect";
 
-import type { WalletAddress } from "../../../../../domain/identity/identifiers";
-import type { Network } from "../../../../../domain/network/network";
+import type { WalletAddress } from "../../../../../domain/identity/identifiers.ts";
+import type { Network } from "../../../../../domain/network/network.ts";
 import {
   type WalletCosmosNetwork,
   walletCosmosNetworks,
-} from "../../../../../domain/wallet/network";
-import type { Chain, WalletList } from "../../../wallet-descriptors";
-import { WalletIntegrationError } from "../../../wallet-errors";
-import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import type { CosmosChainEntry, CosmosChain, CosmosChainsMap } from "./chains";
-import { getWagmiChain } from "./chains/index";
-import type { CosmosConnectorsOptions } from "./cosmos-wallets";
+} from "../../../../../domain/wallet/network.ts";
+import type { Chain, WalletList } from "../../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import type {
+  CosmosChainEntry,
+  CosmosChain,
+  CosmosChainsMap,
+} from "./chains.ts";
+import { getWagmiChain } from "./chains/index.ts";
+import type { CosmosConnectorsOptions } from "./cosmos-wallets.ts";
 
 const loadCosmosConnector = Effect.fn("loadCosmosConnector")(function* (
   options: Omit<CosmosConnectorsOptions, "lifetime">
 ) {
   const cosmosWallets = yield* Effect.tryPromise({
-    try: () => import("./cosmos-wallets"),
+    try: () => import("./cosmos-wallets.ts"),
     catch: (cause) =>
       new WalletIntegrationError({
         cause,
@@ -96,7 +100,7 @@ const queryFn = ({
     }
 
     const registry = yield* Effect.tryPromise({
-      try: () => import("./chains/chain-registry"),
+      try: () => import("./chains/chain-registry.ts"),
       catch: (cause) =>
         new WalletIntegrationError({
           cause,

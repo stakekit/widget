@@ -1,7 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "bootstrap-sha": "0b60e3ec2038b661ae3f62da97716763312cfd96",
-  "versioning": "always-bump-patch",
   "include-component-in-tag": true,
   "include-v-in-tag": false,
   "tag-separator": "@",
@@ -10,7 +9,8 @@
     "packages/widget": {
       "release-type": "node",
       "package-name": "@stakekit/widget",
-      "component": "@stakekit/widget"
+      "component": "@stakekit/widget",
+      "release-as": "1.0.0"
     }
   }
 }

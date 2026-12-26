@@ -1,7 +1,8 @@
 import type BigNumber from "bignumber.js";
+import { dedupeWith } from "effect/Array";
 
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import { equalTokens, type Token } from "../../../domain/token/token";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { equalTokens, type Token } from "../../../domain/token/token.ts";
 
 export type PositionEnterTokenOption = Readonly<{
   /** Balance the API reports; null when unknown or confidential. */
@@ -20,10 +21,7 @@ export type PositionEnterTokenOption = Readonly<{
 export const getPositionEnterTokens = (
   yieldDto: EarnYieldWithProvider
 ): ReadonlyArray<Token> =>
-  [yieldDto.token, ...yieldDto.inputTokens].filter(
-    (token, index, tokens) =>
-      tokens.findIndex((candidate) => equalTokens(candidate, token)) === index
-  );
+  dedupeWith([yieldDto.token, ...yieldDto.inputTokens], equalTokens);
 
 /** The chosen token while the yield still accepts it, else the yield token. */
 export const resolvePositionEnterToken = (

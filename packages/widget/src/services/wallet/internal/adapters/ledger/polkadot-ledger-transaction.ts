@@ -3,10 +3,10 @@ import type {
   RawTransaction,
 } from "@ledgerhq/wallet-api-core";
 import { TypeRegistry } from "@polkadot/types";
-import { Option, Result, Schema } from "effect";
+import { Option, Result, Schema, Predicate } from "effect";
 
-import type { YieldTransactionMeta } from "../../../wallet-transactions";
-import type { substratePayloadCodec } from "../substrate/transaction";
+import type { YieldTransactionMeta } from "../../../wallet-transactions.ts";
+import type { substratePayloadCodec } from "../substrate/transaction.ts";
 
 const SubstrateHumanMethod = Schema.Struct({
   method: Schema.String,
@@ -164,7 +164,7 @@ const normalizeSubstrateValue = (value: unknown): unknown => {
     return isNumericString(normalized) ? normalized : value;
   }
 
-  if (typeof value === "object" && value !== null) {
+  if (Predicate.isObjectOrArray(value)) {
     return formatSubstrateArgs(value);
   }
 
@@ -198,10 +198,10 @@ const readValidatorTargets = (value: unknown): string[] => {
 
   return value.flatMap((item) => {
     if (typeof item === "string") return [item];
-    if (typeof item === "object" && item !== null && "Id" in item) {
+    if (Predicate.isObjectOrArray(item) && "Id" in item) {
       return typeof item.Id === "string" ? [item.Id] : [];
     }
-    if (typeof item === "object" && item !== null && "id" in item) {
+    if (Predicate.isObjectOrArray(item) && "id" in item) {
       return typeof item.id === "string" ? [item.id] : [];
     }
 

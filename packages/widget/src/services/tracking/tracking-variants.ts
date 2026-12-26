@@ -3,15 +3,19 @@
 // rejects that load as an unhandled rejection on the host page.
 import mixpanel from "mixpanel-browser";
 
-import type { SKTrackingConfig } from "../../public-api/types";
-
 export const initMixpanel = (token: string) => mixpanel.init(token);
 
-export const tracking: SKTrackingConfig = {
-  trackEvent: (...args) => {
-    mixpanel.track(...args);
+/** The Zerion host's Mixpanel copy of the widget's tracking. */
+export const tracking = {
+  trackEvent: (
+    event: string,
+    properties: Readonly<Record<string, unknown>>
+  ) => {
+    mixpanel.track(event, properties);
   },
-  trackPageView: (page, props) => {
-    mixpanel.track_pageview({ page, ...(props && { props }) });
+  trackPageView: (page: string, props: Readonly<Record<string, unknown>>) => {
+    mixpanel.track_pageview(
+      Object.keys(props).length === 0 ? { page } : { page, props }
+    );
   },
 };

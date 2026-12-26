@@ -1,13 +1,16 @@
-import { decodeTokenId } from "../../../../domain/borrow/ids";
-import { isDebtBelowMarketMinimum } from "../../../../domain/borrow/minimum-debt";
-import { resolveBorrowOrigination } from "../../../../domain/borrow/origination-fee";
-import { assessRiskGate } from "../../../../domain/borrow/risk-gate";
+import { decodeTokenId } from "../../../../domain/borrow/ids.ts";
+import { isDebtBelowMarketMinimum } from "../../../../domain/borrow/minimum-debt.ts";
+import { resolveBorrowOrigination } from "../../../../domain/borrow/origination-fee.ts";
+import { assessRiskGate } from "../../../../domain/borrow/risk-gate.ts";
 import {
   exactZero,
   truncateToTokenDecimals,
-} from "../../../../domain/finance/exact";
-import { makeOpenPositionFacts, toBorrowTransactionFlowReview } from "./review";
-import { toBorrowRiskProjection } from "./risk-projection";
+} from "../../../../domain/finance/exact.ts";
+import {
+  makeOpenPositionFacts,
+  toBorrowTransactionFlowReview,
+} from "./review.ts";
+import { projectedTotals, toBorrowRiskProjection } from "./risk-projection.ts";
 import type {
   BorrowActionPreparation,
   BorrowConstraintWarning,
@@ -15,8 +18,8 @@ import type {
   OpenPositionFinancialFacts,
   OpenPositionProjection,
   PreparedActionCommonFacts,
-} from "./types";
-import { deriveBorrowMarketWalletBalances } from "./wallet-balances";
+} from "./types.ts";
+import { deriveBorrowMarketWalletBalances } from "./wallet-balances.ts";
 
 export const prepareOpenPositionAction = (
   input: OpenPositionDraft
@@ -40,8 +43,8 @@ export const prepareOpenPositionAction = (
     collateralToken.token.decimals
   );
   const marketPosition =
-    positions.items.find((position) => position.id === market.id) ?? null;
-  const riskPosition = positions.riskFor(market);
+    positions?.items.find((position) => position.id === market.id) ?? null;
+  const riskPosition = positions?.riskFor(market);
   const walletBalances = deriveBorrowMarketWalletBalances({
     balances: tokenBalances,
     market,
@@ -56,9 +59,6 @@ export const prepareOpenPositionAction = (
   });
   const debtPrincipalAmount = origination.grossAmount;
   const borrowUsd = executableBorrowAmount.multipliedBy(
-    market.loanTokenPriceUsd
-  );
-  const debtPrincipalUsd = debtPrincipalAmount.multipliedBy(
     market.loanTokenPriceUsd
   );
   // A borrow routed through BlueBundle supplies the full collateral.
@@ -98,20 +98,20 @@ export const prepareOpenPositionAction = (
         ]
       : []),
   ];
-  const assessment = riskPosition.assess(changes);
-  const current = riskPosition.current;
-  const existingCollateralUsd = current.totalCollateralUsd ?? exactZero();
-  const existingDebtUsd = current.totalDebtUsd ?? exactZero();
-  const projectedCollateralUsd =
-    assessment.projection.totalCollateralUsd ??
-    existingCollateralUsd.plus(collateralUsd);
-  const projectedDebtUsd =
-    assessment.projection.totalDebtUsd ??
-    existingDebtUsd.plus(debtPrincipalUsd);
-  const risk = toBorrowRiskProjection({
-    current,
-    projected: assessment.projection,
-  });
+  const assessment = riskPosition?.assess(changes);
+  const totals = assessment && projectedTotals(assessment.projection);
+  const existingCollateralUsd =
+    riskPosition?.current.totalCollateralUsd ?? null;
+  const existingDebtUsd = riskPosition?.current.totalDebtUsd ?? null;
+  const projectedCollateralUsd = totals?.totalCollateralUsd ?? null;
+  const projectedDebtUsd = totals?.totalDebtUsd ?? null;
+  const risk =
+    riskPosition && assessment
+      ? toBorrowRiskProjection({
+          current: riskPosition.current,
+          projected: assessment.projection,
+        })
+      : { status: "unavailable" as const, currentLtv: null };
   const projection: OpenPositionProjection = {
     _tag: "OpenPosition",
     borrowMaxAmount,
@@ -129,7 +129,7 @@ export const prepareOpenPositionAction = (
   const hasBorrow = executableBorrowAmount.gt(0);
   const hasCollateral = executableCollateralAmount.gt(0);
 
-  if (!hasBorrow && !hasCollateral) {
+  if ((!hasBorrow && !hasCollateral) || (hasBorrow && !assessment)) {
     return { _tag: "Idle", projection };
   }
 
@@ -140,7 +140,10 @@ export const prepareOpenPositionAction = (
   if (executableCollateralAmount.gt(collateralMaxAmount)) {
     warnings.push("AmountExceedsWalletBalance");
   }
-  const riskVerdict = assessRiskGate(assessment);
+  // A supply without debt can proceed without a position snapshot.
+  const riskVerdict = assessment
+    ? assessRiskGate(assessment)
+    : { _tag: "Allow" as const };
   if (riskVerdict._tag === "Warn") {
     warnings.push(...riskVerdict.warnings);
   }

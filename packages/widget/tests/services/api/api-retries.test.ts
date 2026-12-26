@@ -5,24 +5,24 @@ import { FetchHttpClient } from "effect/http";
 import {
   ActionId as BorrowActionId,
   TransactionId as BorrowTransactionId,
-} from "../../../src/domain/borrow/ids";
+} from "../../../src/domain/borrow/ids.ts";
 import {
   SignedTransactionPayload,
   TransactionHash,
   TransactionId,
   WalletAddress,
   YieldId,
-} from "../../../src/domain/identity/identifiers";
+} from "../../../src/domain/identity/identifiers.ts";
 import {
   BorrowOperations,
   YieldOperations,
-} from "../../../src/services/api/operations";
+} from "../../../src/services/api/operations.ts";
 import {
   LegacyResourceSource,
   YieldResourceSource,
-} from "../../../src/services/api/resource-sources";
-import { yieldApiYieldFixture } from "../../fixtures";
-import { makeTestStakeKitApiLayer } from "../../utils/stakekit-api-layer";
+} from "../../../src/services/api/resource-sources.ts";
+import { yieldApiYieldFixture } from "../../fixtures/index.ts";
+import { makeTestStakeKitApiLayer } from "../../support/stakekit-api-layer.ts";
 
 const config = {
   apiKey: "test-key",

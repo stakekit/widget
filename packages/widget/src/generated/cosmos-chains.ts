@@ -112,7 +112,6 @@ export const cosmosChains = [
       "https://raw.githubusercontent.com/cosmos/chain-registry/master/chihuahua/images/huahua.png",
     rpcUrls: [
       "https://rpc.chihuahua.wtf",
-      "https://chihuahua-rpc.kleomedes.network",
       "https://chihuahua-mainnet-rpc.autostake.com:443",
       "https://chihuahua-rpc.publicnode.com:443",
       "https://rpc.chihuahua.validatus.com",
@@ -309,12 +308,15 @@ export const cosmosChains = [
     ],
   },
   {
-    chainId: "irishub-1",
+    chainId: "irishub-2",
     chainName: "irisnet",
     pickerName: "IRISnet",
     logoUrl:
       "https://raw.githubusercontent.com/cosmos/chain-registry/master/irisnet/images/iris.png",
-    rpcUrls: ["https://mainnet-iris-rpc.konsortech.xyz"],
+    rpcUrls: [
+      "https://rpc.irishub-2.irisnet.org",
+      "https://mainnet-iris-rpc.konsortech.xyz",
+    ],
   },
   {
     chainId: "juno-1",

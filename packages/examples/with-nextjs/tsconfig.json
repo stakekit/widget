@@ -1,15 +1,8 @@
 {
   "extends": "../../../tsconfig.base.json",
   "compilerOptions": {
-    "plugins": [
-      {
-        "name": "next"
-      }
-    ],
-    "paths": {
-      "@/*": ["./src/*"]
-    },
-    "esModuleInterop": true,
+    "plugins": [{ "name": "next" }],
+    "allowImportingTsExtensions": true,
     "jsx": "preserve",
     "lib": ["dom", "dom.iterable", "esnext"],
     "tsBuildInfoFile": "dist/.tsbuildinfo/tsconfig.tsbuildinfo"

@@ -1,9 +1,9 @@
-import type { Account } from "@ledgerhq/wallet-api-client";
+import type { Connector } from "@wagmi/core";
 import type { Address, Hex } from "viem";
-import type { Connector } from "wagmi";
 
-import type { WalletScopeOwner } from "../../domain/wallet/wallet-scope";
-import type { BorrowTransactionMeta } from "./wallet-transactions";
+import type { WalletScopeOwner } from "../../domain/wallet/wallet-scope.ts";
+import type { WalletCommandIdentity } from "./wallet-command-identity.ts";
+import type { BorrowTransactionMeta } from "./wallet-transactions.ts";
 
 export type Eip712TypedData = {
   readonly domain: {
@@ -42,8 +42,8 @@ export type WalletSwitchChainInput = {
 };
 
 export type WalletSwitchAccountInput = {
-  readonly account: Account;
-  readonly connector: Connector;
+  readonly address: string;
+  readonly expected: WalletCommandIdentity;
 };
 
 export type WalletSignMessageInput = {

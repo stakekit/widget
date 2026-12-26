@@ -2,8 +2,8 @@ import BigNumber from "bignumber.js";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { getTokenPriceInUSD } from "../../../src/domain/finance/price";
-import { PriceResponse } from "../../../src/domain/finance/prices";
+import { getTokenPriceInUSD } from "../../../src/domain/finance/price.ts";
+import { PriceResponse } from "../../../src/domain/finance/prices.ts";
 
 describe("token USD prices", () => {
   it("values a native-token amount from the API price key", () => {

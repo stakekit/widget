@@ -1,13 +1,13 @@
 import { Option, Schema, Struct } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
 import {
   addressIdentity,
   ProviderId,
   ValidatorAddress,
-} from "../identity/identifiers";
-import type { Network } from "../network/network";
-import { EarnRewardRate, TolerantExactDecimal } from "./wire-fields";
+} from "../identity/identifiers.ts";
+import type { Network } from "../network/network.ts";
+import { EarnRewardRate, TolerantExactDecimal } from "./wire-fields.ts";
 
 export const EarnValidatorKey = Schema.NonEmptyString.pipe(
   Schema.brand("EarnValidatorKey")

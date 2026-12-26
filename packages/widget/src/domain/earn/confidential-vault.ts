@@ -1,17 +1,21 @@
-import { toBaseUnits } from "../finance/base-units";
-import { exactDecimal } from "../finance/exact";
-import type { Token } from "../token/token";
+import { toBaseUnits } from "../finance/base-units.ts";
+import { exactDecimal } from "../finance/exact.ts";
+import type { Token } from "../token/token.ts";
 import type {
   ActionCommand,
   ActionTransaction,
   ManageActionCommand,
   YieldPendingActionType,
-} from "./action-models";
+} from "./action-models.ts";
 import {
   type ConfidentialHandle,
   type EarnBalance,
   getEncryptedHandle,
-} from "./balance";
+} from "./balance.ts";
+import {
+  isUnfinishedInstantExit,
+  isUserRevealableBalance,
+} from "./confidential-balance.ts";
 import {
   type ConfidentialChainId,
   type ConfidentialConversion,
@@ -21,12 +25,8 @@ import {
   getConfidentialRedeemOperators,
   isConfidentialInstantExit,
   isConfidentialYield,
-} from "./confidential";
-import {
-  isUnfinishedInstantExit,
-  isUserRevealableBalance,
-} from "./confidential-balance";
-import type { EarnYieldWithProvider } from "./yield-schema";
+} from "./confidential.ts";
+import type { EarnYieldWithProvider } from "./yield-schema.ts";
 
 /*
  * The Confidential Vault capability: what Features ask about a Confidential

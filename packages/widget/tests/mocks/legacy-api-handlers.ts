@@ -1,8 +1,8 @@
 import { HttpResponse, http } from "msw";
 
-import type { TokenDto } from "../generated/legacy-api-types";
-import { legacyApiRoute } from "./api-routes";
-import { mockDelay } from "./delay";
+import type { TokenDto } from "../generated/legacy-api-types.ts";
+import { legacyApiRoute } from "./api-routes.ts";
+import { mockDelay } from "./delay.ts";
 
 const defaultToken: TokenDto = {
   name: "Ethereum",

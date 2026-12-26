@@ -1,13 +1,13 @@
 import type { DateTime } from "effect";
 
 import type {
-  CampaignLifecycle,
-  YieldCampaign,
-} from "../../../domain/earn/campaign";
-import type {
   CampaignRewardsStage,
   WalletCampaignRewards,
-} from "../../../domain/earn/campaign-rewards";
+} from "../../../domain/earn/campaign-rewards.ts";
+import type {
+  CampaignLifecycle,
+  YieldCampaign,
+} from "../../../domain/earn/campaign.ts";
 
 /** A position's Campaign rewards once they have loaded. */
 export type ReadyCampaignRewardsView = {
@@ -20,11 +20,6 @@ export type ReadyCampaignRewardsView = {
   readonly stale: boolean;
   readonly timeZone: DateTime.TimeZone;
 };
-
-export type PositionCampaignRewardsView =
-  | { readonly _tag: "Loading" }
-  | { readonly _tag: "Unavailable" }
-  | ReadyCampaignRewardsView;
 
 /** A yield's Campaign on a positions row, as far as it is known. */
 export type PositionCampaignRow = {

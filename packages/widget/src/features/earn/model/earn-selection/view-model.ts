@@ -1,29 +1,14 @@
-import { Option } from "effect";
-
-import type { PositionsData } from "../../../../domain/portfolio/positions";
-import type {
-  EarnEntryIntent,
-  EarnSelectionForm,
-  EarnSelectionView,
-} from "./types";
-import { disabledValidatorsViewResource } from "./view-inputs";
+import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
+import type { EarnEntryIntent, EarnSelectionView } from "./types.ts";
+import { disabledValidatorsViewResource } from "./view-inputs.ts";
 
 export const makeEmptyPositionsData = (): PositionsData => new Map();
-
-const getIntentForm = (intent: EarnEntryIntent): EarnSelectionForm => ({
-  amountTouched: intent.amountTouched,
-  providerOption: intent.selectedProviderOption,
-  stakeAmount: intent.stakeAmount,
-  tronResource: intent.tronResource,
-  useMaxAmount: intent.useMaxAmount,
-});
 
 export type EarnViewFacts = {
   readonly availableCategories?: EarnSelectionView["availableCategories"];
   readonly blockingFailure?: boolean;
   readonly can?: Partial<EarnSelectionView["can"]>;
   readonly empty?: Partial<EarnSelectionView["empty"]>;
-  readonly form?: EarnSelectionForm;
   readonly loading?: Partial<EarnSelectionView["loading"]>;
   readonly resources?: Partial<EarnSelectionView["resources"]>;
   readonly selection?: Partial<EarnSelectionView["selection"]>;
@@ -34,7 +19,6 @@ export const makeEarnView = ({
   blockingFailure = false,
   can,
   empty,
-  form,
   intent,
   loading,
   resources,
@@ -51,7 +35,7 @@ export const makeEarnView = ({
     yield: null,
     ...selection,
   },
-  form: form ?? getIntentForm(intent),
+  form: intent,
   loading: {
     wallet: false,
     categories: false,
@@ -89,31 +73,22 @@ export const makeEarnView = ({
     selectToken: (resources?.tokenOptions?.items.length ?? 0) > 0,
     selectYield: (resources?.yields?.items.length ?? 0) > 0,
     selectValidator: false,
-    submit: false,
+    enter: false,
     ...can,
   },
 });
 
-export const makeResolvingWalletView = ({
-  intent,
-  previous,
-}: {
-  readonly intent: EarnEntryIntent;
-  readonly previous: Option.Option<EarnSelectionView>;
-}): EarnSelectionView => {
-  if (Option.isSome(previous)) {
-    return {
-      ...previous.value,
-      blockingFailure: false,
-      loading: { ...previous.value.loading, wallet: true },
-      can: {
-        selectToken: false,
-        selectYield: false,
-        selectValidator: false,
-        submit: false,
-      },
-    };
-  }
-
-  return makeEarnView({ intent, loading: { wallet: true } });
-};
+/** Keep a warm selection visible, but disable it until the wallet settles. */
+export const makeResolvingWalletView = (
+  view: EarnSelectionView
+): EarnSelectionView => ({
+  ...view,
+  blockingFailure: false,
+  loading: { ...view.loading, wallet: true },
+  can: {
+    selectToken: false,
+    selectYield: false,
+    selectValidator: false,
+    enter: false,
+  },
+});

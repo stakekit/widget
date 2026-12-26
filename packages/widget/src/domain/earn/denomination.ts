@@ -1,24 +1,24 @@
 import type BigNumber from "bignumber.js";
 
-import { fromBaseUnits } from "../finance/base-units";
-import { exactDecimal, exactZero } from "../finance/exact";
+import { fromBaseUnits } from "../finance/base-units.ts";
+import { exactDecimal, exactZero } from "../finance/exact.ts";
 import {
   equalTokens,
   sameTokenContract,
   type Token,
   type TokenString,
   tokenString,
-} from "../token/token";
-import type { PendingAction } from "./action-models";
+} from "../token/token.ts";
+import type { PendingAction } from "./action-models.ts";
 import {
   type BalanceShares,
   type EarnBalance,
   type EarnBalanceShares,
   getEncryptedHandle,
   getVisibleShares,
-} from "./balance";
-import { getYieldActionArg } from "./yield";
-import type { EarnYieldWithProvider } from "./yield-schema";
+} from "./balance.ts";
+import type { EarnYieldWithProvider } from "./yield-schema.ts";
+import { getYieldActionArg } from "./yield.ts";
 
 /**
  * Every number is labelled with the token of the field it came from: a

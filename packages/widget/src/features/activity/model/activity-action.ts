@@ -1,18 +1,27 @@
-import type { ActionId as BorrowActionId } from "../../../domain/borrow/ids";
-import type { Integration } from "../../../domain/borrow/integration";
-import type { Market } from "../../../domain/borrow/market";
-import type { BorrowNetwork } from "../../../domain/borrow/network";
-import type { BorrowActivityAction } from "../../../domain/borrow/responses";
-import type { BorrowToken } from "../../../domain/borrow/token";
-import type { YieldAction } from "../../../domain/earn/action-models";
-import type { EarnValidator } from "../../../domain/earn/validator";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import type { ActionId } from "../../../domain/identity/identifiers";
-import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope";
-import {
-  type WidgetPath,
-  widgetRoutes,
-} from "../../../services/navigation/widget-routes";
+import { Schema } from "effect";
+
+import { ActionId as BorrowActionId } from "../../../domain/borrow/ids.ts";
+import type { Integration } from "../../../domain/borrow/integration.ts";
+import type { Market } from "../../../domain/borrow/market.ts";
+import type { BorrowNetwork } from "../../../domain/borrow/network.ts";
+import type { BorrowActivityAction } from "../../../domain/borrow/responses.ts";
+import type { BorrowToken } from "../../../domain/borrow/token.ts";
+import type { YieldAction } from "../../../domain/earn/action-models.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { ActionId } from "../../../domain/identity/identifiers.ts";
+import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
+
+/** A row of the Activity feed as the API reads it, by the API that owns it. */
+export type ActivityHistoryEntry =
+  | { readonly _tag: "yield"; readonly action: YieldAction }
+  | BorrowActivityHistoryEntry;
+
+export type BorrowActivityHistoryEntry = {
+  readonly _tag: "borrow";
+  readonly action: BorrowActivityAction;
+  readonly network: BorrowNetwork;
+};
 
 export type YieldActivityItem = {
   readonly _tag: "yield";
@@ -35,29 +44,17 @@ export type BorrowActivityItem = {
 
 export type ActivityActionItem = YieldActivityItem | BorrowActivityItem;
 
-/** Yield and Borrow ids come from different APIs, so a selection names both. */
-export type ActivitySelectionTarget =
-  | { readonly actionId: ActionId; readonly source: "yield" }
-  | { readonly actionId: BorrowActionId; readonly source: "borrow" };
+/**
+ * The action a selection names, by the API that owns it: Yield and Borrow
+ * ids come from different APIs.
+ */
+export const ActivityTarget = Schema.Union([
+  Schema.TaggedStruct("yield", { actionId: ActionId }),
+  Schema.TaggedStruct("borrow", { actionId: BorrowActionId }),
+]);
+export type ActivityTarget = typeof ActivityTarget.Type;
 
-export const getActivitySelectionTarget = (
-  item: ActivityActionItem
-): ActivitySelectionTarget =>
+export const activityTargetOf = (item: ActivityActionItem): ActivityTarget =>
   item._tag === "yield"
-    ? { actionId: item.actionData.id, source: "yield" }
-    : { actionId: item.actionData.id, source: "borrow" };
-
-export const isActivitySelectionTarget = (
-  item: ActivityActionItem,
-  target: ActivitySelectionTarget | null
-): boolean =>
-  target !== null &&
-  item._tag === target.source &&
-  item.actionData.id === target.actionId;
-
-export const getActivityActionPath = (
-  target: ActivitySelectionTarget
-): WidgetPath =>
-  target.source === "borrow"
-    ? widgetRoutes.activityBorrowAction.build({ actionId: target.actionId })
-    : widgetRoutes.activityAction.build({ actionId: target.actionId });
+    ? { _tag: "yield", actionId: item.actionData.id }
+    : { _tag: "borrow", actionId: item.actionData.id };

@@ -1,9 +1,9 @@
 import { Schema, Struct } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
-import { TolerantArray } from "../decoding/response-schema";
-import { ExactDecimal, UtcDateTimeFromString } from "../finance/scalars";
-import { TokenAddress, YieldId } from "../identity/identifiers";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
+import { TolerantArray } from "../decoding/response-schema.ts";
+import { ExactDecimal, UtcDateTimeFromString } from "../finance/scalars.ts";
+import { TokenAddress, YieldId } from "../identity/identifiers.ts";
 
 export const HistoryPeriod = Schema.Literals(["30d", "90d", "1y", "all"]);
 export type HistoryPeriod = typeof HistoryPeriod.Type;

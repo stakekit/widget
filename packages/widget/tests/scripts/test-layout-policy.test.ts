@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   findMisplacedTestDirectories,
   isTestFile,
-} from "../../scripts/architecture/test-layout-policy";
+} from "../../scripts/architecture/test-layout-policy.ts";
 
 const sourceDirectories = new Set([
   "app",
-  "app/routes",
+  "app/element",
   "features",
   "features/borrow",
   "features/borrow/positions",
@@ -18,9 +18,9 @@ const sourceDirectories = new Set([
 describe("test layout policy", () => {
   it("recognizes Vitest test files by suffix", () => {
     expect(isTestFile("features/borrow/a.test.ts")).toBe(true);
-    expect(isTestFile("app/routes/a.dom.test.tsx")).toBe(true);
-    expect(isTestFile("app/journeys/a.browser.test.tsx")).toBe(true);
-    expect(isTestFile("app/journeys/staking/setup.ts")).toBe(false);
+    expect(isTestFile("app/element/a.browser.test.ts")).toBe(true);
+    expect(isTestFile("journeys/a.browser.test.ts")).toBe(true);
+    expect(isTestFile("journeys/staking/setup.ts")).toBe(false);
   });
 
   it("accepts test directories that mirror an existing src directory", () => {
@@ -28,7 +28,7 @@ describe("test layout policy", () => {
       findMisplacedTestDirectories({
         sourceDirectories,
         testFiles: [
-          "app/routes/initial-route.test.ts",
+          "app/element/element.browser.test.ts",
           "features/borrow/positions/a.test.ts",
           "features/borrow/architecture.test.ts",
           "services/wallet/wallet-state.test.ts",
@@ -44,12 +44,10 @@ describe("test layout policy", () => {
         testFiles: [
           "fixtures/a.test.ts",
           "mocks/nested/a.test.ts",
-          "utils/services/a.test.ts",
-          "package-types/a.test.ts",
+          "support/services/a.test.ts",
           "scripts/a.test.ts",
-          "generated/a.test.ts",
-          "app/journeys/geo-block.browser.test.tsx",
-          "app/journeys/staking-flow/staking-flow.browser.test.tsx",
+          "journeys/geo-block.browser.test.ts",
+          "journeys/staking-flow/staking-flow.browser.test.ts",
         ],
       })
     ).toEqual([]);
@@ -61,11 +59,11 @@ describe("test layout policy", () => {
         sourceDirectories,
         testFiles: [
           "providers/wallet/a.test.ts",
-          "pages-dashboard/b.browser.test.tsx",
+          "pages-dashboard/b.browser.test.ts",
           "providers/wallet/c.test.ts",
           "features/borrow/architecture/d.test.ts",
           "a-root-level.test.ts",
-          "utilsx/e.test.ts",
+          "utils/e.test.ts",
         ],
       })
     ).toEqual([
@@ -73,7 +71,7 @@ describe("test layout policy", () => {
       "features/borrow/architecture",
       "pages-dashboard",
       "providers/wallet",
-      "utilsx",
+      "utils",
     ]);
   });
 });

@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import { Effect } from "effect";
-import type { Connector } from "wagmi";
 
-import { makeCosmosWalletDriver } from "../../../src/services/wallet/internal/adapters/cosmos/driver";
-import { makeStellarWalletDriver } from "../../../src/services/wallet/internal/adapters/stellar/driver";
-import { makeSubstrateWalletDriver } from "../../../src/services/wallet/internal/adapters/substrate/driver";
-import { makeTonWalletDriver } from "../../../src/services/wallet/internal/adapters/ton/driver";
-import { makeTronWalletDriver } from "../../../src/services/wallet/internal/adapters/tron/driver";
+import { makeCosmosWalletDriver } from "../../../src/services/wallet/internal/adapters/cosmos/driver.ts";
+import { makeStellarWalletDriver } from "../../../src/services/wallet/internal/adapters/stellar/driver.ts";
+import { makeSubstrateWalletDriver } from "../../../src/services/wallet/internal/adapters/substrate/driver.ts";
+import { makeTonWalletDriver } from "../../../src/services/wallet/internal/adapters/ton/driver.ts";
+import { makeTronWalletDriver } from "../../../src/services/wallet/internal/adapters/tron/driver.ts";
 
 const tronTx = JSON.stringify({
   raw_data: {

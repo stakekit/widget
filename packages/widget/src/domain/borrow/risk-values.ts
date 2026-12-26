@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { ExactDecimal, NonNegativeExactDecimal } from "../finance/scalars";
+import { ExactDecimal, NonNegativeExactDecimal } from "../finance/scalars.ts";
 
 export const RiskRatio = ExactDecimal.check(
   Schema.makeFilter((value) =>

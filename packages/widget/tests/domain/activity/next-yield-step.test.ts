@@ -4,14 +4,13 @@ import { describe, expect, it } from "vitest";
 import {
   isContinuableYieldAction,
   nextYieldStep,
-} from "../../../src/domain/activity/action-capabilities";
-import type { ActionTransaction } from "../../../src/domain/earn/action-models";
-import { ExternalRequest } from "../../../src/domain/earn/external-request";
-import { ExternalRequestId } from "../../../src/domain/identity/identifiers";
+} from "../../../src/domain/activity/action-capabilities.ts";
+import type { ActionTransaction } from "../../../src/domain/earn/action-models.ts";
+import { ExternalRequest } from "../../../src/domain/earn/external-request.ts";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,
-} from "../../fixtures/index";
+} from "../../fixtures/index.ts";
 
 const createdAt = DateTime.makeUnsafe("2026-08-01T10:00:00.000Z");
 /** Thirty days after the action was created. */
@@ -23,13 +22,9 @@ const broadcastExternally = yieldApiTransactionFixture({
   stepIndex: 0,
   status: "CONFIRMED",
   hash: hash as never,
-  external: ExternalRequest.cases.Broadcast.make({
-    id: ExternalRequestId.make("workspace:request-1"),
-  }),
+  external: ExternalRequest.cases.Broadcast.make({ id: "workspace:request-1" }),
 });
-const held = ExternalRequest.cases.Pending.make({
-  id: ExternalRequestId.make("workspace:request-2"),
-});
+const held = ExternalRequest.cases.Pending.make({ id: "workspace:request-2" });
 const nextStep = yieldApiTransactionFixture({
   id: "stake",
   stepIndex: 1,
@@ -79,7 +74,7 @@ describe("nextYieldStep", () => {
     const rejected = yieldApiTransactionFixture({
       ...nextStep,
       external: ExternalRequest.cases.Ended.make({
-        id: ExternalRequestId.make("workspace:request-2"),
+        id: "workspace:request-2",
         outcome: "REJECTED",
       }),
     });

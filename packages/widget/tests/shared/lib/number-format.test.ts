@@ -1,7 +1,7 @@
 import BigNumber from "bignumber.js";
 import { describe, expect, it } from "vitest";
 
-import { exactDecimal } from "../../../src/domain/finance/exact";
+import { exactDecimal } from "../../../src/domain/finance/exact.ts";
 import {
   formatAmountAxis,
   formatCompactNumber,
@@ -20,7 +20,7 @@ import {
   getValueAxisTicks,
   unavailableFigure,
   withFigureUnit,
-} from "../../../src/shared/lib/number-format";
+} from "../../../src/shared/lib/number-format.ts";
 
 // French separators: U+202F groups digits, U+00A0 precedes `%` and `$`.
 const nnbsp = "\u202f";

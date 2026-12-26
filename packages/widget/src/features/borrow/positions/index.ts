@@ -1,2 +1,1 @@
-export { useBorrowPosition } from "./ui/use-borrow-positions";
-export { currentBorrowPositionsAtom } from "./state/positions";
+export { borrowPositionOf, currentBorrowPositions } from "./model/positions.ts";

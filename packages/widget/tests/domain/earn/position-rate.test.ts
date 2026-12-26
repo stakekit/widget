@@ -1,17 +1,17 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { YieldCampaign } from "../../../src/domain/earn/campaign";
+import { YieldCampaign } from "../../../src/domain/earn/campaign.ts";
 import {
   getPositionRate,
   type PositionRateSources,
-} from "../../../src/domain/earn/position-rate";
-import type { YieldRewardRate } from "../../../src/domain/earn/reward-rate";
+} from "../../../src/domain/earn/position-rate.ts";
+import type { YieldRewardRate } from "../../../src/domain/earn/reward-rate.ts";
 import {
   yieldApiCampaignDtoFixture,
   yieldApiYieldFixture,
   yieldRewardRateFixture,
-} from "../../fixtures";
+} from "../../fixtures/index.ts";
 
 const token = yieldApiYieldFixture().token;
 

@@ -1,20 +1,18 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import type { RefObject } from "react";
 
 import {
   ActionId as BorrowActionId,
   IntegrationId as BorrowIntegrationId,
   MarketId as BorrowMarketId,
   TransactionId as BorrowTransactionId,
-} from "../../../src/domain/borrow/ids";
+} from "../../../src/domain/borrow/ids.ts";
 import {
   ActionId,
-  ExternalRequestId,
   TransactionId,
   WalletAddress,
   YieldId,
-} from "../../../src/domain/identity/identifiers";
+} from "../../../src/domain/identity/identifiers.ts";
 import type {
   SKBorrowSignatureResult,
   SKBorrowTx,
@@ -24,17 +22,17 @@ import type {
   SKTransactionStatus,
   SKTx,
   SKWallet,
-} from "../../../src/public-api/types";
-import type { ExternalProviderSnapshot } from "../../../src/services/config/external-provider-snapshot";
+} from "../../../src/public-api/types.ts";
+import type { ExternalProviderSnapshot } from "../../../src/services/config/external-provider-snapshot.ts";
 import {
   canTrackExternalRequests,
   ExternalProvider,
   ExternalProviderCancelled,
-} from "../../../src/services/wallet/external-provider";
+} from "../../../src/services/wallet/external-provider.ts";
 import type {
   BorrowTransactionMeta,
   YieldTransactionMeta,
-} from "../../../src/services/wallet/wallet-transactions";
+} from "../../../src/services/wallet/wallet-transactions.ts";
 
 const address = Schema.decodeSync(WalletAddress)(
   "0x0000000000000000000000000000000000000001"
@@ -100,7 +98,7 @@ const borrowTransactionMeta = {
 
 const makeProviderRef = (
   provider: Extract<ExternalProviderSnapshot, { borrow: false }>["provider"]
-): RefObject<ExternalProviderSnapshot> => ({
+): { current: ExternalProviderSnapshot } => ({
   current: {
     type: "generic",
     currentAddress: "solana-address",
@@ -113,7 +111,7 @@ const makeProviderRef = (
 
 const makeBorrowProviderRef = (
   provider: SKBorrowWallet
-): RefObject<ExternalProviderSnapshot> => ({
+): { current: ExternalProviderSnapshot } => ({
   current: {
     type: "generic",
     currentAddress: "solana-address",
@@ -128,13 +126,19 @@ describe("generic external provider callback contract", () => {
   it.effect("uses the live provider when a deferred operation starts", () =>
     Effect.gen(function* () {
       const oldWallet: SKBorrowWallet = {
-        signMessage: async () => "old-message",
+        signMessage: async () => ({
+          type: "success" as const,
+          signature: "old-message",
+        }),
         signTypedData: async () => ({
           type: "success",
           signature: "old-typed",
         }),
         switchChain: async () => undefined,
-        sendTransaction: async () => "old-transaction",
+        sendTransaction: async () => ({
+          type: "success" as const,
+          txHash: "old-transaction",
+        }),
         sendBorrowTransaction: async () => ({
           type: "success",
           txHash: "old-borrow",
@@ -157,7 +161,10 @@ describe("generic external provider callback contract", () => {
             type: "success",
             signature: "new-typed",
           }),
-          sendTransaction: async () => "new-transaction",
+          sendTransaction: async () => ({
+            type: "success" as const,
+            txHash: "new-transaction",
+          }),
           sendBorrowTransaction: async () => ({
             type: "success",
             txHash: "new-borrow",
@@ -173,7 +180,10 @@ describe("generic external provider callback contract", () => {
     "passes message, chain, transaction, and metadata through Promise callbacks",
     () =>
       Effect.gen(function* () {
-        const signMessage = vi.fn(async () => "signed-message");
+        const signMessage = vi.fn(async () => ({
+          type: "success" as const,
+          signature: "signed-message",
+        }));
         const switchChain = vi.fn(async () => undefined);
         const sendTransaction = vi.fn(async () => ({
           type: "success" as const,
@@ -204,40 +214,30 @@ describe("generic external provider callback contract", () => {
       })
   );
 
-  it.effect(
-    "accepts legacy string hashes and preserves host error messages",
-    () =>
-      Effect.gen(function* () {
-        const stringProvider = new ExternalProvider(
-          makeProviderRef({
-            signMessage: async () => "signed-message",
-            switchChain: async () => undefined,
-            sendTransaction: async () => "legacy-broadcast-hash",
-          })
-        );
-        const errorProvider = new ExternalProvider(
-          makeProviderRef({
-            signMessage: async () => "signed-message",
-            switchChain: async () => undefined,
-            sendTransaction: async () => ({
-              type: "error",
-              error: "Transaction blocked by host policy",
-            }),
-          })
-        );
+  it.effect("preserves host error messages", () =>
+    Effect.gen(function* () {
+      const errorProvider = new ExternalProvider(
+        makeProviderRef({
+          signMessage: async () => ({
+            type: "success" as const,
+            signature: "signed-message",
+          }),
+          switchChain: async () => undefined,
+          sendTransaction: async () => ({
+            type: "error",
+            error: "Transaction blocked by host policy",
+          }),
+        })
+      );
 
-        expect(
-          yield* stringProvider.sendTransaction(transaction, transactionMeta)
-        ).toBe("legacy-broadcast-hash");
-
-        const error = yield* Effect.flip(
-          errorProvider.sendTransaction(transaction, transactionMeta)
-        );
-        expect(error).toMatchObject({
-          _tag: "ExternalProviderError",
-          customMessage: "Transaction blocked by host policy",
-        });
-      })
+      const error = yield* Effect.flip(
+        errorProvider.sendTransaction(transaction, transactionMeta)
+      );
+      expect(error).toMatchObject({
+        _tag: "ExternalProviderError",
+        customMessage: "Transaction blocked by host policy",
+      });
+    })
   );
 
   it.effect(
@@ -246,7 +246,10 @@ describe("generic external provider callback contract", () => {
       Effect.gen(function* () {
         const provider = new ExternalProvider(
           makeProviderRef({
-            signMessage: async () => "signed-message",
+            signMessage: async () => ({
+              type: "success" as const,
+              signature: "signed-message",
+            }),
             switchChain: async () => undefined,
             sendTransaction: async () => ({
               type: "error",
@@ -266,10 +269,13 @@ describe("generic external provider callback contract", () => {
     Effect.gen(function* () {
       class HostWallet implements SKWallet {
         readonly hash = "host-transaction";
-        signMessage = async () => "signed-message";
+        signMessage = async () => ({
+          type: "success" as const,
+          signature: "signed-message",
+        });
         switchChain = async () => undefined;
         async sendTransaction(this: HostWallet) {
-          return this.hash;
+          return { type: "success" as const, txHash: this.hash };
         }
       }
       const provider = new ExternalProvider(makeProviderRef(new HostWallet()));
@@ -284,7 +290,10 @@ describe("generic external provider callback contract", () => {
     Effect.gen(function* () {
       const provider = new ExternalProvider(
         makeProviderRef({
-          signMessage: async () => "signed-message",
+          signMessage: async () => ({
+            type: "success" as const,
+            signature: "signed-message",
+          }),
           switchChain: async () => undefined,
           // A host without exactOptionalPropertyTypes may spell "no hash" so.
           sendTransaction: async () =>
@@ -327,48 +336,53 @@ describe("generic external provider callback contract", () => {
     })
   );
 
-  it.effect(
-    "accepts plain and typed message signatures and host message errors",
-    () =>
-      Effect.gen(function* () {
-        const signWith = (signMessage: SKWallet["signMessage"]) =>
-          new ExternalProvider(
-            makeProviderRef({
-              signMessage,
-              switchChain: async () => undefined,
-              sendTransaction: async () => "hash",
-            })
-          ).signMessage("message-hash");
+  it.effect("accepts typed message signatures and host message errors", () =>
+    Effect.gen(function* () {
+      const signWith = (signMessage: SKWallet["signMessage"]) =>
+        new ExternalProvider(
+          makeProviderRef({
+            signMessage,
+            switchChain: async () => undefined,
+            sendTransaction: async () => ({
+              type: "success" as const,
+              txHash: "hash",
+            }),
+          })
+        ).signMessage("message-hash");
 
-        expect(yield* signWith(async () => "plain-signature")).toBe(
-          "plain-signature"
-        );
-        expect(
-          yield* signWith(async () => ({
-            type: "success",
-            signature: "typed-signature",
-          }))
-        ).toBe("typed-signature");
-        expect(
-          yield* Effect.flip(
-            signWith(async () => ({ type: "error", error: "Wallet locked" }))
-          )
-        ).toMatchObject({
-          _tag: "ExternalProviderError",
-          customMessage: "Wallet locked",
-        });
-        expect(yield* Effect.flip(signWith(async () => ""))).toMatchObject({
-          _tag: "ExternalProviderError",
-          message: "Invalid external provider result",
-        });
-      })
+      expect(
+        yield* signWith(async () => ({
+          type: "success",
+          signature: "typed-signature",
+        }))
+      ).toBe("typed-signature");
+      expect(
+        yield* Effect.flip(
+          signWith(async () => ({ type: "error", error: "Wallet locked" }))
+        )
+      ).toMatchObject({
+        _tag: "ExternalProviderError",
+        customMessage: "Wallet locked",
+      });
+      expect(
+        yield* Effect.flip(
+          signWith(async () => ({ type: "success", signature: "" }))
+        )
+      ).toMatchObject({
+        _tag: "ExternalProviderError",
+        message: "Invalid external provider result",
+      });
+    })
   );
 
   it.effect(
     "sends Borrow transactions and typed data with Borrow metadata",
     () =>
       Effect.gen(function* () {
-        const sendTransaction = vi.fn(async () => "yield-hash");
+        const sendTransaction = vi.fn(async () => ({
+          type: "success" as const,
+          txHash: "yield-hash",
+        }));
         const sendBorrowTransaction = vi.fn(
           async (): Promise<SKBorrowTxResult> => ({
             type: "success",
@@ -382,7 +396,10 @@ describe("generic external provider callback contract", () => {
           })
         );
         const wallet = {
-          signMessage: async () => "signed-message",
+          signMessage: async () => ({
+            type: "success" as const,
+            signature: "signed-message",
+          }),
           signTypedData,
           switchChain: async () => undefined,
           sendBorrowTransaction,
@@ -417,13 +434,19 @@ describe("generic external provider callback contract", () => {
     () =>
       Effect.gen(function* () {
         const wallet: SKBorrowWallet = {
-          signMessage: async () => "signed-message",
+          signMessage: async () => ({
+            type: "success" as const,
+            signature: "signed-message",
+          }),
           signTypedData: async () => ({
             type: "success",
             signature: "typed-signature",
           }),
           switchChain: async () => undefined,
-          sendTransaction: async () => "yield-hash",
+          sendTransaction: async () => ({
+            type: "success" as const,
+            txHash: "yield-hash",
+          }),
           sendBorrowTransaction: vi.fn(async (): Promise<SKBorrowTxResult> => ({
             type: "success",
             txHash: "borrow-hash",
@@ -450,13 +473,19 @@ describe("generic external provider callback contract", () => {
         const wallet = (
           sendBorrowTransaction: SKBorrowWallet["sendBorrowTransaction"]
         ): SKBorrowWallet => ({
-          signMessage: async () => "signed-message",
+          signMessage: async () => ({
+            type: "success" as const,
+            signature: "signed-message",
+          }),
           signTypedData: async () => ({
             type: "success",
             signature: "typed-signature",
           }),
           switchChain: async () => undefined,
-          sendTransaction: async () => "yield-hash",
+          sendTransaction: async () => ({
+            type: "success" as const,
+            txHash: "yield-hash",
+          }),
           sendBorrowTransaction,
         });
         const rejected = new ExternalProvider(
@@ -528,11 +557,9 @@ describe("External Transaction Request status lookup", () => {
         const getTransactionStatus = vi.fn(async () => status);
         const provider = statusOf(getTransactionStatus);
 
-        expect(
-          yield* provider.getTransactionStatus(
-            ExternalRequestId.make("request-28")
-          )
-        ).toEqual(status);
+        expect(yield* provider.getTransactionStatus("request-28")).toEqual(
+          status
+        );
         expect(getTransactionStatus).toHaveBeenCalledWith("request-28");
       })
   );
@@ -560,9 +587,7 @@ describe("External Transaction Request status lookup", () => {
   ])("treats $name as an unavailable status, not an outcome", ({ answer }) =>
     Effect.gen(function* () {
       const failure = yield* Effect.flip(
-        statusOf(async () => answer as never).getTransactionStatus(
-          ExternalRequestId.make("id")
-        )
+        statusOf(async () => answer as never).getTransactionStatus("id")
       );
 
       expect(failure).toMatchObject({
@@ -579,7 +604,7 @@ describe("External Transaction Request status lookup", () => {
         const failure = yield* Effect.flip(
           statusOf(async () => {
             throw new Error("Access denied");
-          }).getTransactionStatus(ExternalRequestId.make("id"))
+          }).getTransactionStatus("id")
         );
 
         expect(failure).toMatchObject({
@@ -598,9 +623,7 @@ describe("External Transaction Request status lookup", () => {
       };
       const ref = makeProviderRef(wallet);
       const provider = new ExternalProvider(ref);
-      const lookup = provider.getTransactionStatus(
-        ExternalRequestId.make("id")
-      );
+      const lookup = provider.getTransactionStatus("id");
       expect(canTrackExternalRequests(ref.current)).toBe(false);
 
       ref.current = makeProviderRef({
@@ -615,9 +638,7 @@ describe("External Transaction Request status lookup", () => {
 
   it.effect("fails a lookup on a wallet without the capability", () =>
     Effect.gen(function* () {
-      const failure = yield* Effect.flip(
-        statusOf().getTransactionStatus(ExternalRequestId.make("id"))
-      );
+      const failure = yield* Effect.flip(statusOf().getTransactionStatus("id"));
 
       expect(failure).toMatchObject({
         _tag: "ExternalProviderError",

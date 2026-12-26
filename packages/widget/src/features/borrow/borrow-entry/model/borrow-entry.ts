@@ -6,29 +6,30 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   type BorrowPositions,
   emptyBorrowPositions,
-} from "../../../../domain/borrow/borrow-positions";
-import type { CollateralToken } from "../../../../domain/borrow/collateral-token";
+} from "../../../../domain/borrow/borrow-positions.ts";
+import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
 import {
   decodeTokenId,
   type MarketId,
   type TokenId,
-} from "../../../../domain/borrow/ids";
-import type { Integration } from "../../../../domain/borrow/integration";
+} from "../../../../domain/borrow/ids.ts";
+import type { Integration } from "../../../../domain/borrow/integration.ts";
+import type { MarketPosition } from "../../../../domain/borrow/market-position.ts";
 import {
   getListedCollateralTokens,
   isListedBorrowMarket,
   type Market,
-} from "../../../../domain/borrow/market";
-import type { MarketPosition } from "../../../../domain/borrow/market-position";
-import type { BorrowNetwork } from "../../../../domain/borrow/network";
-import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate";
-import { exactDecimal, exactZero } from "../../../../domain/finance/exact";
-import type { TokenBalance } from "../../../../domain/finance/models";
-import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope";
+} from "../../../../domain/borrow/market.ts";
+import type { BorrowNetwork } from "../../../../domain/borrow/network.ts";
+import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate.ts";
+import { exactDecimal, exactZero } from "../../../../domain/finance/exact.ts";
+import type { TokenBalance } from "../../../../domain/finance/models.ts";
+import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope.ts";
+import type { BorrowReadError } from "../../../../queries/borrow-resource-error.ts";
 import {
   type Presentable,
   toPresentable,
-} from "../../../../shared/effect/async-result";
+} from "../../../../shared/effect/async-result.ts";
 import {
   type BorrowActionPreparation,
   type BorrowConstraintWarning,
@@ -37,12 +38,11 @@ import {
   getBorrowActionRiskBlock,
   type OpenPositionProjection,
   prepareBorrowAction,
-} from "../../action-preparation/index";
-import type { BorrowAtomResultError } from "./errors";
+} from "../../action-preparation/index.ts";
 import {
   type BorrowCollateralOption,
   rankBorrowCollateralOptions,
-} from "./market-groups";
+} from "./market-groups.ts";
 
 export type BorrowFormIntent = {
   readonly borrowAmount: string;
@@ -88,13 +88,15 @@ export type BorrowFormProjection = {
   readonly borrowUsd: BigNumber;
   readonly collateralMaxAmount: BigNumber;
   readonly collateralUsd: BigNumber;
-  readonly existingCollateralUsd: BigNumber;
-  readonly existingDebtUsd: BigNumber;
+  readonly existingCollateralUsd: BigNumber | null;
+  readonly existingDebtUsd: BigNumber | null;
+  readonly currentHealthFactor: BigNumber | null;
+  readonly currentLtv: BigNumber | null;
   readonly maxLtv: BigNumber | null;
-  readonly projectedCollateralUsd: BigNumber;
-  readonly projectedDebtUsd: BigNumber;
+  readonly projectedCollateralUsd: BigNumber | null;
+  readonly projectedDebtUsd: BigNumber | null;
   readonly projectedHealthFactor: BigNumber | null;
-  readonly projectedLtv: BigNumber;
+  readonly projectedLtv: BigNumber | null;
   /**
    * `pending` until the form has the facts to project; `unavailable` once it
    * has them but the position's figures can't be projected.
@@ -112,15 +114,14 @@ export type BorrowEntryView = {
   readonly integrations: ReadonlyArray<Integration>;
   readonly integrationsView: Presentable<
     ReadonlyArray<Integration>,
-    BorrowAtomResultError
+    BorrowReadError
   >;
   readonly isActionReady: boolean;
+  /** The read Review still needs. A failure can be retried without losing the draft. */
+  readonly missingRead: "position" | "balance" | "catalog" | null;
   /** Listed markets of the catalog, empty until it has a value. */
   readonly markets: ReadonlyArray<Market>;
-  readonly marketsView: Presentable<
-    ReadonlyArray<Market>,
-    BorrowAtomResultError
-  >;
+  readonly marketsView: Presentable<ReadonlyArray<Market>, BorrowReadError>;
   readonly preparation: BorrowActionPreparation<OpenPositionProjection> | null;
   readonly projection: BorrowFormProjection;
   readonly selectedCollateralBalance:
@@ -133,7 +134,6 @@ export type BorrowEntryView = {
   readonly selectedMarketPosition: MarketPosition | null;
   readonly selectedMarketId: MarketId | null;
   readonly validation: BorrowFormValidation;
-  readonly walletBalances: BorrowMarketWalletBalances | null;
 };
 
 export class BorrowEntryKey extends Data.Class<{
@@ -295,18 +295,15 @@ export const resolveBorrowEntryView = ({
 }: {
   readonly integrationsResult: AtomAsyncResult<
     ReadonlyArray<Integration>,
-    BorrowAtomResultError
+    BorrowReadError
   >;
   readonly intent: BorrowFormIntent;
   readonly key: BorrowEntryKey;
   readonly marketsResult: AtomAsyncResult<
     ReadonlyArray<Market>,
-    BorrowAtomResultError
+    BorrowReadError
   >;
-  readonly positionsResult?: AtomAsyncResult<
-    BorrowPositions,
-    BorrowAtomResultError
-  >;
+  readonly positionsResult?: AtomAsyncResult<BorrowPositions, BorrowReadError>;
   readonly tokenBalances: ReadonlyArray<TokenBalance>;
   readonly tokenBalancesAvailable?: boolean;
 }): BorrowEntryView => {
@@ -342,22 +339,26 @@ export const resolveBorrowEntryView = ({
   const selectedIntegration = selectedMarket
     ? (integrationsById.get(selectedMarket.integrationId) ?? null)
     : null;
-  const walletBalances = selectedMarket
-    ? deriveBorrowMarketWalletBalances({
-        balances: tokenBalances,
-        market: selectedMarket,
-        selectedCollateralTokenId,
-      })
-    : null;
+  const walletBalances =
+    selectedMarket && tokenBalancesAvailable
+      ? deriveBorrowMarketWalletBalances({
+          balances: tokenBalances,
+          market: selectedMarket,
+          selectedCollateralTokenId,
+        })
+      : null;
   const selectedCollateralBalance =
     walletBalances?.selectedCollateralToken ?? null;
   const borrowAmount = exactDecimal(intent.borrowAmount || 0);
   const collateralAmount = exactDecimal(intent.collateralAmount || 0);
-  const hasRequiredFacts =
-    (!borrowAmount.gt(0) || positions !== null) &&
-    (!collateralAmount.gt(0) || tokenBalancesAvailable);
+  const requiredRead = () => {
+    if (borrowAmount.gt(0) && positions === null) return "position";
+    if (collateralAmount.gt(0) && !tokenBalancesAvailable) return "balance";
+    return null;
+  };
+  const missing = requiredRead();
   const preparation =
-    selectedMarket && selectedCollateralToken && hasRequiredFacts
+    selectedMarket && selectedCollateralToken && missing === null
       ? prepareBorrowAction({
           _tag: "OpenPositionDraft",
           address: key.scope.address,
@@ -366,17 +367,12 @@ export const resolveBorrowEntryView = ({
           collateralToken: selectedCollateralToken,
           integrations,
           market: selectedMarket,
-          positions: positions ?? emptyBorrowPositions,
+          positions,
           tokenBalances,
         })
       : null;
   const preparedProjection = preparation?.projection ?? null;
-  const financials = preparedProjection?.financials ?? {
-    existingCollateralUsd: exactZero(),
-    existingDebtUsd: exactZero(),
-    projectedCollateralUsd: exactZero(),
-    projectedDebtUsd: exactZero(),
-  };
+  const financials = preparedProjection?.financials;
   const risk = preparedProjection?.risk ?? {
     currentLtv: null,
     status: "unavailable" as const,
@@ -403,16 +399,21 @@ export const resolveBorrowEntryView = ({
   const projection: BorrowFormProjection = {
     borrowMaxAmount: preparedProjection?.borrowMaxAmount ?? exactZero(),
     borrowUsd: preparedProjection?.borrowUsd ?? exactZero(),
-    collateralMaxAmount: preparedProjection?.collateralMaxAmount ?? exactZero(),
+    collateralMaxAmount: selectedCollateralBalance?.amountValue ?? exactZero(),
     collateralUsd: preparedProjection?.collateralUsd ?? exactZero(),
-    existingCollateralUsd: financials.existingCollateralUsd,
-    existingDebtUsd: financials.existingDebtUsd,
+    existingCollateralUsd: financials?.existingCollateralUsd ?? null,
+    existingDebtUsd: financials?.existingDebtUsd ?? null,
+    currentLtv: risk.currentLtv,
+    currentHealthFactor: availableRisk?.currentHealthFactor ?? null,
     maxLtv: availableRisk?.maxLtv ?? null,
-    projectedCollateralUsd: financials.projectedCollateralUsd,
-    projectedDebtUsd: financials.projectedDebtUsd,
+    projectedCollateralUsd: financials?.projectedCollateralUsd ?? null,
+    projectedDebtUsd: financials?.projectedDebtUsd ?? null,
     projectedHealthFactor: availableRisk?.projectedHealthFactor ?? null,
-    projectedLtv: availableRisk?.projectedLtv ?? exactZero(),
-    riskStatus: preparedProjection ? risk.status : "pending",
+    projectedLtv: availableRisk?.projectedLtv ?? null,
+    riskStatus:
+      preparedProjection && !AsyncResult.isInitial(positionsResult)
+        ? risk.status
+        : "pending",
   };
 
   return {
@@ -425,6 +426,7 @@ export const resolveBorrowEntryView = ({
     integrations,
     integrationsView: toPresentable(integrationsResult),
     isActionReady,
+    missingRead: AsyncResult.isFailure(marketsResult) ? "catalog" : missing,
     markets,
     marketsView: toPresentable(marketsResult),
     preparation,
@@ -444,6 +446,5 @@ export const resolveBorrowEntryView = ({
       riskBlock,
       riskWarning,
     },
-    walletBalances,
   };
 };

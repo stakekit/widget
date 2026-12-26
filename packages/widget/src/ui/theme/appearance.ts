@@ -1,21 +1,21 @@
-import { type ColorRole, type ColorRoles, color } from "../tokens/color.stylex";
-import { radius } from "../tokens/radius.stylex";
-import { controlHeight } from "../tokens/size.stylex";
-import { font, fontWeight } from "../tokens/typography.stylex";
-import { type ColorScheme, colorSchemeRoles } from "./color-schemes";
-import { contrastRatio, mixOpaqueColors, mostContrasting } from "./contrast";
+import {
+  type ColorRole,
+  type ColorRoles,
+  color,
+} from "../tokens/color.stylex.ts";
+import { radius } from "../tokens/radius.stylex.ts";
+import { controlHeight } from "../tokens/size.stylex.ts";
+import { font, fontWeight } from "../tokens/typography.stylex.ts";
+import { type ColorScheme, colorSchemeRoles } from "./color-schemes.ts";
+import { contrastRatio, mixOpaqueColors, mostContrasting } from "./contrast.ts";
 
 /**
  * Host-supplied theme values over the color scheme and Appearance Preset:
  * Color Roles per color scheme, radius, control heights, font and weights.
- * `legacyColors` are a legacy theme's Color Roles, in the scheme it was
- * inferred as, under the host's colors. Every value is a CSS value.
+ * Every value is a CSS value.
  */
 export type Appearance = Readonly<{
   colors?: Readonly<Partial<Record<ColorScheme, Partial<ColorRoles>>>>;
-  legacyColors?:
-    | Readonly<{ colorScheme: ColorScheme; values: Partial<ColorRoles> }>
-    | undefined;
   radius?: Readonly<
     Partial<Record<"badge" | "control" | "card" | "overlay" | "shell", string>>
   >;
@@ -192,29 +192,18 @@ const groupProperties = <Key extends string>(
  * them inline, over the scheme and preset themes. The host's colors apply in
  * the presented scheme only: a preset that fixes another scheme than the one
  * requested sets that scheme's text roles, which the requested scheme's
- * colors were not chosen against. A legacy theme's colors, under the host's,
- * apply in the requested or presented scheme when it is the one the theme was
- * inferred as, so they survive a preset that fixes another scheme. A host's
- * `sans` font sets figures too, over a preset's figure font.
+ * colors were not chosen against. A host's `sans` font sets figures too, over
+ * a preset's figure font.
  */
 export const appearanceProperties = (
-  schemes: Readonly<{ requested: ColorScheme; presented: ColorScheme }>,
+  presented: ColorScheme,
   base: ColorRoles,
   appearance: Appearance
-): Readonly<Record<string, string>> => {
-  const legacy = appearance.legacyColors;
-  const legacyApplies =
-    legacy !== undefined &&
-    (legacy.colorScheme === schemes.requested ||
-      legacy.colorScheme === schemes.presented);
-
-  return Object.fromEntries([
+): Readonly<Record<string, string>> =>
+  Object.fromEntries([
     ...groupProperties(
       color,
-      deriveColorRoles(schemes.presented, base, {
-        ...(legacyApplies ? legacy.values : {}),
-        ...appearance.colors?.[schemes.presented],
-      })
+      deriveColorRoles(presented, base, appearance.colors?.[presented] ?? {})
     ),
     ...groupProperties(radius, appearance.radius),
     ...groupProperties(controlHeight, appearance.controlHeight),
@@ -226,4 +215,3 @@ export const appearanceProperties = (
     }),
     ...groupProperties(fontWeight, appearance.fontWeight),
   ]);
-};

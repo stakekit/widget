@@ -1,34 +1,32 @@
-import { getActionValidatorAddresses } from "../../../domain/action/rules";
+import { getActionValidatorAddresses } from "../../../domain/action/rules.ts";
 import type {
   IntegrationId,
   MarketId,
   TokenAddress,
-} from "../../../domain/borrow/ids";
-import type { Integration } from "../../../domain/borrow/integration";
-import type { Market } from "../../../domain/borrow/market";
-import type { BorrowActivityAction } from "../../../domain/borrow/responses";
-import type { BorrowToken } from "../../../domain/borrow/token";
-import type { YieldAction } from "../../../domain/earn/action-models";
+} from "../../../domain/borrow/ids.ts";
+import type { Integration } from "../../../domain/borrow/integration.ts";
+import type { Market } from "../../../domain/borrow/market.ts";
+import type { BorrowActivityAction } from "../../../domain/borrow/responses.ts";
+import type { BorrowToken } from "../../../domain/borrow/token.ts";
+import type { YieldAction } from "../../../domain/earn/action-models.ts";
 import {
   addressOnlyValidator,
   type EarnValidator,
-} from "../../../domain/earn/validator";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
+} from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import type {
   ValidatorAddress,
   YieldId,
-} from "../../../domain/identity/identifiers";
-import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope";
-import type {
-  ActivityHistoryEntry,
-  BorrowActivityHistoryEntry,
-} from "../../../resources/activity-history/activity-history";
-import { compositeKey } from "../../../shared/lib/composite-key";
+} from "../../../domain/identity/identifiers.ts";
+import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
+import { compositeKey } from "../../../shared/lib/composite-key.ts";
 import type {
   ActivityActionItem,
+  ActivityHistoryEntry,
+  BorrowActivityHistoryEntry,
   BorrowActivityItem,
   YieldActivityItem,
-} from "./activity-action";
+} from "./activity-action.ts";
 
 /** Facts resolved for a set of Activity rows; missing facts stay absent. */
 export type ActivityEnrichmentFacts = {
@@ -36,14 +34,6 @@ export type ActivityEnrichmentFacts = {
   readonly borrowMarketsById: ReadonlyMap<MarketId, Market>;
   readonly validatorsByKey: ReadonlyMap<string, EarnValidator>;
   readonly yieldsById: ReadonlyMap<YieldId, EarnYieldWithProvider | null>;
-};
-
-/** Facts for a row whose own could not be loaded: it shows without them. */
-export const noActivityEnrichmentFacts: ActivityEnrichmentFacts = {
-  borrowIntegrationsById: new Map(),
-  borrowMarketsById: new Map(),
-  validatorsByKey: new Map(),
-  yieldsById: new Map(),
 };
 
 export const validatorFactKey = ({
@@ -97,7 +87,7 @@ const resolveBorrowActivityToken = (
 };
 
 /** The one join of a Yield action with its yield and validator facts. */
-export const projectYieldActivityItem = (
+const projectYieldActivityItem = (
   action: YieldAction,
   walletScope: WalletScopeKey,
   { validatorsByKey, yieldsById }: ActivityEnrichmentFacts
@@ -116,7 +106,7 @@ export const projectYieldActivityItem = (
 });
 
 /** The one join of a Borrow action with its market and integration facts. */
-export const projectBorrowActivityItem = (
+const projectBorrowActivityItem = (
   { action, network }: BorrowActivityHistoryEntry,
   walletScope: WalletScopeKey,
   { borrowIntegrationsById, borrowMarketsById }: ActivityEnrichmentFacts

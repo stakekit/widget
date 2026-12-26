@@ -1,11 +1,11 @@
 import { Schema } from "effect";
 import { mainnet } from "viem/chains";
 
-import { Network } from "../../../../../../domain/network/network";
-import type { Chain } from "../../../../wallet-descriptors";
-import { getWalletNetworkLogo } from "../../../runtime/assets";
-import { toWagmiChainId } from "../../../wagmi-seam";
-import type { CosmosChain } from "../chains";
+import { Network } from "../../../../../../domain/network/network.ts";
+import type { Chain } from "../../../../wallet-descriptors.ts";
+import { getWalletNetworkLogo } from "../../../runtime/assets.ts";
+import { toWagmiChainId } from "../../../wagmi-seam.ts";
+import type { CosmosChain } from "../chains.ts";
 
 const isNetwork = Schema.is(Network);
 
@@ -27,7 +27,11 @@ export const getWagmiChain = (chain: CosmosChain): Chain => {
     ...(iconUrl === undefined ? {} : { iconUrl }),
 
     name: chain.pickerName,
-    // TODO: change this
+    // wagmi's Chain requires a native currency, but nothing reads it for a
+    // Cosmos chain: no viem client runs on one, and its tokens, balances and
+    // fees come from the Yield API and the Keplr chain description
+    // (`generated/keplr-chain-infos.ts`). Filling it from that description
+    // would load it, a lazy chunk, with the wallet topology.
     nativeCurrency: mainnet.nativeCurrency,
     rpcUrls: {
       default: { http: rpcUrls },

@@ -5,12 +5,12 @@ import { describe, expect, it } from "vitest";
 import {
   exactDecimal,
   toSafeIntegerCount,
-} from "../../../src/domain/finance/exact";
+} from "../../../src/domain/finance/exact.ts";
 import {
   ExactBaseUnitAmount,
   ExactDecimal,
   UtcDateTimeFromString,
-} from "../../../src/domain/finance/scalars";
+} from "../../../src/domain/finance/scalars.ts";
 
 describe("exact finance schemas", () => {
   it("decodes string and number decimals into equal BigNumber values", () => {

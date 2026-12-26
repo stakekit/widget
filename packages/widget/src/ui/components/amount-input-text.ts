@@ -11,87 +11,48 @@ export type AmountSeparators = {
   readonly group: string;
 };
 
-const spaceGroups: Readonly<Record<string, true>> = {
-  " ": true,
-  "\u00A0": true,
-  "\u202F": true,
-};
+// Limit the actual amount, not its display. A native maxlength truncates a
+// paste before validation and charges every automatic group against the limit.
+const maxLength = 79;
 
-const isDigits = (text: string) => /^\d*$/u.test(text);
+const plainText = (text: string, { decimal, group }: AmountSeparators) =>
+  text.replaceAll(group, "").replace(decimal, ".");
 
-/**
- * A language whose group separator is a space accepts any of the spaces
- * people type or paste for it.
- */
-const isGroup = (character: string, group: string) =>
-  character === group ||
-  (spaceGroups[group] === true && spaceGroups[character] === true);
-
-/**
- * Whether an integer part is typed correctly: plain digits, or groups of three
- * after a first group of one to three. Only zero itself starts with `0`.
- */
-const isIntegerText = (text: string, group: string) => {
-  // Each group separator becomes a line break, which no digit is.
-  const parts = text
-    .split("")
-    .map((character) => (isGroup(character, group) ? "\n" : character))
-    .join("")
-    .split("\n");
-
-  const [first = "", ...rest] = parts;
-  if (!isDigits(first) || (first.startsWith("0") && text !== "0")) {
-    return false;
-  }
-  if (rest.length === 0) return true;
-
-  return (
-    first.length >= 1 &&
-    first.length <= 3 &&
-    rest.every((part) => part.length === 3 && isDigits(part))
+const asciiDigits = (text: string) =>
+  text.replace(/[０-９．，]/gu, (character) =>
+    String.fromCharCode(character.charCodeAt(0) - 0xfee0)
   );
-};
-
-const splitAtDecimal = (text: string, decimal: string) => {
-  const at = text.indexOf(decimal);
-  return at === -1
-    ? { integer: text, fraction: undefined }
-    : {
-        integer: text.slice(0, at),
-        fraction: text.slice(at + decimal.length),
-      };
-};
 
 /**
- * Whether `text` can stand in the input as typed so far: empty, or an amount
- * in the language's separators that may still end in its decimal separator.
+ * A clipboard number is independent of the field's existing punctuation.
+ * Accept only complete groups, all with the same separator. A lone comma
+ * or dot followed by three digits could also be grouping: only the user's
+ * decimal mark wins that tie. `0.123` cannot be grouped, in any language.
  */
-const isAmountText = (text: string, separators: AmountSeparators) => {
-  const { integer, fraction } = splitAtDecimal(text, separators.decimal);
-  if (fraction !== undefined && !isDigits(fraction)) return false;
-  if (integer === "") return true;
-  return isIntegerText(integer, separators.group);
-};
+const pastedAmount = (clipboard: string, { decimal }: AmountSeparators) => {
+  const trimmed = clipboard.trim();
+  if (trimmed.length > maxLength + Math.floor((maxLength - 1) / 3)) return null;
+  const text = asciiDigits(trimmed).replace(/[\u00A0\u202F]/gu, " ");
+  if (/^\d+$/u.test(text)) return text;
+  const plain = /^(\d*)([.,])(\d+)$/u.exec(text);
+  if (plain) {
+    const [, whole = "", mark, fraction = ""] = plain;
+    if (
+      mark !== decimal &&
+      /^[1-9]\d{0,2}$/u.test(whole) &&
+      fraction.length === 3
+    ) {
+      return null;
+    }
+    return `${whole}.${fraction}`;
+  }
 
-/**
- * The decimal string typed text stands for, or `null` while it holds no digit
- * yet (empty, or only a decimal separator). Expects text `isAmountText`
- * accepts.
- */
-export const toDecimalString = (
-  text: string,
-  separators: AmountSeparators
-): string | null => {
-  if (!/\d/u.test(text)) return null;
-
-  const { integer, fraction } = splitAtDecimal(text, separators.decimal);
-  const digits = integer
-    .split("")
-    .filter((character) => !isGroup(character, separators.group))
-    .join("");
-  const whole = digits === "" ? "0" : digits;
-
-  return fraction ? `${whole}.${fraction}` : whole;
+  const grouped = /^[1-9]\d{0,2}([., ])\d{3}(?:\1\d{3})*(?:([.,])\d+)?$/u.exec(
+    text
+  );
+  const group = grouped?.[1];
+  if (group === undefined || group === grouped?.[2]) return null;
+  return text.replaceAll(group, "").replace(",", ".");
 };
 
 /**
@@ -103,7 +64,7 @@ export const toAmountText = (
   separators: AmountSeparators,
   grouped: boolean
 ) => {
-  const { integer, fraction } = splitAtDecimal(value, ".");
+  const [integer = "", fraction] = value.split(".");
   const shownInteger = grouped
     ? integer.replace(/\B(?=(\d{3})+$)/gu, separators.group)
     : integer;
@@ -114,55 +75,106 @@ export const toAmountText = (
 };
 
 /**
- * Typed text regrouped as the user edits it: group separators wherever they
- * were typed are dropped and the integer part is grouped in threes again,
- * while the decimal separator and the fraction stay exactly as typed.
- * `null` when the text, ungrouped, is no amount `isAmountText` accepts.
+ * Replace the selected range, stripping only formatting that was already
+ * in the field. Old groups may now be on the fractional side of a newly
+ * inserted decimal. Count positions in plain text before regrouping.
  */
-export const regroupAmountText = (
-  text: string,
+const replaceAmount = (
+  previous: string,
+  start: number,
+  end: number,
+  inserted: string,
   separators: AmountSeparators
-): string | null => {
-  const { integer, fraction } = splitAtDecimal(text, separators.decimal);
-  const digits = integer
-    .split("")
-    .filter((character) => !isGroup(character, separators.group))
-    .join("");
-  const ungrouped =
-    fraction === undefined
-      ? digits
-      : `${digits}${separators.decimal}${fraction}`;
-  if (!isAmountText(ungrouped, separators)) return null;
+) => {
+  const before = plainText(previous.slice(0, start), separators);
+  const after = plainText(previous.slice(end), separators);
+  const raw = before + inserted + after;
+  // Deleting the first digit of e.g. 1,005 must not trap the user on 005.
+  const plain = inserted === "" ? raw.replace(/^0+(?=\d)/u, "") : raw;
+  if (!/^(?:0|[1-9]\d*)?(?:\.\d*)?$/u.test(plain)) return null;
+  if (
+    plain.length > maxLength &&
+    plain.length >= plainText(previous, separators).length
+  ) {
+    return null;
+  }
+  const text = toAmountText(plain, separators, true);
+  const amount = plain.endsWith(".") ? plain.slice(0, -1) : plain;
+  const value = amount.startsWith(".") ? `0${amount}` : amount;
 
-  const grouped = digits.replace(/\B(?=(\d{3})+$)/gu, separators.group);
-  return fraction === undefined
-    ? grouped
-    : `${grouped}${separators.decimal}${fraction}`;
+  // A caret at a group boundary goes immediately after the preceding digit.
+  let caret = Math.max(0, plain.length - after.length);
+  for (let i = 0; i < caret; i++) {
+    if (text[i] === separators.group) caret++;
+  }
+  return { text, value, caret };
+};
+
+export const pasteAmount = (
+  previous: string,
+  {
+    text,
+    start,
+    end,
+  }: { readonly text: string; readonly start: number; readonly end: number },
+  separators: AmountSeparators
+) => {
+  const inserted = pastedAmount(text, separators);
+  return inserted === null
+    ? null
+    : replaceAmount(previous, start, end, inserted, separators);
 };
 
 /**
- * Where the caret goes in `regrouped` text so that the same digits and
- * decimal separator stand before it as before `caret` in `typed`.
+ * The native caret ends the inserted text. Everything to its right is the
+ * old suffix; the common prefix to its left tells us what was replaced.
+ * A decimal key is always intentional, including on a keyboard whose
+ * language differs from the Widget's.
  */
-export const regroupedCaret = (
-  typed: string,
-  caret: number,
-  regrouped: string,
+export const typeAmount = (
+  previous: string,
+  {
+    value,
+    inputType,
+    caret,
+    composition,
+  }: {
+    readonly value: string;
+    readonly inputType: string;
+    readonly caret: number;
+    readonly composition?: string | undefined;
+  },
   separators: AmountSeparators
 ) => {
-  const kept = typed
-    .slice(0, caret)
-    .split("")
-    .filter((character) => !isGroup(character, separators.group)).length;
-  if (kept === 0) return 0;
-
-  // Caret positions count UTF-16 units, so the text is read unit by unit.
-  const keptAt = regrouped
-    .split("")
-    .flatMap((character, index) =>
-      isGroup(character, separators.group) ? [] : [index]
-    );
-  return (keptAt[kept - 1] ?? regrouped.length - 1) + 1;
+  const end = previous.length - (value.length - caret);
+  if (end < 0 || !previous.endsWith(value.slice(caret))) return null;
+  if (inputType.startsWith("delete")) {
+    if (end === caret + 1 && previous[caret] === separators.group) {
+      if (inputType === "deleteContentForward") {
+        return replaceAmount(previous, caret, end + 1, "", separators);
+      }
+      if (inputType === "deleteContentBackward") {
+        return replaceAmount(previous, caret - 1, end, "", separators);
+      }
+    }
+    return replaceAmount(previous, caret, end, "", separators);
+  }
+  // The newly inserted key isn't part of the prefix, even if it happens
+  // to match a selected group. IMEs can commit several characters at once.
+  const limit = inputType.startsWith("insert")
+    ? caret - (composition?.length ?? 1)
+    : caret;
+  let start = 0;
+  while (start < end && start < limit && previous[start] === value[start])
+    start++;
+  const fragment = value.slice(start, caret);
+  const inserted =
+    fragment.length > 1
+      ? pastedAmount(fragment, separators)
+      : asciiDigits(fragment).replace(",", ".");
+  return inserted === null
+    ? null
+    : replaceAmount(previous, start, end, inserted, separators);
 };
 
 /**
@@ -174,7 +186,7 @@ export const dropFractionDigits = (
   separators: AmountSeparators,
   count: number
 ) => {
-  const { integer, fraction } = splitAtDecimal(text, separators.decimal);
+  const [integer = "", fraction] = text.split(separators.decimal);
   if (count <= 0 || fraction === undefined) return text;
 
   // An amount below one keeps its first non-zero digit, so it never reads 0.
@@ -186,68 +198,4 @@ export const dropFractionDigits = (
     Math.max(significant, fraction.length - count)
   );
   return kept === "" ? integer : `${integer}${separators.decimal}${kept}`;
-};
-
-/**
- * Whether inserted text reads as an amount in another language's decimal
- * separator: one group separator followed by only one or two digits and no
- * decimal separator, such as `123,45` in English. A space group separator is
- * no language's decimal separator, so it never does.
- */
-export const isOtherDecimalSeparator = (
-  text: string,
-  separators: AmountSeparators
-) => {
-  if (spaceGroups[separators.group] === true) return false;
-  if (text.includes(separators.decimal)) return false;
-
-  const parts = text.split(separators.group);
-  const [integer = "", fraction = ""] = parts;
-  return (
-    parts.length === 2 &&
-    integer !== "" &&
-    isDigits(integer) &&
-    isDigits(fraction) &&
-    fraction.length >= 1 &&
-    fraction.length <= 2
-  );
-};
-
-/**
- * Whether pasted text groups its integer part other than in threes after a
- * first group of one to three, such as `123,4567` in English: it reads as
- * another language's separators, so it is refused rather than regrouped. A
- * space group separator is no language's decimal separator, so it never does.
- */
-export const isMisgroupedPaste = (
-  text: string,
-  separators: AmountSeparators
-) => {
-  if (spaceGroups[separators.group] === true) return false;
-
-  const { integer } = splitAtDecimal(text, separators.decimal);
-  return (
-    Array.from(integer).some((character) =>
-      isGroup(character, separators.group)
-    ) && !isIntegerText(integer, separators.group)
-  );
-};
-
-/**
- * Typed text after a forward delete that removed only a group separator, with
- * the digit after it removed too, as the delete meant; otherwise `typed`.
- * `caret` is where the delete left the caret.
- */
-export const deleteForwardPastGroup = (
-  previous: string,
-  typed: string,
-  caret: number,
-  separators: AmountSeparators
-) => {
-  const removed = previous.slice(caret, caret + 1);
-  const removedOnlyIt =
-    `${previous.slice(0, caret)}${previous.slice(caret + 1)}` === typed;
-  return removedOnlyIt && removed !== "" && isGroup(removed, separators.group)
-    ? `${typed.slice(0, caret)}${typed.slice(caret + 1)}`
-    : typed;
 };

@@ -6,16 +6,25 @@
  * `YIELD_PROVIDERS_ENUM_PATH`. The source is a local file outside this
  * repository, so the path is never stored here.
  */
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import ts from "typescript";
+import { SyntaxKind } from "typescript/ast";
+import {
+  isEnumDeclaration,
+  isIdentifier,
+  isStringLiteral,
+} from "typescript/ast/is";
+import { API } from "typescript/sync";
 
-import { formatWithOxfmt } from "../oxfmt";
-import { widgetRoot } from "../paths";
+import { formatWithOxfmt } from "../oxfmt.ts";
+import { packageRoot } from "../paths.ts";
 
-const outputPath = path.join(widgetRoot, "src/generated/yield-provider-ids.ts");
+const outputPath = path.join(
+  packageRoot,
+  "src/generated/yield-provider-ids.ts"
+);
 
 type ProviderMember = { readonly name: string; readonly value: string };
 
@@ -31,22 +40,19 @@ const resolveSourcePath = () => {
 };
 
 const readProviderMembers = (
-  sourcePath: string,
-  contents: string
+  sourcePath: string
 ): ReadonlyArray<ProviderMember> => {
-  const sourceFile = ts.createSourceFile(
-    sourcePath,
-    contents,
-    ts.ScriptTarget.Latest,
-    true
-  );
-  const enums = sourceFile.statements.filter(
-    (statement): statement is ts.EnumDeclaration =>
-      ts.isEnumDeclaration(statement) &&
-      !!statement.modifiers?.some(
-        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword
-      )
-  );
+  using api = new API();
+  using lease = api.createSourceFileFromFile(sourcePath);
+  const { sourceFile } = lease;
+  const enums = sourceFile.statements
+    .filter(isEnumDeclaration)
+    .filter(
+      (statement) =>
+        !!statement.modifiers?.some(
+          (modifier) => modifier.kind === SyntaxKind.ExportKeyword
+        )
+    );
   const [declaration] = enums;
   if (enums.length !== 1 || !declaration) {
     throw new Error(
@@ -56,12 +62,12 @@ const readProviderMembers = (
 
   const members = declaration.members.map((member) => {
     const { initializer, name } = member;
-    if (!ts.isIdentifier(name) || !initializer) {
+    if (!isIdentifier(name) || !initializer) {
       throw new Error(
         `${declaration.name.text} member ${name.getText(sourceFile)} needs an identifier name and a value.`
       );
     }
-    if (!ts.isStringLiteral(initializer)) {
+    if (!isStringLiteral(initializer)) {
       throw new Error(
         `${declaration.name.text}.${name.text} must be a string literal.`
       );
@@ -97,13 +103,9 @@ const renderModule = (members: ReadonlyArray<ProviderMember>) =>
     "",
   ].join("\n");
 
-const sourcePath = resolveSourcePath();
-const members = readProviderMembers(
-  sourcePath,
-  await readFile(sourcePath, "utf8")
-);
+const members = readProviderMembers(resolveSourcePath());
 await writeFile(outputPath, renderModule(members));
 await formatWithOxfmt([outputPath]);
 console.log(
-  `Wrote ${members.length} yield provider IDs to ${path.relative(widgetRoot, outputPath)}`
+  `Wrote ${members.length} yield provider IDs to ${path.relative(packageRoot, outputPath)}`
 );

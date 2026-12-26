@@ -4,7 +4,7 @@ import {
   isWalletNetwork,
   WalletNetwork,
   type WalletNetwork as WalletNetworkType,
-} from "./network";
+} from "./network.ts";
 
 // Network IDs stay open: the API adds networks independently of the generated
 // client, and only Wallet Networks matter to the widget. The brand keeps an

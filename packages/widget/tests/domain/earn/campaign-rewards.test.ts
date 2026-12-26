@@ -1,7 +1,7 @@
 import { DateTime, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { EarnBalance } from "../../../src/domain/earn/balance";
+import { EarnBalance } from "../../../src/domain/earn/balance.ts";
 import {
   CampaignPayout,
   getCampaignPayoutAmount,
@@ -12,15 +12,15 @@ import {
   getWalletCampaignStanding,
   getYieldCampaignRewards,
   WalletCampaignRewards,
-} from "../../../src/domain/earn/campaign-rewards";
-import { exactDecimal } from "../../../src/domain/finance/exact";
-import { tokenString } from "../../../src/domain/token/token";
+} from "../../../src/domain/earn/campaign-rewards.ts";
+import { exactDecimal } from "../../../src/domain/finance/exact.ts";
+import { tokenString } from "../../../src/domain/token/token.ts";
 import {
   yieldApiCampaignPayoutDtoFixture,
   yieldApiCampaignRewardsDtoFixture,
   yieldApiYieldFixture,
   yieldBalanceFixture,
-} from "../../fixtures";
+} from "../../fixtures/index.ts";
 
 const rewards = (overrides?: Readonly<Record<string, unknown>>) =>
   Schema.decodeUnknownSync(WalletCampaignRewards)(

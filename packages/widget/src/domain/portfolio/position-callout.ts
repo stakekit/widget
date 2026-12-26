@@ -3,11 +3,14 @@ import { Option, Record } from "effect";
 import {
   isOptionalPendingAction,
   isRedelegation,
-} from "../action/pending-action";
-import type { YieldPendingActionType } from "../earn/action-models";
-import type { EarnBalance } from "../earn/balance";
-import { isUnfinishedInstantExit } from "../earn/confidential-balance";
-import { type EarnValidator, isNonEarningValidator } from "../earn/validator";
+} from "../action/pending-action.ts";
+import type { YieldPendingActionType } from "../earn/action-models.ts";
+import type { EarnBalance } from "../earn/balance.ts";
+import { isUnfinishedInstantExit } from "../earn/confidential-balance.ts";
+import {
+  type EarnValidator,
+  isNonEarningValidator,
+} from "../earn/validator.ts";
 
 /**
  * What a position needs of the user, named when it is known: a finished

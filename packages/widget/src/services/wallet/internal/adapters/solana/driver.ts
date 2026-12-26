@@ -1,18 +1,18 @@
+import type { Connector } from "@wagmi/core";
 import { Effect, Schema } from "effect";
-import type { Connector } from "wagmi";
 
 import {
   WalletBroadcastError,
   type WalletCapabilityUnavailableError,
   WalletDecodeError,
-} from "../../../wallet-errors";
+} from "../../../wallet-errors.ts";
 import {
   decodeWalletBroadcastResult,
   type WalletBroadcastResult,
-} from "../../../wallet-transactions";
-import { requireTransactionSigner } from "../transaction-signing";
-import { isSolanaConnector } from "./solana-connector-meta";
-import { unsignedSolanaTransactionCodec } from "./transaction";
+} from "../../../wallet-transactions.ts";
+import { requireTransactionSigner } from "../transaction-signing.ts";
+import { isSolanaConnector } from "./solana-connector-meta.ts";
+import { unsignedSolanaTransactionCodec } from "./transaction.ts";
 
 export const makeSolanaWalletDriver = ({
   connector,

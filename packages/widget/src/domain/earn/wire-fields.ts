@@ -1,13 +1,13 @@
 import { Option, Schema, SchemaGetter, Struct } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
 import {
   OpenLiterals,
   TolerantArray,
   TolerantNullOr,
-} from "../decoding/response-schema";
-import { ExactDecimal } from "../finance/scalars";
-import { Token } from "../token/token";
+} from "../decoding/response-schema.ts";
+import { ExactDecimal } from "../finance/scalars.ts";
+import { Token } from "../token/token.ts";
 
 /**
  * An optional decimal the widget reads: a malformed value becomes `null` so

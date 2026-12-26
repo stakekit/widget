@@ -1,6 +1,6 @@
 import { HttpResponse, http } from "msw";
 
-import { mockDelay } from "./delay";
+import { mockDelay } from "./delay.ts";
 
 export const getExternalApiMock = (appOrigin: () => string) => [
   http.all(

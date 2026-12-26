@@ -1,24 +1,25 @@
 import type BigNumber from "bignumber.js";
 import { Option, Schema } from "effect";
 
-import { getMinStakeAmount } from "../../../../domain/earn/stake";
-import {
-  isNonZeroRewardRateYield,
-  isYieldVisible,
-} from "../../../../domain/earn/yield";
+import { getMinStakeAmount } from "../../../../domain/earn/stake.ts";
 import {
   getRankedDefaultYield,
   type YieldProviderOrder,
-} from "../../../../domain/earn/yield-provider-order";
-import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema";
-import { YieldId } from "../../../../domain/identity/identifiers";
+} from "../../../../domain/earn/yield-provider-order.ts";
+import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
+import {
+  isNonZeroRewardRateYield,
+  isYieldVisible,
+} from "../../../../domain/earn/yield.ts";
+import { YieldId } from "../../../../domain/identity/identifiers.ts";
 import {
   hasActivePositionForYield,
   type PositionsData,
-} from "../../../../domain/portfolio/positions";
-import { hostTokenKey } from "../../../../domain/token/token";
-import { isWalletNetwork } from "../../../../domain/wallet/network";
-import type { EarnEntry, EarnTokenOption } from "./types";
+} from "../../../../domain/portfolio/positions.ts";
+import { hostTokenKey } from "../../../../domain/token/token.ts";
+import { isWalletNetwork } from "../../../../domain/wallet/network.ts";
+import { identityMemo } from "../../../../shared/identity-memo.ts";
+import type { EarnEntry, EarnTokenOption } from "./types.ts";
 
 export const resolveYieldOptions = ({
   selectedToken,
@@ -26,18 +27,22 @@ export const resolveYieldOptions = ({
 }: {
   selectedToken: EarnTokenOption | null;
   yieldsById: ReadonlyArray<EarnYieldWithProvider>;
-}) => {
-  if (!selectedToken) {
-    return [];
+}): ReadonlyArray<EarnYieldWithProvider> =>
+  selectedToken ? tokenYieldOptions(yieldsById, selectedToken) : [];
+
+/** The token's yields Earn can show; the same for the same yields and token. */
+const tokenYieldOptions = identityMemo(
+  (
+    yieldsById: ReadonlyArray<EarnYieldWithProvider>,
+    selectedToken: EarnTokenOption
+  ) => {
+    const availableYields = new Set(selectedToken.availableYields);
+    return yieldsById.filter(
+      (yieldOption) =>
+        availableYields.has(yieldOption.id) && canShowYieldOption(yieldOption)
+    );
   }
-
-  const availableYields = new Set(selectedToken.availableYields);
-
-  return yieldsById.filter(
-    (yieldOption) =>
-      availableYields.has(yieldOption.id) && canShowYieldOption(yieldOption)
-  );
-};
+);
 
 const canShowYieldOption = (yieldOption: EarnYieldWithProvider) =>
   isYieldVisible(yieldOption) && isWalletNetwork(yieldOption.token.network);
@@ -68,14 +73,14 @@ export const isReachableDefaultYield = ({
 export const resolveYield = ({
   entry,
   positions,
-  previousYield,
+  previousYieldId,
   selectedYieldId,
   selectedToken,
   yieldOptions,
 }: {
   entry: EarnEntry;
   positions: PositionsData;
-  previousYield: EarnYieldWithProvider | null;
+  previousYieldId: YieldId | null;
   selectedYieldId: YieldId | null;
   selectedToken: EarnTokenOption;
   yieldOptions: ReadonlyArray<EarnYieldWithProvider>;
@@ -100,8 +105,8 @@ export const resolveYield = ({
     }
   }
 
-  if (previousYield) {
-    const selected = findYieldById(yieldOptions, previousYield.id);
+  if (previousYieldId) {
+    const selected = findYieldById(yieldOptions, previousYieldId);
     if (selected) {
       return selected;
     }

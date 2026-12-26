@@ -1,18 +1,19 @@
 import { describe, expect, it } from "@effect/vitest";
+import { createConfig, http } from "@wagmi/core";
 import { Effect, Layer, type Scope } from "effect";
+import { mainnet } from "viem/chains";
 import { vi } from "vitest";
-import { createConfig, http } from "wagmi";
-import { mainnet } from "wagmi/chains";
 
-import { getConfig } from "../../../src/services/wallet/internal/adapters/evm/config";
-import { WalletConnectPresentationPlatform } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation";
+import { getConfig } from "../../../src/services/wallet/internal/adapters/evm/config.ts";
+import { WalletConnectPresentationPlatform } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";
 import {
   type ConnectorWithWalletDetails,
   connectorsForWallets,
-} from "../../../src/services/wallet/wallet-descriptors";
-import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors";
-import { WalletModal } from "../../../src/services/wallet/wallet-modal";
-import { runWalletEffect } from "../../utils/run-wallet-effect";
+} from "../../../src/services/wallet/wallet-descriptors.ts";
+import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
+import { runWalletEffect } from "../../support/run-wallet-effect.ts";
+import { makeFakeEvmProvider } from "../../support/wallet-connect-evm-provider.ts";
 
 const makeCatalogue = Effect.gen(function* () {
   const platform = yield* WalletConnectPresentationPlatform;
@@ -23,6 +24,7 @@ const makeCatalogue = Effect.gen(function* () {
     walletCatalogue: "default",
     walletConnectPresentation,
     runWalletEffect,
+    walletConnectProvider: async () => makeFakeEvmProvider({ accounts: [] }),
   });
   if (!catalogue.connector) return yield* Effect.die("EVM catalogue missing");
 

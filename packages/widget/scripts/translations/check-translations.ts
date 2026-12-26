@@ -10,19 +10,19 @@
 import { glob, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
-import { widgetRoot } from "../paths";
+import { packageRoot } from "../paths.ts";
 import {
   findParityIssues,
   findUnusedKeys,
   translationLeaves,
-} from "./translation-rules";
+} from "./translation-rules.ts";
 
 const translationDirectory = "src/services/translation";
 
 const readLeaves = async (path: string) =>
   translationLeaves(
     JSON.parse(
-      await readFile(join(widgetRoot, translationDirectory, path), "utf8")
+      await readFile(join(packageRoot, translationDirectory, path), "utf8")
     )
   );
 
@@ -34,14 +34,14 @@ const overlays = [
 ] as const;
 
 const sourceFiles = (
-  await Array.fromAsync(glob("src/**/*.{ts,tsx}", { cwd: widgetRoot }))
+  await Array.fromAsync(glob("src/**/*.{ts,tsx}", { cwd: packageRoot }))
 ).filter(
   (file) =>
     !file.startsWith(translationDirectory) && !file.startsWith("src/generated/")
 );
 const source = (
   await Promise.all(
-    sourceFiles.map((file) => readFile(join(widgetRoot, file), "utf8"))
+    sourceFiles.map((file) => readFile(join(packageRoot, file), "utf8"))
   )
 ).join("\n");
 
@@ -65,7 +65,7 @@ if (issues.length > 0) {
   process.exitCode = 1;
   console.error(
     [
-      `${relative(process.cwd(), join(widgetRoot, translationDirectory))}: ${issues.length} issues`,
+      `${relative(process.cwd(), join(packageRoot, translationDirectory))}: ${issues.length} issues`,
       ...issues.map((issue) => `  ${issue}`),
     ].join("\n")
   );

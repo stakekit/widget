@@ -1,12 +1,12 @@
 import type { TFunction } from "i18next";
 
-import { getCampaignMinimum } from "../../../domain/earn/campaign";
-import type { Token } from "../../../domain/token/token";
+import { getCampaignMinimum } from "../../../domain/earn/campaign.ts";
+import type { Token } from "../../../domain/token/token.ts";
 import {
   formatRequiredTokenAmount,
   formatTokenAmount,
-} from "../../../shared/lib/number-format";
-import type { YieldCampaignView } from "./yield-campaign-view";
+} from "../../../shared/lib/number-format.ts";
+import type { YieldCampaignView } from "./yield-campaign-view.ts";
 
 /** Who funds the campaign, and its terms; null without either. */
 export const getCampaignAboutModel = (

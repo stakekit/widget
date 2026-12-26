@@ -1,10 +1,10 @@
 import type { TFunction } from "i18next";
 
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   type ExtendedYieldType,
   getExtendedYieldType,
-} from "../../../domain/earn/yield";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
+} from "../../../domain/earn/yield.ts";
 
 type YieldTypeLabels = {
   readonly title: string;
@@ -29,10 +29,13 @@ const yieldTypeLabelKeys = {
 
 /** How a yield's type reads: as a title, on Review, and on its call to action. */
 export const getYieldTypeLabels = (
-  yieldDto: EarnYieldWithProvider,
+  yieldDto: EarnYieldWithProvider | ExtendedYieldType,
   t: TFunction
 ): YieldTypeLabels => {
-  const key = yieldTypeLabelKeys[getExtendedYieldType(yieldDto)];
+  const key =
+    yieldTypeLabelKeys[
+      typeof yieldDto === "string" ? yieldDto : getExtendedYieldType(yieldDto)
+    ];
 
   return {
     title: t(`yield_types.${key}.title`),

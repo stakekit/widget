@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Deferred, Effect, Exit, Fiber, Option } from "effect";
 
-import { WalletModal } from "../../../src/services/wallet/wallet-modal";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 
 describe("WalletModal", () => {
   it.effect("keeps the picker opening during native presentation", () =>

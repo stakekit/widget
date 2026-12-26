@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   mapAsyncResultError,
   toPresentable,
-} from "../../../src/shared/effect/async-result";
+} from "../../../src/shared/effect/async-result.ts";
 
 describe("mapAsyncResultError", () => {
   const previous = AsyncResult.success<number, string>(1, {

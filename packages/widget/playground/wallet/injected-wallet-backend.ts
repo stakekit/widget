@@ -7,14 +7,14 @@ import type {
   SKBorrowTx,
   SKEip712TypedData,
   SKTx,
-} from "../../src/public-api/types";
+} from "../../src/public-api/types.ts";
 import {
   isSupportedChainId,
   type WalletBackend,
   type WalletConnection,
   type WalletControls,
   type WalletReply,
-} from "./playground-wallet";
+} from "./playground-wallet.ts";
 
 type Eip1193Provider = {
   readonly request: (args: {

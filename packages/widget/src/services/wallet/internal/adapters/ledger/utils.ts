@@ -7,19 +7,19 @@ import type {
 } from "@ledgerhq/wallet-api-client";
 import { Effect, Record } from "effect";
 
-import type { WalletNetwork } from "../../../../../domain/wallet/network";
-import type { Chain } from "../../../wallet-descriptors";
-import { WalletIntegrationError } from "../../../wallet-errors";
-import type { MiscChainsMap } from "../configured-chains";
-import type { CosmosChainsMap } from "../cosmos/chains";
-import type { EvmChainsMap } from "../evm/chains";
-import type { SubstrateChainsMap } from "../substrate/chains";
+import type { WalletNetwork } from "../../../../../domain/wallet/network.ts";
+import type { Chain } from "../../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import type { MiscChainsMap } from "../configured-chains.ts";
+import type { CosmosChainsMap } from "../cosmos/chains.ts";
+import type { EvmChainsMap } from "../evm/chains.ts";
+import type { SubstrateChainsMap } from "../substrate/chains.ts";
 import {
   ledgerChainPriority,
   type SupportedLedgerFamiliesWithCurrency,
   type SupportedLedgerLiveFamilies,
   supportedLedgerFamiliesWithCurrency,
-} from "./chains";
+} from "./chains.ts";
 
 /** Ledger currency id to its crypto-currency family; token currencies map to their parent's family. */
 export type LedgerCurrencyFamilies = Map<

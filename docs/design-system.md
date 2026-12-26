@@ -11,12 +11,16 @@ Presentation Setting) is in [the glossary](../GLOSSARY.md).
 ## Interfaces
 
 - `src/ui/index.ts` is the main interface, for Features and application
-  composition: primitives, components, patterns and their finite prop types
-  (`Tone`, sizes, type roles).
+  composition: primitives, components, patterns as view functions that take
+  Effect UI's element helper `h` and plain options, and their finite option
+  types (`Tone`, sizes, type roles).
 - `src/ui/composition.ts` is for application composition only: the theme root,
-  which themes the Widget root and the portal container inside it, theme
-  resolution for a color scheme and Appearance Preset, and the Presentation
-  Settings the theme root applies. Application composition passes the theme
+  which themes everything the Widget draws inside its shadow root, popups
+  included; theme resolution for a color scheme and Appearance Preset, and the
+  Presentation Settings the theme root applies; the operating system's display
+  preferences (`DisplayPreferences`); the overlay stack popups register in;
+  and the key under which the wallet services share an open SDK modal, which
+  steps every open `Modal` aside. Application composition passes the theme
   root the resolved color scheme and the Appearance that Widget Configuration
   carries.
 
@@ -27,30 +31,32 @@ services, application composition, Domain, `public-api`, `shared` or
 and finite choices. A Feature formats its domain values and maps them onto
 Design System props.
 
-Only the Design System uses StyleX, Base UI, `motion`, Recharts, TanStack
-Virtual and SVG icon markup.
+Only the Design System draws elements (`h.*`) and uses StyleX, Effect UI's kit
+(`effect/ui/kit`) and SVG icon markup.
 
 ## Parts
 
 `src/ui/index.ts` exports:
 
-- **Primitives**: `Box`, `Stack`, `Grid`, `Text`, `Icon`, `InlineIcon`,
-  `VisuallyHidden`.
+- **Primitives**: `Box`, `Stack`, `Grid`, `Text` (with `TextBreak`,
+  `TextMark` and `TextStrong`), `RichText`, `Icon`, `InlineIcon`,
+  `VisuallyHidden`, `HostSlot`.
 - **Components**: `AlertDialog`, `AmountInput`, `AnimatedNumber`, `Avatar`,
-  `IconAvatar`, `TokenAvatar`, `Badge`, `Button`, `Card`, `Checkbox`,
-  `ChipGroup`, `CopyButton`, `DetailList`, `DetailRow`, `Disclosure`,
-  `Divider`, `EmbeddedPage`, `ExternalLink`, `Field`, `IconButton`,
-  `InfoTip`, `ListGroup`, `ListRow`, `Meter`, `Metric`,
-  `MetricGroup`, `Modal`, `Notice`, `ScrollArea`, `SegmentedControl`, `Select`,
-  `Skeleton`, `Spinner`, `Switch`, `Tabs`, `TimeSeriesChart`, `Tooltip`,
-  `VirtualList`.
+  `IconAvatar`, `TokenAvatar`, `Badge`, `Button`, `Card`, `Checkbox`, `Chip`,
+  `ChipGroup`, `CopyButton`, `DetailList`, `DetailRow`, `DetailRows`,
+  `Disclosure`, `Divider`, `EmbeddedPage`, `ExpandableAmount`,
+  `ExternalLink`, `Field`, `IconButton`, `InfoTip`, `ListGroup`, `ListRow`,
+  `Meter`, `Metric`, `MetricGroup`, `Modal`, `Notice`, `ScrollArea`,
+  `SearchHighlight`, `SearchInput`, `SegmentedControl`, `Select`,
+  `Skeleton`, `Spinner`, `Steps`, `Switch`, `Tabs`, `TimeSeriesChart`,
+  `Tooltip`, `TooltipGroup`, `VirtualList`.
 - **Patterns**: `ActionCard`, `AmountPanel`, `AssetHeader`, `CompleteSummary`,
-  `EmptyState`, `Entrance`, `ErrorState`, `FlowSteps`, `ListSkeleton`,
-  `PageHeader`, `PageTransition`, `PickerTrigger`, `PositionSummary`,
+  `EmptyState`, `Entrance`, `ErrorState`, `FlowSteps`, `ListSkeleton`, `LoadingRegion`,
+  `PageHeader`, `PageTransition`, `PaneTransition`, `PickerTrigger`, `PositionSummary`,
   `ReviewSummary`, `SelectSheet`, `SplitView`, `StandIn`, `WidgetFrame`.
-- **Artwork**: `MorphoMark`.
-- **Prop types**: `Tone`, `FixedIconName`, `HostHook`, `TabOption`,
-  `ToggleOption`, `AmountPanelNote`, `SelectSheetAction`.
+- **Artwork**: `Logo`, `MorphoMark`, `Spot`.
+- **Option types**: `Tone`, `TypeRole`, `FixedIconName`, `TabOption`,
+  `SelectOption`, `AmountPanelBalance`, `AmountPanelNote`.
 
 A part added to or removed from `src/ui/index.ts` updates this list. Parts used
 only inside the Design System stay unexported until a Feature needs them.
@@ -147,13 +153,34 @@ One look per concept:
   own in the card, its button at the row's end. An action that takes an
   amount opens it in its card
   (its button says it is expanded), with the amount's own button running
-  it. Sibling action cards sit 8px apart; the buttons keep their row at
-  every width. The card the screen leads with, such as a withdrawal that is
+  it. Sibling action cards sit 8px apart. When the balance and buttons no
+  longer fit side by side, the buttons move together to a full row below
+  the balance. They stack only when their labels cannot fit on that row.
+  The card the screen leads with, such as a withdrawal that is
   ready or rewards to claim, tints in the accent and its leading button
   fills; an action the position needs because something is wrong, such as
   moving off a jailed validator, tints in `warning` instead and says why.
-  The screen's own call to action (Unstake) then steps down to secondary,
-  so one fill leads. A figure paid out to the user reads in `success`.
+  The selected amount form keeps its own primary button (such as Withdraw
+  or Supply), even with a leading action card. A figure paid out to the
+  user reads in `success`.
+- **Loading.** Give a group of controls that become usable together one
+  `LoadingRegion`. Reserve its space immediately; show its placeholder after
+  200 ms, keep it visible for at least 250 ms, then fade in the group once.
+  Key it by what the user is waiting for, not by request or loading state.
+  Keep usable results during a refresh of the same selection. A chart, picker
+  or paginated list can signal a refresh after 500 ms without hiding its data.
+  Buttons disable immediately; only the spinner waits. Transaction steps
+  give feedback immediately. In the network picker, a spinner appears at
+  the end of the chosen row immediately, with “Confirm in wallet” after
+  400 ms if still pending. Neither changes the row height. The initial
+  mount uses `StandIn`.
+- **Pane navigation.** In a Dashboard split, only the pane changing page
+  fades out and back in (`PaneTransition`), also when stacked. Its first
+  appearance belongs to the parent page. The other pane stays interactive
+  and keeps its scroll, chart periods and open sections. Data refreshes
+  do not replay navigation. A flow keeps its session above the transition
+  between stages. Borrow's About, Market stats and Protocol use framed
+  disclosures like Earn's About.
 - **Back navigation.** A page has one way back, set by the Layout. In the
   Dashboard every page nested under a tab (a yield or borrow position, an
   Earn, Borrow or Activity flow's Review, Steps and Complete) leads with a
@@ -279,7 +306,7 @@ One look per concept:
 Tokens are StyleX variables defined in the Design System's token definitions.
 Their CSS custom properties are not a host contract: hosts theme the Widget
 only through `appearance`, and the theme root sets host values as inline custom
-properties on the Widget root and the portal container.
+properties on itself, inside the Widget's shadow root.
 
 ### Three tiers
 
@@ -410,7 +437,7 @@ and sets figures too.
 - **Control heights**: `sm` 32, `md` 40, `lg` 48. A `Tabs` list and the
   wallet header's pills beside it are 40 tall (`pickerTriggerHeight.tabs`).
   A condensed `ListRow` is at least 40 tall (`listRowHeight.condensed`).
-- **Geometry read by script**: a value Base UI or a virtualizer takes as a
+- **Geometry read by script**: a value Effect UI's kit or a virtualizer takes as a
   number is still a token, read in pixels with `Number.parseFloat`, so styles
   and script never hold two copies: a condensed row's height, a virtualized
   picker's row estimate, and how far a popup stands off its anchor
@@ -490,14 +517,16 @@ and sets figures too.
   of shrinking the Widget; a taller page grows the frame, which scrolls with
   the host page, its call-to-action at the page's foot. Its header
   row (back, wallet controls, disconnect) leaves no band when it has nothing
-  to show.
+  to show. The Dashboard's pill track hugs its tabs from the first render.
+  While the wallet starts, pill `Skeleton`s hold the visible selectors'
+  places, at the same height as the controls they replace.
   `Tabs` scroll across where they do not fit, fading the hidden end, with an
   underline rule the full width of the row; tabs, chips and the header's
   pills are at least 44px to a coarse pointer. While a page loads what its
   call-to-action needs, a `cta` `Skeleton` stands in for it: no accent fill
   shows before the action is known.
-- **Layers**: overlay, modal, dropdown, toast, tooltip, all inside the portal
-  container, plus `sticky` for in-flow content that sticks over scrolling rows,
+- **Layers**: overlay, modal, dropdown, toast, tooltip, all inside the theme
+  root in the Widget's shadow root, plus `sticky` for in-flow content that sticks over scrolling rows,
   such as a `VirtualList` group title.
 - **Tones**: `neutral`, `accent`, `success`, `warning`, `danger`, `info`. Text
   tones: `default`, `muted`, `subtle`, `accent`, `success`, `warning`, `danger`.
@@ -505,22 +534,16 @@ and sets figures too.
 ## Theme, Host Profiles and Layouts
 
 The theme root applies one theme per color scheme × Appearance Preset, plus the
-Presentation Settings, to the Widget root and the portal container. Host
-`appearance` values win over the mapped legacy `theme`, which wins over the
-Host Profile's Appearance Preset, which wins over the base scheme. An `inline`
-theme root themes standalone content placed in a host's own layout, such as the
-public `HelpModal` among `SKApp` children: its root and content generate no
-box and are no size container, so the content flows as if unwrapped. The
-element each popup's Base UI Portal inserts into the portal container
-generates no box either (`usePortalProps`), so an open popup adds no item, and
-no gap, to the host's flex or grid layout.
+Presentation Settings, to everything the Widget draws in its shadow root,
+popups included. Host `appearance` values win over the Host Profile's
+Appearance Preset, which wins over the base scheme. Host content in a slot
+stays the host's: the theme does not reach it.
 
 - A Host Profile names an Appearance Preset and may override Presentation
   Settings. Preset values live in the Design System. Components never branch
   on the host variant.
 - A preset may fix the color scheme (Porto dark, Utila light); the requested
-  scheme then does not apply, nor do the host's `appearance` colors for it. A
-  mapped legacy `theme`'s colors still apply, in the scheme it was inferred as.
+  scheme then does not apply, nor do the host's `appearance` colors for it.
   Preset palettes sit beside the scheme roles in
   `ui/theme/color-schemes.ts`: a StyleX theme replaces any other theme over the
   same variables on an element, so a dark palette is built over every dark role.
@@ -544,8 +567,8 @@ no gap, to the host's flex or grid layout.
 - Call-to-action size and gutter are values: themes over the `callToAction`
   and `gutter` variable groups, one group per setting so their themes compose.
   Tabs indicator (`underline`, `pill`, `tint`) and surface style (`filled`,
-  `elevated`, `outlined`) change which styles apply: the theme root and the
-  portal container carry `data-sk-tabs-indicator` and `data-sk-surface-style` with
+  `elevated`, `outlined`) change which styles apply: the theme root carries
+  `data-sk-tabs-indicator` and `data-sk-surface-style` with
   `presentationMarker`, and a component reads one with
   `stylex.when.ancestor('[data-sk-tabs-indicator="pill"]', presentationMarker)`
   in its own style map. Components never take them as props.
@@ -572,8 +595,8 @@ no gap, to the host's flex or grid layout.
 
 Features and application composition:
 
-- render no HTML elements: no lowercase JSX;
-- pass no `className` or `style`;
+- draw no elements: no `h.*` element builders;
+- apply no classes or styles (`.class`, `.style`, `sx`);
 - write no raw values: colors, sizes, spacing, radii, shadows, durations and
   z-indices come only from props that accept tokens;
 - import no styling or behavior library;
@@ -584,17 +607,17 @@ Primitives accept layout and text props only: no color, border, margin,
 `className` or `style`. `Box`, `Stack` and `Grid` take spacing-scale values and
 named widths; `Text` takes a type role and tone; `as` accepts a fixed list of
 elements. Components and patterns take finite `tone`, `size` and `variant`
-props, so the compiler lists the looks that exist.
+options, so the compiler lists the looks that exist.
 
 A `Grid`'s `columns` can vary with the container's width: pass
 `{ base, sm, md, split }` instead of a single value, for example
-`<Grid columns={{ base: 1, split: 2 }} />`. `base` applies at every width,
+`Grid(h, { columns: { base: 1, split: 2 } })`. `base` applies at every width,
 `sm` and `md` from their container size up, and `split` while the frame
 splits, whatever a container query reads. Every other layout prop takes a
 single value. The Widget root and each `SplitView` pane are size containers,
 so in-Widget layout never reads the viewport.
 
-Icons come from one component, `<Icon name="CopyIcon" />`, in sizes `sm`, `md`,
+Icons come from one part, `Icon(h, { name: "CopyIcon" })`, in sizes `sm`, `md`,
 `lg` and `xl` (16, 20, 24, 32) and the text tones; unset, an icon draws in the
 surrounding text color. Every icon name ends in `Icon`, and the SVG markup lives
 only in `src/ui/icons/`. A new icon joins that set; Features never draw SVG.
@@ -658,10 +681,16 @@ Charts receive their axes as ticks with labels (`TimeSeriesChart`'s
   "≈ 883.29 ETH"), and its latest point reads through the same formatter as
   that token amount.
 
-`AmountInput` keeps the integer part grouped while typing, and refuses text
-that reads as another language's decimal separator (`123,45` in English)
-rather than regrouping it. Max fills the exact maximum the Feature allows (the
-balance, or less where a limit or gas reserve applies), and that exact amount
+Omit charts without history. When only the selected period is empty, keep
+the period picker and offer a longer range when one exists. A failed
+request offers Retry; a refresh keeps the last usable series visible.
+
+`AmountInput` keeps the integer part grouped and the caret beside the edited
+digit. Pasting accepts an unambiguous decimal (`123,45` in English), but not
+a grouping mark that could change the value (`1,234` in English). Rejection
+keeps the previous amount and selection. Max fills the exact maximum the
+Feature allows (the balance, or less where a limit or gas reserve applies),
+and that exact amount
 is what is validated and submitted: display never rounds it, so Max never
 submits more than the balance. When the amount does not fit the input even at
 the smallest `display` step, the unfocused input shows only the fraction
@@ -670,6 +699,10 @@ non-zero amount never reads 0; focusing shows every digit again. No amount
 and a zero amount both show the muted `0` placeholder. Focus edges the panel
 that frames the amount in the accent rather than ringing the amount, so the
 amount stays bare in its card.
+
+Reserve one helper line under the amount even before validation. Use the
+action footer for the form's primary action. While editing, it sticks above
+the software keyboard without changing the host's viewport settings.
 
 `AmountPanel` has one place for what is wrong with the amount: the start of
 the line under it, where `Field` shows its `error` (danger) or, before any
@@ -698,10 +731,9 @@ shows gas fees; the Max line while the stake token pays the gas), passes a
 null `text` for a caption-sized placeholder while it loads, and states "—"
 when there is nothing to estimate.
 
-Hosts and tests locate elements by `data-rk`. A part that takes `hostHook`
-renders it as `data-rk`; the values are the `HostHook` union in
-`src/ui/host-hook.ts`, and a new value joins that union. No other `data-rk`
-value is rendered.
+Tests locate elements by role and accessible name, or by the `testId` a part
+takes, rendered as `data-testid`. Neither is a host contract: hosts style only
+`::part(frame)` and theme through `appearance` (ADR 0016).
 
 ## Extending instead of working around
 
@@ -711,17 +743,17 @@ around it in the Feature.
 1. Prefer an existing part with a new variant, tone or size over a new part.
 2. Name the part after what it is visually, never after a Feature, Host
    Profile or Layout, and without an `SK` prefix. Icons are named `*Icon`.
-3. Build interactive behavior on the matching Base UI part. Popups render into
-   the portal container.
+3. Build interactive behavior on the matching Effect UI kit part
+   (`effect/ui/kit`). Popups register in the overlay stack, so Escape closes
+   the topmost one, and render inside the Widget's shadow root.
 4. Style only with StyleX and tokens. Values computed at runtime (a marker
    position, a virtualizer size, an auto-shrinking amount) use StyleX dynamic
    styles.
-5. Omit `className` and `style` from the part's props, and make `as` a finite
-   union.
+5. Take no class or style option, and make `as` a finite union.
 6. Add a token or Color Role in the token definitions when no existing one
    fits; a new text/surface pair joins the contrast test.
 7. Export the part from `src/ui/index.ts`.
-8. Add its stories.
+8. Add its Cases (`*.cases.ts` beside it, registered in `src/ui/cases.ts`).
 
 Do not suppress a design-system rule to ship a screen. A suppression is a
 deliberate exception and states its reason after `--`, for example
@@ -731,19 +763,18 @@ deliberate exception and states its reason after `--`, for example
 
 `pnpm lint` and `pnpm check-hygiene` enforce the rules above:
 
-- dependency-cruiser keeps StyleX, Base UI, `motion`, Recharts and TanStack
-  Virtual inside `src/ui/` (`design-system-owns-styling-libraries`), and style
+- dependency-cruiser keeps StyleX and Effect UI's kit inside `src/ui/`
+  (`design-system-owns-styling-libraries`), and style
   modules (`*.stylex.ts`, `.css`) too (`design-system-owns-style-modules`). It
   keeps other owners on the main interface (`design-system-internals-private`),
   lets only application composition use the composition interface
   (`design-system-composition-importers`), and lets `src/ui/` import only
   itself (`layer-ui`). These run in `check-hygiene`.
 - The widget's `design-system` oxlint plugin
-  (`packages/widget/scripts/oxlint/design-system-plugin.ts`) rejects lowercase
-  JSX elements and `createElement` calls with a lowercase tag
-  (`no-html-element-outside-design-system`) and `className` or
-  `style`, as attributes or spread
-  (`no-class-name-or-style-outside-design-system`), in Features and
+  (`packages/widget/scripts/oxlint/design-system-plugin.ts`) rejects drawing
+  elements with `h.*` (`no-html-element-outside-design-system`) and applying
+  classes or styles (`.class`, `.style`, `sx`)
+  (`no-class-name-or-style-outside-design-system`) in Features and
   application composition, and, inside `src/ui/` outside the token definitions
   (`src/ui/tokens/`, the theme definitions `src/ui/theme/color-schemes.ts` and
   `src/ui/theme/appearance-presets.ts`) and artwork
@@ -752,8 +783,8 @@ deliberate exception and states its reason after `--`, for example
   and px, rem, em, ch, vw and vh lengths in StyleX definitions
   (`no-raw-design-value`; `1em`, `100vw` and `100vh` stay allowed).
   Across `src` and `tests` it rejects a `data-sk-*` name or value that
-  `skAttributes` does not list, in strings, template literals and JSX
-  attributes (`known-sk-attribute`), and a `stylex.when` condition on one
+  `skAttributes` does not list, in strings and template literals
+  (`known-sk-attribute`), and a `stylex.when` condition on one
   that names a marker other than the one listed (`sk-attribute-marker`);
   `tests/ui/theme/reset.test.ts` checks the reset stylesheet's selectors
   against the same list, since oxlint reads no stylesheets.
@@ -768,7 +799,7 @@ state their reason.
 
 ## Icons
 
-Every icon is drawn in `src/ui/icons/glyphs.tsx` on one 24-unit grid, its
+Every icon is drawn in `src/ui/icons/glyphs.ts` on one 24-unit grid, its
 live area about 3 to 21, as open strokes with round caps and joins. `Icon`
 sets the stroke in `currentColor` and its width per size (2.25, 1.8, 1.5 and
 1.125 grid units at `sm`, `md`, `lg` and `xl`), so every icon draws the same
@@ -784,9 +815,9 @@ dot), and the `PreferredIcon` seal with its check knocked out.
   (`FixedIconName`), such as a `Badge` or an avatar's badge.
 - Chevrons (`CaretDownIcon`, `CaretLeftIcon`, `ChevronRightIcon`) disclose or
   lead somewhere; `XIcon` closes or failed; `CheckIcon` is done or chosen.
-- The Icon stories `AllIcons` and `EverySize` (and their dark variants) show
-  the whole set: a redrawn or new glyph is checked there against its
-  neighbours at every size.
+- The Icon Cases `set` and `sizes` (in every color scheme in the playground's
+  `?gallery`) show the whole set: a redrawn or new glyph is checked there
+  against its neighbours at every size.
 
 ## Artwork
 
@@ -826,15 +857,18 @@ come from the API as plain URLs and are drawn only through the avatars
   emoji on a palette color, picked by a hash of the address
   (`artwork/account-avatar.ts`), in the same ring.
 
-Story fixtures (`src/ui/storybook/images.ts`) look like real logos in their
-own colors (a full-bleed token disc, a square network tile, a provider's logo
-on white, a dark mark on a transparent ground, a wallet tile), so the avatar
-stories show how each kind is framed in both color schemes.
+Case images (`src/ui/case-images.ts`) look like real logos in their own
+colors (a full-bleed token disc, a square network tile, a provider's logo on
+white, a dark mark on a transparent ground, a wallet tile), so the avatar
+Cases show how each kind is framed in both color schemes.
 
-## Stories
+## Cases
 
-Every primitive, component, variant and pattern has a Storybook story beside
-it. Stories run as Chromium tests: an accessibility violation or an unexpected
-console error fails them. Play functions cover keyboard operation, the disabled
-state, open and close, focus return and selection. A change to a part's
-variants, sizes or states updates its stories in the same change.
+Every primitive, component, variant and pattern has Cases beside it
+(`*.cases.ts`), registered in `src/ui/cases.ts`. The Case test
+(`tests/ui/cases.browser.test.ts`) mounts every Case in Chromium in every
+color scheme and Appearance Preset: an accessibility violation or an
+unexpected console error fails it. The playground's `?gallery` page shows
+them. A part's browser tests cover keyboard operation, the disabled state,
+open and close, focus return and selection; popups run in WebKit too. A change
+to a part's variants, sizes or states updates its Cases in the same change.

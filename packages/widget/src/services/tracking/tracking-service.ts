@@ -1,26 +1,28 @@
 import { Context, Effect, Layer } from "effect";
 
-import { config } from "../../shared/config/widget-defaults";
-import { WidgetConfigService } from "../config/widget-config";
-import {
-  type AnyTrackEventProperties,
-  type AnyTrackPageProperties,
-  type TrackEventArgs,
-  type TrackEventKey,
-  type TrackPageArgs,
-  type TrackPageKey,
-  trackEventMap,
-  trackPageMap,
-} from "./types";
+import type {
+  SKTrackEventDetail,
+  SKTrackPageDetail,
+} from "../../domain/tracking/contract.ts";
+import { config } from "../../shared/config/widget-defaults.ts";
+import { WidgetConfigService } from "../config/widget-config.ts";
+import { HostEvents } from "../host-events/host-events.ts";
 
+/**
+ * Reports tracked events and page views (spec §7): to the host as
+ * `yield-track` and `yield-page-view`, and, for a host profile that tracks,
+ * to its Mixpanel copy. Build a detail with `trackEventDetail` or
+ * `trackPageDetail`, which check the properties against the name.
+ */
 export class TrackingService extends Context.Service<TrackingService>()(
   "@stakekit/widget/services/tracking/tracking-service/TrackingService",
   {
     make: Effect.gen(function* () {
       const widgetConfig = yield* WidgetConfigService;
+      const hostEvents = yield* HostEvents;
       const getVariantTracking = yield* Effect.cached(
         Effect.tryPromise({
-          try: () => import("./tracking-variants"),
+          try: () => import("./tracking-variants.ts"),
           catch: () => undefined,
         }).pipe(
           Effect.tap((module) =>
@@ -33,73 +35,37 @@ export class TrackingService extends Context.Service<TrackingService>()(
           Effect.orElseSucceed(() => undefined)
         )
       );
+      const variantTracking = Effect.flatMap(
+        widgetConfig.current,
+        ({ hostProfile }) =>
+          hostProfile.hostTracking ? getVariantTracking : Effect.undefined
+      );
 
-      const sendEvent = Effect.fn("TrackingService.trackEvent")(
-        function* (event: TrackEventKey, properties?: AnyTrackEventProperties) {
-          const { hostProfile, tracking } = yield* widgetConfig.current;
-          const variantTracking = hostProfile.hostTracking
-            ? yield* getVariantTracking
-            : undefined;
-
+      const trackEvent = Effect.fn("TrackingService.trackEvent")(
+        function* (detail: SKTrackEventDetail) {
+          const variant = yield* variantTracking;
+          yield* hostEvents.dispatch("yield-track", detail);
           yield* Effect.try({
-            try: () =>
-              tracking?.trackEvent?.(
-                trackEventMap[event],
-                ...(properties ? [properties] : [])
-              ),
-            catch: () => undefined,
-          });
-
-          yield* Effect.try({
-            try: () =>
-              variantTracking?.trackEvent?.(
-                trackEventMap[event],
-                ...(properties ? [properties] : [])
-              ),
+            try: () => variant?.trackEvent(detail.event, detail.properties),
             catch: () => undefined,
           });
         },
         (effect) => Effect.ignore(effect)
       );
 
-      const sendPageView = Effect.fn("TrackingService.trackPageView")(
-        function* (page: TrackPageKey, properties?: AnyTrackPageProperties) {
-          const { hostProfile, tracking } = yield* widgetConfig.current;
-          const variantTracking = hostProfile.hostTracking
-            ? yield* getVariantTracking
-            : undefined;
-
+      const trackPageView = Effect.fn("TrackingService.trackPageView")(
+        function* (detail: SKTrackPageDetail) {
+          const variant = yield* variantTracking;
+          yield* hostEvents.dispatch("yield-page-view", detail);
           yield* Effect.try({
-            try: () =>
-              tracking?.trackPageView?.(
-                trackPageMap[page],
-                ...(properties ? [properties] : [])
-              ),
-            catch: () => undefined,
-          });
-
-          yield* Effect.try({
-            try: () =>
-              variantTracking?.trackPageView?.(
-                trackPageMap[page],
-                ...(properties ? [properties] : [])
-              ),
+            try: () => variant?.trackPageView(detail.page, detail.properties),
             catch: () => undefined,
           });
         },
         (effect) => Effect.ignore(effect)
       );
 
-      return {
-        trackEvent: <Event extends TrackEventKey>(
-          event: Event,
-          ...[properties]: TrackEventArgs<Event>
-        ) => sendEvent(event, properties),
-        trackPageView: <Page extends TrackPageKey>(
-          page: Page,
-          ...[properties]: TrackPageArgs<Page>
-        ) => sendPageView(page, properties),
-      } as const;
+      return { trackEvent, trackPageView } as const;
     }),
   }
 ) {

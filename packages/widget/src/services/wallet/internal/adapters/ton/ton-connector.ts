@@ -1,34 +1,36 @@
 import {
+  type IStorage,
+  TonConnect,
   TonConnectUI,
   toUserFriendlyAddress,
   type Wallet,
 } from "@tonconnect/ui";
+import { createConnector } from "@wagmi/core";
 import { Clock, Duration, Effect, Option, Schema, Stream } from "effect";
 import type { Chain } from "viem";
-import { createConnector } from "wagmi";
 
 import type {
   WalletDetailsParams,
   WalletList,
-} from "../../../wallet-descriptors";
-import { WalletIntegrationError } from "../../../wallet-errors";
-import type { WalletModal } from "../../../wallet-modal";
-import { getWalletNetworkLogo } from "../../runtime/assets";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import { toWagmiAccount } from "../../wagmi-seam";
-import { ton } from "../configured-chains";
-import { wagmiConnectResult } from "../wagmi-connect-result";
-import { makeWagmiConnectorEvents } from "../wagmi-connector-events";
+} from "../../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import type { WalletModal } from "../../../wallet-modal.ts";
+import { getWalletNetworkLogo } from "../../runtime/assets.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import { toWagmiAccount } from "../../wagmi-seam.ts";
+import { ton } from "../configured-chains.ts";
+import { wagmiConnectResult } from "../wagmi-connect-result.ts";
+import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
 import {
   configMeta,
   type ExtraProps,
   type StorageItem,
-} from "./ton-connector-meta";
+} from "./ton-connector-meta.ts";
 import {
   decodeTonInternalTransfer,
   tonCellHash,
   unsignedTonTransactionTonConnectCodec,
-} from "./transaction";
+} from "./transaction.ts";
 
 type TonConnectorOptions = Readonly<{
   runWalletEffect: RunWalletEffect;
@@ -46,10 +48,35 @@ const createTonConnector = (
   { runWalletEffect, tonConnectManifestUrl, walletModal }: TonConnectorOptions
 ) =>
   createConnector<unknown, ExtraProps, StorageItem>((config) => {
+    // TonConnect keeps its session in the widget's wagmi storage: by default
+    // it would share `ton-connect-storage_*` with a host's TonConnect, then
+    // restore and disconnect the host's wallet.
+    const storage = config.storage;
+    const memory = new Map<string, string>();
+    const tonConnectStorage: IStorage = storage
+      ? {
+          getItem: async (key) =>
+            (await storage.getItem(`tonconnect:${key}`)) ?? null,
+          removeItem: async (key) => {
+            await storage.removeItem(`tonconnect:${key}`);
+          },
+          setItem: async (key, value) => {
+            await storage.setItem(`tonconnect:${key}`, value);
+          },
+        }
+      : {
+          // Without wagmi storage nothing persists.
+          getItem: async (key) => memory.get(key) ?? null,
+          removeItem: async (key) => void memory.delete(key),
+          setItem: async (key, value) => void memory.set(key, value),
+        };
     const tonconnectUI = new TonConnectUI({
-      manifestUrl:
-        tonConnectManifestUrl ??
-        "https://dapp.stakek.it/tonconnect-manifest.json",
+      connector: new TonConnect({
+        manifestUrl:
+          tonConnectManifestUrl ??
+          "https://dapp.stakek.it/tonconnect-manifest.json",
+        storage: tonConnectStorage,
+      }),
       // TON Connect UI 6 lists Gram Wallet among the other wallets by default;
       // keep its own mobile button.
       uiPreferences: { withSecondaryButton: true },
@@ -165,6 +192,8 @@ const createTonConnector = (
             connecting = true;
             try {
               await tonconnectUI.openModal();
+              // Bridge TonConnect's status callbacks to wagmi's connect promise.
+              // @effect-diagnostics-next-line newPromise:off
               return await new Promise<Wallet>((resolve, reject) => {
                 deferred = { resolve, reject };
               });

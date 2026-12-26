@@ -8,12 +8,12 @@ import {
   Stream,
 } from "effect";
 
-import { WalletIntegrationError } from "../../wallet-errors";
+import { WalletIntegrationError } from "../../wallet-errors.ts";
 import type {
   HeadlessSolanaRuntime,
   SolanaWalletSnapshot,
-} from "../runtime/solana-runtime";
-import { WalletConnectProtocolPlatform } from "./wallet-connect-protocol";
+} from "../runtime/solana-runtime.ts";
+import { WalletConnectProtocolPlatform } from "./wallet-connect-protocol.ts";
 
 export type SolanaRuntime = {
   readonly connection: HeadlessSolanaRuntime["connection"];
@@ -70,7 +70,7 @@ export class SolanaPlatform extends Context.Service<
       // that offers Solana wallets, never with the initial download.
       const makeRuntime = Effect.gen(function* () {
         const { makeDefaultHeadlessSolanaRuntime } = yield* Effect.tryPromise({
-          try: () => import("../runtime/solana-runtime"),
+          try: () => import("../runtime/solana-runtime.ts"),
           catch: (cause) =>
             new WalletIntegrationError({
               cause,

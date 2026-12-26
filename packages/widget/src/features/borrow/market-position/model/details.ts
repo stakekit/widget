@@ -4,35 +4,35 @@ import type { TFunction } from "i18next";
 import {
   deriveMarketPositionOverview,
   type MarketPosition,
-} from "../../../../domain/borrow/market-position";
-import { deriveMarketRiskLimits } from "../../../../domain/borrow/market-risk";
-import type { BorrowPositionActionKey } from "../../../../domain/borrow/position-action-key";
+} from "../../../../domain/borrow/market-position.ts";
+import { deriveMarketRiskLimits } from "../../../../domain/borrow/market-risk.ts";
+import type { BorrowPositionActionKey } from "../../../../domain/borrow/position-action-key.ts";
 import {
   classifyRiskBand,
   liquidationPriceDrop,
   type RiskBand,
-} from "../../../../domain/borrow/risk-band";
-import { toBorrowNetworkToken } from "../../../../domain/borrow/token";
-import { formatNetworkName } from "../../../../shared/lib/formatters";
+} from "../../../../domain/borrow/risk-band.ts";
+import { toBorrowNetworkToken } from "../../../../domain/borrow/token.ts";
+import { formatNetworkName } from "../../../../shared/lib/formatters.ts";
 import {
   formatPercent,
   formatRoundedPercent,
   formatTokenAmount,
   formatUsd,
   unavailableFigure,
-} from "../../../../shared/lib/number-format";
+} from "../../../../shared/lib/number-format.ts";
 import {
   formatBorrowProviderName,
   formatHealthFactor,
-} from "../../../borrow-presentation/index";
+} from "../../../borrow-presentation/index.ts";
 import {
   type RiskValueTone,
   riskValueTone,
-} from "../../../borrow-transaction-flow/index";
+} from "../../../borrow-transaction-flow/index.ts";
 import type {
   BorrowPositionPendingActionContext,
   BorrowWithdrawTokenOption,
-} from "../../action-preparation/index";
+} from "../../action-preparation/index.ts";
 
 /** A figure beside the net worth in the position's summary. */
 type BorrowPositionSummaryMetric = {
@@ -99,11 +99,6 @@ export type BorrowPositionAction = {
     | "repay"
     | "withdraw";
 };
-
-export const isBorrowCollateralToggleAction = (
-  action: BorrowPositionAction
-): boolean =>
-  action.type === "disableCollateral" || action.type === "enableCollateral";
 
 type BorrowPositionActionDescriptor = Omit<BorrowPositionAction, "label">;
 

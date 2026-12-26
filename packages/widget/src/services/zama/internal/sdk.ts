@@ -6,6 +6,7 @@ import type * as ZamaWeb from "@zama-fhe/sdk/web";
 import { Effect, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import {
+  type Chain,
   createPublicClient,
   custom,
   type EIP1193Provider,
@@ -14,19 +15,19 @@ import {
   type PublicClient,
 } from "viem";
 
-import { ConfidentialHandle } from "../../../domain/earn/balance";
+import { ConfidentialHandle } from "../../../domain/earn/balance.ts";
 import type {
   ConfidentialChainId,
   ConfidentialEncryption,
   ConfidentialEncryptionPlan,
-} from "../../../domain/earn/confidential";
-import type { WalletAddress } from "../../../domain/identity/identifiers";
-import type { Token } from "../../../domain/token/token";
-import { WidgetConfigService } from "../../config/widget-config";
-import { WalletService } from "../../wallet/wallet-service";
-import type { EncryptWorkerSource } from "../encrypt-worker";
-import { makePermitSigner } from "./permit-signer";
-import { toEvmAddress, tryZama, ZamaError } from "./zama-error";
+} from "../../../domain/earn/confidential.ts";
+import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import { WidgetConfigService } from "../../config/widget-config.ts";
+import { WalletService } from "../../wallet/wallet-service.ts";
+import type { EncryptWorkerSource } from "../encrypt-worker.ts";
+import { makePermitSigner } from "./permit-signer.ts";
+import { toEvmAddress, tryZama, ZamaError } from "./zama-error.ts";
 
 // The SDK returns hex handles; the domain keeps them branded.
 const EncryptedHandles = Schema.Struct({
@@ -105,7 +106,7 @@ export const makeZamaSdk = Effect.gen(function* () {
             import("@zama-fhe/sdk/chains"),
           ])
         ),
-        tryZama("load-sdk", () => import("../encrypt-worker")).pipe(
+        tryZama("load-sdk", () => import("../encrypt-worker.ts")).pipe(
           Effect.flatMap((worker) => worker.loadEncryptWorker(httpClient))
         ),
       ],
@@ -132,14 +133,17 @@ export const makeZamaSdk = Effect.gen(function* () {
   );
 
   // Read-only, so wallet events never fire.
-  const widgetRpcProvider = (chainId: ConfidentialChainId): EIP1193Provider => {
-    const client = wallet.wagmiConfig.getClient({ chainId });
-    return {
-      on: () => {},
-      removeListener: () => {},
-      request: client.request as EIP1193Provider["request"],
-    };
-  };
+  const widgetRpcProvider = (chainId: ConfidentialChainId) =>
+    wallet.getEvmClient(chainId).pipe(
+      Effect.mapBoth({
+        onFailure: (cause) => new ZamaError({ cause, operation: "chain" }),
+        onSuccess: (client): EIP1193Provider => ({
+          on: () => {},
+          removeListener: () => {},
+          request: client.request as EIP1193Provider["request"],
+        }),
+      })
+    );
 
   const getChain = (zama: ZamaModules, chainId: ConfidentialChainId) =>
     Effect.gen(function* () {
@@ -151,20 +155,24 @@ export const makeZamaSdk = Effect.gen(function* () {
         });
       }
       const { apiKey, yieldsApiUrl } = yield* widgetConfig.current;
-      const ownRpc = wallet.wagmiConfig.chains.some(({ id }) => id === chainId);
+      const rpcChain = wallet.getEvmChain(chainId);
       // The Yield API proxies the relayer and adds the Zama key server-side.
-      return {
+      const chain = {
         ...preset,
-        ...(ownRpc ? { network: widgetRpcProvider(chainId) } : {}),
+        network: rpcChain ? yield* widgetRpcProvider(chainId) : preset.network,
         auth: { __type: "ApiKeyHeader", value: apiKey },
         relayerUrl: `${yieldsApiUrl.replace(/\/$/, "")}/v1/zama/relayer/${chainId}/`,
       } satisfies FheChain;
+      return { chain, rpcChain };
     });
 
   // The Zama preset RPC is only a fallback.
-  const publicClientFor = (chain: FheChain): PublicClient =>
+  const publicClientFor = (
+    chain: FheChain,
+    rpcChain: Chain | undefined
+  ): PublicClient =>
     createPublicClient({
-      chain: wallet.wagmiConfig.chains.find(({ id }) => id === chain.id),
+      chain: rpcChain,
       transport:
         typeof chain.network === "string"
           ? http(chain.network)
@@ -176,7 +184,7 @@ export const makeZamaSdk = Effect.gen(function* () {
     owner: WalletAddress
   ) {
     const zama = yield* modules;
-    const chain = yield* getChain(zama, chainId);
+    const { chain, rpcChain } = yield* getChain(zama, chainId);
     const apiKey =
       chain.auth?.__type === "ApiKeyHeader" ? chain.auth.value : "";
     const key = `${chainId}:${owner.toLowerCase()}:${chain.relayerUrl}:${apiKey}`;
@@ -188,7 +196,7 @@ export const makeZamaSdk = Effect.gen(function* () {
       zama.core.createConfig({
         chains: [chain],
         provider: new zama.viem.ViemProvider({
-          publicClient: publicClientFor(chain),
+          publicClient: publicClientFor(chain, rpcChain),
         }),
         relayers: {
           [chain.id]: zama.web.web(
@@ -210,8 +218,8 @@ export const makeZamaSdk = Effect.gen(function* () {
     "ZamaService.getPublicClient"
   )(function* (chainId) {
     const zama = yield* modules;
-    const chain = yield* getChain(zama, chainId);
-    return publicClientFor(chain);
+    const { chain, rpcChain } = yield* getChain(zama, chainId);
+    return publicClientFor(chain, rpcChain);
   });
 
   const encrypt: ZamaSdkAdapter["encrypt"] = Effect.fn("ZamaService.encrypt")(

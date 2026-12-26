@@ -1,12 +1,12 @@
-import { exactZero } from "../finance/exact";
-import type { YieldCampaign } from "./campaign";
+import { exactZero } from "../finance/exact.ts";
+import type { YieldCampaign } from "./campaign.ts";
 import {
   getRateComposition,
   type RateComposition,
   type RatePart,
   type YieldRewardRate,
-} from "./reward-rate";
-import { type EarnValidator, isNonEarningValidator } from "./validator";
+} from "./reward-rate.ts";
+import { type EarnValidator, isNonEarningValidator } from "./validator.ts";
 
 /** Where a position's rate comes from. */
 export type PositionRateSources = {

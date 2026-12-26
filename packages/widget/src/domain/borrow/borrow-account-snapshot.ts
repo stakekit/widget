@@ -1,11 +1,11 @@
 import { Schema, Struct } from "effect";
 
-import * as BorrowApi from "../../generated/api/borrow";
-import { ExactBaseUnitAmount, ExactDecimal } from "../finance/scalars";
-import { IntegrationId, MarketId, TokenAddress, WalletAddress } from "./ids";
-import { BorrowNetwork } from "./network";
-import { PendingActions } from "./pending-action";
-import { NonNegativeRiskValue, RiskRatio } from "./risk-values";
+import * as BorrowApi from "../../generated/api/borrow.ts";
+import { ExactBaseUnitAmount, ExactDecimal } from "../finance/scalars.ts";
+import { IntegrationId, MarketId, TokenAddress, WalletAddress } from "./ids.ts";
+import { BorrowNetwork } from "./network.ts";
+import { PendingActions } from "./pending-action.ts";
+import { NonNegativeRiskValue, RiskRatio } from "./risk-values.ts";
 
 export const IsolatedRiskSnapshot = Schema.Struct({
   availableToBorrowUsd: NonNegativeRiskValue,

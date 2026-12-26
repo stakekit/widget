@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import BigNumber from "bignumber.js";
 import { Effect, Logger, Schema } from "effect";
 
-import { TokenBalancesResponse } from "../../../src/domain/finance/models";
+import { TokenBalancesResponse } from "../../../src/domain/finance/models.ts";
 
 const token = {
   name: "Ethereum",

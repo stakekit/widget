@@ -21,10 +21,10 @@ import { getWallets, type Wallets } from "@wallet-standard/app";
 import type { Wallet as StandardWallet } from "@wallet-standard/base";
 import { Effect, Schema, type Scope } from "effect";
 
-import { config } from "../../../../shared/config/widget-defaults";
-import type { WalletConnectProtocol } from "../platform/wallet-connect-protocol";
-import type { RunWalletEffect } from "./effect-runner";
-import { WalletConnectSolanaAdapter } from "./solana-wallet-connect-adapter";
+import { config } from "../../../../shared/config/widget-defaults.ts";
+import type { WalletConnectProtocol } from "../platform/wallet-connect-protocol.ts";
+import type { RunWalletEffect } from "./effect-runner.ts";
+import { WalletConnectSolanaAdapter } from "./solana-wallet-connect-adapter.ts";
 
 export type SolanaWalletDescriptor = {
   readonly adapter: Adapter;

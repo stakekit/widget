@@ -1,6 +1,6 @@
 import { Record as ERecord, Schema } from "effect";
 
-import type { Network } from "../network/network";
+import type { Network } from "../network/network.ts";
 import { EvmChainIds, MiscChainIds, SubstrateChainIds } from "./chain-ids.ts";
 
 export type WalletProtocolFamily =
@@ -22,10 +22,17 @@ type ProtocolChainIdentity =
   | { readonly type: "stellar"; readonly networkPassphrase: string }
   | { readonly type: "unmodelled" };
 
+/**
+ * The id a wallet connection routes by. EVM, Substrate and the misc chains use
+ * numbers; Cosmos chains use their chain reference, such as `cosmoshub-4`.
+ */
+export const WalletRoutingId = Schema.Union([Schema.Number, Schema.String]);
+export type WalletRoutingId = typeof WalletRoutingId.Type;
+
 type WalletNetworkMetadata = Readonly<{
   protocolFamily: WalletProtocolFamily;
   protocolChainIdentity: ProtocolChainIdentity;
-  walletRoutingId: number | string;
+  walletRoutingId: WalletRoutingId;
 }>;
 
 const evm = <const ChainId extends EvmChainIds>(chainId: ChainId) =>
@@ -118,7 +125,7 @@ const walletNetworkCatalog = {
   cudos: cosmos("cudos-1"),
   "fetch-ai": cosmos("fetchhub-4"),
   "gravity-bridge": cosmos("gravity-bridge-3"),
-  irisnet: cosmos("irishub-1"),
+  irisnet: cosmos("irishub-2"),
   "ki-network": cosmos("kichain-2"),
   "mars-protocol": cosmos("mars-1"),
   regen: cosmos("regen-1"),

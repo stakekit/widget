@@ -1,22 +1,23 @@
 import type BigNumber from "bignumber.js";
 import { Data } from "effect";
 
-import type { YieldCategory } from "../../../../domain/earn/contract";
-import type { EarnProvider } from "../../../../domain/earn/provider";
-import type { TronResource } from "../../../../domain/earn/tron-resource";
-import type { EarnValidator } from "../../../../domain/earn/validator";
-import type { PreferredTokenYieldsPerNetwork } from "../../../../domain/earn/yield";
-import type { YieldProviderOrder } from "../../../../domain/earn/yield-provider-order";
-import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema";
+import type { YieldCategory } from "../../../../domain/earn/contract.ts";
+import type { EarnProvider } from "../../../../domain/earn/provider.ts";
+import type { TronResource } from "../../../../domain/earn/tron-resource.ts";
+import type { EarnValidator } from "../../../../domain/earn/validator.ts";
+import type { YieldProviderOrder } from "../../../../domain/earn/yield-provider-order.ts";
+import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
+import type { PreferredTokenYieldsPerNetwork } from "../../../../domain/earn/yield.ts";
 import type {
   ProviderOption,
   YieldId,
-} from "../../../../domain/identity/identifiers";
-import type { PositionsData } from "../../../../domain/portfolio/positions";
-import type { Token, TokenString } from "../../../../domain/token/token";
-import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope";
-import type { InitParams } from "../../../../services/wallet/init-params";
-import type { YieldValidatorsKey } from "./keys";
+} from "../../../../domain/identity/identifiers.ts";
+import type { Network } from "../../../../domain/network/network.ts";
+import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
+import type { Token, TokenString } from "../../../../domain/token/token.ts";
+import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope.ts";
+import type { InitParams } from "../../../../services/config/init-params.ts";
+import type { YieldValidatorsKey } from "./keys.ts";
 
 export type EarnTokenOption = {
   readonly token: Token;
@@ -24,9 +25,25 @@ export type EarnTokenOption = {
   readonly amount: BigNumber | null;
   /** The balance is worth depositing, not dust, by the funded-balance rule. */
   readonly funded: boolean;
+  /** The balance's USD value; null while unpriced. */
+  readonly valueUsd: BigNumber | null;
   readonly source: "balance" | "default";
 };
 export type EarnTokenKey = TokenString;
+
+/** A token's directory or the yields requested by ID across tokens. */
+export type YieldCatalogRead = Readonly<{
+  network: Network;
+  token: string | null;
+  yieldIds: ReadonlyArray<YieldId>;
+}>;
+
+export type SelectionIdentity = Readonly<{
+  category: YieldCategory | null;
+  tokenKey: EarnTokenKey | null;
+  yieldId: YieldId | null;
+  directory: YieldCatalogRead | undefined;
+}>;
 
 /** A yield anywhere in Earn's catalog, with the category and token selecting it. */
 export type CatalogYieldTarget = {
@@ -50,7 +67,7 @@ export class EarnCatalogError extends Data.TaggedError("EarnCatalogError")<{
 }> {}
 
 export type EarnEntry = {
-  readonly walletScope: WalletScopeKey | null;
+  readonly walletScope: Pick<WalletScopeKey, "network"> | null;
   readonly walletResolution: "pending" | "settled";
   /** Yields are grouped and selected by Yield Category. */
   readonly categoryGrouping: boolean;
@@ -86,15 +103,6 @@ export type EarnSelection = {
   validators: ReadonlyArray<EarnValidator>;
 };
 
-export type EarnSelectionForm = {
-  providerOption: ProviderOption | null;
-  stakeAmount: string;
-  /** The amount is validated: the user entered one, or the yield forces the balance. */
-  amountTouched: boolean;
-  useMaxAmount: boolean;
-  tronResource: TronResource | null;
-};
-
 export type EarnProviderOption = {
   readonly value: ProviderOption;
   readonly provider: EarnProvider | null;
@@ -103,7 +111,14 @@ export type EarnProviderOption = {
 export type EarnSelectionView = {
   readonly blockingFailure: boolean;
   readonly selection: EarnSelection;
-  readonly form: EarnSelectionForm;
+  readonly form: Pick<
+    EarnEntryIntent,
+    | "selectedProviderOption"
+    | "stakeAmount"
+    | "amountTouched"
+    | "useMaxAmount"
+    | "tronResource"
+  >;
   readonly availableCategories: ReadonlyArray<YieldCategory>;
   readonly loading: {
     readonly wallet: boolean;
@@ -143,7 +158,8 @@ export type EarnSelectionView = {
     readonly selectToken: boolean;
     readonly selectYield: boolean;
     readonly selectValidator: boolean;
-    readonly submit: boolean;
+    /** The catalog and required validator choices are ready for Yield Entry. */
+    readonly enter: boolean;
   };
 };
 

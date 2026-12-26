@@ -4,22 +4,21 @@ import {
   ExternalRequestId,
   TransactionHash,
   WalletSignature,
-} from "../../domain/identity/identifiers";
+} from "../../domain/identity/identifiers.ts";
 import type {
   SKBorrowTx,
   SKTransactionStatus,
   SKTx,
-  SKUntrackedExternalRequest,
   SKWallet,
   SKZamaPermitMeta,
-} from "../../public-api/types";
-import type { ExternalProviderSnapshot } from "../config/external-provider-snapshot";
-import type { Eip712TypedData } from "./wallet-commands";
+} from "../../domain/wallet/contract.ts";
+import type { ExternalProviderSnapshot } from "../config/external-provider-snapshot.ts";
+import type { Eip712TypedData } from "./wallet-commands.ts";
 import type {
   BorrowTransactionMeta,
   WalletExternalRequestResult,
   YieldTransactionMeta,
-} from "./wallet-transactions";
+} from "./wallet-transactions.ts";
 
 export class ExternalProviderError extends Data.TaggedError(
   "ExternalProviderError"
@@ -70,21 +69,12 @@ export class ExternalProvider {
             provider.sendTransaction(tx, { ...txMeta, externalRequest: true }),
           ExternalRequestTransactionOutcome
         ).pipe(
-          Effect.map(fromLegacyOutcome),
           Effect.flatMap(
             (
               result
             ): HostOutcome<TransactionHash | WalletExternalRequestResult> =>
               result.type === "pending"
-                ? Effect.succeed({
-                    externalId: result.externalId,
-                    reportUntracked: (status) =>
-                      reportUntrackedRequest(provider, {
-                        externalId: result.externalId,
-                        status,
-                        transactionId: txMeta.txId,
-                      }),
-                  })
+                ? Effect.succeed({ externalId: result.externalId })
                 : toTransactionHash("yield")(result)
           )
         );
@@ -92,11 +82,8 @@ export class ExternalProvider {
 
       return callHost(
         () => provider.sendTransaction(tx, txMeta),
-        LegacyTransactionOutcome
-      ).pipe(
-        Effect.map(fromLegacyOutcome),
-        Effect.flatMap(toTransactionHash("yield"))
-      );
+        TransactionOutcome
+      ).pipe(Effect.flatMap(toTransactionHash("yield")));
     });
   }
 
@@ -105,8 +92,8 @@ export class ExternalProvider {
    * rejection or an invalid answer is an error, never an outcome.
    */
   getTransactionStatus(
-    externalId: ExternalRequestId
-  ): Effect.Effect<ExternalTransactionStatus, ExternalProviderError> {
+    externalId: string
+  ): Effect.Effect<SKTransactionStatus, ExternalProviderError> {
     return Effect.suspend(() => {
       const { provider } = this.variantProvider.current;
       if (!hasTransactionStatusLookup(provider)) {
@@ -163,16 +150,8 @@ export class ExternalProvider {
     return Effect.suspend(() =>
       callHost(
         () => this.variantProvider.current.provider.signMessage(messageHash),
-        LegacySignatureOutcome
-      ).pipe(
-        // A bare string is the legacy success shape.
-        Effect.map((result) =>
-          typeof result === "string"
-            ? { type: "success" as const, signature: result }
-            : result
-        ),
-        Effect.flatMap(toSignature)
-      )
+        SignatureOutcome
+      ).pipe(Effect.flatMap(toSignature))
     );
   }
 
@@ -224,25 +203,6 @@ export class ExternalProvider {
     });
   }
 }
-
-/**
- * Tells `provider` that Yield refused to register a request it holds. A host
- * without the callback, or whose callback throws, misses it.
- */
-const reportUntrackedRequest = (
-  provider: ExternalProviderSnapshot["provider"],
-  request: SKUntrackedExternalRequest
-): Effect.Effect<void> =>
-  Effect.try({
-    try: () => provider.onExternalRequestUntracked?.(request),
-    catch: toExternalProviderError,
-  }).pipe(
-    Effect.catch((cause) =>
-      Effect.logWarning("Untracked External Request callback failed").pipe(
-        Effect.annotateLogs({ cause, externalId: request.externalId })
-      )
-    )
-  );
 
 const hasTransactionStatusLookup = <
   P extends Pick<SKWallet, "getTransactionStatus">,
@@ -302,7 +262,6 @@ const TransactionOutcome = Schema.Union([
 ]);
 
 const ExternalRequestTransactionOutcome = Schema.Union([
-  TransactionHash,
   ...TransactionOutcome.members,
   Schema.Struct({
     type: Schema.Literal("pending"),
@@ -360,13 +319,10 @@ const ExternalTransactionStatus = Schema.Union([
  * whole numbers with at least one required, `url` is http(s) and a
  * broadcast carries a non-empty hash. Unknown fields are dropped.
  */
-export type ExternalTransactionStatus = typeof ExternalTransactionStatus.Type;
-
-// Taking the public type checks that the schema covers every status it lists.
 const decodeExternalTransactionStatus = (
-  answer: SKTransactionStatus
-): Effect.Effect<ExternalTransactionStatus, ExternalProviderError> =>
-  Schema.decodeEffect(ExternalTransactionStatus)(answer).pipe(
+  input: unknown
+): Effect.Effect<SKTransactionStatus, ExternalProviderError> =>
+  Schema.decodeUnknownEffect(ExternalTransactionStatus)(input).pipe(
     Effect.mapError(
       (cause) =>
         new ExternalProviderError({
@@ -381,25 +337,6 @@ const SignatureOutcome = Schema.Union([
   SignatureSuccess,
   HostCancelled,
   SignatureError,
-]);
-
-/** Yield callbacks also accept the legacy bare string. */
-const LegacyTransactionOutcome = Schema.Union([
-  TransactionHash,
-  ...TransactionOutcome.members,
-]);
-
-/** `outcome` in the tagged shape: a bare string is the broadcast hash. */
-const fromLegacyOutcome = <A extends { readonly type: string }>(
-  outcome: A | TransactionHash
-) =>
-  typeof outcome === "string"
-    ? { type: "success" as const, txHash: outcome }
-    : outcome;
-
-const LegacySignatureOutcome = Schema.Union([
-  WalletSignature,
-  ...SignatureOutcome.members,
 ]);
 
 /**

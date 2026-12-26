@@ -1,7 +1,7 @@
 import type BigNumber from "bignumber.js";
 
-import { fromBaseUnits, toBaseUnits } from "../finance/base-units";
-import type { Market } from "./market";
+import { fromBaseUnits, toBaseUnits } from "../finance/base-units.ts";
+import type { Market } from "./market.ts";
 
 const BPS = 10_000n;
 const WAD = 10n ** 18n;

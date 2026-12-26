@@ -1,16 +1,16 @@
 import type BigNumber from "bignumber.js";
 import type { TFunction } from "i18next";
 
-import type { getEffectiveYieldRewardRateDetails } from "../../../domain/earn/reward-rate";
+import type { getEffectiveYieldRewardRateDetails } from "../../../domain/earn/reward-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getYieldActionArg,
   getYieldCategory,
   hasYieldBearingOutputToken,
   isNonZeroRewardRateYield,
-} from "../../../domain/earn/yield";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import { exactDecimal } from "../../../domain/finance/exact";
-import { getRewardTypeFormatted } from "../../../shared/lib/formatters";
+} from "../../../domain/earn/yield.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import { getRewardTypeFormatted } from "../../../shared/lib/formatters.ts";
 import {
   formatCompactNumber,
   formatPercent,
@@ -19,7 +19,7 @@ import {
   formatTokenAmount,
   formatUsd,
   unavailableFigure,
-} from "../../../shared/lib/number-format";
+} from "../../../shared/lib/number-format.ts";
 
 export const formatDisplayTokenSymbol = (yieldDto: EarnYieldWithProvider) =>
   yieldDto.outputToken?.symbol ?? yieldDto.token.symbol;
@@ -182,11 +182,6 @@ export const formatPricePerShare = (
 
   return price?.isGreaterThan(0) ? formatRatio(price, locale) : null;
 };
-
-export const formatCooldownDays = (days: number, t: TFunction): string =>
-  days > 0
-    ? t("earn_details.cooldown_days", { count: days })
-    : t("earn_details.instant");
 
 export const formatRewardClaiming = (
   yieldDto: EarnYieldWithProvider,

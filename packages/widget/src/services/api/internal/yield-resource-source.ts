@@ -1,54 +1,54 @@
 import { Effect } from "effect";
 
-import { ActivityActionsPage } from "../../../domain/activity/models";
-import type { ActivityActionsQuery } from "../../../domain/activity/query";
+import { ActivityActionsPage } from "../../../domain/activity/models.ts";
+import type { ActivityActionsQuery } from "../../../domain/activity/query.ts";
 import {
   ActionCommand,
   ActionSimulation,
   YieldAction,
-} from "../../../domain/earn/action-models";
-import { YieldCampaignPage } from "../../../domain/earn/campaign";
+} from "../../../domain/earn/action-models.ts";
 import {
   CampaignPayoutPage,
   WalletCampaignRewardsPage,
-} from "../../../domain/earn/campaign-rewards";
-import { zeroEncryptedBalance } from "../../../domain/earn/confidential-balance";
-import { KycStatus } from "../../../domain/earn/kyc";
-import { EarnProviderPage } from "../../../domain/earn/provider";
+} from "../../../domain/earn/campaign-rewards.ts";
+import { YieldCampaignPage } from "../../../domain/earn/campaign.ts";
+import { zeroEncryptedBalance } from "../../../domain/earn/confidential-balance.ts";
+import { KycStatus } from "../../../domain/earn/kyc.ts";
+import { EarnProviderPage } from "../../../domain/earn/provider.ts";
 import {
   EarnPositionsResponse,
   EarnValidatorPage,
   EarnYieldBalancesResponse,
   EarnYieldPage,
-} from "../../../domain/earn/responses";
-import { EarnYield } from "../../../domain/earn/yield-schema";
-import type { YieldBalancesCommand } from "../../../domain/finance/models";
-import { HealthStatus } from "../../../domain/health/models";
+} from "../../../domain/earn/responses.ts";
+import { EarnYield } from "../../../domain/earn/yield-schema.ts";
+import type { YieldBalancesCommand } from "../../../domain/finance/models.ts";
+import { HealthStatus } from "../../../domain/health/models.ts";
 import type {
   ActionId,
   WalletAddress,
   YieldId,
-} from "../../../domain/identity/identifiers";
+} from "../../../domain/identity/identifiers.ts";
 import {
   type HistoryPeriod,
   RewardRateHistoryResponse,
   TvlHistoryResponse,
   YieldRewardsSummary,
-} from "../../../domain/portfolio/models";
-import { EnabledWalletNetworksResponse } from "../../../domain/wallet/models";
-import type * as YieldApi from "../../../generated/api/yield";
+} from "../../../domain/portfolio/models.ts";
+import { EnabledWalletNetworksResponse } from "../../../domain/wallet/models.ts";
+import type * as YieldApi from "../../../generated/api/yield.ts";
 import type {
   ActionSimulationRequest,
   CampaignPayoutsRequest,
   ValidatorDirectoryRequest,
   ProjectCampaignsRequest,
   YieldDirectoryRequest,
-} from "../resource-sources";
+} from "../resource-sources.ts";
 import {
   decodeApiResponse,
   decodeOptionalApiResponse,
   encodeApiRequest,
-} from "./api-operation";
+} from "./api-operation.ts";
 
 const toYieldDirectoryParams = (request: YieldDirectoryRequest) => ({
   limit: request.limit,

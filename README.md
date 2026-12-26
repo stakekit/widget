@@ -1,8 +1,15 @@
-# StakeKit Widget
+# Yield Widget
 
-StakeKit Widget is an embeddable React interface for staking, yield, and
-borrowing journeys. It is published as both a React component and an imperative
-browser renderer.
+`@stakekit/widget` is the Yield.xyz widget for staking, yield and borrowing
+journeys, delivered as one custom element, `<yield-widget>`. React, Angular,
+Vue and plain pages embed it the same way: set its configuration as
+a `config` object or individual properties and attributes, listen to `yield-*`
+DOM events and fill its two slots. It renders into its own open shadow root with
+[Effect UI](https://effect.website), so it brings no framework into the host
+and ships no stylesheet to import.
+
+Upgrading from `0.0.x` (`SKApp`, `renderSKWidget`)? Read
+[`MIGRATION.md`](packages/widget/MIGRATION.md).
 
 ## Install
 
@@ -10,147 +17,182 @@ browser renderer.
 pnpm add @stakekit/widget
 ```
 
-React 19 or newer is required when using the component entrypoint.
+| Entry                     | What it does                                                                                                                                                              |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@stakekit/widget`        | No side effects: types including `YieldWidgetElement`, the chain and yield constants and `defineYieldWidget()`, which defines the element.                                |
+| `@stakekit/widget/react`  | Opt-in React 19 JSX declarations only. Import with `import type {} from "@stakekit/widget/react"` alongside `/define`.                                                    |
+| `@stakekit/widget/define` | Defines `<yield-widget>` when imported, and types `document.querySelector("yield-widget")`.                                                                               |
+| `dist/yield-widget.js`    | The same as `/define`, as a file for a `<script type="module">` from a CDN (`https://unpkg.com/@stakekit/widget@1/dist/yield-widget.js`). Its chunks load from beside it. |
 
-## React
+Import `/define` (or call `defineYieldWidget()`) before your framework renders
+`<yield-widget>`, so the framework sets your values as properties. Supported
+browsers: Safari 17, Chrome 114, Firefox 125 and later.
 
-```tsx
-import "@stakekit/widget/style.css";
-import { SKApp } from "@stakekit/widget";
+## Quick start
 
-export function Staking() {
-  return (
-    <SKApp
-      apiKey={import.meta.env.VITE_API_KEY}
-      appearance={{ colorScheme: "dark" }}
-    />
-  );
-}
+```html
+<yield-widget>
+  <button slot="footer" type="button" id="contact-support">
+    Contact support
+  </button>
+</yield-widget>
+<script type="module" src="/src/main.ts"></script>
 ```
-
-In Next.js, render `SKApp` from a client component. See the
-[`with-vite`](packages/examples/with-vite) and
-[`with-nextjs`](packages/examples/with-nextjs) examples for complete hosts.
-
-## Browser renderer
-
-Use the bundled entrypoint when the host does not render React components:
 
 ```ts
-import "@stakekit/widget/style.css";
-import { renderSKWidget } from "@stakekit/widget/bundle";
+import "@stakekit/widget/define";
 
-const widget = renderSKWidget({
-  container: document.querySelector("#stakekit-widget")!,
+const widget = document.querySelector("yield-widget")!;
+widget.addEventListener("yield-track", ({ detail }) => {
+  if (detail.event === "Connected wallet") {
+    console.log(detail.properties.address);
+  }
+});
+widget.config = {
   apiKey: "your-api-key",
+  layout: "dashboard",
   appearance: { colorScheme: "dark" },
-});
-
-widget.rerender({
-  apiKey: "your-api-key",
-  appearance: { colorScheme: "system" },
-});
-widget.unmount();
+};
+document
+  .querySelector("#contact-support")!
+  .addEventListener("click", () => widget.openHelp("getInTouch"));
 ```
 
-Only one Widget Instance may be mounted in a browser document at a time.
-Unmounting it before mounting another instance is supported.
+Complete hosts, built and loaded in a browser by the repository's checks, live
+in [`packages/examples`](packages/examples): Vite with React 19, Next.js,
+Angular, plain HTML and a CDN script. `MIGRATION.md` walks through each,
+with the JSX typing for React 19 and the settings Angular and Vue need.
+The package's `customElements` entry points editors at its Custom Elements
+Manifest for tag, attribute, property, method, event, slot and CSS part hints.
+
+Only one `<yield-widget>` per document runs at a time: a second one shows a
+notice and dispatches `yield-error`. Remove the first before adding another.
+The widget does not render on the server; load the definition on the client.
 
 ## Configuration
 
-`SKAppProps` and `BundledSKWidgetProps` are the source of truth for supported
-configuration. Import those types from the same entrypoint as the integration:
+For TypeScript, assign a complete `widget.config` or use `satisfies
+YieldWidgetConfiguration` when building the object separately. This checks
+combinations that separate property assignments cannot: Borrow requires the
+dashboard, category grouping (the dashboard default) and, if supplied, a
+Borrow-capable wallet. Institutional wallets and Finery exclude host wallets.
 
-```ts
-import type { SKAppProps } from "@stakekit/widget";
-import type { BundledSKWidgetProps } from "@stakekit/widget/bundle";
-```
+`widget.update({ language: "fr" })` patches only the supplied live fields
+(`YieldWidgetUpdate`). Pass `undefined` to unset one. Nested values such as
+`appearance` are replaced, not merged. Assigning `config` again replaces
+**all** requested fields, including those set through attributes. In a batch,
+later writes win. Reading `config` gives a shallow snapshot of the request,
+not the widget's resolved defaults. Use the error and warning events to
+detect rejected or ignored settings.
 
-Common options include:
+Each field is also a property of the
+element; each top-level string, boolean or enum field is also a kebab-case
+attribute (`apiKey` is `api-key`). Objects, arrays and functions are
+properties only.
 
-- API endpoints and the required `apiKey`
+Common fields:
+
+- the required `apiKey`, and the API URLs
 - `appearance`: Color Roles per color scheme, a `light`, `dark` or `system`
   color scheme, radius, control heights, font and weights
-- `layout`: `"compact"` (the default) or `"dashboard"`; the deprecated
-  `dashboardVariant` flag still maps to it, and `layout` wins when both are set
+- `layout`: `"compact"` (the default) or `"dashboard"`
+- `variant`: a host integration preset
 - initial chain and yield preferences
-- translations, icon mappings, and declarative wallet filtering, grouping, and
+- translations, icon mappings, and declarative wallet filtering, grouping and
   ordering through `walletPolicy`
-- external wallet providers and borrowing support
-- tracking callbacks
+- external wallet providers and Borrow
 
-Configuration passed after mount is normalized and becomes live where the
-running widget can safely consume it. Wallet topology, including connector
-mode, provider presence, connector construction, and related wallet setup, is
-fixed during bootstrap. Remount the widget to change it.
+Writes made in the same task are checked together as one configuration. An
+invalid initial configuration shows the widget-unavailable notice and
+dispatches `yield-config-error`; an invalid update is rejected whole, with
+`yield-config-error`, and the widget keeps what it applied before. Invalid
+values inside `appearance` and some lists are dropped with a
+`yield-config-warning`. Set a property to `undefined`, or remove its
+attribute, to unset it.
 
-The package exports the supported chain constants, yield categories,
-wallet types, Wallet Policy, transaction metadata types, and `SKAppearance`. Prefer
+Most fields apply live. The API settings are read at mount and the wallet
+settings when the wallets start; changing one later keeps the first value and
+dispatches `yield-config-warning`. Replace the element to apply it. A changed
+`layout` waits until the user leaves a transaction under way or its result.
+`MIGRATION.md` lists the attributes and which fields are read when.
+
+The package exports the supported chain constants, yield categories, wallet
+types, Wallet Policy, transaction metadata types and `SKAppearance`. Prefer
 those exports over copying their shapes into host code.
+
+## Events, methods and slots
+
+| Event                              | `detail`                                                                                                                         |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `yield-track`                      | `{ event, properties }`: a tracked action                                                                                        |
+| `yield-page-view`                  | `{ page, properties }`: a tracked page                                                                                           |
+| `yield-mount-animation-complete`   | `null`                                                                                                                           |
+| `yield-chain-state`                | `{ selectedChainId, chainIds }` of the wallet                                                                                    |
+| `yield-config-error`               | `{ issues }`: the configuration was rejected                                                                                     |
+| `yield-config-warning`             | `{ path, message }`: a value was dropped                                                                                         |
+| `yield-external-request-untracked` | `{ externalId, transactionId, status }`: Yield refused to register a [request your wallet holds](#external-transaction-requests) |
+| `yield-error`                      | `{ message }`: the widget failed or does not run                                                                                 |
+
+Every event bubbles and crosses shadow roots; `YieldWidgetEventMap` types
+them. Listen before you append the element to catch the first ones.
+
+- `update(patch)` changes [live configuration](#configuration).
+- `switchChain(chainId)` switches the connected wallet to one of
+  `yield-chain-state`'s `chainIds`.
+- `openHelp("getInTouch" | "whatIsStakeKit")` opens the help dialog.
+- The `footer` slot renders below the widget's frame. The `chain-picker` slot
+  replaces the widget's network picker for a variant that hides the header's
+  wallet controls (`zerion`).
 
 ## External providers
 
 Use `externalProviders` when your application already manages the user's
-wallet. The host owns the wallet connection, active account, and chain. The
-widget calls your adapter to request signatures, switch chains, and submit
-transactions. This adapter implements `SKWallet`; it is not a raw EIP-1193
+wallet. The host owns the wallet connection, active account and chain. The
+widget calls your adapter to request signatures, switch chains and submit
+transactions. The adapter implements `SKWallet`; it is not a raw EIP-1193
 provider or a wallet SDK client.
 
-### React setup
-
-Pass the host's wallet state as props. This example limits the widget to
-Arbitrum and Polygon, which must also be available in its configured wallet
-topology:
-
-```tsx
-import "@stakekit/widget/style.css";
+```ts
+import "@stakekit/widget/define";
 import {
   EvmChainIds,
-  SKApp,
   type SKWallet,
   type SupportedSKChainIds,
 } from "@stakekit/widget";
 
-export function ExternalWalletWidget({
-  apiKey,
-  wallet,
-  address,
-  chainId,
-}: {
-  apiKey: string;
-  wallet: SKWallet;
-  address: string;
-  chainId: SupportedSKChainIds;
-}) {
-  return (
-    <SKApp
-      apiKey={apiKey}
-      borrowEnabled={false}
-      externalProviders={{
-        type: "generic",
-        provider: wallet,
-        currentAddress: address,
-        currentChain: chainId,
-        supportedChainIds: [EvmChainIds.Arbitrum, EvmChainIds.Polygon],
-      }}
-    />
-  );
-}
+export const mountWithHostWallet = (
+  container: Element,
+  wallet: SKWallet,
+  address: string,
+  chainId: SupportedSKChainIds
+) => {
+  const widget = document.createElement("yield-widget");
+  widget.apiKey = "your-api-key";
+  widget.externalProviders = {
+    type: "generic",
+    provider: wallet,
+    currentAddress: address,
+    currentChain: chainId,
+    supportedChainIds: [EvmChainIds.Arbitrum, EvmChainIds.Polygon],
+  };
+  container.append(widget);
+  return widget;
+};
 ```
 
 Implement `wallet` using your wallet SDK:
 
-| Method                                           | Contract                                                                                                                                                                                                                                    |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `signMessage(message)`                           | Return the signature string, `{ type: "success", signature }`, `{ type: "cancelled" }` when the user declines, or `{ type: "error", error }`.                                                                                               |
-| `switchChain(chainId)`                           | Switch the host wallet and resolve when the switch completes. Publish the new `currentChain` through props.                                                                                                                                 |
-| `sendTransaction(tx, txMeta)`                    | Sign and broadcast the transaction. Return its hash, `{ type: "success", txHash }`, `{ type: "cancelled" }` when the user declines, `{ type: "error", error }`, or `{ type: "error", error, txHash }` when it was broadcast before failing. |
-| `getTransactionStatus(externalId)` (optional)    | Look up a request `sendTransaction` accepted as `{ type: "pending", externalId }`. See [External Transaction Requests](#external-transaction-requests).                                                                                     |
-| `onExternalRequestUntracked(request)` (optional) | Learn of a request your wallet holds that Yield refused to track.                                                                                                                                                                           |
+| Method                                        | Contract                                                                                                                                                                                                                          |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signMessage(message)`                        | Return `{ type: "success", signature }`, `{ type: "cancelled" }` when the user declines, or `{ type: "error", error }`.                                                                                                           |
+| `switchChain(chainId)`                        | Switch the host wallet and resolve when the switch completes. Publish the new `currentChain` through `externalProviders`.                                                                                                         |
+| `sendTransaction(tx, txMeta)`                 | Sign and broadcast the transaction. Return `{ type: "success", txHash }`, `{ type: "cancelled" }` when the user declines, `{ type: "error", error }`, or `{ type: "error", error, txHash }` when it was broadcast before failing. |
+| `getTransactionStatus(externalId)` (optional) | Look up a request `sendTransaction` accepted as `{ type: "pending", externalId }`. See [External Transaction Requests](#external-transaction-requests).                                                                           |
 
-`{ type: "cancelled" }` shows a cancellation notice with a retry instead of an
-error. `error` text, and the message of a rejected Promise, is shown to the
-user.
+A bare string is not a result: the call fails and the element dispatches
+`yield-config-error` naming the callback. `{ type: "cancelled" }` shows a
+cancellation notice with a retry instead of an error. `error` text, and the
+message of a rejected Promise, is shown to the user.
 
 Always return the hash once a transaction was broadcast, even if the user left
 the transaction steps meanwhile: while it stays mounted, the widget still
@@ -193,15 +235,12 @@ that ID; it never sends the transaction again while the request is
 unresolved. Until Yield acknowledges the ID, leaving the transaction steps
 asks for confirmation; closing the page before then can lose the request.
 If the user leaves and Yield still refuses the ID, for example because another
-transaction uses it, the widget calls the wallet's optional
-`onExternalRequestUntracked({ externalId, transactionId, status })` with
-Yield's HTTP `status` (409 or 412). Yield does not track that request: cancel
-it in your wallet, or keep the IDs for support. It calls the wallet that
-accepted the request, even if you have passed another one since. The widget does
-not call it when it can't tell whether Yield registered the ID, for example
-offline; reopening the transaction then registers the same ID again. Once Yield
-has the ID, any user with the same wallet can reopen the widget, on any device,
-and continue the original action.
+transaction uses it, the widget dispatches `yield-external-request-untracked`
+with Yield's HTTP `status` (409 or 412). Yield does not track that request: cancel it in
+your wallet, or keep the event's IDs for support. The widget sends no event
+when it can't tell whether Yield registered the ID, for example offline.
+Afterwards, any user with the same wallet can reopen the widget, on any
+device, and continue the original action.
 
 `getTransactionStatus(externalId)` is read-only. Resolve with an
 `SKTransactionStatus`:
@@ -215,65 +254,26 @@ and continue the original action.
 
 Approval alone is still pending. A rejected Promise or an invalid status, for
 example a broadcast without a hash, is a temporary lookup failure: the widget
-retries later and never ends the request or asks to sign again for it. After a
-rejected lookup it stops showing the request's approvals and link until a later
-one succeeds. While open for the same wallet, the widget lists its requests from
-Yield every 30 seconds, or every 3 seconds for the first minute the transaction
-steps wait for one. While there are none it slows down, to once every 5 minutes.
-It then looks up each request, waiting longer after `not_found` or a failed
-lookup, up to 2 minutes. It pauses while its page is hidden and checks at once
-when the page shows again. When nobody has it open, Yield learns the outcome the next time
+retries later and never ends the request or asks to sign again for it. The
+widget checks outstanding requests while it is open for the same wallet: every
+30 seconds, or every 3 seconds for the first minute the transaction steps wait
+for one. While there are none it slows down, to once every 5 minutes. It pauses while its page is hidden and checks at once when the page
+shows again. When nobody has it open, Yield learns the outcome the next time
 someone does. To update Yield without the widget, report the outcome yourself
 with `PUT /v1/external-transactions/:externalId/outcome`
 (`{ status: "BROADCASTED", hash }` or an unsuccessful status). It answers 404
 until the widget registered the ID; retry later.
 
-### Live updates and browser hosts
+### Live updates
 
-Changes to `currentChain`, `currentAddress`, `supportedChainIds`, and provider
-callbacks are consumed live. In React, pass updated props without changing the
-component's `key`. In Angular or another non-React host, use the browser
-renderer and call `rerender` when the wallet changes:
+Changes to `currentChain`, `currentAddress`, `supportedChainIds` and provider
+callbacks apply live: assign a new `externalProviders` object with the changed
+values. Each assignment replaces the whole value; it does not merge.
 
-```ts
-import "@stakekit/widget/style.css";
-import {
-  renderSKWidget,
-  type BundledSKWidgetProps,
-} from "@stakekit/widget/bundle";
-
-type ExternalProvider = NonNullable<BundledSKWidgetProps["externalProviders"]>;
-
-export function mountExternalWallet(
-  container: Element,
-  apiKey: string,
-  externalProviders: ExternalProvider
-) {
-  const props = {
-    apiKey,
-    borrowEnabled: false,
-    externalProviders,
-  } satisfies BundledSKWidgetProps;
-  const widget = renderSKWidget({ ...props, container });
-
-  return {
-    update(nextProvider: ExternalProvider) {
-      widget.rerender({ ...props, externalProviders: nextProvider });
-    },
-    unmount: widget.unmount,
-  };
-}
-```
-
-Call the returned `update` method with a new provider snapshot on host wallet
-changes, and call `unmount` when the host component is destroyed.
-`rerender` replaces the widget props; it does not merge a partial update.
-Preserve the API key and any other settings on every call.
-
-Keep `externalProviders` present while the host wallet is disconnected. Set
-`currentAddress` to `""`, not `null` or `undefined`. Restoring the address
-reconnects the provider. Do not remove the provider or remount just to report
-an account change.
+`externalProviders` must be present from mount on: adding or removing it later
+is a `yield-config-error`. While the host wallet is disconnected, keep it and
+set `currentAddress` to `""`, not `null` or `undefined`. Restoring the address
+reconnects the provider.
 
 Deferred signing and transaction operations use the current provider callbacks
 when execution starts. Updating an adapter does not cancel an operation that
@@ -288,26 +288,22 @@ has already started.
   allows all chains in the widget's configured topology. It does not add chains
   to that topology.
 - An explicit `[]`, or a list with no chains in the configured topology, is an
-  error at initialization and on live updates. It does not mean disconnected.
-  An invalid live list fails the wallet runtime. Remount with valid
+  error, not "disconnected". It stops the widget's wallets, and the widget
+  shows its unavailable notice; replace the element with a valid
   configuration to recover.
 - A `currentChain` outside the allowed chains is unsupported. The widget
   preserves the host's chain identity but disables signing and transactions.
   Update the host chain or the supported list to restore a usable connection.
 
-Use the exported `EvmChainIds`, `MiscChainIds`, and `SubstrateChainIds`
+Use the exported `EvmChainIds`, `MiscChainIds` and `SubstrateChainIds`
 constants. `SupportedSKChainIds` is a union of supported numeric IDs, not an
 arbitrary `number`. Validate IDs from your wallet SDK before passing them to
 the widget rather than casting unknown values to this type.
 
-Remount when changing provider presence, connector mode, or the configured
-wallet topology. Ordinary account, chain, supported-list, and callback updates
-do not need a remount. Unmount the previous instance before mounting another.
-
 ### Borrow support
 
-For staking without Borrow, use `SKWallet` and `borrowEnabled: false`.
-The Borrow callbacks are not required.
+For staking without Borrow, use `SKWallet` and `borrowEnabled: false`. The
+Borrow callbacks are not required.
 
 To enable Borrow with an external provider, set `borrowEnabled: true` and pass
 an `SKBorrowWallet`. It extends `SKWallet` with two required callbacks, and the
@@ -348,8 +344,7 @@ to satisfy a compiler error.
 `borrowMarketsScope` selects the market catalog offered for new borrows:
 `"all"` (default) lists every supported market, and `"enabled"` lists only the
 markets enabled for your API key's project. Existing positions stay visible and
-manageable in either mode. Live updates switch the listed catalog without a
-remount.
+manageable in either mode. Live updates switch the listed catalog.
 
 ### Zama confidential vaults
 
@@ -362,21 +357,28 @@ revealed to withdraw.
 Zama encryption runs in a Web Worker. Hosts built with webpack, Turbopack or
 Vite copy its script from `dist` automatically, and the widget starts it from
 that copy after a same-origin `HEAD` request finds it (`connect-src 'self'`).
-Otherwise, for example in Angular, with a CDN-hosted bundle or a cross-origin
+Otherwise, for example in Angular, with the CDN file or a cross-origin
 Next.js `assetPrefix`, it starts a copy inlined into a lazy chunk from a `blob:`
 URL, which needs `worker-src blob:` (or `data:`). If neither works, encryption
 runs on the page's main thread.
 
+### Wallet connection inside a host's modal dialog
+
+Wallet SDK modals (WalletConnect/Reown AppKit, TON Connect, and the Solana
+and Stellar wallet pickers) render into the page's `body`, outside the
+widget. Inside a host's **modal** dialog they may not take presses or focus.
+Do not host the widget in a modal dialog, or make that dialog non-modal; a
+host wallet passed through `externalProviders` opens no wallet SDK modal.
+
 ## Styling
 
-Import `@stakekit/widget/style.css` once. Theme the widget with `appearance`;
-every value is a CSS value, and changes apply to a mounted widget without a
-remount:
+Theme the widget with `appearance`; every value is a CSS value, and changes
+apply live:
 
-```tsx
-import { type SKAppearance, SKApp } from "@stakekit/widget";
+```ts
+import type { SKAppearance } from "@stakekit/widget";
 
-const appearance: SKAppearance = {
+widget.appearance = {
   // "light" (the default), "dark", or "system" to follow the OS preference.
   colorScheme: "system",
   colors: {
@@ -387,9 +389,7 @@ const appearance: SKAppearance = {
   controlHeight: { lg: "52px" },
   font: { sans: "Inter, system-ui, sans-serif" },
   fontWeight: { semibold: "650" },
-};
-
-<SKApp apiKey="your-api-key" appearance={appearance} />;
+} satisfies SKAppearance;
 ```
 
 Colors are set by Color Role (`SKColorRole`): `background`, `surface`,
@@ -401,91 +401,83 @@ alone also adjusts `accentHover`, `accentSoft`, `accentText` and
 `focusRing`; setting `success`, `warning`, `danger` or `info` adjusts its soft
 tint. `info` is its own hue, so setting `accent` leaves it as it is. A role
 you set explicitly is used as given. Setting `font.sans` sets the font of
-figures too. An invalid value is dropped with a warning; the rest of the
-configuration still applies.
+figures too; the page must load the font. An invalid value is dropped with a
+`yield-config-warning`; the rest of the configuration still applies.
 
-### Legacy `theme`
-
-`theme`, `lightTheme` and `darkTheme` are deprecated and will be removed in the
-next major version. Until then the widget maps a legacy theme onto
-`appearance`: an unchanged `lightTheme` or `darkTheme` gives the light or dark
-default, customized values that have a Color Role or setting carry over, and
-`appearance` wins key by key when both are passed. The widget logs a warning
-once per legacy key that no longer applies, naming it.
+The only styling hook is the `frame` part, the widget's rounded canvas:
+style its background, border, shadow, size and margin with
+`yield-widget::part(frame) { … }`. The `yield-widget` element itself is an
+ordinary box. The widget's CSS custom properties, class names, `data-*`
+attributes and test ids are not part of the contract.
 
 ## Upgrading
 
-### External Transaction Requests
+From `0.0.x` to `1.0`: [`MIGRATION.md`](packages/widget/MIGRATION.md) lists
+every removed or changed item with its replacement. Use `config` for complete
+settings and `update()` for live changes. Existing individual properties and
+attributes still work. Fix incompatible Borrow and wallet combinations flagged
+by TypeScript. Missing or non-callable wallet methods now report
+`yield-config-error` during configuration. For `yield-track` and
+`yield-page-view`, narrow `detail.event` or `detail.page` before reading the
+corresponding `detail.properties` fields. In React 19, replace any local
+`yield-widget` JSX declaration with the type-only `/react` import.
 
-External providers can implement `getTransactionStatus(externalId)` and
+IRISnet now uses `irishub-2`. If your wallet integration uses the Cosmos
+chain ID, replace `irishub-1` with `irishub-2`. The Yield network name
+remains `irisnet`.
+
+Borrow, Manage, Activity, position details and transaction screens now load
+on demand. On a slow connection, users may see a spinner when first opening
+a screen. If it fails to load, they can select **Try again**. If you serve
+`dist/yield-widget.js` yourself, serve the matching JavaScript chunks beside
+it, not just the entry file. If you bundle `@stakekit/widget/define`, deploy
+all the chunks your bundler emits.
+
+Fast responses now skip loading placeholders. Longer waits reserve space for
+the content, and refreshing a chart or loading another page keeps the current
+results visible. Chart values now align along the right edge and stay inside
+the plot from the first draw. No host changes are needed. Buttons still
+disable as soon as you submit.
+
+In the Dashboard, navigating within a split page now fades just the pane
+that changes. The other pane keeps its scroll position and open sections.
+Borrow market details use the same cards as Earn. No host changes are needed.
+
+Review now shows submitted amounts while estimates load. Back restores the
+unfinished form, and returning to Manage restores the list position. Changing
+wallets clears unfinished amounts. Where data permits, forms show the estimated
+effect on the position before submission. Charts distinguish missing history
+from a failed request. Amounts pasted in another number format are accepted
+only when the decimal separator is clear.
+
+On a position, Withdraw and Supply keep the accent color even when rewards
+are ready to claim. Review puts warnings above the terms and risk links.
+If the gas balance is unknown, users can retry the check without blocking
+confirmation. Only a known shortfall changes Confirm to **Confirm anyway**.
+
+Changing `layout` while a transaction is under way no longer takes effect at
+once: the widget keeps the transaction and its result on screen and switches
+when the user leaves them. The new layout then opens on its first page. Other
+changes in the same update still apply at once.
+
+Dashboard tabs keep their size as wallet controls load. The network picker
+shows progress on the selected row and closes when the wallet switches.
+Fast switches skip the wallet confirmation prompt in the picker.
+
+External providers can now implement `getTransactionStatus(externalId)` and
 resolve `sendTransaction` with `{ type: "pending", externalId }` when
 `txMeta.externalRequest` is `true`; see
 [External Transaction Requests](#external-transaction-requests). Wallets
 without `getTransactionStatus` need no changes. If your code switches
-exhaustively over `SKTransactionResult`, handle the new `pending` member. Pass
-`onExternalRequestUntracked` to learn of a request your wallet holds that
-Yield refused to track.
+exhaustively over `SKTransactionResult`, handle the new `pending` member. A
+non-function `getTransactionStatus` now reports `yield-config-error`. Listen
+for `yield-external-request-untracked` to learn of a request your wallet holds
+that Yield refused to track, and cancel it or pass its IDs to support.
 
 Once the host wallet holds a request for a stake, withdrawal or claim, Back
 leaves for the page the user started from instead of Review, so they can't
-send it a second time by mistake. Back is unchanged for other wallets.
-
-### Help dialogs and in-text links
-
-No API changes. Hosts will notice:
-
-- An open `HelpModal` placed among `SKApp` children no longer adds a gap to
-  the host's flex or grid layout, so host content beside its trigger stays put.
-- The help dialogs lead with their message and name where each action goes
-  ("Read the FAQ", "Message us on X"); they open focused on the dialog, so no
-  focus ring shows on the close button. The geo-block notice names the
-  country in its title and closes with "Got it".
-- Dialog descriptions (`Modal`, `AlertDialog`) use the default text color
-  instead of the muted one.
-- Links inside text are underlined and wrap with their sentence.
-- `helpModalOpened` reports "Need help?" for the get-in-touch dialog, which
-  was "Need help or have a questions?".
-
-### Design System release
-
-The widget now renders every screen with one Design System. Hosts that only
-pass `appearance` and `layout` need no changes. Otherwise:
-
-**Deprecated options.** `theme`, `lightTheme`, `darkTheme` and
-`dashboardVariant` still work and are removed in the next major version:
-
-| Before               | After                                                                                                      |
-| -------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `theme={lightTheme}` | `appearance={{ colorScheme: "light" }}` (the default)                                                      |
-| `theme={darkTheme}`  | `appearance={{ colorScheme: "dark" }}`                                                                     |
-| a customized `theme` | `appearance.colors.light` / `.dark` by Color Role, plus `radius`, `controlHeight`, `font` and `fontWeight` |
-| `dashboardVariant`   | `layout: "dashboard"`                                                                                      |
-
-See [Legacy `theme`](#legacy-theme) for how a customized theme carries over.
-
-**Precedence.** `appearance` (and a mapped legacy `theme`) now wins over the
-Appearance Preset of your Host Profile, key by key. Before, the host variant's
-overrides won over the host's theme.
-
-**Visual changes.**
-
-- The default dark accent is blue (`#4C62FF`) instead of lavender.
-- The Finery light accent is darkened to `#119A88`, so selected controls keep
-  3:1 contrast on every surface.
-- Porto and Finery dark (and Finery light) draw dark text on the accent
-  (`onAccent`), because their accents are too light for white text.
-- Type sizes are in px and no longer scale with the host page's root font size.
-- The terms of service dialog requires ticking a checkbox before accepting.
-- Leave Confirmation's primary action is Leave, shown as a danger action; Stay
-  is the secondary one.
-- The wallet account surface is still a dialog.
-
-**Styling hooks.** The legacy `--sk-*` CSS custom properties are removed. The
-widget's new custom properties have different names and are not a host
-contract: theme the widget through `appearance`, not CSS variables. Undocumented
-`data-rk` attributes are removed; the remaining ones, listed in
-[`src/ui/host-hook.ts`](packages/widget/src/ui/host-hook.ts), are the only
-`data-rk` values the widget renders.
+send it a second time by mistake. An action continued from Activity goes back
+there. Back is unchanged for other wallets. No host changes are needed.
 
 ## Development
 
@@ -496,14 +488,16 @@ mise exec -- pnpm install
 mise exec -- pnpm dev
 ```
 
-`pnpm dev` serves the playground (`packages/widget/playground`), which is also
-the page `build:website` produces for preview deployments. It mounts the widget
-the way a host does, against the real API. Its **Playground** panel sets
-widget props and the wallet mode. **Apply** writes them to the page link and
-reloads the page, so the link reproduces the setup. API key and URL overrides
-stay in the browser's localStorage; the defaults come from `VITE_API_KEY`,
-`VITE_API_URL`, `VITE_YIELDS_API_URL` and `VITE_BORROW_API_URL` (see
-`packages/widget/.env.example`).
+`pnpm dev` serves the playground (`packages/widget/playground`, port 5174),
+which is also the page `build:website` produces for preview deployments. It
+mounts `<yield-widget>` the way a host does, against the real API, configured
+from its panel and the page link, with `footer` and `chain-picker` slot
+samples, the host methods, and a log of every `yield-*` event. API key and URL
+overrides stay in the browser's localStorage; the defaults come from
+`VITE_API_KEY`, `VITE_API_URL`, `VITE_YIELDS_API_URL` and
+`VITE_BORROW_API_URL` (see `packages/widget/.env.example`). `?gallery` lists
+the Design System's Cases; on the dev server, Effect UI's DevTools attach, and
+`?devtools` mounts the widget's root directly in a shadow root.
 
 **Wallet `scripted`** passes a host wallet through `externalProviders` that
 signs nothing and returns fake hashes. **Wallet `injected`** wraps the

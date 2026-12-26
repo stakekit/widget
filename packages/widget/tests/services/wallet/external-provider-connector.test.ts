@@ -1,28 +1,28 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Option, Stream } from "effect";
-import { type Chain, createClient } from "viem";
-import { arbitrum, mainnet, polygon } from "viem/chains";
-import { createConfig, http } from "wagmi";
+import { createConfig, http } from "@wagmi/core";
 import {
   connect,
   disconnect,
   getConnection,
   reconnect,
   watchConnection,
-} from "wagmi/actions";
+} from "@wagmi/core/actions";
+import { Effect, Option, Stream } from "effect";
+import { type Chain, createClient } from "viem";
+import { arbitrum, mainnet, polygon } from "viem/chains";
 
-import type { SKExternalProviders } from "../../../src/public-api/types";
-import type { ExternalProviderSnapshot } from "../../../src/services/config/external-provider-snapshot";
-import { solana } from "../../../src/services/wallet/internal/adapters/configured-chains";
+import type { SKExternalProviders } from "../../../src/public-api/types.ts";
+import type { ExternalProviderSnapshot } from "../../../src/services/config/external-provider-snapshot.ts";
+import { solana } from "../../../src/services/wallet/internal/adapters/configured-chains.ts";
 import {
   externalProviderConnector,
   isExternalProviderConnector,
-} from "../../../src/services/wallet/internal/adapters/external-provider";
-import { normalizeWalletState } from "../../../src/services/wallet/internal/runtime/state-projection";
-import type { ConnectorWithFilteredChains } from "../../../src/services/wallet/wallet-connectors";
-import { connectorsForWallets } from "../../../src/services/wallet/wallet-descriptors";
-import { disconnectedLedgerConnectorState } from "../../../src/services/wallet/wallet-state";
-import { runWalletEffect } from "../../utils/run-wallet-effect";
+} from "../../../src/services/wallet/internal/adapters/external-provider/index.ts";
+import { normalizeWalletState } from "../../../src/services/wallet/internal/runtime/state-projection.ts";
+import type { ConnectorWithFilteredChains } from "../../../src/services/wallet/wallet-connectors.ts";
+import { connectorsForWallets } from "../../../src/services/wallet/wallet-descriptors.ts";
+import { disconnectedLedgerConnectorState } from "../../../src/services/wallet/wallet-state.ts";
+import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 
 const firstAddress = "0x0000000000000000000000000000000000000001";
 const secondAddress = "0x0000000000000000000000000000000000000002";
@@ -35,8 +35,14 @@ const makeHarness = (
     current: {
       currentAddress: firstAddress,
       provider: {
-        sendTransaction: async () => "transaction-hash",
-        signMessage: async () => "signature",
+        sendTransaction: async () => ({
+          type: "success" as const,
+          txHash: "transaction-hash",
+        }),
+        signMessage: async () => ({
+          type: "success" as const,
+          signature: "signature",
+        }),
         switchChain: async () => undefined,
       },
       type: "generic",

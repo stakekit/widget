@@ -1,23 +1,8 @@
 import type { TFunction } from "i18next";
 
-import type {
-  TransactionPhaseProgress,
-  TransactionWorkflowTransactionView,
-} from "../../../services/transaction-workflow/transaction-workflow-model";
-import { formatCompactNumber } from "../../../shared/lib/number-format";
-import type { TransactionFailure } from "./transaction-failure";
-
-/** How far a step's transaction got. */
-export type TransactionStepProgress = Readonly<{
-  readonly done: boolean;
-  /** The External Request the host holds for it, until it broadcasts. */
-  readonly external?: TransactionWorkflowTransactionView["external"];
-  readonly phases: TransactionPhaseProgress;
-}>;
-
-/** A step sent to the network: being broadcast or confirmed. */
-const isInFlight = (phases: TransactionPhaseProgress) =>
-  phases.broadcast === "active" || phases.confirm === "active";
+import type { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
+import type { TransactionPhaseProgress } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import type { TransactionFailure } from "./transaction-failure.ts";
 
 /** What a step's failure says: its message, and whether the user declined. */
 type TransactionStepFailure = Pick<TransactionFailure, "cancelled"> & {
@@ -51,12 +36,13 @@ export const getTransactionStepState = (
     done,
     external = null,
     failure,
-    locale,
     phases,
     slow,
-  }: TransactionStepProgress & {
+  }: {
+    readonly done: boolean;
+    readonly external?: TransactionExecution["transactions"][number]["external"];
     readonly failure: TransactionStepFailure | null;
-    readonly locale: string;
+    readonly phases: TransactionPhaseProgress;
     readonly slow: boolean;
   }
 ): TransactionStepState => {
@@ -70,14 +56,10 @@ export const getTransactionStepState = (
     return failure?.message ? { message: failure.message, state } : { state };
   }
   if (external !== null) {
-    return {
-      message: describeExternalWait(t, external, locale),
-      state: "active",
-    };
+    return { message: describeExternalWait(t, external), state: "active" };
   }
   if (phases.sign === "active") return { state: "signing" };
-  const slowMessage =
-    slow && isInFlight(phases) ? { message: t("steps.slow") } : {};
+  const slowMessage = slow ? { message: t("steps.slow") } : {};
   if (phases.broadcast === "active") {
     return { state: "broadcasting", ...slowMessage };
   }
@@ -86,30 +68,16 @@ export const getTransactionStepState = (
   return { state: "pending" };
 };
 
-/**
- * The id of the step sent to the network and not yet confirmed, else null:
- * none while a step waits for its signature, or for a host to broadcast it.
- */
-export const getInFlightTransactionStepId = (
-  steps: ReadonlyArray<TransactionStepProgress & { readonly id: string }>
-): string | null =>
-  steps.find((step) => !(step.done || step.external) && isInFlight(step.phases))
-    ?.id ?? null;
-
 const describeExternalWait = (
   t: TFunction,
   {
     progress,
     registered,
-  }: NonNullable<TransactionWorkflowTransactionView["external"]>,
-  locale: string
+  }: NonNullable<TransactionExecution["transactions"][number]["external"]>
 ) => {
   if (!registered) return t("steps.external.recording");
   if (progress?.approved) return t("steps.external.awaiting_broadcast");
   return progress?.approvals
-    ? t("steps.external.approvals", {
-        received: formatCompactNumber(progress.approvals.received, locale),
-        required: formatCompactNumber(progress.approvals.required, locale),
-      })
+    ? t("steps.external.approvals", progress.approvals)
     : t("steps.external.awaiting_approval");
 };

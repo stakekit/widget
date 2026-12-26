@@ -1,148 +1,73 @@
 # Wallet handling
 
-How the widget finds wallets, connects them, keeps them connected, and signs
-with them. Ownership and dependency rules are in
-`packages/widget/ARCHITECTURE.md`; the WalletConnect decision is
-[ADR 0010](adr/0010-widget-owns-the-walletconnect-protocol.md). Paths below are
-relative to `packages/widget/src`.
+The Wallet Runtime owns the Widget Instance's connections, accounts, network
+choices and signing. `WalletService` exposes Wallet State and operations;
+callers don't construct a wagmi configuration or choose a family driver.
 
-## Components
+## What lives how long
 
-```mermaid
-flowchart TB
-  User((User))
+**One Widget Instance.** Wallet Bootstrap captures Wallet Topology once:
+the project's Enabled Wallet Networks, Connector Mode and rules for building
+connectors. Wallet Policy can still change which wallets the picker shows and
+in what order. The runtime becomes available after initial connection work
+finishes. It derives Wallet State from wagmi and the family adapters.
 
-  subgraph UI["features/wallet/ui (React: render + dispatch)"]
-    Btn["connect-button<br/>header Connect / network / account buttons"]
-    Picker["connect-modal<br/>choose chain family, then wallet"]
-    Account["account-modal<br/>copy address, disconnect"]
-    Chain["chain-modal<br/>switch network, add Ledger account"]
-    Dialog["Design System Modal<br/>dialog shell, focus, portal"]
-  end
+Creating the wagmi configuration starts connector setup. The wallet module
+registers its release in the same Scope **at acquisition**, before provider
+discovery or observation. Even if observation fails and `WalletService` never
+becomes available, closing the Scope releases the instance's connector
+listeners and clears wagmi's retained connector references. Removing the
+element ends its observations and attempts; it is not logout.
 
-  subgraph State["features/wallet/state (Effect Atom adapters)"]
-    PickerAtom["connectPickerAtom<br/>picker rows from connectors + availability"]
-    ConnectCmd["connectWalletAtom<br/>connect with initialChain"]
-    PresAtoms["account-presentation<br/>copied feedback, chain selection Atoms"]
-    Model["model/connect-picker.ts<br/>availability policy, grouping, initialChain"]
-  end
+**One browser page.** Only one Widget Instance can run at a time. Successive
+instances reuse WalletConnect clients that live until page unload:
 
-  subgraph Svc["services/wallet (WalletService and friends)"]
-    WS["WalletService<br/>connect, logout, sign*, switchChain,<br/>state stream, connectors, availability"]
-    Modal["WalletModal<br/>connectOpen, chainOpen, presentationOpen"]
-    ChainSel["WalletChainSelection<br/>one chain switch at a time,<br/>pending / failed selection"]
-    Desc["wallet-descriptors<br/>WalletDescriptor, WalletAvailability,<br/>connectorsForWallets"]
-    Errors["wallet-errors<br/>WalletNotAvailableError, ..."]
-  end
+- Non-EVM families share one `SignClient`. The WalletConnect Protocol Client
+  loads it on demand for a new connection or to restore a previous approval.
+  Each instance owns its own session-end listeners.
+- EVM uses wagmi's WalletConnect connector logic over a shared
+  `EthereumProvider` per configuration (storage prefix, project, metadata,
+  chains and RPC URLs).
+- WalletConnect Presentation uses AppKit to display pairing links. AppKit
+  has its own inert provider and never owns a wallet session.
 
-  subgraph Runtime["services/wallet/internal/runtime"]
-    Boot["bootstrap<br/>Wallet Topology, wagmi config, reconnect"]
-    Proj["state-projection<br/>Wallet State from wagmi + family state"]
-    Router["router<br/>sends sign/switch to the family driver"]
-  end
+A failed client initialization can be retried on the next request. Releasing
+an instance neither destroys these clients nor disconnects their sessions.
+See [ADR 0001](adr/0001-one-widget-instance-per-browser-document.md),
+[ADR 0004](adr/0004-widget-configuration-is-live-wallet-topology-is-fixed.md)
+and [ADR 0010](adr/0010-widget-owns-the-walletconnect-protocol.md).
 
-  subgraph Platform["services/wallet/internal/platform"]
-    Wagmi["WagmiPlatform<br/>wagmi config, connectors, actions"]
-    Sol["SolanaPlatform<br/>wallet-adapter runtime"]
-    Stellar["StellarWalletsKitPlatform<br/>Stellar extension + WC clients"]
-    Proto["WalletConnectProtocol<br/>one SignClient (stakekit-walletconnect)"]
-    Pres["WalletConnectPresentation<br/>AppKit QR / wallet list / deep link"]
-  end
-
-  subgraph Adapters["services/wallet/internal/adapters (one per chain family)"]
-    EVM["evm<br/>extensions, MetaMask, Coinbase, Ledger,<br/>wagmi walletConnect (clientTwo)"]
-    Cosmos["cosmos<br/>Keplr, Leap + WC"]
-    Sub["substrate<br/>Talisman, SubWallet + WC"]
-    Tron["tron<br/>TronLink, Bitget, Ledger + WC"]
-    SolA["solana<br/>Wallet Standard / adapters + WC"]
-    StA["stellar<br/>Freighter, LOBSTR, xBull, Albedo + WC"]
-    Oth["ton, cardano, ledger live,<br/>safe, external-provider"]
-  end
-
-  subgraph Ext["Outside the widget"]
-    Inj["Injected providers<br/>window.ethereum, keplr, tronLink, ..."]
-    Relay["WalletConnect relay"]
-    Phone["Mobile wallet app"]
-    AppKit["Reown AppKit modal"]
-  end
-
-  User --> Btn & Picker & Account & Chain
-  Btn & Picker & Account & Chain --> Dialog
-  Picker --> PickerAtom & ConnectCmd
-  Account & Chain --> PresAtoms
-  PickerAtom --> Model
-  ConnectCmd --> Model
-  PickerAtom --> WS
-  ConnectCmd --> WS
-  PresAtoms --> WS & ChainSel
-  ChainSel --> WS & Modal
-  PickerAtom & Account & Chain --> Modal
-
-  WS --> Boot & Proj & Router
-  WS --> Modal
-  Boot --> Wagmi & Sol & Stellar
-  Boot --> Desc
-  Desc --> Adapters
-  Router --> Adapters
-  Wagmi --> Adapters
-  Sol --> SolA
-  Stellar --> StA
-  Adapters -. "extension missing" .-> Errors
-
-  Cosmos & Sub & Tron & SolA & StA --> Proto
-  EVM -- "pairing link" --> Pres
-  Proto --> Pres
-  Pres --> AppKit
-  Pres --> Modal
-  Proto <--> Relay
-  Relay <--> Phone
-  AppKit -- "QR / deep link" --> Phone
-  Adapters <--> Inj
-```
-
-## What each part does
-
-| Part                                                           | Responsibility                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Wallet dialogs                                                 | Every wallet dialog is the Design System's `Modal`. It portals into the portal container, carries the theme root, restores focus to the opener, and hides itself (`suspended`) while AppKit or TonConnect's modal is on top or a Leave Confirmation asks. Bottom sheet below 520px, centred dialog above. `ui/wallet-dialog/chain-icon.tsx` holds the chain icon the dialogs share.                                                                         |
-| `ui/connect-modal`                                             | The picker: chain family list, then wallets grouped into "Installed" and catalogue groups. Shows Connect, Install (store link) or a non-interactive Checking row. Footer disclaimer.                                                                                                                                                                                                                                                                        |
-| `ui/account-modal`, `ui/chain-modal`                           | Account actions and network switching; Ledger chains not yet added route to "add Ledger account".                                                                                                                                                                                                                                                                                                                                                           |
-| `model/connect-picker.ts`                                      | Plain functions: the availability policy, grouping, first-paint placement, and `connectionChainId` (host `initialChain` when the wallet supports it).                                                                                                                                                                                                                                                                                                       |
-| `state/wallet-modal.ts`                                        | `connectPickerAtom` and `connectWalletAtom`: shallow adapters between the picker and `WalletService`.                                                                                                                                                                                                                                                                                                                                                       |
-| `state/account-presentation.ts`                                | Copied-address feedback, held in Atoms, and the Atoms that project `WalletChainSelection` for the chain dialogs.                                                                                                                                                                                                                                                                                                                                            |
-| `WalletChainSelection`                                         | Chain switching from the header network dialog or a surface's own picker. Runs one switch at a time and publishes the current wallet's pending or failed selection, which every surface reads. A selection ends with the dialog or Scope that started it.                                                                                                                                                                                                   |
-| `WalletService`                                                | The wallet runtime's single entry point: `connect`, `logout`, `signMessage`, `signTypedData`, `signTransaction`, `switchChain`, `switchAccount`, `addLedgerAccount`, the Wallet State stream, `connectors`, and the per-wallet `availability` cache with `detectAvailability`.                                                                                                                                                                              |
-| `WalletModal`                                                  | Open state of the connect and chain dialogs, plus `presentationOpen` while AppKit or TonConnect's modal is visible.                                                                                                                                                                                                                                                                                                                                         |
-| `wallet-descriptors.ts`                                        | The owned wallet catalogue format. Each wallet declares `availability`: `Remote` or `Injected { detect, installUrl? }`. `connectorsForWallets` turns descriptors into wagmi connectors.                                                                                                                                                                                                                                                                     |
-| `runtime/bootstrap`                                            | Captures Wallet Topology once (networks, connector mode), builds the wagmi config with all family connectors, and runs wagmi reconnect.                                                                                                                                                                                                                                                                                                                     |
-| `runtime/state-projection`                                     | Derives the authoritative Wallet State from wagmi and family state.                                                                                                                                                                                                                                                                                                                                                                                         |
-| `runtime/router`                                               | Sends sign, switch and account requests to the connected family's driver.                                                                                                                                                                                                                                                                                                                                                                                   |
-| `WagmiPlatform`, `SolanaPlatform`, `StellarWalletsKitPlatform` | Library integrations owned behind Effect services.                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `WalletConnectProtocol`                                        | One `SignClient` per page (shared by every widget mount) for every non-EVM family: propose (and resume a pending proposal, or adopt a session approved after the QR was closed), restore sessions, request with Schema-decoded responses, disconnect one topic, report remote session ends per topic. A session is returned only for the namespace the widget proposed it for. Loads the SDK only when a session was approved before or a wallet is chosen. |
-| `WalletConnectPresentation`                                    | Shows a pairing link through AppKit (`manualWCControl`, its own inert provider). Cancels when the user closes it; opens wallet deep links.                                                                                                                                                                                                                                                                                                                  |
-| Family adapters                                                | Turn each chain family into wagmi connectors. Extension wallets use their libraries; WalletConnect wallets use the shared protocol (EVM keeps wagmi's own).                                                                                                                                                                                                                                                                                                 |
+**One dialog opening.** Wallet dialogs use the Design System's `Modal` in
+the shadow root. They restore focus to the opener and step aside for AppKit,
+TonConnect or Leave Confirmation. Dismissing the connect picker ends its
+attempt. A late wallet response cannot close a new opening or report an
+error in it.
 
 ## Main flows
 
 ### Opening the picker and connecting an extension
 
+The picker groups wallets by family, then by "Installed" and catalogue
+groups. It passes the chosen connector and the host's optional `initialChain`
+to the Wallet Runtime. The runtime checks the connector's own network list
+when it supplies one, otherwise the enabled EVM chains. If the preference is
+absent or unsupported, the connector chooses its default.
+
 ```mermaid
 sequenceDiagram
   actor U as User
-  participant P as connect-modal
-  participant A as connectPickerAtom
+  participant P as connect-dialog
   participant WS as WalletService
   participant F as Family connector
   participant X as Extension
 
   Note over WS,F: After bootstrap, WalletService runs every Injected detect in the background and caches the result per wallet.
   U->>P: Connect Wallet
-  P->>A: open
-  A->>WS: detectAvailability (re-check in background)
-  A-->>P: rows from cached results (Checking where none yet)
+  P->>WS: detectAvailability (re-check in background)
+  WS-->>P: rows from cached results (Checking where none yet)
   U->>P: choose family, then wallet
-  P->>WS: connect(connector, initialChain if supported)
-  WS->>F: connect
+  P->>WS: connect with connector and host preference
+  WS->>F: request initialChain only if supported
   F->>X: request accounts
   alt extension gone
     F-->>WS: WalletNotAvailableError
@@ -197,11 +122,49 @@ in wagmi storage and enable it again without suggesting a chain; WalletConnect
 reuses any live Cosmos session holding a chain's account before proposing.
 Cosmos extensions follow the account the user switches to in Keplr or Leap.
 
-### Signing
+### Choosing a network
 
-Transaction flows call `WalletService.signTransaction`, the router picks the
-connected family's driver, and the driver signs through its extension or
-through `WalletConnectProtocol.request` with the family's RPC method.
+The Wallet Runtime supplies the current wallet's network and account choices.
+Pickers filter, order and display them. To select a network, callers pass
+`WalletService.selectNetwork` the chain ID and the intent (`Host`, `Picker`
+or `Recovery`), not instructions to switch or add a Ledger account.
+
+- **Host switch.** The element emits `yield-chain-state` with `selectedChainId`
+  and `chainIds` only while a wallet that can switch is connected. Zerion
+  can supply a `chain-picker` slot in place of the built-in control.
+  `element.switchChain(chainId)` requests a switch only, never a Ledger
+  account. An ID outside the advertised list produces `yield-config-warning`;
+  a wallet declining the switch leaves the selection unchanged.
+- **Interactive selection.** The header dialog and in-page pickers share
+  `WalletChainSelection`. A connected Ledger Live wallet can request an
+  account for a network it hasn't added. A wallet on an unsupported network
+  can still switch back through its connector, but cannot add an account.
+  Only one selection runs at a time. Pending and failed selections belong
+  to the current wallet and clear when the initiating dialog or surface
+  closes. The chosen row shows progress immediately and asks for wallet
+  confirmation after 400 ms. The header picker closes when the wallet
+  reports the requested network. If switching fails, select the row again
+  to retry.
+- **Borrow recovery.** Borrow narrows the choices to Borrow Networks and
+  puts `initialChain` first if eligible. With one switchable network, the
+  button requests it directly; with several, it opens a picker. Both use
+  the same scoped selection feedback as the header dialog. If switching
+  is manual, Borrow names the networks to choose in the wallet. If no
+  connection remains, it offers Connect. If the wallet supports no Borrow
+  Network, it reports that none is available.
+
+### EVM RPC and signing
+
+For reads, `WalletService.getEvmChain` supplies configured chain metadata
+and `getEvmClient` supplies the RPC client for that chain. Neither depends
+on the connected account. For example, Zama uses the configured transport,
+not the wallet's signer, for RPC access.
+
+For signing, the runtime checks the expected Wallet Scope Owner against
+the connected network and account. A started command keeps its captured
+Wallet Command Context even if Wallet State changes. The runtime routes the
+request to the family's driver, which can sign through an extension or use
+the WalletConnect Protocol Client for a non-EVM session.
 
 ### External Transaction Requests
 
@@ -213,18 +176,16 @@ Provider passes the host `txMeta.externalRequest: true` only when that call
 opted in and the live host wallet implements `getTransactionStatus`; every
 other call, a Direct Transaction or Borrow included, sends `txMeta`
 unchanged and treats a `pending` result as invalid. An accepted request comes
-back as `{ externalId, reportUntracked }` instead of a broadcast hash;
-`reportUntracked` stays bound to the wallet that accepted it.
+back as `{ externalId }` instead of a broadcast hash.
 
 The External Requests service (`services/external-requests`) reconciles
 accepted requests while their wallet is connected; the
-`pending-external-requests` Resource only shows what it last read.
+`PendingExternalRequests` query only shows what it last read.
 Reconciliation reads the live host wallet through
 `ExternalProvider.getTransactionStatus`, which validates the host's answer
 (whole approval counts, an http(s) link, a non-empty broadcast hash). A
 rejection, an invalid answer and `not_found` are lookup failures, never
-outcomes, and each withdraws the approvals and link shown before. A lookup that
-times out, or a Yield failure, keeps them. No lookup prompts the wallet.
+outcomes. No lookup prompts the wallet.
 
 ## Wallet availability policy
 
@@ -246,16 +207,44 @@ desktop; a late result only changes the row's action.
 | ------------------------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `wc@2:*:stakekit-walletconnect`                  | WalletConnectProtocol       | Non-EVM WalletConnect sessions and pairings                                                                                                                                    |
 | `wc@2:*:stakekit-appkit-presentation`            | WalletConnectPresentation   | AppKit's inert provider; never holds a session                                                                                                                                 |
-| `wc@2:*:clientTwo`                               | wagmi `walletConnect`       | EVM WalletConnect sessions                                                                                                                                                     |
+| `wc@2:*:stakekit-evm-walletconnect`              | EVM WalletConnect connector | EVM WalletConnect sessions                                                                                                                                                     |
 | `sk-widget@1//walletConnectSessions`             | WalletConnectProtocol       | Whether to load the SDK on the next page load                                                                                                                                  |
 | `sk-widget@1//walletConnectSessionOwner/<topic>` | WalletConnectProtocol       | Namespace the topic was proposed for (one key per topic, so tabs never overwrite each other); unowned sessions are never restored. Removed on disconnect, remote end or expiry |
-| `wagmi.*`                                        | wagmi and family connectors | Recent connector, per-family connection and disconnect markers                                                                                                                 |
+| `sk-widget@1//wagmi.*`                           | wagmi and family connectors | Recent connector, per-family connection and disconnect markers, and TonConnect's session (`tonconnect:*`)                                                                      |
+
+The `wc@2:*:<prefix>` entries live in WalletConnect's IndexedDB database
+(`WALLET_CONNECT_V2_INDEXED_DB`), which every WalletConnect client on the
+origin shares; the others are in localStorage. Each key or prefix is the
+widget's own, so a host's wagmi, WalletConnect or TonConnect integration
+keeps its state apart. WalletConnect's
+providers write their records unprefixed (`wc@2:universal_provider:*`,
+`wc@2:ethereum_provider:*`), and a UniversalProvider deletes every
+`wc@2:universal_provider:*` record once its client holds no session; the
+widget's providers get a storage that keeps theirs under the prefix
+(`wc@2:universal_provider:<prefix>:*`) and hides the host's from them. Every
+WalletConnect client the widget creates is given that storage, never the
+SDK's default (`KeyValueStorage`), whose first load on an origin moves every
+localStorage key naming WalletConnect (`walletconnect`, `wallet_connect`,
+`wc@`, `wc_`) into the database and deletes it, the host's and the widget's
+own `sk-widget@1//wagmi.walletConnect.*` alike; the widget's leaves
+localStorage alone and writes no `wc_storage_version`, so a host's SDK still
+migrates its own keys. SDKs
+that take no namespace share theirs with the page and keep them: AppKit
+(`@appkit/*`), TON Connect UI (`ton-connect-ui_*`) and Stellar Wallets Kit
+(`@StellarWalletsKit/*`).
+
+Logout runs `WalletStorageCleanup` once the wallet is disconnected, to its end
+even when the disconnect unmounts the view that asked for it. It deletes the
+entries of each widget WalletConnect client that holds no session, and
+`sk-widget@1//wagmi.recentConnectorId`. The disconnect markers stay, so the
+wallet stays disconnected on the next page load; no other database or key is
+touched.
 
 ## Tests
 
-- `tests/utils/wallet-connect.ts`: the real protocol and presentation over a
-  fake `SignClient` and fake AppKit; share a store to model a reload.
-- `tests/utils/wallet-connect-picker.tsx`: the real picker and runtime with fake
-  connectors and injected providers.
-- Per family: `tests/services/wallet/*-wallet-connect.test.ts` and
-  `*-wallet-availability.test.ts`.
+Exercise the picker and Wallet Runtime together with fake connectors and
+injected providers. For non-EVM WalletConnect, run the real protocol and
+presentation over a fake `SignClient` and AppKit, sharing storage to model a
+reload. For EVM, reuse a relay-free page provider across mounts to distinguish
+listener cleanup from session disconnect. Browser tests cover loading each
+family's SDK in the browser build.

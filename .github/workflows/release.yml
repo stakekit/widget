@@ -7,42 +7,39 @@ on:
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
+permissions: {}
+
 env:
   HUSKY: "0"
+  PACKAGE_DIR: packages/widget
 
 jobs:
   release:
     name: Release
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     permissions:
       contents: write
       issues: write
       pull-requests: write
-      id-token: write
-
-    environment: production
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PACKAGE_DIR: packages/widget
+    outputs:
+      should_publish: ${{ steps.publish.outputs.should_publish }}
+      sha: ${{ steps.publish.outputs.sha }}
 
     steps:
       # actions/checkout@v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
-      # Release-please and the publish check need only node and pnpm; publishing installs
-      # the tagged commit's own toolchain and dependencies.
+      # Release-please and the publish check need only node and pnpm.
       - uses: ./.github/actions/setup
         with:
           install-dependencies: "false"
 
       - name: Run release-please
-        id: release
-        # googleapis/release-please-action@v5.0.0
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7
+        # googleapis/release-please-action@v5.0.4
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
@@ -51,16 +48,12 @@ jobs:
       - name: Check npm publish status
         id: publish
         shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           package_name=$(node -p "require('./${PACKAGE_DIR}/package.json').name")
           version=$(node -p "require('./${PACKAGE_DIR}/package.json').version")
           tag="${package_name}@${version}"
-
-          {
-            echo "package_name=${package_name}"
-            echo "version=${version}"
-            echo "tag=${tag}"
-          } >> "$GITHUB_OUTPUT"
 
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "No GitHub release found for ${tag}; skipping npm publish."
@@ -74,17 +67,51 @@ jobs:
             exit 0
           fi
 
-          echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          # The tag can be behind this run's commit. CI and the publish job both
+          # take the commit it names, so what ships is what was checked.
+          git fetch --force --depth 1 origin "refs/tags/${tag}:refs/tags/${tag}"
+          sha=$(git rev-parse "refs/tags/${tag}^{commit}")
+          {
+            echo "sha=${sha}"
+            echo "should_publish=true"
+          } >> "$GITHUB_OUTPUT"
 
-      - name: Publish to npm
-        if: steps.publish.outputs.should_publish == 'true'
-        env:
-          TAG: ${{ steps.publish.outputs.tag }}
-        run: |
-          tag="$TAG"
-          git fetch --force origin "refs/tags/${tag}:refs/tags/${tag}"
-          git checkout --detach "$tag"
-          mise install --locked
-          pnpm install --frozen-lockfile
-          pnpm --filter @stakekit/widget build
-          pnpm publish "./$PACKAGE_DIR" --no-git-checks
+  ci:
+    name: CI
+    needs: release
+    if: needs.release.outputs.should_publish == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.release.outputs.sha }}
+
+  # Skipped unless every CI job passed.
+  publish:
+    name: Publish to npm
+    needs: [release, ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Its required reviewers are a repository setting (docs/releases.md).
+    environment: production
+    permissions:
+      contents: read
+      # npm trusted publishing.
+      id-token: write
+
+    steps:
+      # actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.release.outputs.sha }}
+          persist-credentials: false
+
+      # Installs outside the setup action, so what ships comes from the registry
+      # and not from a cached pnpm store.
+      - uses: ./.github/actions/setup
+        with:
+          install-dependencies: "false"
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @stakekit/widget build
+      - run: pnpm publish "./$PACKAGE_DIR" --no-git-checks

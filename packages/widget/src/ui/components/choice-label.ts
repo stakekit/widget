@@ -1,8 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 
-import { color } from "../tokens/color.stylex";
-import { space } from "../tokens/space.stylex";
-import { font, fontSize, lineHeight } from "../tokens/typography.stylex";
+import { color } from "../tokens/color.stylex.ts";
+import { space } from "../tokens/space.stylex.ts";
+import { font, fontSize, lineHeight } from "../tokens/typography.stylex.ts";
 
 /**
  * The label a `Switch` or `Checkbox` sits in: clicking anywhere on it toggles

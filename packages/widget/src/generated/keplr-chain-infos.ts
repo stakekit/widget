@@ -857,11 +857,11 @@ export const keplrChainInfos = {
     ],
     features: ["stargate", "ibc-transfer", "eth-address-gen", "eth-key-sign"],
   },
-  "irishub-1": {
-    chainId: "irishub-1",
+  "irishub-2": {
+    chainId: "irishub-2",
     chainName: "IRISnet",
-    rpc: "https://mainnet-iris-rpc.konsortech.xyz",
-    rest: "https://mainnet-iris-api.konsortech.xyz",
+    rpc: "https://rpc.irishub-2.irisnet.org",
+    rest: "https://api.irishub-2.irisnet.org",
     bip44: {
       coinType: 118,
     },

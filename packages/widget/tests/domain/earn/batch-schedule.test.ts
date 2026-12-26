@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   getNextBatchCutoff,
   isPublishedBatchDue,
-} from "../../../src/domain/earn/batch-schedule";
-import type { EarnInvestmentSchedule } from "../../../src/domain/earn/yield-schema";
+} from "../../../src/domain/earn/batch-schedule.ts";
+import type { EarnInvestmentSchedule } from "../../../src/domain/earn/yield-schema.ts";
 
 type Path = EarnInvestmentSchedule["subscription"]["paths"][number];
 

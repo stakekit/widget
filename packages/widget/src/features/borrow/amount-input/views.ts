@@ -1,1 +1,1 @@
-export { BorrowAmountField } from "./ui/amount-field";
+export { borrowAmountField } from "./components/amount-field.ts";

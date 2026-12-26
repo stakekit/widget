@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import type { Account } from "@ledgerhq/wallet-api-client";
+import type { Connector } from "@wagmi/core";
 import { Effect, Schema } from "effect";
 import { type Chain, zeroAddress } from "viem";
-import type { Connector } from "wagmi";
 
 import {
   TransactionHash,
   WalletAddress,
   WalletSignature,
-} from "../../../src/domain/identity/identifiers";
-import type { Network } from "../../../src/domain/network/network";
+} from "../../../src/domain/identity/identifiers.ts";
+import type { Network } from "../../../src/domain/network/network.ts";
 import {
   routeWalletAccountSwitch,
   routeWalletLedgerAccountRequest,
@@ -16,13 +17,14 @@ import {
   routeWalletTransaction,
   routeWalletTypedData,
   type WalletRoutingContext,
-} from "../../../src/services/wallet/internal/runtime/router";
-import type { WagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions";
+} from "../../../src/services/wallet/internal/runtime/router.ts";
+import type { WagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions.ts";
+import { walletCommandIdentity } from "../../../src/services/wallet/wallet-command-identity.ts";
 import {
   disconnectedLedgerConnectorState,
   disconnectedNormalizedWalletState,
   type NormalizedWalletState,
-} from "../../../src/services/wallet/wallet-state";
+} from "../../../src/services/wallet/wallet-state.ts";
 
 const transactionInput = {
   family: "yield" as const,
@@ -274,19 +276,40 @@ describe("wallet router", () => {
   );
 
   it.effect(
-    "rejects a stale Ledger account-switch command after wallet replacement",
+    "switches to the full Ledger address only on the wallet that offered it",
     () =>
       Effect.gen(function* () {
-        const first = makeConnector("first");
-        const second = makeConnector("second");
+        const switchAccount = vi.fn();
+        const account = { id: "second", address: "0x1234567890" } as Account;
+        const ledger = {
+          ...makeConnector("second"),
+          id: "ledgerLive",
+          switchAccount,
+        };
+        const state = {
+          ...connectedState(ledger),
+          ledgerAccounts: [
+            { id: "first", address: "0x1234567800" } as Account,
+            account,
+          ],
+        };
         const failure = yield* Effect.flip(
-          routeWalletAccountSwitch(routingContext(connectedState(second)), {
-            account: { id: "account" } as never,
-            connector: first,
+          routeWalletAccountSwitch(routingContext(state), {
+            address: account.address,
+            expected: walletCommandIdentity({
+              ...state,
+              connector: makeConnector("first"),
+            }),
           })
         );
-
         expect(failure._tag).toBe("WalletCapabilityUnavailableError");
+        expect(switchAccount).not.toHaveBeenCalled();
+
+        yield* routeWalletAccountSwitch(routingContext(state), {
+          address: account.address,
+          expected: walletCommandIdentity(state),
+        });
+        expect(switchAccount).toHaveBeenCalledWith(account);
       })
   );
 });

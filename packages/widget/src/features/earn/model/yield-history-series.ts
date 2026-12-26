@@ -3,14 +3,14 @@ import { DateTime } from "effect";
 import type {
   HistoryPeriod,
   HistoryPoint,
-} from "../../../domain/portfolio/models";
-
-const minimumRenderablePoints = 2;
+} from "../../../domain/portfolio/models.ts";
+import { historyStart } from "./history-chart.ts";
 
 export type YieldHistorySeries = {
-  readonly hasDisplayedPoints: boolean;
+  /** Only a first, empty bounded period needs a check for older history. */
+  readonly state: "loading" | "drawn" | "empty" | "check" | "hidden";
+  /** A failed refresh may still have usable points. */
   readonly hasFailed: boolean;
-  readonly isLoading: boolean;
   readonly isRefreshing: boolean;
   /** The period `points` belong to, which lags the selected one while it loads. */
   readonly period: HistoryPeriod;
@@ -29,77 +29,55 @@ export const toHistoryPoints = <Item>(
         DateTime.toEpochMillis(right.timestamp)
     );
 
-const isRenderable = (points: ReadonlyArray<HistoryPoint>) =>
-  points.length >= minimumRenderablePoints;
+/** Two distinct samples must survive the same cut-off as the chart's axis. */
+const canDraw = (
+  points: ReadonlyArray<HistoryPoint>,
+  period: HistoryPeriod,
+  now: DateTime.Utc | null
+) => {
+  const latest = points.at(-1);
+  if (!latest) return false;
+  const lastTime = DateTime.toEpochMillis(latest.timestamp);
+  const previous = points.findLast(
+    (point) => DateTime.toEpochMillis(point.timestamp) < lastTime
+  );
+  if (!previous) return false;
+  const start = historyStart(
+    period,
+    Math.max(now ? DateTime.toEpochMillis(now) : 0, lastTime)
+  );
+  return start === null || DateTime.toEpochMillis(previous.timestamp) >= start;
+};
 
-/**
- * Keeps the previously displayed points, and the period they belong to, on
- * screen while another period loads, so a range switch dims the existing
- * chart instead of replacing it with a skeleton or drawing the old points
- * against the new period's time axis.
- */
 export const resolveYieldHistorySeries = ({
   hasFailed,
   isWaiting,
   period,
   points,
-  previous,
+  now,
+  previouslyDrawn,
 }: {
   readonly hasFailed: boolean;
   readonly isWaiting: boolean;
   readonly period: HistoryPeriod;
   readonly points: ReadonlyArray<HistoryPoint> | null;
-  readonly previous: YieldHistorySeries | null;
+  readonly now: DateTime.Utc | null;
+  readonly previouslyDrawn: boolean;
 }): YieldHistorySeries => {
-  const hadPoints = previous?.hasDisplayedPoints === true;
-
-  if (points) {
+  if (points && canDraw(points, period, now)) {
     return {
-      hasDisplayedPoints: hadPoints || isRenderable(points),
-      hasFailed: false,
-      isLoading: false,
+      state: "drawn",
+      hasFailed,
       isRefreshing: isWaiting,
       period,
       points,
     };
   }
 
-  if (hasFailed) {
-    return {
-      hasDisplayedPoints: hadPoints,
-      hasFailed: true,
-      isLoading: false,
-      isRefreshing: false,
-      period,
-      points: [],
-    };
-  }
-
-  return previous && isRenderable(previous.points)
-    ? {
-        hasDisplayedPoints: true,
-        hasFailed: false,
-        isLoading: false,
-        isRefreshing: true,
-        period: previous.period,
-        points: previous.points,
-      }
-    : {
-        hasDisplayedPoints: hadPoints,
-        hasFailed: false,
-        isLoading: true,
-        isRefreshing: false,
-        period,
-        points: [],
-      };
+  // Never label a lone or out-of-range snapshot as the current metric.
+  const empty = { period, points: [], hasFailed, isRefreshing: false } as const;
+  if (hasFailed) return { ...empty, state: "empty", isRefreshing: isWaiting };
+  if (points === null || isWaiting) return { ...empty, state: "loading" };
+  if (previouslyDrawn) return { ...empty, state: "empty" };
+  return { ...empty, state: period === "all" ? "hidden" : "check" };
 };
-
-/**
- * Once a range has rendered, keep the section (and its range buttons) mounted
- * even when another range has too few points to draw.
- */
-export const canRenderYieldHistorySeries = (series: YieldHistorySeries) =>
-  !series.hasFailed &&
-  (series.isLoading ||
-    series.hasDisplayedPoints ||
-    isRenderable(series.points));

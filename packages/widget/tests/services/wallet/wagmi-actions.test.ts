@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import { createConfig, http } from "@wagmi/core";
 import { Effect } from "effect";
 import { type Hash, type Hex, zeroAddress } from "viem";
-import { createConfig, http } from "wagmi";
-import { mainnet } from "wagmi/chains";
+import { mainnet } from "viem/chains";
 
 import {
   WagmiOperations,
   WagmiOperationsError,
   type WagmiOperationsService,
-} from "../../../src/services/wallet/internal/platform/wagmi-operations";
-import { makeWagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions";
+} from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
+import { makeWagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions.ts";
 
 const connector = {
   id: "test",

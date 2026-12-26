@@ -1,16 +1,15 @@
 import type BigNumber from "bignumber.js";
 import type { TFunction } from "i18next";
 
-import type { CollateralToken } from "../../../../domain/borrow/collateral-token";
-import type { Integration } from "../../../../domain/borrow/integration";
+import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
+import type { Integration } from "../../../../domain/borrow/integration.ts";
+import { deriveMarketRiskLimits } from "../../../../domain/borrow/market-risk.ts";
 import {
   getBorrowMarketPairLabel,
   type Market,
-} from "../../../../domain/borrow/market";
-import { deriveMarketRiskLimits } from "../../../../domain/borrow/market-risk";
-import { classifyRiskBand } from "../../../../domain/borrow/risk-band";
-import { exactDecimal, exactZero } from "../../../../domain/finance/exact";
-import { formatNetworkName } from "../../../../shared/lib/formatters";
+} from "../../../../domain/borrow/market.ts";
+import { classifyRiskBand } from "../../../../domain/borrow/risk-band.ts";
+import { formatNetworkName } from "../../../../shared/lib/formatters.ts";
 import {
   formatFigureChange,
   formatPercent,
@@ -18,19 +17,19 @@ import {
   formatTokenAmount,
   formatUsd,
   unavailableFigure,
-} from "../../../../shared/lib/number-format";
+} from "../../../../shared/lib/number-format.ts";
 import {
   formatBorrowProviderName,
   formatHealthFactor,
   formatLtv,
-} from "../../../borrow-presentation/index";
+} from "../../../borrow-presentation/index.ts";
 import {
   type LtvMeter,
   type RiskValueTone,
   riskValueTone,
   toLtvMeter,
-} from "../../../borrow-transaction-flow/index";
-import type { BorrowFormProjection } from "./borrow-entry";
+} from "../../../borrow-transaction-flow/index.ts";
+import type { BorrowFormProjection } from "./borrow-entry.ts";
 
 type BorrowDetailsRow = {
   readonly id: string;
@@ -53,31 +52,7 @@ type BorrowMetricCard = {
   readonly value: string;
 };
 
-const getTokenUsdValue = ({
-  amount,
-  price,
-}: {
-  readonly amount: BigNumber;
-  readonly price: BigNumber;
-}) => amount.multipliedBy(price);
-
-const deriveLtv = ({
-  collateralUsd,
-  debtUsd,
-}: {
-  readonly collateralUsd: BigNumber;
-  readonly debtUsd: BigNumber;
-}) => {
-  if (collateralUsd.isGreaterThan(0)) {
-    return debtUsd.dividedBy(collateralUsd);
-  }
-
-  return debtUsd.isGreaterThan(0) ? exactDecimal(1) : exactZero();
-};
-
 export const getBorrowDetailsModel = ({
-  borrowAmount,
-  collateralAmount,
   collateralToken,
   integration,
   locale,
@@ -87,8 +62,6 @@ export const getBorrowDetailsModel = ({
   projectedMaxLtv,
   t,
 }: {
-  readonly borrowAmount: BigNumber;
-  readonly collateralAmount: BigNumber;
   readonly collateralToken: CollateralToken | null;
   readonly integration: Integration | null;
   readonly locale: string;
@@ -103,49 +76,12 @@ export const getBorrowDetailsModel = ({
   readonly projectedMaxLtv?: BigNumber | undefined;
   readonly t: TFunction;
 }) => {
-  const borrowUsd = getTokenUsdValue({
-    amount: borrowAmount,
-    price: market.loanTokenPriceUsd,
-  });
-  const collateralUsd = getTokenUsdValue({
-    amount: collateralAmount,
-    price: collateralToken?.priceUsd ?? exactZero(),
-  });
-  const projectedLtv = deriveLtv({
-    collateralUsd,
-    debtUsd: borrowUsd,
-  });
   const marketRisk = deriveMarketRiskLimits(market);
   const maxLtv =
     projectedMaxLtv ??
     projection?.maxLtv ??
     collateralToken?.maxLtv ??
     marketRisk.maxLtv;
-  const displayedProjectedLtv = projection?.projectedLtv ?? projectedLtv;
-  const existingLtv = projection
-    ? deriveLtv({
-        collateralUsd: projection.existingCollateralUsd,
-        debtUsd: projection.existingDebtUsd,
-      })
-    : exactZero();
-  const displayedCollateralUsd =
-    projection?.projectedCollateralUsd ?? collateralUsd;
-  const displayedDebtUsd = projection?.projectedDebtUsd ?? borrowUsd;
-  const getHealthFactor = () => {
-    if (projection) {
-      return projection.projectedHealthFactor;
-    }
-
-    return displayedProjectedLtv.isGreaterThan(0) && collateralToken
-      ? collateralToken.liquidationThreshold.dividedBy(displayedProjectedLtv)
-      : null;
-  };
-  const healthFactor = getHealthFactor();
-  const hasExistingPosition =
-    projection != null &&
-    (projection.existingCollateralUsd.gt(0) ||
-      projection.existingDebtUsd.gt(0));
-
   const metricCards: BorrowMetricCard[] = [
     {
       id: "borrow-apy",
@@ -163,50 +99,42 @@ export const getBorrowDetailsModel = ({
   // The figures exist but can't be projected, such as when the account's
   // totals disagree with its collateral: say so rather than drop the rows.
   const projectionUnavailable = projection?.riskStatus === "unavailable";
-  const getLtvValue = (): string | null => {
-    if (
-      (projection !== undefined && projection.riskStatus !== "available") ||
-      displayedCollateralUsd.isZero()
-    ) {
-      return null;
-    }
-    return formatFigureChange(
-      formatLtv,
-      {
-        after: displayedProjectedLtv,
-        before: hasExistingPosition ? existingLtv : null,
-      },
-      locale
-    );
-  };
-  const ltvValue = getLtvValue();
-  // One band for the LTV, its meter and the health factor the form projects.
-  const riskBand = classifyRiskBand({
-    healthFactor,
-    ltv: displayedProjectedLtv,
-    maxLtv,
-  });
-  const riskTone = riskValueTone(riskBand);
+  // The snapshot's risk can differ from a ratio of the rounded USD totals.
+  // Use the same authoritative pair that travels to Review.
+  const projectedLtv =
+    projection?.riskStatus === "available" &&
+    projection.projectedCollateralUsd?.gt(0)
+      ? projection.projectedLtv
+      : null;
+  const ltvValue = formatFigureChange(
+    formatLtv,
+    projectedLtv === null
+      ? null
+      : { after: projectedLtv, before: projection?.currentLtv ?? null },
+    locale
+  );
+  const healthFactor = projection?.projectedHealthFactor ?? null;
+  const riskTone = riskValueTone(
+    classifyRiskBand({
+      healthFactor,
+      ltv: projectedLtv,
+      maxLtv,
+    })
+  );
 
-  const getLoanValue = (): string => {
-    if (hasExistingPosition) {
-      return (
-        formatFigureChange(
-          formatUsd,
-          { after: displayedDebtUsd, before: projection.existingDebtUsd },
-          locale
-        ) ?? unavailableFigure
-      );
-    }
-    return borrowAmount.isZero()
-      ? unavailableFigure
-      : `${formatTokenAmount(borrowAmount, locale, "up")} ${market.loanToken.symbol}`;
-  };
-  const loanValue = getLoanValue();
+  const changeUsd = (
+    before: BigNumber | null | undefined,
+    after: BigNumber | null | undefined
+  ) =>
+    formatFigureChange(
+      formatUsd,
+      after == null ? null : { after, before: before ?? null },
+      locale
+    ) ?? unavailableFigure;
 
   // LTV and health factor always show: "—" until they can be projected.
   const formRows: BorrowDetailsRow[] = [
-    ltvValue === null
+    ltvValue === null || projectedLtv === null
       ? {
           id: "ltv",
           label: t("borrow.form.ltv_ratio"),
@@ -222,7 +150,7 @@ export const getBorrowDetailsModel = ({
           value: ltvValue,
           meter: toLtvMeter({
             locale,
-            ltv: displayedProjectedLtv,
+            ltv: projectedLtv,
             maxLtv,
             t,
           }),
@@ -235,21 +163,18 @@ export const getBorrowDetailsModel = ({
     {
       id: "collateral-value",
       label: t("borrow.form.collateral_value"),
-      value: hasExistingPosition
-        ? (formatFigureChange(
-            formatUsd,
-            {
-              after: displayedCollateralUsd,
-              before: projection.existingCollateralUsd,
-            },
-            locale
-          ) ?? unavailableFigure)
-        : formatUsd(displayedCollateralUsd, locale),
+      value: changeUsd(
+        projection?.existingCollateralUsd,
+        projection?.projectedCollateralUsd
+      ),
     },
     {
       id: "loan",
       label: t("borrow.form.loan"),
-      value: loanValue,
+      value: changeUsd(
+        projection?.existingDebtUsd,
+        projection?.projectedDebtUsd
+      ),
     },
     {
       id: "borrow-rate",
@@ -261,7 +186,18 @@ export const getBorrowDetailsModel = ({
       label: t("borrow.form.health_factor"),
       ...(healthFactor === null
         ? { value: unavailableFigure }
-        : { tone: riskTone, value: formatHealthFactor(healthFactor, locale) }),
+        : {
+            tone: riskTone,
+            value:
+              formatFigureChange(
+                formatHealthFactor,
+                {
+                  before: projection?.currentHealthFactor ?? null,
+                  after: healthFactor,
+                },
+                locale
+              ) ?? unavailableFigure,
+          }),
     },
   ];
 
@@ -323,11 +259,7 @@ export const getBorrowDetailsModel = ({
   ];
 
   return {
-    borrowUsd,
-    collateralToken,
-    collateralUsd,
     formRows,
-    healthFactor,
     marketRows,
     metricCards,
     protocolRows,

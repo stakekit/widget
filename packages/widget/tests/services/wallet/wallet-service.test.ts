@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import type { Config, Connector } from "@wagmi/core";
+import { getConnection, getConnectors } from "@wagmi/core/actions";
 import {
   Deferred,
   Effect,
@@ -12,60 +14,65 @@ import {
 import { TestClock } from "effect/testing";
 import { BaseError, UserRejectedRequestError, zeroAddress } from "viem";
 import { mainnet, optimism } from "viem/chains";
-import type { Config, Connector } from "wagmi";
-import { getConnection, getConnectors } from "wagmi/actions";
 
-import type { WalletAddress } from "../../../src/domain/identity/identifiers";
-import type { WalletNetwork } from "../../../src/domain/wallet/network";
-import { WalletScopeOwnerKey } from "../../../src/domain/wallet/wallet-scope";
-import { WidgetConfigService } from "../../../src/services/config/widget-config";
-import { WidgetPersistence } from "../../../src/services/persistence/widget-persistence";
-import { TrackingService } from "../../../src/services/tracking/tracking-service";
-import { makeDefaultConfig } from "../../../src/services/wallet/default-wagmi-config";
-import { ExternalProviderError } from "../../../src/services/wallet/external-provider";
+import type { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import type { WalletNetwork } from "../../../src/domain/wallet/network.ts";
+import { WalletScopeOwnerKey } from "../../../src/domain/wallet/wallet-scope.ts";
+import { HostEvents } from "../../../src/services/host-events/host-events.ts";
+import { WidgetPersistence } from "../../../src/services/persistence/widget-persistence.ts";
+import { TrackingService } from "../../../src/services/tracking/tracking-service.ts";
+import { ExternalProviderError } from "../../../src/services/wallet/external-provider.ts";
 import {
   SolanaPlatform,
   type SolanaRuntime,
-} from "../../../src/services/wallet/internal/platform/solana-platform";
+} from "../../../src/services/wallet/internal/platform/solana-platform.ts";
 import {
   type WagmiCoreObservation,
   WagmiPlatform,
   type WagmiPlatformService,
-} from "../../../src/services/wallet/internal/platform/wagmi-platform";
-import { WalletEnvironment } from "../../../src/services/wallet/internal/platform/wallet-environment";
-import { WalletBootstrapError } from "../../../src/services/wallet/internal/runtime/bootstrap";
-import type { WalletController } from "../../../src/services/wallet/internal/runtime/wagmi-config";
+} from "../../../src/services/wallet/internal/platform/wagmi-platform.ts";
+import { WalletEnvironment } from "../../../src/services/wallet/internal/platform/wallet-environment.ts";
+import { WalletBootstrapError } from "../../../src/services/wallet/internal/runtime/bootstrap.ts";
+import type { WalletController } from "../../../src/services/wallet/internal/runtime/wagmi-config.ts";
 import {
   WalletStorageCleanup,
   WalletStorageCleanupError,
-} from "../../../src/services/wallet/internal/runtime/wallet-storage-cleanup";
+} from "../../../src/services/wallet/internal/runtime/wallet-storage-cleanup.ts";
 import {
   WalletBootstrapSource,
   WalletBootstrapSourceReadError,
-} from "../../../src/services/wallet/wallet-bootstrap-source";
+} from "../../../src/services/wallet/wallet-bootstrap-source.ts";
+import { WalletChainSelection } from "../../../src/services/wallet/wallet-chain-selection.ts";
+import { walletChoices } from "../../../src/services/wallet/wallet-choices.ts";
+import type { WalletSwitchChainInput } from "../../../src/services/wallet/wallet-commands.ts";
 import {
   WalletConnectorSource,
   type WalletListFactory,
-} from "../../../src/services/wallet/wallet-connector-source";
+} from "../../../src/services/wallet/wallet-connector-source.ts";
 import {
   WalletBroadcastError,
   WalletConnectionError,
   WalletIntegrationError,
   WalletSigningError,
-} from "../../../src/services/wallet/wallet-errors";
-import { WalletModal } from "../../../src/services/wallet/wallet-modal";
-import { WalletService } from "../../../src/services/wallet/wallet-service";
-import type { WalletCoreState } from "../../../src/services/wallet/wallet-state";
-import type { BorrowTransactionMeta } from "../../../src/services/wallet/wallet-transactions";
-import { stubWalletModal } from "../../utils/wallet-modal";
-import { makeWalletTestController } from "./wallet-test-controller";
+} from "../../../src/services/wallet/wallet-errors.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
+import { WalletService } from "../../../src/services/wallet/wallet-service.ts";
+import type { WalletCoreState } from "../../../src/services/wallet/wallet-state.ts";
+import type { BorrowTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
+import { yieldApiYieldFixture } from "../../fixtures/index.ts";
+import { stubWalletModal } from "../../support/wallet-modal.ts";
+import { widgetConfigLayer } from "../../support/widget-config.ts";
+import {
+  makeDefaultConfig,
+  makeWalletTestController,
+} from "./wallet-test-controller.ts";
 
 // ---------------------------------------------------------------------------
 // WalletService harness: real WalletService.layer, narrow platform stubs.
 // ---------------------------------------------------------------------------
 
 const makeConfigLayer = () =>
-  WidgetConfigService.layer({
+  widgetConfigLayer({
     apiKey: "api-key",
     disableInjectedProviderDiscovery: true,
     variant: "default",
@@ -96,6 +103,9 @@ const makeWalletServiceLayer = ({
   configLayer = makeConfigLayer(),
   connectorSource = WalletConnectorSource.defaultLayer,
   enabledNetworks = Effect.succeed(new Set<WalletNetwork>(["ethereum"])),
+  getOpportunity = () => Effect.die("unused"),
+  events = new EventTarget(),
+  href = "https://widget.test/?network=ethereum",
   modal = WalletModal.layer,
   solana = emptySolanaPlatform,
   storageCleanup = WalletStorageCleanup.layer,
@@ -104,6 +114,9 @@ const makeWalletServiceLayer = ({
   readonly configLayer?: ReturnType<typeof makeConfigLayer>;
   readonly connectorSource?: Layer.Layer<WalletConnectorSource>;
   readonly enabledNetworks?: WalletBootstrapSource["Service"]["getEnabledWalletNetworks"];
+  readonly getOpportunity?: WalletBootstrapSource["Service"]["getOpportunity"];
+  readonly events?: EventTarget;
+  readonly href?: string;
   readonly modal?: Layer.Layer<WalletModal>;
   readonly solana?: SolanaPlatform["Service"];
   readonly storageCleanup?: Layer.Layer<WalletStorageCleanup>;
@@ -118,19 +131,21 @@ const makeWalletServiceLayer = ({
           WalletBootstrapSource,
           WalletBootstrapSource.of({
             getEnabledWalletNetworks: enabledNetworks,
-            getOpportunity: () => Effect.die("unused"),
+            getOpportunity,
           })
         ),
         Layer.succeed(
           WalletEnvironment,
           WalletEnvironment.of({
-            href: Effect.succeed("https://widget.test/?network=ethereum"),
+            href: Effect.succeed(href),
             isMobileWallet: Effect.succeed(false),
           })
         ),
         Layer.succeed(SolanaPlatform, solana),
         Layer.succeed(WagmiPlatform, WagmiPlatform.of(wagmi)),
-        TrackingService.layer.pipe(Layer.provide(configLayer)),
+        TrackingService.layer.pipe(
+          Layer.provide([configLayer, HostEvents.layer(events)])
+        ),
         modal,
         storageCleanup,
         WidgetPersistence.layer
@@ -639,6 +654,160 @@ describe("wallet service contract", () => {
   );
 });
 
+describe("Wallet network selection", () => {
+  const selectionLayer = (
+    core: SubscriptionRef.SubscriptionRef<WalletCoreState>,
+    switchChain: (
+      input: WalletSwitchChainInput
+    ) => Effect.Effect<{ id: number }>,
+    events = new EventTarget()
+  ) =>
+    WalletChainSelection.layer.pipe(
+      Layer.provideMerge(
+        makeWalletServiceLayer({
+          events,
+          wagmi: servingWagmi(makeEvmController({ switchChain }), {
+            current: SubscriptionRef.get(core),
+            states: SubscriptionRef.changes(core),
+          }),
+        })
+      )
+    );
+
+  it.effect(
+    "does not close a replacement account's network dialog after a stale switch",
+    () =>
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const connected = { ...connector, switchChain: async () => optimism };
+        const core = yield* SubscriptionRef.make<WalletCoreState>({
+          connection: connection({ connector: connected }),
+          connectors: [connected],
+        });
+        const layer = selectionLayer(core, () =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as(optimism)
+          )
+        );
+        yield* Effect.gen(function* () {
+          const selection = yield* WalletChainSelection;
+          const modal = yield* WalletModal;
+          yield* modal.chainOpen.set(true);
+          const pending = yield* Effect.forkChild(
+            selection.select(optimism.id)
+          );
+          yield* Deferred.await(started);
+          yield* changeWallet(
+            core,
+            connection({
+              connector: connected,
+              address: otherAddress,
+              chain: optimism,
+            })
+          );
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(pending);
+          expect(yield* modal.chainOpen.current).toBe(true);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect(
+    "switches only for host and direct recovery, adds a missing Ledger account for a picker or placeholder",
+    () =>
+      Effect.gen(function* () {
+        const events = new EventTarget();
+        const clicks: string[] = [];
+        events.addEventListener("yield-track", (event) => {
+          const detail = (event as CustomEvent<{ event: string }>).detail;
+          if (detail.event === "Add ledger account clicked")
+            clicks.push(detail.event);
+        });
+        const switchChain = vi.fn((_input: WalletSwitchChainInput) =>
+          Effect.succeed(optimism)
+        );
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const requestAndSwitchAccount = vi.fn(
+          (chain: typeof mainnet | typeof optimism) =>
+            chain.id === mainnet.id
+              ? Effect.succeed(chain)
+              : Deferred.succeed(started, undefined).pipe(
+                  Effect.andThen(Deferred.await(release)),
+                  Effect.as(chain)
+                )
+        );
+        const ledger = {
+          ...connector,
+          id: "ledgerLive",
+          switchChain: async () => optimism,
+          noAccountPlaceholder: ownerAddress,
+          $filteredChains: Stream.succeed([mainnet, optimism]),
+          $accountsOnCurrentChain: Stream.succeed([]),
+          $currentAccountId: Stream.succeed(undefined),
+          $disabledChains: Stream.succeed([mainnet, optimism]),
+          requestAndSwitchAccount,
+        };
+        const core = yield* SubscriptionRef.make<WalletCoreState>({
+          connection: connection({ connector: ledger }),
+          connectors: [ledger],
+        });
+        yield* Effect.gen(function* () {
+          const wallet = yield* WalletService;
+          const modal = yield* WalletModal;
+          const { addAccount } = walletChoices(yield* wallet.state);
+          if (!addAccount)
+            return yield* Effect.die("Expected a placeholder account");
+          yield* modal.chainOpen.set(true);
+          yield* wallet.selectNetwork({ intent: "Host", chainId: optimism.id });
+          yield* wallet.selectNetwork({
+            intent: "Recovery",
+            chainId: optimism.id,
+            expected: addAccount,
+          });
+          yield* wallet.selectNetwork({ intent: "Host", chainId: 137 });
+          expect(switchChain).toHaveBeenCalledTimes(2);
+          expect(switchChain).toHaveBeenCalledWith({
+            connector: ledger,
+            chainId: optimism.id,
+          });
+          expect(requestAndSwitchAccount).not.toHaveBeenCalled();
+          expect(clicks).toEqual([]);
+
+          // The placeholder request doesn't own the header's dialog.
+          yield* wallet.addAccount(addAccount);
+          expect(yield* modal.chainOpen.current).toBe(true);
+          const selection = yield* WalletChainSelection;
+          const pending = yield* Effect.forkChild(
+            selection.select(optimism.id)
+          );
+          yield* Deferred.await(started);
+          yield* changeWallet(
+            core,
+            connection({
+              connector: ledger,
+              address: otherAddress,
+              chain: optimism,
+            })
+          );
+          yield* Deferred.succeed(release, undefined);
+          yield* Fiber.join(pending);
+          expect(requestAndSwitchAccount.mock.calls).toEqual([
+            [mainnet],
+            [optimism],
+          ]);
+          expect(clicks).toEqual([
+            "Add ledger account clicked",
+            "Add ledger account clicked",
+          ]);
+          expect(yield* modal.chainOpen.current).toBe(false);
+        }).pipe(Effect.provide(selectionLayer(core, switchChain, events)));
+      })
+  );
+});
+
 // ---------------------------------------------------------------------------
 // Acquisition and connection attempts
 // ---------------------------------------------------------------------------
@@ -869,6 +1038,40 @@ describe("WalletService acquisition", () => {
       })
   );
 
+  it.effect("starts enabled networks and the deep-linked yield together", () =>
+    Effect.gen(function* () {
+      const opportunity = yieldApiYieldFixture();
+      const started = new Set<string>();
+      const first = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const hold = (request: string) =>
+        Effect.gen(function* () {
+          started.add(request);
+          yield* Deferred.succeed(first, undefined);
+          yield* Deferred.await(release);
+        });
+      const controller = makeEvmController({});
+      const layer = makeWalletServiceLayer({
+        href: `https://widget.test/?yieldId=${opportunity.id}`,
+        enabledNetworks: hold("networks").pipe(
+          Effect.as(new Set<WalletNetwork>(["ethereum"]))
+        ),
+        getOpportunity: (id) => hold(id).pipe(Effect.as(opportunity)),
+        wagmi: servingWagmi(controller, observeConfig(controller.wagmiConfig)),
+      });
+
+      const acquisition = yield* Effect.forkChild(
+        Effect.scoped(WalletService.pipe(Effect.provide(layer)))
+      );
+      yield* Effect.gen(function* () {
+        yield* Deferred.await(first);
+        yield* TestClock.adjust(0);
+        expect(started).toEqual(new Set(["networks", opportunity.id]));
+      }).pipe(Effect.ensuring(Deferred.succeed(release, undefined)));
+      yield* Fiber.join(acquisition);
+    })
+  );
+
   it.effect("blocks until bootstrap and initial connection finish", () =>
     Effect.gen(function* () {
       const buildStarted = yield* Deferred.make<void>();
@@ -919,7 +1122,11 @@ describe("WalletService acquisition", () => {
 
       const wallet = yield* Deferred.await(acquired);
       const state = yield* wallet.state;
-      expect(wallet.wagmiConfig).toBe(wagmiConfig);
+      expect(wallet.getEvmChain(mainnet.id)?.id).toBe(mainnet.id);
+      expect(wallet.getEvmChain(optimism.id)).toBeUndefined();
+      expect((yield* wallet.getEvmClient(mainnet.id)).chain.id).toBe(
+        mainnet.id
+      );
       expect(state.connection.status).toBe("disconnected");
       expect(state.ledger).toEqual({
         accounts: [],

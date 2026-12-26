@@ -3,53 +3,49 @@ import {
   DateTime,
   Duration,
   Effect,
-  Equal,
-  FiberMap,
-  Latch,
   Layer,
   Option,
   PubSub,
+  Queue,
   Ref,
   Stream,
   SubscriptionRef,
 } from "effect";
 
-import { nextYieldStep } from "../../domain/activity/action-capabilities";
 import type {
   ActionTransactionReceipt,
   YieldAction,
-} from "../../domain/earn/action-models";
+} from "../../domain/earn/action-models.ts";
 import type {
   ExternalRequestId,
   TransactionId,
-} from "../../domain/identity/identifiers";
+} from "../../domain/identity/identifiers.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
   walletScopeOwnerKey,
-} from "../../domain/wallet/wallet-scope";
-import { compositeKey } from "../../shared/lib/composite-key";
-import { YieldOperations } from "../api/operations";
-import { YieldResourceSource } from "../api/resource-sources";
-import { WidgetConfigService } from "../config/widget-config";
-import { WidgetDomainEvents } from "../events/widget-domain-events";
-import { PageVisibility } from "../page-visibility";
+} from "../../domain/wallet/wallet-scope.ts";
+import { YieldOperations } from "../api/operations.ts";
+import { YieldResourceSource } from "../api/resource-sources.ts";
+import { WidgetConfigService } from "../config/widget-config.ts";
+import { WidgetDomainEvents } from "../events/widget-domain-events.ts";
 import {
   canTrackExternalRequests,
   ExternalProvider,
-} from "../wallet/external-provider";
-import { WalletService } from "../wallet/wallet-service";
-import { type Observer, observerOf, sameObserver } from "./internal/observer";
+} from "../wallet/external-provider.ts";
+import { WalletService } from "../wallet/wallet-service.ts";
+import {
+  type Observer,
+  observerOf,
+  sameObserver,
+} from "./internal/observer.ts";
 import {
   actionsChanged,
   discover,
-  isSettled,
-  type PendingRequest,
   pendingRequests,
   reconcile,
-  uncheckedStepId,
-  yieldCallTimeout,
-} from "./internal/reconciliation";
+} from "./internal/reconciliation.ts";
+import { PageVisibility } from "./page-visibility.ts";
 
 export type ExternalProgress = {
   readonly approved: boolean;
@@ -58,12 +54,8 @@ export type ExternalProgress = {
 };
 
 export type ExternalRequestsSnapshot = {
-  /**
-   * The actions Yield lists. One whose next step may have expired unseen
-   * (Solana) is given as Yield's own read of it, and left out without one.
-   */
   readonly actions: ReadonlyArray<YieldAction>;
-  readonly progress: ReadonlyMap<TransactionId, ExternalProgress>;
+  readonly progress: ReadonlyMap<string, ExternalProgress>;
 };
 
 type ExternalRequestsApi = {
@@ -72,17 +64,15 @@ type ExternalRequestsApi = {
   /** Reads the requests again at once, whatever the pace or backoff. */
   readonly refresh: Effect.Effect<void>;
   /**
-   * The owner's requests now, then as each read lists them and as each answer
-   * about one arrives; null until Yield is first read, and while another
-   * wallet is connected.
+   * The owner's requests now, then after each read; null until the first
+   * read ends, and while another wallet is connected.
    */
   readonly snapshots: (
     owner: WalletScopeOwner
   ) => Stream.Stream<ExternalRequestsSnapshot | null>;
   /**
    * Waits for Yield's receipt of the request's outcome, reporting the host's
-   * progress meanwhile, or by reading Yield alone while the host tracks no
-   * requests. Interrupts itself without a connected wallet.
+   * progress meanwhile. Interrupts itself without a connected wallet.
    */
   readonly awaitOutcome: (
     txId: TransactionId,
@@ -97,17 +87,7 @@ type Reading = {
   readonly snapshot: ExternalRequestsSnapshot | null;
 };
 
-/** What Yield told of one owner's requests, whatever provider the host passes. */
-type Known = {
-  /** The actions last listed, without those whose request was recorded since. */
-  actions: ReadonlyArray<YieldAction>;
-  /** Yield's own read of each action whose listed step may expire, by step. */
-  readonly checked: Map<TransactionId, YieldAction>;
-  /** The broadcast transactions the chain has neither confirmed nor failed. */
-  readonly broadcast: Set<TransactionId>;
-  /** Whether anything changed since the last `ExternalRequestsChanged`. */
-  changed: boolean;
-};
+const empty: ExternalRequestsSnapshot = { actions: [], progress: new Map() };
 
 /** How often requests are read: faster at the start of a wait. */
 const idleInterval = Duration.seconds(30);
@@ -123,8 +103,6 @@ const intervalAfterEmpty = (reads: number) =>
     slowestInterval,
     Duration.times(idleInterval, 2 ** Math.max(0, reads - emptyReadsAtIdlePace))
   );
-/** How long a change waits to be told with the read's other outcomes. */
-const gatheringWindow = Duration.seconds(2);
 
 const makeExternalRequests = Effect.gen(function* () {
   const [wallet, config, api, operations, events, visibility] =
@@ -136,14 +114,10 @@ const makeExternalRequests = Effect.gen(function* () {
       WidgetDomainEvents,
       PageVisibility,
     ]);
-  // Each reader subscribes for itself: a wake is for all of them, and one that
-  // comes during a read waits for its end.
-  const wakes = yield* PubSub.sliding<void>(1);
-  const refresh = PubSub.publish(wakes, undefined).pipe(Effect.asVoid);
+  const wake = yield* Queue.dropping<void>(1);
+  const refresh = Queue.offer(wake, undefined).pipe(Effect.asVoid);
   const waitingUntil = yield* Ref.make<DateTime.Utc | null>(null);
-  const pageVisible = yield* Ref.make(true);
   const readings = yield* SubscriptionRef.make<Reading | null>(null);
-  const knownByOwner = new Map<string, Known>();
   yield* Effect.addFinalizer(() => PubSub.shutdown(readings.pubsub));
 
   const current = Effect.all([wallet.state, config.current]).pipe(
@@ -160,47 +134,9 @@ const makeExternalRequests = Effect.gen(function* () {
     Stream.orDie
   );
 
-  // On a hidden page only a wake reads again: the page showing, or a command.
-  const wakeWithin = (
-    wake: PubSub.Subscription<void>,
-    interval: Duration.Duration
-  ) =>
-    PubSub.take(wake).pipe(
-      Effect.timeoutOption(interval),
-      Effect.flatMap((woken) =>
-        Option.isSome(woken)
-          ? Effect.succeed(woken)
-          : Ref.get(pageVisible).pipe(
-              Effect.flatMap((visible) =>
-                visible ? Effect.succeedNone : Effect.asSome(PubSub.take(wake))
-              )
-            )
-      )
-    );
-  /** How long until the next read: sooner at the start of a wait. */
-  const readInterval = Effect.gen(function* () {
-    const now = yield* DateTime.now;
-    const until = yield* Ref.get(waitingUntil);
-    return until !== null && DateTime.isLessThan(now, until)
-      ? waitingInterval
-      : idleInterval;
-  });
-
-  /**
-   * Reads one observer's requests for as long as it is current. The host's
-   * answers start from nothing; what Yield told of the owner stays known.
-   */
-  const poll = Effect.fnUntraced(function* (observer: Observer) {
-    const wake = yield* PubSub.subscribe(wakes);
+  /** Reads one observer's requests from nothing, for as long as it is current. */
+  const poll = (observer: Observer): Stream.Stream<Reading> => {
     const { owner, host } = observer;
-    const ownerId = compositeKey([owner.network, owner.address]);
-    const knownBefore = knownByOwner.get(ownerId);
-    const known: Known = knownBefore ?? {
-      actions: [],
-      checked: new Map(),
-      broadcast: new Set(),
-      changed: false,
-    };
     const provider = new ExternalProvider({ current: host });
     // The wallet is mutable outside Effect. Check identity at the write boundary;
     // stream interruption owns the lifetime of all reads.
@@ -211,232 +147,121 @@ const makeExternalRequests = Effect.gen(function* () {
       TransactionId,
       { attempts: number; after: DateTime.Utc }
     >();
-    /**
-     * The calls under way, one per transaction or step. They run beside the
-     * reads: one that hangs holds back neither the others nor the next read.
-     */
-    const calls = yield* FiberMap.make<TransactionId, void, never>();
-    const call = (id: TransactionId, effect: Effect.Effect<void>) =>
-      FiberMap.run(calls, id, effect, { onlyIfMissing: true });
-    /** Open while a change waits to be told, once its read made its calls. */
-    const changes = yield* Latch.make();
-    /** Recorded since the list was last asked for, which may not tell of it. */
-    const recorded = new Set<TransactionId>();
-    // The host's last answer stands until it gives another or refuses to.
-    const progress = new Map<TransactionId, ExternalProgress>();
+    let previous = empty;
     let delay: Duration.Duration | null = null;
     let emptyReads = 0;
-
-    const show = Effect.gen(function* () {
-      const now = yield* DateTime.now;
-      const actions = known.actions.flatMap((action) => {
-        const stepId = uncheckedStepId(action, now);
-        return stepId === null ? action : (known.checked.get(stepId) ?? []);
-      });
-      yield* SubscriptionRef.set(readings, {
-        observer,
-        snapshot: { actions, progress: new Map(progress) },
-      });
-    });
-    // One event tells of all a read found. A call that outlasts the window
-    // tells of its own outcome later.
-    const reportChanges = changes.await.pipe(
-      Effect.andThen(
-        FiberMap.awaitEmpty(calls).pipe(Effect.timeoutOption(gatheringWindow))
-      ),
-      Effect.andThen(
-        Effect.suspend(() => {
-          changes.closeUnsafe();
-          known.changed = false;
-          return events.publish({ _tag: "ExternalRequestsChanged", owner });
-        })
-      ),
-      Effect.forever
-    );
-
-    /**
-     * Reads an action whose listed step may have expired. Without an answer in
-     * time, the step last read as valid may have expired since.
-     */
-    const checkStep = Effect.fnUntraced(function* (
-      action: YieldAction,
-      stepId: TransactionId
-    ) {
-      const read = yield* api.getActivityAction(action.id).pipe(
-        Effect.timeout("10 seconds"),
-        Effect.orElseSucceed(() => Option.none<YieldAction>())
+    // On a hidden page only a wake reads again: the page showing, or a command.
+    const wakeWithin = (interval: Duration.Duration) =>
+      Queue.take(wake).pipe(
+        Effect.timeoutOption(interval),
+        Effect.filterOrElse(
+          (woken) => Option.isSome(woken) || visibility.get(),
+          () => Effect.asSome(Queue.take(wake))
+        )
       );
-      if (Option.isSome(read)) known.checked.set(stepId, read.value);
-      else known.checked.delete(stepId);
-      yield* show;
-    });
-
-    /** Reads whether the chain confirmed or failed a broadcast transaction. */
-    const followBroadcast = Effect.fnUntraced(function* (
-      transactionId: TransactionId
-    ) {
-      const receipt = yield* operations
-        .getTransactionStatus({ transactionId }, { background: true })
-        .pipe(Effect.timeout(yieldCallTimeout), Effect.option);
-      if (!Option.exists(receipt, isSettled)) return;
-      known.broadcast.delete(transactionId);
-      known.changed = true;
-      yield* changes.open;
-    });
-
-    const askHost = Effect.fnUntraced(function* (
-      request: PendingRequest,
-      now: DateTime.Utc,
-      interval: Duration.Duration
-    ) {
-      const { transactionId } = request;
-      const answer = yield* reconcile(
-        operations,
-        provider,
-        request,
-        isCurrent
-      ).pipe(Effect.orElseSucceed(() => ({ _tag: "Unanswered" }) as const));
-      switch (answer._tag) {
-        case "Waiting":
-          retries.delete(transactionId);
-          if (Equal.equals(progress.get(transactionId), answer.progress))
-            return;
-          progress.set(transactionId, answer.progress);
-          yield* show;
-          return;
-        case "Recorded":
-          retries.delete(transactionId);
-          progress.delete(transactionId);
-          recorded.add(transactionId);
-          known.actions = known.actions.filter(
-            (action) =>
-              !action.transactions.some(({ id }) => id === transactionId)
-          );
-          if (!isSettled(answer.receipt)) known.broadcast.add(transactionId);
-          known.changed = true;
-          yield* changes.open;
-          yield* show;
-          return;
-        case "NotFound":
-          // A host that doesn't show the request takes its progress back.
-          if (progress.delete(transactionId)) yield* show;
-          break;
-        case "Unanswered":
-      }
-      const attempts = (retries.get(transactionId)?.attempts ?? 0) + 1;
-      retries.set(transactionId, {
-        attempts,
-        after: DateTime.addDuration(
-          now,
-          Duration.min(maxBackoff, Duration.times(interval, 2 ** attempts))
-        ),
-      });
-    });
-
     const read = Effect.gen(function* () {
-      const woken =
-        delay === null ? Option.none() : yield* wakeWithin(wake, delay);
+      const woken = delay === null ? Option.none() : yield* wakeWithin(delay);
       const forced = Option.isSome(woken);
       const now = yield* DateTime.now;
-      const interval = yield* readInterval;
-      const waiting = interval === waitingInterval;
+      const until = yield* Ref.get(waitingUntil);
+      const waiting = until !== null && DateTime.isLessThan(now, until);
+      const interval = waiting ? waitingInterval : idleInterval;
       // A wake starts the pace over, and a failed read backs off from there.
       if (forced) delay = null;
       if (forced || waiting) emptyReads = 0;
-      recorded.clear();
-      const listed = yield* discover(api, owner).pipe(
-        Effect.timeout(yieldCallTimeout),
-        Effect.option
-      );
+      const listed = yield* discover(api, owner).pipe(Effect.option);
       if (Option.isNone(listed)) {
         const last = Duration.max(interval, delay ?? interval);
         delay = Duration.max(
           last,
           Duration.min(maxBackoff, Duration.times(last, 2))
         );
-        // A step last read as valid may have expired since.
-        for (const [id, action] of known.checked)
-          if (nextYieldStep(action, now)._tag !== "Expired")
-            known.checked.delete(id);
         // Still a reading: a wait for a request it no longer lists checks
         // the receipt while the list fails.
-        return yield* show;
+        return previous;
       }
-      const actions = listed.value.filter(
-        (action) => !action.transactions.some(({ id }) => recorded.has(id))
-      );
-      const pending = pendingRequests(actions, owner);
-      const pendingIds = new Set(
-        pending.map(({ transactionId }) => transactionId)
-      );
-      for (const id of retries.keys())
-        if (!pendingIds.has(id)) retries.delete(id);
-      for (const id of progress.keys())
-        if (!pendingIds.has(id)) progress.delete(id);
-      // Listed again after a read left it out: the host is asked, not Yield.
-      for (const id of pendingIds) known.broadcast.delete(id);
-      // Broadcast, or ended, by someone else: its receipt tells which.
-      for (const { transactionId } of pendingRequests(known.actions, owner))
-        if (!pendingIds.has(transactionId)) known.broadcast.add(transactionId);
-      if (actionsChanged(known.actions, actions)) known.changed = true;
-      known.actions = actions;
-      // A broadcast is followed at the idle pace until the chain settles it.
-      emptyReads =
-        actions.length === 0 && known.broadcast.size === 0 ? emptyReads + 1 : 0;
+      const actions = listed.value;
+      emptyReads = actions.length === 0 ? emptyReads + 1 : 0;
       delay = waiting ? interval : intervalAfterEmpty(emptyReads);
-      knownByOwner.set(ownerId, known);
-
-      const unchecked = new Map<TransactionId, YieldAction>();
-      for (const action of actions) {
-        const stepId = uncheckedStepId(action, now);
-        if (stepId !== null) unchecked.set(stepId, action);
+      const pending = pendingRequests(actions, owner);
+      // The host's last answer stands until it gives another.
+      const progress = new Map<string, ExternalProgress>();
+      for (const { transactionId } of pending) {
+        const last = previous.progress.get(transactionId);
+        if (last) progress.set(transactionId, last);
       }
-      for (const [id, action] of known.checked) {
-        if (!unchecked.has(id)) known.checked.delete(id);
-        // An expired step stays expired: only a fresh Review replaces it.
-        else if (nextYieldStep(action, now)._tag === "Expired")
-          unchecked.delete(id);
-      }
-      yield* show;
-
-      for (const id of known.broadcast) yield* call(id, followBroadcast(id));
-      for (const [stepId, action] of unchecked)
-        yield* call(stepId, checkStep(action, stepId));
-      for (const request of pending) {
-        const retry = retries.get(request.transactionId);
-        if (forced || !retry || !DateTime.isGreaterThan(retry.after, now))
-          yield* call(request.transactionId, askHost(request, now, interval));
-      }
-      if (known.changed) yield* changes.open;
+      for (const id of retries.keys())
+        if (!pending.some(({ transactionId }) => transactionId === id))
+          retries.delete(id);
+      const recorded = new Set<TransactionId>();
+      yield* Effect.forEach(
+        pending,
+        Effect.fnUntraced(function* (request) {
+          const { transactionId } = request;
+          const retry = retries.get(transactionId);
+          if (!forced && retry && DateTime.isGreaterThan(retry.after, now))
+            return;
+          const answer = yield* reconcile(
+            operations,
+            provider,
+            request,
+            isCurrent
+          ).pipe(Effect.orElseSucceed(() => ({ _tag: "Unanswered" }) as const));
+          switch (answer._tag) {
+            case "Waiting":
+              retries.delete(transactionId);
+              progress.set(transactionId, answer.progress);
+              return;
+            case "Recorded":
+              retries.delete(transactionId);
+              recorded.add(transactionId);
+              return;
+            case "NotFound":
+              // A host that no longer shows the request takes its progress back.
+              progress.delete(transactionId);
+              break;
+            case "Unanswered":
+          }
+          const attempts = (retry?.attempts ?? 0) + 1;
+          retries.set(transactionId, {
+            attempts,
+            after: DateTime.addDuration(
+              now,
+              Duration.min(maxBackoff, Duration.times(interval, 2 ** attempts))
+            ),
+          });
+        }),
+        { concurrency: 4, discard: true }
+      );
+      const remaining = recorded.size
+        ? actions.filter(
+            (action) => !action.transactions.some(({ id }) => recorded.has(id))
+          )
+        : actions;
+      if (recorded.size || actionsChanged(previous.actions, remaining))
+        yield* events.publish({ _tag: "ExternalRequestsChanged", owner });
+      previous = { actions: remaining, progress };
+      return previous;
     });
+    return Stream.concat(
+      Stream.succeed(null),
+      Stream.fromEffectRepeat(read)
+    ).pipe(Stream.map((snapshot) => ({ observer, snapshot })));
+  };
 
-    if (knownBefore) yield* show;
-    else yield* SubscriptionRef.set(readings, { observer, snapshot: null });
-    yield* Effect.forkScoped(reportChanges);
-    return yield* Effect.forever(read);
-  });
-
-  yield* visibility.changes.pipe(
-    Stream.map((state) => state === "visible"),
-    // The first is the state now; each later "visible" is a return to the
-    // page, even when the "hidden" before it was too brief to be seen.
-    Stream.zipWithIndex,
-    Stream.runForEach(([visible, index]) =>
-      Ref.set(pageVisible, visible).pipe(
-        Effect.andThen(visible && index > 0 ? refresh : Effect.void)
-      )
+  yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      visibility.subscribe((visible) => {
+        if (visible) Queue.offerUnsafe(wake, undefined);
+      })
     ),
-    Effect.forkScoped
+    (unsubscribe) => Effect.sync(unsubscribe)
   );
   yield* observers.pipe(
     Stream.switchMap((observer) =>
-      Stream.fromEffect(
-        observer
-          ? Effect.scoped(poll(observer))
-          : SubscriptionRef.set(readings, null)
-      )
+      observer ? poll(observer) : Stream.succeed(null)
     ),
-    Stream.runDrain,
+    Stream.runForEach((reading) => SubscriptionRef.set(readings, reading)),
     Effect.forkScoped
   );
 
@@ -450,40 +275,9 @@ const makeExternalRequests = Effect.gen(function* () {
     )
       return yield* Effect.interrupt;
     const owner = walletScopeOwnerKey(initial.value.connection);
-    /** Yield's receipt, once it says how the request ended. */
-    const readReceipt = operations
-      .getTransactionStatus({ transactionId: txId }, { background: true })
-      .pipe(
-        Effect.timeout(yieldCallTimeout),
-        Effect.option,
-        Effect.map(
-          Option.filter(
-            ({ external }) =>
-              external?.id === externalId && external._tag !== "Pending"
-          )
-        )
-      );
-    // No host wallet tells of its requests here: another device, or the host
-    // itself, reports the outcome to Yield.
-    const unobserved = PubSub.subscribe(wakes).pipe(
-      Effect.map((wake) =>
-        Stream.concat(
-          Stream.fromEffect(
-            onProgress({ approved: false }).pipe(Effect.andThen(readReceipt))
-          ),
-          Stream.fromEffectRepeat(
-            readInterval.pipe(
-              Effect.flatMap((interval) => wakeWithin(wake, interval)),
-              Effect.andThen(readReceipt)
-            )
-          )
-        )
-      ),
-      Stream.unwrap
-    );
-    const receiptAfter = Effect.fnUntraced(function* (reading: Reading) {
+    const receiptAfter = Effect.fnUntraced(function* (reading: Reading | null) {
       const origin = yield* current;
-      const { snapshot } = reading;
+      const snapshot = reading?.snapshot;
       if (
         !snapshot ||
         !sameWalletScopeOwner(owner, reading.observer.owner) ||
@@ -507,14 +301,20 @@ const makeExternalRequests = Effect.gen(function* () {
       }
       // The host may have reported directly. An absent discovery row isn't
       // proof of an outcome; only Yield's receipt for this request is.
-      const receipt = yield* readReceipt;
+      const receipt = yield* operations
+        .getTransactionStatus({ transactionId: txId }, { background: true })
+        .pipe(Effect.option);
       const latest = yield* current;
-      return sameObserver(origin, latest) ? receipt : Option.none();
+      if (!sameObserver(origin, latest))
+        return Option.none<ActionTransactionReceipt>();
+      return Option.filter(
+        receipt,
+        ({ external }) =>
+          external?.id === externalId && external._tag !== "Pending"
+      );
     });
     const wait = SubscriptionRef.changes(readings).pipe(
-      Stream.switchMap((reading) =>
-        reading === null ? unobserved : Stream.fromEffect(receiptAfter(reading))
-      ),
+      Stream.switchMap((reading) => Stream.fromEffect(receiptAfter(reading))),
       Stream.filter(Option.isSome),
       Stream.map((receipt) => receipt.value),
       Stream.runHead,

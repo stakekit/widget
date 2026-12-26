@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 
-import { focusRing } from "../tokens/border.stylex";
-import { color } from "../tokens/color.stylex";
+import { focusRing } from "../tokens/border.stylex.ts";
+import { color } from "../tokens/color.stylex.ts";
 
 /**
  * The keyboard focus ring every control draws on `:focus-visible`: a line

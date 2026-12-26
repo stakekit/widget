@@ -1,29 +1,29 @@
 import { Context, Effect, Layer, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 
-import type { DirectTransaction } from "../../domain/action/direct-transaction";
+import type { DirectTransaction } from "../../domain/action/direct-transaction.ts";
+import { ConfidentialTokenBalanceKey } from "../../domain/earn/confidential-balance.ts";
 import type {
   ConfidentialChainId,
   ConfidentialConversion,
-} from "../../domain/earn/confidential";
-import { ConfidentialTokenBalanceKey } from "../../domain/earn/confidential-balance";
+} from "../../domain/earn/confidential.ts";
 import type {
   ContractAddress,
   WalletAddress,
-} from "../../domain/identity/identifiers";
-import type { Network } from "../../domain/network/network";
-import type { Token } from "../../domain/token/token";
-import { WidgetDomainEvents } from "../events/widget-domain-events";
-import { WalletService } from "../wallet/wallet-service";
-import type { ConfidentialPreparationApi } from "./confidential-preparation";
-import { makeConfidentialPreparation } from "./internal/action-preparation";
+} from "../../domain/identity/identifiers.ts";
+import type { Network } from "../../domain/network/network.ts";
+import type { Token } from "../../domain/token/token.ts";
+import { WidgetDomainEvents } from "../events/widget-domain-events.ts";
+import { WalletService } from "../wallet/wallet-service.ts";
+import type { ConfidentialPreparationApi } from "./confidential-preparation.ts";
+import { makeConfidentialPreparation } from "./internal/action-preparation.ts";
 import {
   countMissingOperatorGrants,
   planConversion,
-} from "./internal/confidential-contracts";
-import { type HandleInput, makeZamaSdk } from "./internal/sdk";
-import type { ZamaError } from "./internal/zama-error";
-import { RevealedBalances } from "./revealed-balances";
+} from "./internal/confidential-contracts.ts";
+import { type HandleInput, makeZamaSdk } from "./internal/sdk.ts";
+import type { ZamaError } from "./internal/zama-error.ts";
+import { RevealedBalances } from "./revealed-balances.ts";
 
 type ZamaServiceApi = ConfidentialPreparationApi &
   Readonly<{

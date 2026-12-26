@@ -3,18 +3,18 @@ import { Data, Effect } from "effect";
 import type {
   ActionCommand,
   ManageActionCommand,
-} from "../../domain/earn/action-models";
-import type { ConfidentialHandle } from "../../domain/earn/balance";
-import type { ConfidentialChainId } from "../../domain/earn/confidential";
+} from "../../domain/earn/action-models.ts";
+import type { ConfidentialHandle } from "../../domain/earn/balance.ts";
 import type {
   ConfidentialDecryptPreparation,
   ConfidentialEncryptPreparation,
   ConfidentialPreparation,
-} from "../../domain/earn/confidential-vault";
+} from "../../domain/earn/confidential-vault.ts";
+import type { ConfidentialChainId } from "../../domain/earn/confidential.ts";
 import type {
   TransactionHash,
   WalletAddress,
-} from "../../domain/identity/identifiers";
+} from "../../domain/identity/identifiers.ts";
 
 export class ConfidentialPreparationError extends Data.TaggedError(
   "ConfidentialPreparationError"

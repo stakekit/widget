@@ -1,16 +1,16 @@
 import { Schema, Struct } from "effect";
 
-import * as BorrowApi from "../../generated/api/borrow";
+import * as BorrowApi from "../../generated/api/borrow.ts";
 import {
   ExactBaseUnitAmount,
   ExactDecimal,
   NonNegativeExactDecimal,
-} from "../finance/scalars";
-import { CollateralToken } from "./collateral-token";
-import { decodeTokenId, IntegrationId, MarketId } from "./ids";
-import { BorrowNetwork } from "./network";
-import { NonNegativeRiskValue, RiskRatio } from "./risk-values";
-import { BorrowToken } from "./token";
+} from "../finance/scalars.ts";
+import { CollateralToken } from "./collateral-token.ts";
+import { decodeTokenId, IntegrationId, MarketId } from "./ids.ts";
+import { BorrowNetwork } from "./network.ts";
+import { NonNegativeRiskValue, RiskRatio } from "./risk-values.ts";
+import { BorrowToken } from "./token.ts";
 
 // oxlint-disable-next-line widget/no-financial-finite-from-string -- integer basis-point count, not a token amount
 const OriginationFeeBps = Schema.FiniteFromString.check(

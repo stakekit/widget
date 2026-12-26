@@ -1,10 +1,10 @@
 import { Schema } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
 import {
   ExternalRequestId,
   type TransactionHash,
-} from "../identity/identifiers";
+} from "../identity/identifiers.ts";
 
 const UnsuccessfulExternalStatus = Schema.Literals([
   "CANCELLED",
@@ -31,17 +31,6 @@ export const externalRequestFields = {
   externalId: Schema.optionalKey(ExternalRequestId),
   externalStatus: YieldApi.TransactionDto.fields.externalStatus,
 };
-
-/**
- * Yield gives a status only with its ID. One without it says a host holds a
- * request nothing can name, so the transaction is unreadable, not free to sign.
- */
-export const externalStatusHasId = Schema.makeFilter(
-  ({ externalId, externalStatus }: Omit<RawFields, "hash">) =>
-    externalId !== undefined ||
-    externalStatus === undefined ||
-    "expected an externalId with externalStatus"
-);
 
 /**
  * The only place the raw fields are interpreted. A hash wins over what the

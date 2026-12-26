@@ -1,35 +1,29 @@
 import type BigNumber from "bignumber.js";
-import type { DateTime } from "effect";
+import { DateTime } from "effect";
 
 import {
-  compareTransactionSteps,
   isContinuableYieldAction,
   isExternallyExecutedYieldAction,
   nextYieldStep,
-} from "../../../domain/activity/action-capabilities";
-import { getBorrowMarketPairLabel } from "../../../domain/borrow/market";
-import type { BorrowActivityAction } from "../../../domain/borrow/responses";
-import type { BorrowToken } from "../../../domain/borrow/token";
-import type { ActionTransaction } from "../../../domain/earn/action-models";
-import type { ConfidentialSettlement } from "../../../domain/earn/confidential";
-import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request";
-import type { Token } from "../../../domain/token/token";
-import { formatDateTime } from "../../../shared/lib/date";
-import { formatAddress } from "../../../shared/lib/general";
+} from "../../../domain/activity/action-capabilities.ts";
+import { getBorrowMarketPairLabel } from "../../../domain/borrow/market.ts";
+import type { BorrowActivityAction } from "../../../domain/borrow/responses.ts";
+import type { BorrowToken } from "../../../domain/borrow/token.ts";
+import type { ActionTransaction } from "../../../domain/earn/action-models.ts";
+import type { ConfidentialSettlement } from "../../../domain/earn/confidential.ts";
+import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import { formatDateTime } from "../../../shared/lib/date.ts";
+import { formatAddress } from "../../../shared/lib/general.ts";
 import {
   formatFigureChange,
   formatTokenAmount,
-} from "../../../shared/lib/number-format";
+} from "../../../shared/lib/number-format.ts";
 import {
   formatBorrowProviderName,
   formatHealthFactor,
   formatLtv,
-} from "../../borrow-presentation/index";
-import type {
-  ActivityActionItem,
-  BorrowActivityItem,
-  YieldActivityItem,
-} from "./activity-action";
+} from "../../borrow-presentation/index.ts";
 import {
   type ActivityActionTitle,
   type ActivityDirection,
@@ -38,16 +32,21 @@ import {
   getActivitySettlement,
   projectActivityActionListItem,
   resolveBorrowActivityAmount,
-} from "./activity-action-list-item";
-import { findBorrowMarketToken } from "./activity-enrichment";
+} from "./activity-action-list-item.ts";
+import type {
+  ActivityActionItem,
+  BorrowActivityItem,
+  YieldActivityItem,
+} from "./activity-action.ts";
+import { findBorrowMarketToken } from "./activity-enrichment.ts";
 import {
   type ExternalProgressById,
   noExternalProgress,
-} from "./external-requests";
+} from "./external-requests.ts";
 import {
   type ActivityTransactionErrorReason,
   getTransactionErrorReason,
-} from "./transaction-error";
+} from "./transaction-error.ts";
 
 type BorrowActivityTransaction = BorrowActivityAction["transactions"][number];
 
@@ -196,6 +195,16 @@ const projectTransactionStatus = (
   }
 };
 
+// Steps run in `stepIndex` order; the API does not guarantee array order.
+const compareTransactionSteps = (
+  left: ActionTransaction,
+  right: ActionTransaction
+) =>
+  (left.stepIndex ?? Number.MAX_SAFE_INTEGER) -
+    (right.stepIndex ?? Number.MAX_SAFE_INTEGER) ||
+  DateTime.toEpochMillis(left.createdAt) -
+    DateTime.toEpochMillis(right.createdAt);
+
 const summarizeTransactions = (
   transactions: ReadonlyArray<ActivityDetailsTransaction>
 ): ActivityDetailsTransactionsSummary => {
@@ -251,6 +260,9 @@ const projectYieldActivityDetails = ({
     locale,
     presentationTime,
   });
+  const canContinue =
+    item.yieldData !== null &&
+    isContinuableYieldAction(action, presentationTime.now);
   const continuationWindowOpen = isContinuableYieldAction(
     action,
     presentationTime.now
@@ -266,9 +278,7 @@ const projectYieldActivityDetails = ({
       const apiStatus = projectTransactionStatus(transaction.status);
       const { external } = transaction;
       const externalOutcome =
-        external?._tag === "Ended" && apiStatus !== "skipped"
-          ? external.outcome
-          : null;
+        external?._tag === "Ended" ? external.outcome : null;
       const requestPending = external?._tag === "Pending";
       const progress = requestPending
         ? (externalProgress.get(transaction.id) ?? null)
@@ -318,7 +328,7 @@ const projectYieldActivityDetails = ({
     amount,
     amountFiat: listItem.amountFiat,
     borrow: null,
-    canContinue: item.yieldData !== null && continuationWindowOpen,
+    canContinue,
     canceledAt:
       settlement?._tag === "Cancelled"
         ? formatDate(settlement.at, locale, presentationTime.timeZone)

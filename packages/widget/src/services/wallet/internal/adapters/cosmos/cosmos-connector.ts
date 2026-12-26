@@ -1,3 +1,5 @@
+import type { CreateConnectorFn } from "@wagmi/core";
+import { createConnector } from "@wagmi/core";
 import { SignDoc, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import {
   Array as EArray,
@@ -9,32 +11,30 @@ import {
 } from "effect";
 import { Base64, Hex } from "effect/encoding";
 import type { Chain } from "viem";
-import type { CreateConnectorFn } from "wagmi";
-import { createConnector } from "wagmi";
 
 import {
   WalletAddress,
   type WalletAddress as WalletAddressType,
-} from "../../../../../domain/identity/identifiers";
+} from "../../../../../domain/identity/identifiers.ts";
 import type {
   WalletAvailability,
   WalletDescriptor,
-} from "../../../wallet-descriptors";
-import { WalletIntegrationError } from "../../../wallet-errors";
-import { WalletConnectTopic } from "../../platform/wallet-connect-protocol";
-import { getWalletNetworkLogo } from "../../runtime/assets";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
+} from "../../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import { WalletConnectTopic } from "../../platform/wallet-connect-protocol.ts";
+import { getWalletNetworkLogo } from "../../runtime/assets.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import {
   fromWagmiChainId,
   toWagmiAccounts,
   toWagmiChainId,
-} from "../../wagmi-seam";
-import { makeCurrentValueStream } from "../current-value-stream";
-import { wagmiConnectResult } from "../wagmi-connect-result";
-import { makeWagmiConnectorEvents } from "../wagmi-connector-events";
-import type { CosmosChain, CosmosChainsMap } from "./chains";
-import type { CosmosChainWallet, ExtraProps } from "./cosmos-connector-meta";
-import { configMeta } from "./cosmos-connector-meta";
+} from "../../wagmi-seam.ts";
+import { makeCurrentValueStream } from "../current-value-stream.ts";
+import { wagmiConnectResult } from "../wagmi-connect-result.ts";
+import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
+import type { CosmosChain, CosmosChainsMap } from "./chains.ts";
+import type { CosmosChainWallet, ExtraProps } from "./cosmos-connector-meta.ts";
+import { configMeta } from "./cosmos-connector-meta.ts";
 
 export type CosmosWalletConnection = Readonly<{
   address: string;

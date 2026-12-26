@@ -3,14 +3,14 @@ import type {
   deserializeTransaction,
   WalletAPIClient,
 } from "@ledgerhq/wallet-api-client";
+import type { Connector } from "@wagmi/core";
 import type { Effect, Stream } from "effect";
 import type { Address } from "viem";
-import type { Connector } from "wagmi";
 
-import type { ConnectorWithFilteredChains } from "../../../wallet-connectors";
-import type { Chain } from "../../../wallet-descriptors";
-import type { WalletIntegrationError } from "../../../wallet-errors";
-import type { PrepareLedgerLiveTransaction } from "./prepare-ledger-live-transaction";
+import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
+import type { Chain } from "../../../wallet-descriptors.ts";
+import type { WalletIntegrationError } from "../../../wallet-errors.ts";
+import type { PrepareLedgerLiveTransaction } from "./prepare-ledger-live-transaction.ts";
 
 export const configMeta = {
   id: "ledgerLive",

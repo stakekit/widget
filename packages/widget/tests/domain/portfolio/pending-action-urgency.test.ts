@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import type { YieldPendingActionType } from "../../../src/domain/earn/action-models";
-import type { YieldBalanceType } from "../../../src/domain/earn/balance";
+import type { YieldPendingActionType } from "../../../src/domain/earn/action-models.ts";
+import type { YieldBalanceType } from "../../../src/domain/earn/balance.ts";
 import {
   getPendingActionUrgency,
   getPositionAttention,
   getPositionCallout,
   toInactiveValidatorStatus,
-} from "../../../src/domain/portfolio/position-callout";
+} from "../../../src/domain/portfolio/position-callout.ts";
 
 type ValidatorStatus = "active" | "jailed" | "inactive" | "deactivating";
 

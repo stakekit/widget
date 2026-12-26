@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { isYieldActionAmountEditable } from "../../../src/domain/earn/stake";
+import { isYieldActionAmountEditable } from "../../../src/domain/earn/stake.ts";
 import {
   confidentialYieldFixture,
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
-} from "../../fixtures";
+} from "../../fixtures/index.ts";
 
 const yieldWithExitAmount = ({
   maximum,
