@@ -81,3 +81,8 @@ Some doomed submissions reach the API or the chain. The alternative, blocking
 on every warning, rejects valid actions whenever a snapshot, scan, or display
 price is stale. That fails users without recourse, while a rejected submission
 at least tells them why.
+
+A closed market has no limits to check against, so its balances leave whole or
+not at all: all of a debt repaid, all of a supply withdrawn. Collateral waits
+until it backs no debt. In a pool, other collateral might have covered that debt,
+but nothing the widget has can show it, and repaying the debt stays possible.
