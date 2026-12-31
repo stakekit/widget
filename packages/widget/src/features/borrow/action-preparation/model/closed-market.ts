@@ -6,9 +6,9 @@ import type {
 import { isBalanceAt } from "./wallet-balances.ts";
 
 /**
- * Warns when the wallet holds less than a closed market's repayment takes.
- * Manage prepares that review without the wallet's balances, null while
- * unknown.
+ * Warns when the wallet holds less than a closed market's repayment takes,
+ * unless the review does already. Manage prepares that review without the
+ * wallet's balances, null while unknown.
  */
 export const closedMarketWarnings = (
   { command, summary }: BorrowTransactionFlowReview,
@@ -18,14 +18,15 @@ export const closedMarketWarnings = (
   if (
     summary.action !== "repay" ||
     tokenAddress === undefined ||
-    tokenBalances === null
+    tokenBalances === null ||
+    summary.warnings.includes("AmountExceedsWalletBalance")
   ) {
     return [];
   }
   const held = tokenBalances.find((balance) =>
     isBalanceAt(balance, summary.network, tokenAddress)
   );
-  return held?.amount.gte(summary.debtBalance.before) === true
+  return held?.amount.gte(summary.borrowAmount) === true
     ? []
     : ["AmountExceedsWalletBalance"];
 };

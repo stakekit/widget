@@ -115,7 +115,10 @@ const reviewsForm = (form: DashboardRoute, review: DashboardRoute) => {
   }
 };
 
-/** A position's page, or the Review of leaving a closed Borrow market. */
+/**
+ * A position's page, or a Borrow position's Review, which Manage opens at once
+ * for a closed market. An open market's returns to its place too.
+ */
 const opensFromPositions = ({ _tag }: DashboardRoute) =>
   _tag === "PositionDetails" ||
   _tag === "BorrowPosition" ||
