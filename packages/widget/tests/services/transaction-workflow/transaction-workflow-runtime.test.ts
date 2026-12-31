@@ -60,6 +60,7 @@ import {
 import {
   WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
+  WalletProposalPendingError,
   WalletRequestCancelledError,
   WalletSigningError,
 } from "../../../src/services/wallet/wallet-errors.ts";
@@ -2267,7 +2268,9 @@ describe("two Executions of one action", () => {
   });
   type WalletReply = Effect.Effect<
     WalletTransactionResult,
-    WalletRequestCancelledError | WalletSigningError
+    | WalletProposalPendingError
+    | WalletRequestCancelledError
+    | WalletSigningError
   >;
   const hashAnswer = {
     broadcasted: true,
@@ -2305,10 +2308,11 @@ describe("two Executions of one action", () => {
           initialWalletState: makeConnectedWalletState(borrowWalletScope),
         }),
         wallet: {
-          signTransaction: ({ execution }) => {
-            executions.push(execution);
-            return Effect.flatten(Queue.take(answers));
-          },
+          signTransaction: ({ execution }) =>
+            Effect.suspend(() => {
+              executions.push(execution);
+              return Effect.flatten(Queue.take(answers));
+            }),
         },
         yieldOperations: {
           submitTransactionHash: submitHash("flow"),
@@ -2352,6 +2356,7 @@ describe("two Executions of one action", () => {
       setWalletState: kit.wallet.setState,
       start,
       submitted,
+      tracked: kit.tracking.trackedEvents,
     } as const;
   });
 
@@ -2791,6 +2796,98 @@ describe("two Executions of one action", () => {
     })
   );
 
+  describe("with a proposal a Safe's owners have yet to approve", () => {
+    const proposal = Effect.fail(
+      new WalletProposalPendingError({ proposalId: "safe-1" })
+    );
+    const waiting = {
+      failure: null,
+      leaveGuarded: true,
+      retryable: true,
+      sent: true,
+      walletRequest: "proposed",
+    };
+    /** An Execution whose wallet stopped looking while the owners decide. */
+    const propose = Effect.gen(function* () {
+      const wallet = yield* sharedWallet();
+      const execution = yield* wallet.start;
+      yield* wallet.answer(proposal);
+      const stopped = yield* execution.reach("SignFailed");
+      return { execution, stopped, wallet } as const;
+    });
+
+    it.effect("count it as sent, and follow it on Retry", () =>
+      Effect.gen(function* () {
+        const { execution, stopped, wallet } = yield* propose;
+        expect(stopped).toMatchObject(waiting);
+        // Nothing was signed, and no signature failed.
+        expect(yield* wallet.tracked).toEqual([]);
+
+        yield* execution.retry;
+        yield* wallet.answer(Effect.succeed(hashAnswer));
+        const { transactions } = yield* execution.reach("Completed");
+        expect(transactions[0]?.hash).toBe(transactionHash);
+
+        const [asked, followed] = wallet.executions;
+        expect(wallet.executions).toHaveLength(2);
+        expect(followed).toBe(asked);
+      })
+    );
+
+    it.effect("follow it from the next one once the first left", () =>
+      Effect.gen(function* () {
+        const { execution, wallet } = yield* propose;
+        yield* execution.leave;
+        const next = yield* wallet.start;
+        yield* wallet.answer(Effect.succeed(hashAnswer));
+        yield* next.reach("Completed");
+
+        const [asked, followed] = wallet.executions;
+        expect(wallet.executions).toHaveLength(2);
+        expect(followed).toBe(asked);
+      })
+    );
+
+    it.effect("still count it as sent when the wallet is away on Retry", () =>
+      Effect.gen(function* () {
+        const { execution, wallet } = yield* propose;
+        yield* wallet.setWalletState(
+          makeConnectedWalletState(
+            new WalletScopeKey({ address: otherAddress, network: "ethereum" })
+          )
+        );
+        yield* execution.retry;
+        yield* settle;
+
+        expect(yield* execution.reach("SignFailed")).toMatchObject({
+          ...waiting,
+          failure: { _tag: "WalletUnavailable", detail: "account-changed" },
+        });
+        expect(wallet.executions).toHaveLength(1);
+      })
+    );
+
+    it.effect("no longer count it as sent once the Safe refused it", () =>
+      Effect.gen(function* () {
+        const { execution, wallet } = yield* propose;
+        yield* execution.retry;
+        yield* wallet.answer(
+          Effect.fail(
+            new WalletSigningError({ cause: null, operation: "transaction" })
+          )
+        );
+        yield* settle;
+
+        expect(yield* execution.reach("SignFailed")).toMatchObject({
+          failure: { _tag: "WalletFailed" },
+          leaveGuarded: false,
+          sent: false,
+          walletRequest: null,
+        });
+      })
+    );
+  });
+
   it.effect("both await a transaction the host accepted for later", () =>
     Effect.gen(function* () {
       const registered: Array<string> = [];
@@ -3153,8 +3250,64 @@ describe("a first step that expires during Steps", () => {
         Stream.runHead,
         Effect.map(Option.getOrThrow)
       );
-    return { failed, retry: machine.dispatch({ _tag: "Retry" }) } as const;
+    const reach = (tag: TransactionWorkflowState["_tag"]) =>
+      machine.states.pipe(
+        Stream.filter(({ _tag }) => _tag === tag),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+        Effect.map(projectTransactionExecution)
+      );
+    return {
+      failed,
+      reach,
+      retry: machine.dispatch({ _tag: "Retry" }),
+    } as const;
   });
+
+  it.effect("is still followed once proposed to a Safe before it expired", () =>
+    Effect.gen(function* () {
+      let asked = 0;
+      const flow = yield* startExpiring({
+        wallet: {
+          signTransaction: () =>
+            Effect.suspend(
+              (): Effect.Effect<
+                WalletTransactionResult,
+                WalletProposalPendingError
+              > =>
+                ++asked === 1
+                  ? Effect.sleep("14 minutes").pipe(
+                      Effect.andThen(
+                        Effect.fail(
+                          new WalletProposalPendingError({
+                            proposalId: "safe-1",
+                          })
+                        )
+                      )
+                    )
+                  : Effect.succeed({
+                      broadcasted: true,
+                      signedTx: transactionHash,
+                    })
+            ),
+        },
+      });
+      yield* Effect.repeat(Effect.yieldNow, { times: 40 });
+      yield* TestClock.adjust("14 minutes");
+      expect(yield* flow.reach("SignFailed")).toMatchObject({
+        failure: null,
+        retryable: true,
+        sent: true,
+        walletRequest: "proposed",
+      });
+
+      yield* flow.retry;
+      expect((yield* flow.reach("Completed")).transactions[0]?.hash).toBe(
+        transactionHash
+      );
+      expect(asked).toBe(2);
+    })
+  );
 
   it.effect("is not signed again by Retry", () =>
     Effect.gen(function* () {
@@ -3903,6 +4056,80 @@ describe("a transaction the wallet may have sent without answering", () => {
       expect(yield* ended).toMatchObject(unknown);
       expect(yield* ended).toMatchObject(unknown);
       expect(signTransaction).toHaveBeenCalledOnce();
+    })
+  );
+});
+
+describe("a transaction the wallet is asked for", () => {
+  it.effect("counts as sent from then until the user declines it", () =>
+    Effect.gen(function* () {
+      const read = yield* Deferred.make<void>();
+      const declined = yield* Deferred.make<void>();
+      const action = yieldApiActionFixture({
+        address,
+        id: "yield-action-1",
+        status: "WAITING_FOR_NEXT",
+        transactions: [yieldTransaction("read-first")],
+        yieldId,
+      });
+      const machine = yield* makeWorkflowFromService({
+        capabilities: makeCapabilities({
+          wallet: {
+            signTransaction: () =>
+              Deferred.await(declined).pipe(
+                Effect.andThen(
+                  Effect.fail(
+                    new WalletRequestCancelledError({
+                      operation: "transaction",
+                    })
+                  )
+                )
+              ),
+          },
+          yieldResources: {
+            getActivityAction: () =>
+              Deferred.await(read).pipe(Effect.as(Option.some(action))),
+          },
+        }),
+        key: makeYieldTransactionWorkflowInput({
+          action,
+          inputToken: undefined,
+          previewedAt: null,
+          providersDetails: [],
+          walletScope: yieldWalletScope,
+        }),
+      });
+      const current = Effect.repeat(Effect.yieldNow, { times: 40 }).pipe(
+        Effect.andThen(Stream.runHead(machine.states)),
+        Effect.map(Option.getOrThrow),
+        Effect.map(projectTransactionExecution)
+      );
+
+      // The step is still being read again: nobody was asked.
+      expect(yield* current).toMatchObject({
+        phase: "signing",
+        sent: false,
+        walletRequest: null,
+      });
+
+      yield* Deferred.succeed(read, undefined);
+      expect(yield* current).toMatchObject({
+        failure: null,
+        leaveGuarded: true,
+        phase: "signing",
+        retryable: false,
+        sent: true,
+        walletRequest: "asked",
+      });
+
+      yield* Deferred.succeed(declined, undefined);
+      expect(yield* current).toMatchObject({
+        failure: { _tag: "Cancelled" },
+        leaveGuarded: false,
+        retryable: true,
+        sent: false,
+        walletRequest: null,
+      });
     })
   );
 });

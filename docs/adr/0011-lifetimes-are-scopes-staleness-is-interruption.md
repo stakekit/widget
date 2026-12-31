@@ -37,9 +37,16 @@ from and finishes on.
 
 Leaving Steps with nothing sent returns to Review. Once a transaction was
 sent, no way out, Back included, reaches a Review that could send it again:
-the flow ends on the page it started from. A Direct Transaction alone doesn't
-count, as its Ledger resumes it from Review. Once a flow finished, Back never
-returns to its Review or Steps.
+the flow ends on the page it started from. A transaction counts as sent from
+the moment the wallet is asked for it, as leaving can't withdraw the request:
+the user, or a Safe's owners, can still approve it. It stops counting when the
+wallet declines it or fails before sending it. Preparing the request doesn't
+count. A Direct Transaction alone doesn't count, as its Ledger, or its request
+still open in the wallet, resumes it from Review. An action continued from
+Activity ends on its details, which are its Review too: continuing it again
+signs the same transactions, so it joins the request still open instead of
+making another. Once a flow finished, Back never returns to its Review or
+Steps.
 
 Review supplies the intake for a new Flow Session. Work that can produce a
 Handoff belongs to the active Review, not to the whole Transaction Flow or
@@ -59,4 +66,7 @@ A leave-guarded Execution blocks navigation for Leave Confirmation.
 Confirming clears the Handoff in the same update that resumes navigation
 or finishes the flow, so the Execution ends before the Router moves. A
 wallet request already sent runs in the Transaction Workflow service's
-lifetime, which registers its late hash as a Held Hash.
+lifetime, which registers its late hash as a Held Hash. A Safe's proposal its
+owners have not approved when the wallet stops looking is no failure: Steps
+says what it waits for, and Retry, or a new Execution of the same transaction,
+follows that proposal instead of making another.

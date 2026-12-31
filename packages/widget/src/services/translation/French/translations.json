@@ -921,6 +921,8 @@
     "title": "Quitter cette transaction ?",
     "description": "Votre transaction est en cours. Si vous quittez maintenant, les étapes restantes ne seront pas effectuées.",
     "description_resumable": "Votre transaction est en cours. Si vous quittez maintenant, vous pourrez terminer les étapes restantes plus tard depuis Activité.",
+    "description_open_request": "La demande est toujours ouverte dans votre portefeuille et peut encore y être approuvée. Si vous quittez maintenant, les étapes suivantes ne seront pas effectuées.",
+    "description_open_request_resumable": "La demande est toujours ouverte dans votre portefeuille et peut encore y être approuvée. Si vous quittez maintenant, vous pourrez terminer les étapes suivantes plus tard depuis Activité.",
     "stay": "Rester",
     "leave": "Quitter"
   },
@@ -1003,6 +1005,8 @@
     "slow": "Plus long que d'habitude. La transaction est toujours en cours.",
     "leave": "Quitter",
     "sent_note": "Les transactions envoyées ne peuvent pas être annulées. Elles se poursuivent si vous quittez.",
+    "open_request_note": "Quitter n'annule pas la demande dans votre portefeuille.",
+    "awaiting_owners": "En attente de l'approbation des propriétaires du Safe",
     "external": {
       "recording": "Enregistrement de la demande",
       "awaiting_approval": "En attente des approbations dans votre portefeuille",

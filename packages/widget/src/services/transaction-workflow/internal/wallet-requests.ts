@@ -13,6 +13,7 @@ import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import type {
   WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
+  WalletProposalPendingError,
   WalletRuntimeInvariantError,
 } from "../../wallet/wallet-errors.ts";
 import { requireWalletOwner } from "../../wallet/wallet-owner-check.ts";
@@ -35,6 +36,7 @@ export type WalletRequestFailure =
   | TransactionSignWalletOperationCause
   | WalletOutcomeUnknownError
   | WalletOwnerMismatchError
+  | WalletProposalPendingError
   | WalletRuntimeInvariantError;
 
 /** What the wallet is asked to sign. */
@@ -54,6 +56,11 @@ export type WalletRequester = Readonly<{
   operation: WalletRequestOperation;
   /** The age of the payload the wallet is shown; null for a Borrow one. */
   dates: PayloadDates | null;
+  /**
+   * Runs once the wallet was asked, so never while the request is prepared:
+   * from then on it may send the transaction, whoever leaves.
+   */
+  onAsked: Effect.Effect<void>;
   source: TransactionWorkflowSource;
 }>;
 
@@ -78,11 +85,19 @@ type Holder = WalletRequester["execution"];
 
 type WalletRequest = {
   answer: WalletAnswer | null;
+  /** Whether the wallet was asked; false once the request ended before. */
+  readonly asked: Deferred.Deferred<boolean>;
   delivery: Delivery | null;
   readonly execution: symbol;
+  /**
+   * Follows the proposal the wallet made, once it was last seen waiting for
+   * its Safe's owners; null for any other request, or while it is followed.
+   */
+  follow: Effect.Effect<WalletAnswer, WalletRequestFailure> | null;
   /** The Executions waiting for the answer, or given it. */
   readonly holders: Set<Holder>;
-  readonly outcome: Deferred.Deferred<WalletAnswer, RequestFailure>;
+  /** What asking, or last following its proposal, came to. */
+  outcome: Deferred.Deferred<WalletAnswer, RequestFailure>;
   /** The Execution that opened it. */
   readonly requester: WalletRequester;
   /** Nothing is left to deliver: an API acknowledged it or can't take it. */
@@ -106,12 +121,14 @@ export type JoinedAnswer = Readonly<{
 /** Why a request got no answer, or could not be prepared. */
 type RequestFailure = TransactionSignError | WalletRequestFailure;
 
-/** Whether the wallet may have sent what it gave no answer for. */
-const mayHaveSent = (exit: Exit.Exit<WalletAnswer, RequestFailure>): boolean =>
+/** Whether the wallet may have sent, or yet send, what it has no answer for. */
+const mayBeSent = (exit: Exit.Exit<WalletAnswer, RequestFailure>): boolean =>
   Exit.isFailure(exit) &&
   Option.exists(
     Cause.findErrorOption(exit.cause),
-    ({ _tag }) => _tag === "WalletOutcomeUnknownError"
+    ({ _tag }) =>
+      _tag === "WalletOutcomeUnknownError" ||
+      _tag === "WalletProposalPendingError"
   );
 
 /** Asks the wallet, under the Execution the request was opened with. */
@@ -134,7 +151,9 @@ type Send = (
  * for good: an Execution that read the transaction before then would ask the
  * wallet to send it again, and is given that answer instead. So is a request
  * the wallet may have sent without an answer: whoever joins it is told the
- * same. A Direct Transaction's answer is the Ledger's to keep.
+ * same. One the wallet proposed to its Safe is kept too: whoever joins it, by
+ * Retry or a new Execution, follows that proposal, whatever became of the
+ * payload since. A Direct Transaction's answer is the Ledger's to keep.
  */
 export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
   heldHashes: HeldHashRegistration
@@ -228,6 +247,61 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
       requireWalletOwner(operation, connection, expectedOwner)
     );
 
+  /** Runs what `request` ends with, for everyone who waits for it. */
+  const resolve = (
+    request: WalletRequest,
+    answering: Effect.Effect<WalletAnswer, RequestFailure>
+  ) => {
+    const { asked, outcome } = request;
+    run(
+      answering.pipe(
+        Effect.onExit((exit) =>
+          Effect.suspend(() => {
+            if (Exit.isSuccess(exit)) request.answer = exit.value;
+            else if (!mayBeSent(exit)) forget(request);
+            return leaveUnattended(request);
+          }).pipe(
+            Effect.andThen(Deferred.succeed(asked, false)),
+            Effect.andThen(Deferred.done(outcome, exit))
+          )
+        )
+      )
+    );
+  };
+
+  /** Asks the wallet with `send`, which also follows what it proposed. */
+  const askWallet = (
+    request: WalletRequest,
+    send: Effect.Effect<WalletAnswer, WalletRequestFailure>
+  ) =>
+    Deferred.succeed(request.asked, true).pipe(
+      Effect.andThen(send),
+      Effect.tapErrorTag("WalletProposalPendingError", () =>
+        Effect.sync(() => {
+          request.follow = send;
+        })
+      )
+    );
+
+  /** Looks at a proposal left waiting again, unless someone already does. */
+  const followProposal = (request: WalletRequest) => {
+    const { follow } = request;
+    if (!follow) return;
+    request.follow = null;
+    request.outcome = Deferred.makeUnsafe();
+    resolve(request, askWallet(request, follow));
+  };
+
+  /** What `request` comes to, telling `onAsked` once the wallet was asked. */
+  const awaitOutcome = (
+    { onAsked }: WalletRequester,
+    { asked, outcome }: WalletRequest
+  ): Effect.Effect<WalletAnswer, RequestFailure> =>
+    Deferred.await(asked).pipe(
+      Effect.flatMap((wasAsked) => (wasAsked ? onAsked : Effect.void)),
+      Effect.andThen(Deferred.await(outcome))
+    );
+
   const joinRequest = (
     requester: WalletRequester,
     request: WalletRequest
@@ -237,7 +311,12 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     return checkOwner(requester).pipe(
       Effect.tapError(() => release(execution)),
       Effect.andThen(Ref.set(execution, request.execution)),
-      Effect.andThen(Deferred.await(request.outcome)),
+      Effect.andThen(
+        Effect.suspend(() => {
+          followProposal(request);
+          return awaitOutcome(requester, request);
+        })
+      ),
       Effect.map((answer) => ({
         answer,
         settled: request.settled,
@@ -282,8 +361,10 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     const execution = Ref.getUnsafe(requester.execution);
     const request: WalletRequest = {
       answer: null,
+      asked: Deferred.makeUnsafe(),
       delivery: null,
       execution,
+      follow: null,
       holders: new Set(),
       outcome: Deferred.makeUnsafe(),
       requester,
@@ -292,24 +373,20 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     };
     add(requester, request);
     hold(requester.execution, request);
-    run(
+    resolve(
+      request,
       prepare.pipe(
         // Everyone may leave while it is prepared: then nobody asked.
         Effect.flatMap((send) => {
-          if (request.holders.size > 0) return send(execution);
+          if (request.holders.size > 0) {
+            return askWallet(request, send(execution));
+          }
           forget(request);
           return Effect.interrupt;
-        }),
-        Effect.onExit((exit) =>
-          Effect.suspend(() => {
-            if (Exit.isSuccess(exit)) request.answer = exit.value;
-            else if (!mayHaveSent(exit)) forget(request);
-            return leaveUnattended(request);
-          }).pipe(Effect.andThen(Deferred.done(request.outcome, exit)))
-        )
+        })
       )
     );
-    return Effect.map(Deferred.await(request.outcome), (answer) => ({
+    return Effect.map(awaitOutcome(requester, request), (answer) => ({
       answer,
       settled: false,
       unattended: false,

@@ -58,8 +58,10 @@ import * as earn from "../yield-transaction-flow/flow-harness.ts";
 type Phase =
   | "nothing sent"
   | "signing"
+  | "waiting for a Safe's owners"
   | "sent and confirming"
   | "held by the host"
+  | "signing a Direct Transaction"
   | "a Direct Transaction only"
   | "complete";
 
@@ -161,6 +163,7 @@ const wrapPlans = Layer.mergeAll(
 const yieldAnswers: Record<Phase, ReadonlyArray<earn.WalletAnswer>> = {
   "nothing sent": [earn.cancelled],
   signing: [Effect.never],
+  "waiting for a Safe's owners": [earn.proposed],
   "sent and confirming": [
     Effect.succeed({
       broadcasted: true,
@@ -168,6 +171,7 @@ const yieldAnswers: Record<Phase, ReadonlyArray<earn.WalletAnswer>> = {
     }),
   ],
   "held by the host": [earn.heldByHost],
+  "signing a Direct Transaction": [Effect.never],
   "a Direct Transaction only": [earn.signed, earn.cancelled],
   complete: [],
 };
@@ -176,7 +180,9 @@ const yieldAnswers: Record<Phase, ReadonlyArray<earn.WalletAnswer>> = {
 const yieldFlow =
   (start: YieldFlowRoute, options: earn.AppOptions = {}) =>
   <A, E, R>(phase: Phase, body: (world: World) => Effect.Effect<A, E, R>) => {
-    const direct = phase === "a Direct Transaction only";
+    const direct =
+      phase === "signing a Direct Transaction" ||
+      phase === "a Direct Transaction only";
     const deposit = vaultEnterFlow("underlying");
     if (deposit._tag !== "Enter") throw new Error("not a deposit");
     const reads = Layer.mergeAll(
@@ -321,8 +327,10 @@ const borrowFlow =
       {
         "nothing sent": [borrow.cancelled],
         signing: [Effect.never],
+        "waiting for a Safe's owners": [borrow.proposed],
         "sent and confirming": [],
         "held by the host": [],
+        "signing a Direct Transaction": [],
         "a Direct Transaction only": [],
         complete: [],
       }[phase],
@@ -388,6 +396,7 @@ type Flow = Readonly<{
 const phases = [
   "nothing sent",
   "signing",
+  "waiting for a Safe's owners",
   "sent and confirming",
   "complete",
 ] as const satisfies ReadonlyArray<Phase>;
@@ -396,7 +405,12 @@ const flows: Readonly<Record<string, Flow>> = {
   "Earn's flow": {
     run: yieldFlow(earn.review, { trail: "tabs.earn" }) as Flow["run"],
     controls: ["the footer", "the page header", "the Compact header"],
-    phases: [...phases, "held by the host", "a Direct Transaction only"],
+    phases: [
+      ...phases,
+      "held by the host",
+      "signing a Direct Transaction",
+      "a Direct Transaction only",
+    ],
     review: ["/", "/review"],
     ended: ["/"],
   },
@@ -443,9 +457,12 @@ const endings: Record<
   Readonly<{ asks: boolean; lands: "review" | "ended" }>
 > = {
   "nothing sent": { asks: false, lands: "review" },
-  signing: { asks: true, lands: "review" },
+  // Its request stays open in the wallet, which can still send it.
+  signing: { asks: true, lands: "ended" },
+  "waiting for a Safe's owners": { asks: true, lands: "ended" },
   "sent and confirming": { asks: true, lands: "ended" },
   "held by the host": { asks: false, lands: "ended" },
+  "signing a Direct Transaction": { asks: true, lands: "review" },
   "a Direct Transaction only": { asks: true, lands: "review" },
   complete: { asks: false, lands: "ended" },
 };
@@ -495,6 +512,11 @@ describe("What a Transaction Flow announces", () => {
       "Earn's flow",
       "nothing sent",
       "Cancelled in wallet. Nothing was sent. Try again",
+    ],
+    [
+      "Earn's flow",
+      "waiting for a Safe's owners",
+      "Step 1 of 2 · Approval. In progress. Waiting for the Safe's owners to approve",
     ],
     ["Earn's flow", "complete", "Successfully staked"],
     [

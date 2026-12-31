@@ -50,6 +50,17 @@ export class WalletOutcomeUnknownError extends Data.TaggedError(
   readonly cause: unknown;
 }> {}
 
+/**
+ * The wallet proposed the transaction to its Safe, whose owners have yet to
+ * approve it. It can still be sent, so asking again must follow this proposal
+ * instead of making another.
+ */
+export class WalletProposalPendingError extends Data.TaggedError(
+  "WalletProposalPendingError"
+)<{
+  readonly proposalId: string;
+}> {}
+
 /** The user declined the request in the wallet; nothing was signed or sent. */
 export class WalletRequestCancelledError extends Data.TaggedError(
   "WalletRequestCancelledError"
@@ -82,6 +93,7 @@ export type WalletSignFailure =
   | WalletDecodeError
   | WalletOutcomeUnknownError
   | WalletOwnerMismatchError
+  | WalletProposalPendingError
   | WalletRequestCancelledError
   | WalletSigningError;
 

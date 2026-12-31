@@ -12,6 +12,7 @@ import {
   WalletIntegrationError,
   WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
+  WalletProposalPendingError,
   WalletRequestCancelledError,
   WalletSigningError,
 } from "../../wallet-errors.ts";
@@ -107,12 +108,14 @@ export const broadcastResult = <E, R>(
   WalletBroadcastResult,
   | WalletBroadcastError
   | WalletOutcomeUnknownError
+  | WalletProposalPendingError
   | WalletRequestCancelledError,
   R
 > =>
   sign.pipe(
     Effect.mapError((failure) =>
-      failure instanceof WalletOutcomeUnknownError
+      failure instanceof WalletOutcomeUnknownError ||
+      failure instanceof WalletProposalPendingError
         ? failure
         : signFailure(
             "transaction",

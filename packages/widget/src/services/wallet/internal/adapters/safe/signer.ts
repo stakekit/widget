@@ -1,5 +1,5 @@
 import { TransactionStatus } from "@safe-global/safe-apps-sdk";
-import { Data, Effect, identity, Schedule, Schema } from "effect";
+import { Effect, identity, Schedule, Schema } from "effect";
 import type { Address, Hex } from "viem";
 import { createWalletClient, custom } from "viem";
 
@@ -7,6 +7,7 @@ import type { WalletScopeOwner } from "../../../../../domain/wallet/wallet-scope
 import {
   WalletBroadcastError,
   WalletDecodeError,
+  WalletProposalPendingError,
   WalletSigningError,
 } from "../../../wallet-errors.ts";
 import { decodeWalletSignature } from "../../../wallet-transactions.ts";
@@ -52,12 +53,6 @@ const hasFailed = ({ txStatus }: typeof SafeStatus.Type): boolean =>
   txStatus === TransactionStatus.FAILED ||
   txStatus === TransactionStatus.CANCELLED;
 
-class SafeConfirmationPendingError extends Data.TaggedError(
-  "SafeConfirmationPendingError"
-)<{
-  readonly safeTxHash: string;
-}> {}
-
 /** What the signer calls on the Safe Apps SDK's `txs`. */
 export type SafeTransactions = {
   readonly getBySafeTxHash: (safeTxHash: string) => Promise<unknown>;
@@ -89,7 +84,10 @@ export const makeSafeSigner = ({
       Effect.orElseSucceed(() => null)
     );
 
-  /** Waits until the Safe's owners approve and execute the proposal. */
+  /**
+   * Waits until the Safe's owners approve and execute the proposal, failing
+   * with a `WalletProposalPendingError` if they have not by the last read.
+   */
   const confirmed = (safeTxHash: string) =>
     Effect.gen(function* () {
       const status = yield* readStatus(safeTxHash);
@@ -105,12 +103,12 @@ export const makeSafeSigner = ({
         });
       }
 
-      return yield* new SafeConfirmationPendingError({ safeTxHash });
+      return yield* new WalletProposalPendingError({ proposalId: safeTxHash });
     }).pipe(
       Effect.retry({
         schedule: confirmationSchedule,
         times: confirmationRetries,
-        while: (error) => error instanceof SafeConfirmationPendingError,
+        while: ({ _tag }) => _tag === "WalletProposalPendingError",
       })
     );
 

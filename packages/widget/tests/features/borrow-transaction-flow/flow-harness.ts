@@ -55,6 +55,7 @@ import { WalletChainSelection } from "../../../src/services/wallet/wallet-chain-
 import { WalletClipboard } from "../../../src/services/wallet/wallet-clipboard.ts";
 import {
   type WalletOwnerMismatchError,
+  WalletProposalPendingError,
   WalletRequestCancelledError,
 } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
@@ -213,7 +214,9 @@ const queriesOf = (account: BorrowAccountSnapshot | undefined) =>
 
 type WalletAnswer = Effect.Effect<
   WalletBroadcastResult,
-  WalletRequestCancelledError | WalletOwnerMismatchError
+  | WalletOwnerMismatchError
+  | WalletProposalPendingError
+  | WalletRequestCancelledError
 >;
 
 /** The wallet broadcasts the transaction it signed. */
@@ -225,6 +228,11 @@ export const broadcast: WalletAnswer = Effect.succeed({
 
 export const cancelled: WalletAnswer = Effect.fail(
   new WalletRequestCancelledError({ operation: "transaction" })
+);
+
+/** The Safe's owners have not approved the proposal when polling ends. */
+export const proposed: WalletAnswer = Effect.fail(
+  new WalletProposalPendingError({ proposalId: "safe-1" })
 );
 
 export type BorrowApiScript = Readonly<{

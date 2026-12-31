@@ -63,9 +63,9 @@ export type FlowPageView<M, R = never> = Readonly<{
  * A flow's Steps page, worded the same in every flow: the transactions with
  * what failed on its step only, or under them when no step owns it, such as
  * preparing the ones to follow, a retry, and Cancel, or Leave once anything
- * was sent. Leaving while the Execution is leave-guarded asks first: the
- * flow blocks the navigation and opens `leave`. Its status is where the
- * transactions stand.
+ * was sent or the wallet was asked to. Leaving while the Execution is
+ * leave-guarded asks first: the flow blocks the navigation and opens `leave`.
+ * Its status is where the transactions stand.
  */
 export const transactionFlowStepsPage = <M, R = never>(
   h: Html.H<M>,
@@ -80,7 +80,7 @@ export const transactionFlowStepsPage = <M, R = never>(
     status,
     rows,
     numbered,
-    execution: { failure: problem, retryable, sent },
+    execution: { failure: problem, retryable, sent, walletRequest },
     slowStepId,
     onRetry,
     onExit,
@@ -107,12 +107,15 @@ export const transactionFlowStepsPage = <M, R = never>(
     rows: ReadonlyArray<TransactionFlowStepsRow>;
     /** Unnumbered steps show no index. */
     numbered: boolean;
-    execution: Pick<TransactionExecution, "failure" | "retryable" | "sent">;
+    execution: Pick<
+      TransactionExecution,
+      "failure" | "retryable" | "sent" | "walletRequest"
+    >;
     /** The step sent to the network for longer than usual; null for none. */
     slowStepId: string | null;
     /** Retries the failed step when the workflow allows it. */
     onRetry: M;
-    /** Cancel, or Leave once anything was sent. */
+    /** Cancel, or Leave once anything was or may be sent. */
     onExit: M;
     summary?: Parameters<typeof TransactionSteps<M>>[1]["summary"];
     details: ReadonlyArray<TransactionStepsDetail<M>>;
@@ -152,6 +155,7 @@ export const transactionFlowStepsPage = <M, R = never>(
         failure: stepFailure,
         locale,
         phases: row.phases,
+        proposed: walletRequest === "proposed",
         slow: row.id === slowStepId,
       })),
   }));
@@ -164,14 +168,18 @@ export const transactionFlowStepsPage = <M, R = never>(
   // A request the host holds: where to follow it, and whether leaving is safe.
   const external = rows.find((row) => row.external)?.external ?? null;
   const requestUrl = external?.progress?.url;
-  const sentNote =
-    external === null
-      ? t("steps.sent_note")
-      : t(
-          external.registered
-            ? "steps.external.leave_note"
-            : "steps.external.recording_note"
-        );
+  const sentNote = (() => {
+    if (external !== null) {
+      return t(
+        external.registered
+          ? "steps.external.leave_note"
+          : "steps.external.recording_note"
+      );
+    }
+    return t(
+      walletRequest === null ? "steps.sent_note" : "steps.open_request_note"
+    );
+  })();
 
   const content = PageContainer(h, { testId }).children(
     Stack(h, { gap: 16 }).children(
@@ -228,7 +236,7 @@ export const transactionFlowStepsPage = <M, R = never>(
                 variant: "secondary",
               }
             : null,
-        // Why there is no Cancel once a transaction is sent.
+        // Why there is no Cancel once a transaction is or may be sent.
         notice: sent
           ? Text(h, {
               as: "p",
@@ -239,7 +247,11 @@ export const transactionFlowStepsPage = <M, R = never>(
           : undefined,
       })
     ),
-    LeaveConfirmationDialog(h, { translator, ...leave })
+    LeaveConfirmationDialog(h, {
+      translator,
+      ...leave,
+      requestOpen: walletRequest !== null,
+    })
   );
   return {
     content,

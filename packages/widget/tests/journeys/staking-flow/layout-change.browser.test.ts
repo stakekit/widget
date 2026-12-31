@@ -140,7 +140,7 @@ describe("A layout the host changes while the wallet is signing", () => {
     const { app } = await stakeInWallet(worker);
 
     await app.update({ layout: "dashboard" });
-    await userEvent.click(app.getByRole("button", { name: "Cancel" }));
+    await userEvent.click(app.getByRole("button", { name: "Leave" }));
     await userEvent.click(app.getByRole("button", { name: "Stay" }));
     await expect
       .element(app.getByTestId("leave-confirmation"))
@@ -150,8 +150,12 @@ describe("A layout the host changes while the wallet is signing", () => {
       .toBeInTheDocument();
     expect(shown(app)).toEqual(compact);
 
-    await userEvent.click(app.getByRole("button", { name: "Cancel" }));
     await userEvent.click(app.getByRole("button", { name: "Leave" }));
+    await userEvent.click(
+      app
+        .getByTestId("leave-confirmation")
+        .getByRole("button", { name: "Leave" })
+    );
 
     await expect.poll(() => shown(app)).toEqual(dashboard);
     await expect.element(app.getByTestId("number-input")).toBeInTheDocument();

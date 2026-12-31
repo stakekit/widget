@@ -30,6 +30,7 @@ type TransactionStepState = {
  * `slow`ly confirms says it is taking longer than usual; one waiting for the
  * user's signature never does. A step whose External Request the host holds
  * says what it waits for: Yield recording it, approvals, or the broadcast.
+ * One `proposed` to a Safe waits for its owners, not for the user's signature.
  */
 export const getTransactionStepState = (
   t: TFunction,
@@ -39,6 +40,7 @@ export const getTransactionStepState = (
     failure,
     locale,
     phases,
+    proposed = false,
     slow,
   }: {
     readonly done: boolean;
@@ -46,6 +48,7 @@ export const getTransactionStepState = (
     readonly failure: TransactionStepFailure | null;
     readonly locale: string;
     readonly phases: TransactionPhaseProgress;
+    readonly proposed?: boolean;
     readonly slow: boolean;
   }
 ): TransactionStepState => {
@@ -64,7 +67,11 @@ export const getTransactionStepState = (
       state: "active",
     };
   }
-  if (phases.sign === "active") return { state: "signing" };
+  if (phases.sign === "active") {
+    return proposed
+      ? { message: t("steps.awaiting_owners"), state: "active" }
+      : { state: "signing" };
+  }
   const slowMessage = slow ? { message: t("steps.slow") } : {};
   if (phases.broadcast === "active") {
     return { state: "broadcasting", ...slowMessage };

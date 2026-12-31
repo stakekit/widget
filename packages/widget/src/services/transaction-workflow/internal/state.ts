@@ -62,6 +62,11 @@ export type TransactionWorkflowTransactionState =
   /** The wallet returned nothing that is kept. */
   | { readonly _tag: "Unsigned" }
   /**
+   * The wallet was asked for it and has not answered, or `proposed` it to a
+   * Safe whose owners have yet to approve it: it may still be sent.
+   */
+  | { readonly _tag: "Asked"; readonly proposed: boolean }
+  /**
    * The wallet signed without broadcasting: an API, or for a Direct
    * Transaction a node, still has to receive the payload or signature.
    */
@@ -123,6 +128,7 @@ export const isTransactionDone = ({
     case "Skipped":
       return true;
     case "Unsigned":
+    case "Asked":
     case "Signed":
     case "HostHeld":
     case "Broadcast":
@@ -258,10 +264,11 @@ export const isWalletOutcomeUnknown = (
 
 /**
  * Whether ending the workflow now abandons work already under way: a wallet
- * request or broadcast in flight, or a transaction signed, sent, or done.
- * Nothing is lost by leaving before the first signature, nor once Yield
- * holds the External Request the host awaits approvals for: it resumes from
- * Activity. Until Yield acknowledges it, Submitting keeps the guard.
+ * request, a Safe's proposal or a broadcast in flight, or a transaction
+ * signed, sent, or done. Nothing is lost by leaving once a first signature
+ * failed, nor once Yield holds the External Request the host awaits approvals
+ * for: it resumes from Activity. Until Yield acknowledges it, Submitting keeps
+ * the guard.
  */
 export const isTransactionWorkflowLeaveGuarded = (
   state: TransactionWorkflowState
@@ -293,6 +300,7 @@ export const isTransactionWorkflowLeaveGuarded = (
         findTransaction(
           state.context,
           (transaction) =>
+            transaction.state._tag === "Asked" ||
             transaction.state._tag === "Broadcast" ||
             isTransactionDone(transaction)
         ) !== undefined

@@ -1481,6 +1481,8 @@
     "title": "Leave this transaction?",
     "description": "Your transaction is in progress. If you leave now, its remaining steps won't be completed.",
     "description_resumable": "Your transaction is in progress. If you leave now, you can finish the remaining steps later from Activity.",
+    "description_open_request": "The request is still open in your wallet and can still be approved there. If you leave now, any steps after it won't be completed.",
+    "description_open_request_resumable": "The request is still open in your wallet and can still be approved there. If you leave now, you can finish any steps after it later from Activity.",
     "stay": "Stay",
     "leave": "Leave"
   },
@@ -1563,6 +1565,8 @@
     "slow": "Taking longer than usual. It's still on its way.",
     "leave": "Leave",
     "sent_note": "Sent transactions can't be cancelled. They keep going if you leave.",
+    "open_request_note": "Leaving doesn't cancel the request in your wallet.",
+    "awaiting_owners": "Waiting for the Safe's owners to approve",
     "external": {
       "recording": "Saving the request",
       "awaiting_approval": "Waiting for approvals in your wallet",

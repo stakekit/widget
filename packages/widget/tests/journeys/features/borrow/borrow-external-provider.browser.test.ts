@@ -268,13 +268,13 @@ describe("Borrow with an external provider", () => {
     await expect
       .element(app.getByTestId("transaction-flow-back"))
       .toBeEnabled();
-    // Sent to the network, the transaction can no longer be cancelled.
+    // The host was asked to send it, which leaving can't take back.
     await expect
       .element(app.getByRole("button", { name: "Leave" }))
       .toBeEnabled();
     await expect
       .element(
-        app.getByText("Sent transactions can't be cancelled.", { exact: false })
+        app.getByText("Leaving doesn't cancel the request in your wallet.")
       )
       .toBeInTheDocument();
     expect(app.getByRole("button", { name: "Cancel" }).query()).toBeNull();
@@ -452,7 +452,7 @@ describe("Borrow with an external provider", () => {
     await app.unmount();
   });
 
-  it("cancels a position's flow to its Review from Steps' back, after asking", async ({
+  it("ends a position's flow on its position from Steps' back while the host holds the request", async ({
     worker,
   }) => {
     const api = makeBorrowApi();
@@ -465,7 +465,7 @@ describe("Borrow with an external provider", () => {
     await confirmWithdraw(app);
     await expect.poll(() => sendBorrowTransaction).toHaveBeenCalledOnce();
 
-    // One header heads Steps, and its back leaves as Cancel does.
+    // One header heads Steps, and its back leaves as the footer does.
     await expect
       .element(app.getByTestId("position-page-back"))
       .not.toBeInTheDocument();
@@ -476,9 +476,9 @@ describe("Borrow with an external provider", () => {
       .click();
 
     await expect.poll(() => stepsPageShown(app)).toBe(false);
-    await expect
-      .element(app.getByRole("button", { name: "Confirm" }))
-      .toBeEnabled();
+    await expect.element(app.getByTestId("position-page-back")).toBeVisible();
+    expect(app.getByRole("button", { name: "Confirm" }).query()).toBeNull();
+    expect(sendBorrowTransaction).toHaveBeenCalledOnce();
 
     await app.unmount();
   });
