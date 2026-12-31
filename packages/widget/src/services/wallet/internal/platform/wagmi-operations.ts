@@ -5,7 +5,7 @@ import {
   type Storage,
 } from "@wagmi/core";
 import {
-  sendTransaction,
+  getConnectorClient,
   signMessage,
   signTypedData,
   switchChain,
@@ -23,7 +23,15 @@ import {
   type Scope,
   Semaphore,
 } from "effect";
-import type { Address, Hash, Hex } from "viem";
+import {
+  type Address,
+  type Client,
+  type Hash,
+  type Hex,
+  MethodNotFoundRpcError,
+  MethodNotSupportedRpcError,
+} from "viem";
+import { sendTransaction } from "viem/actions";
 
 import type {
   WalletConnectInput,
@@ -244,6 +252,36 @@ const hold = (
       await markEnded(storage, replaced);
     });
   }).pipe(Effect.uninterruptible);
+
+/**
+ * The client for one send, asked nothing more once the wallet refused. viem
+ * would ask again with `wallet_sendTransaction` after some refusals and tell
+ * only the second answer: a transaction the node already knows then reads as
+ * not sent, and WalletConnect asks a public node instead of the wallet. Only a
+ * wallet that lacks `eth_sendTransaction` is asked with the other method.
+ */
+const firstRefusalDecides = <C extends Pick<Client, "request">>(
+  client: C
+): C => {
+  let refusal: { readonly cause: unknown } | undefined;
+  return {
+    ...client,
+    request: new Proxy(client.request, {
+      apply: async (request, self, args): Promise<unknown> => {
+        if (refusal) throw refusal.cause;
+        try {
+          return await Reflect.apply(request, self, args);
+        } catch (cause) {
+          const lacksMethod =
+            cause instanceof MethodNotFoundRpcError ||
+            cause instanceof MethodNotSupportedRpcError;
+          if (!lacksMethod) refusal = { cause };
+          throw cause;
+        }
+      },
+    }),
+  };
+};
 
 /** Another wallet was chosen or this one disconnected: a late answer is moot. */
 const endRestore = ({ restoring }: ConnectionOwner) =>
@@ -504,10 +542,22 @@ export const wagmiOperations = {
   }),
   sendTransaction: Effect.fn("sendTransaction")(function* (
     config: Config,
-    input: WalletEvmTransactionInput
+    { chainId, connector, ...transaction }: WalletEvmTransactionInput
   ): Effect.fn.Return<Hash, WagmiOperationsError> {
     return yield* Effect.tryPromise({
-      try: () => sendTransaction(config, input),
+      // As wagmi's own action, which takes no client.
+      try: async () => {
+        const client = await getConnectorClient(config, {
+          account: transaction.account,
+          assertChainId: false,
+          chainId,
+          connector,
+        });
+        return sendTransaction(firstRefusalDecides(client), {
+          ...transaction,
+          assertChainId: chainId !== undefined,
+        });
+      },
       catch: (cause) =>
         WagmiOperationsError.make({ cause, operation: "send-transaction" }),
     });

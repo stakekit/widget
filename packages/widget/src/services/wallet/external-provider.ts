@@ -13,6 +13,7 @@ import type {
 } from "../../domain/wallet/contract.ts";
 import type { ExternalProviderSnapshot } from "../config/external-provider-snapshot.ts";
 import type { Eip712TypedData } from "./wallet-commands.ts";
+import { WalletOutcomeUnknownError } from "./wallet-errors.ts";
 import type {
   BorrowTransactionMeta,
   WalletExternalRequestResult,
@@ -42,6 +43,12 @@ type HostOutcome<A> = Effect.Effect<
   ExternalProviderError | ExternalProviderCancelled
 >;
 
+/** A host call that sends, and may have sent without a usable answer. */
+type HostSendOutcome<A> = Effect.Effect<
+  A,
+  ExternalProviderError | ExternalProviderCancelled | WalletOutcomeUnknownError
+>;
+
 export class ExternalProvider {
   constructor(private variantProvider: CurrentRef<ExternalProviderSnapshot>) {}
 
@@ -50,13 +57,14 @@ export class ExternalProvider {
    * for a transaction Yield records, a wallet that implements
    * `getTransactionStatus` may accept it as an External Transaction Request:
    * the host then sees `txMeta.externalRequest: true`. Otherwise the host
-   * sees `txMeta` unchanged and a `pending` result is invalid.
+   * sees `txMeta` unchanged and a `pending` result is invalid: the host may
+   * still send the transaction, so its outcome is unknown.
    */
   sendTransaction(
     tx: SKTx,
     txMeta: YieldTransactionMeta,
     options?: { readonly externalRequest?: boolean }
-  ): HostOutcome<TransactionHash | WalletExternalRequestResult> {
+  ): HostSendOutcome<TransactionHash | WalletExternalRequestResult> {
     return Effect.suspend(() => {
       const { provider } = this.variantProvider.current;
       if (
@@ -66,7 +74,8 @@ export class ExternalProvider {
         return callHost(
           () =>
             provider.sendTransaction(tx, { ...txMeta, externalRequest: true }),
-          ExternalRequestTransactionOutcome
+          ExternalRequestTransactionOutcome,
+          invalidSendResult
         ).pipe(
           Effect.flatMap(
             (
@@ -81,7 +90,8 @@ export class ExternalProvider {
 
       return callHost(
         () => provider.sendTransaction(tx, txMeta),
-        TransactionOutcome
+        TransactionOutcome,
+        invalidSendResult
       ).pipe(Effect.flatMap(toTransactionHash("yield")));
     });
   }
@@ -117,7 +127,7 @@ export class ExternalProvider {
   sendBorrowTransaction(
     tx: SKBorrowTx,
     txMeta: BorrowTransactionMeta
-  ): HostOutcome<TransactionHash> {
+  ): HostSendOutcome<TransactionHash> {
     return Effect.suspend(() => {
       const config = this.variantProvider.current;
       if (!config.borrow) {
@@ -131,7 +141,8 @@ export class ExternalProvider {
 
       return callHost(
         () => config.provider.sendBorrowTransaction(tx, txMeta),
-        TransactionOutcome
+        TransactionOutcome,
+        invalidSendResult
       ).pipe(Effect.flatMap(toTransactionHash("borrow")));
     });
   }
@@ -152,7 +163,8 @@ export class ExternalProvider {
     return Effect.suspend(() =>
       callHost(
         () => this.variantProvider.current.provider.signMessage(messageHash),
-        SignatureOutcome
+        SignatureOutcome,
+        invalidResult
       ).pipe(Effect.flatMap(toSignature))
     );
   }
@@ -174,7 +186,8 @@ export class ExternalProvider {
 
       return callHost(
         () => config.provider.signTypedData(typedData, txMeta),
-        SignatureOutcome
+        SignatureOutcome,
+        invalidResult
       ).pipe(Effect.flatMap(toSignature));
     });
   }
@@ -200,7 +213,8 @@ export class ExternalProvider {
 
       return callHost(
         () => provider.signZamaPermit(typedData, meta),
-        SignatureOutcome
+        SignatureOutcome,
+        invalidResult
       ).pipe(Effect.flatMap(toSignature));
     });
   }
@@ -372,22 +386,40 @@ const toSignature = (
     ? Effect.succeed(result.signature)
     : failHost(result);
 
-/** Calls a host callback and decodes its result; rejections are errors. */
-const callHost = <S extends Schema.Top>(
+const invalidResult = (cause: unknown) =>
+  new ExternalProviderError({
+    cause,
+    customMessage: null,
+    message: "Invalid external provider result",
+  });
+
+/** An `error` that names no hash, whatever else it holds: nothing was sent. */
+const isUnsentError = Schema.is(
+  Schema.Struct({
+    type: SignatureError.fields.type,
+    txHash: Schema.optional(Schema.Null),
+  })
+);
+
+/** Any other invalid result of a send may follow a broadcast. */
+const invalidSendResult = (cause: unknown, result: unknown) =>
+  isUnsentError(result)
+    ? invalidResult(cause)
+    : new WalletOutcomeUnknownError({ cause });
+
+/**
+ * Calls a host callback and decodes its result, one that can't be decoded
+ * failing as `invalid`; rejections are errors.
+ */
+const callHost = <S extends Schema.Top, Failure>(
   call: () => Promise<unknown>,
-  schema: S
+  schema: S,
+  invalid: (cause: unknown, result: unknown) => Failure
 ) =>
   Effect.tryPromise({ try: call, catch: toExternalProviderError }).pipe(
     Effect.flatMap((result) =>
       Schema.decodeUnknownEffect(schema)(result).pipe(
-        Effect.mapError(
-          (cause) =>
-            new ExternalProviderError({
-              cause,
-              customMessage: null,
-              message: "Invalid external provider result",
-            })
-        )
+        Effect.mapError((cause) => invalid(cause, result))
       )
     )
   );

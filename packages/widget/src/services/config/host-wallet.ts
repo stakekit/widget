@@ -6,24 +6,28 @@ import type { WidgetConfig } from "./widget-config-model.ts";
 
 type HostWallet = NonNullable<WidgetConfig["externalProviders"]>["provider"];
 
+const sentResult = '{ type: "success", txHash }';
+
 /**
  * The host wallet calls whose bare-string result this major removes (spec
  * §2), with the tagged result to resolve to instead.
  */
 const taggedResults: Readonly<Record<string, string>> = {
-  sendTransaction: '{ type: "success", txHash }',
+  sendBorrowTransaction: sentResult,
+  sendTransaction: sentResult,
   signMessage: '{ type: "success", signature }',
 };
 
 const isBareString = Schema.is(Schema.String);
 
 /**
- * Guards the host's External Provider wallet (spec §2): a `sendTransaction`
- * or `signMessage` that resolves to a bare string, the 0.x success shape,
- * fails with an error naming the tagged result to return, and is reported
- * through `report` (`yield-config-error`). Every other call and result goes
- * to the host's wallet as it is. One guarded wallet per host wallet, compared
- * by reference, so only an update with another wallet is a change.
+ * Guards the host's External Provider wallet (spec §2): a call that resolves
+ * to a bare string, the 0.x success shape, is reported through `report`
+ * (`yield-config-error`), naming the tagged result to return. A signature
+ * fails with that error; a transaction is sent by then, so its string goes on
+ * as the hash. Every other call and result goes to the host's wallet as it
+ * is. One guarded wallet per host wallet, compared by reference, so only an
+ * update with another wallet is a change.
  */
 export const hostWalletGuard = (
   report: (issue: ConfigurationIssue) => void
@@ -47,6 +51,7 @@ export const hostWalletGuard = (
             message: `resolved to a bare string; resolve to ${tagged} instead`,
           };
           report(issue);
+          if (tagged === sentResult) return { type: "success", txHash: result };
           throw new Error(`${String(property)} ${issue.message}`);
         });
     },

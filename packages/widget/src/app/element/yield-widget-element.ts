@@ -599,13 +599,14 @@ export class YieldWidgetElement extends ElementBase {
   readonly #guardEscape = escapeGuard(this, this.#overlays);
 
   /**
-   * The host's wallet without the removed bare-string results: one is a
-   * `yield-config-error`, and the call fails (spec §2).
+   * The host's wallet without the removed bare-string results (spec §2): one
+   * is a `yield-config-error`. A signature then fails; a sent transaction is
+   * followed by its hash.
    */
   readonly #guardHostWallet = hostWalletGuard((issue) => {
     this.#dispatch("yield-config-error", { issues: [issue] });
     logIssues(
-      Effect.logWarning("External provider result rejected"),
+      Effect.logWarning("External provider resolved to a bare string"),
       "external_provider_bare_string_result",
       [issue]
     );

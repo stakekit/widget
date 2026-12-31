@@ -22,6 +22,7 @@ import type {
 import {
   WalletBroadcastError,
   WalletDecodeError,
+  type WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
   WalletRequestCancelledError,
   WalletSigningError,
@@ -47,13 +48,19 @@ import type { WalletSigner } from "../wallet-signer.ts";
 
 type HostFailure = ExternalProviderCancelled | ExternalProviderError;
 
-const toSendError = (cause: HostFailure) =>
-  cause._tag === "ExternalProviderCancelled"
-    ? new WalletRequestCancelledError({ operation: "transaction" })
-    : new WalletBroadcastError({
+const toSendError = (cause: HostFailure | WalletOutcomeUnknownError) => {
+  switch (cause._tag) {
+    case "ExternalProviderCancelled":
+      return new WalletRequestCancelledError({ operation: "transaction" });
+    case "ExternalProviderError":
+      return new WalletBroadcastError({
         cause,
         customMessage: cause.customMessage,
       });
+    case "WalletOutcomeUnknownError":
+      return cause;
+  }
+};
 
 const toSigningError =
   (operation: "message" | "typed-data") => (cause: HostFailure) =>

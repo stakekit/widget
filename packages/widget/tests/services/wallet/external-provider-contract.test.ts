@@ -518,10 +518,7 @@ describe("generic external provider callback contract", () => {
             borrowTransactionMeta
           )
         );
-        expect(invalid).toMatchObject({
-          _tag: "ExternalProviderError",
-          message: "Invalid external provider result",
-        });
+        expect(invalid).toMatchObject({ _tag: "WalletOutcomeUnknownError" });
       })
   );
 });
