@@ -1,7 +1,8 @@
 import { createConnector } from "@wagmi/core";
-import { Effect, Option, Schema, Stream } from "effect";
+import { Option, Schema, Stream } from "effect";
 import type { Chain } from "viem";
 
+import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
 import type {
   WalletDetailsParams,
   WalletList,
@@ -14,9 +15,13 @@ import { toWagmiAccounts } from "../../wagmi-seam.ts";
 import { stellar } from "../configured-chains.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import {
-  type ExtraProps,
-  stellarConnectorType,
-} from "./stellar-connector-meta.ts";
+  followAccounts,
+  makeWagmiConnectorEvents,
+} from "../wagmi-connector-events.ts";
+import { asWidgetConnector, type WidgetConnector } from "../wallet-signer.ts";
+import { makeStellarSigner } from "./signer.ts";
+
+type ExtraProps = ConnectorWithFilteredChains & WidgetConnector;
 
 const reconnectStorageKey = "stellar.reconnect" as const;
 
@@ -40,10 +45,20 @@ const createStellarConnector = ({
 }) =>
   createConnector<StellarWalletClient, ExtraProps, StellarStorage>((config) => {
     let currentAddress: string | null = null;
+    const events = makeWagmiConnectorEvents(config.emitter);
+    const accounts = followAccounts(events);
 
     const readReconnectRecord = async () => {
       const stored = await config.storage?.getItem(reconnectStorageKey);
       return Schema.decodeUnknownOption(ReconnectRecord)(stored);
+    };
+
+    const saveConnection = async (address: string) => {
+      await config.storage?.setItem(reconnectStorageKey, {
+        address,
+        connectorId: client.id,
+      });
+      currentAddress = address;
     };
 
     const clearLocalConnection = async () => {
@@ -54,9 +69,16 @@ const createStellarConnector = ({
         // The in-memory connection remains authoritative when storage fails.
       }
     };
-    client.subscribeEnded(() => {
-      void clearLocalConnection();
-      config.emitter.emit("disconnect");
+    const releaseListeners = client.subscribe((address) => {
+      if (address === null) {
+        void clearLocalConnection();
+        accounts.reported([]);
+        return;
+      }
+      currentAddress = address;
+      // An unsaved account is not restored after a reload.
+      void saveConnection(address).catch(() => undefined);
+      accounts.reported([address]);
     });
 
     const restoreConnection = async () => {
@@ -79,7 +101,7 @@ const createStellarConnector = ({
       ...walletDetailsParams,
       id: client.id,
       name: client.name,
-      type: stellarConnectorType,
+      type: "stellar-wallet",
       connect: async (input) => {
         config.emitter.emit("message", { type: "connecting" });
         const result = input?.isReconnecting
@@ -92,24 +114,22 @@ const createStellarConnector = ({
           });
         }
         try {
-          await config.storage?.setItem(reconnectStorageKey, {
-            address: result.address,
-            connectorId: client.id,
-          });
-          currentAddress = result.address;
+          await saveConnection(result.address);
         } catch (error) {
           await runWalletEffect(client.disconnect).catch(() => undefined);
           await clearLocalConnection();
           throw error;
         }
 
+        accounts.connected([result.address]);
         return wagmiConnectResult(
           input?.withCapabilities,
-          [currentAddress],
+          [result.address],
           stellar.id
         );
       },
       disconnect: async () => {
+        accounts.disconnected();
         await runWalletEffect(client.disconnect).catch(() => undefined);
         await clearLocalConnection();
       },
@@ -121,28 +141,11 @@ const createStellarConnector = ({
         const stored = await readReconnectRecord();
         return Option.isSome(stored) && stored.value.connectorId === client.id;
       },
-      onAccountsChanged: (accounts) => {
-        if (accounts.length === 0) {
-          config.emitter.emit("disconnect");
-          return;
-        }
-        config.emitter.emit("change", { accounts: toWagmiAccounts(accounts) });
-      },
-      onChainChanged: (chainId) => {
-        config.emitter.emit("change", { chainId: Number(chainId) });
-      },
-      onDisconnect: () => {
-        config.emitter.emit("disconnect");
-      },
-      signTransaction: (input) =>
-        client.signTransaction(input).pipe(
-          Effect.tapError(() =>
-            Effect.promise(async () => {
-              await clearLocalConnection();
-              config.emitter.emit("disconnect");
-            })
-          )
-        ),
+      ...events,
+      ...asWidgetConnector({
+        signer: makeStellarSigner(client, () => currentAddress),
+        releaseListeners,
+      }),
       switchChain: async () => {
         throw new WalletIntegrationError({
           message: "Stellar wallets support mainnet only",

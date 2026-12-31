@@ -7,9 +7,10 @@ import {
   unavailableFigure,
 } from "../../../shared/lib/number-format.ts";
 import { Card, Metric, Skeleton, Stack, Text } from "../../../ui/index.ts";
-import type {
-  ManageSummary as Summary,
-  SummaryValue,
+import {
+  describeLeftOut,
+  type ManageSummary as Summary,
+  type SummaryValue,
 } from "../model/summary.ts";
 
 type Copy = Readonly<{ t: TFunction; locale: string }>;
@@ -86,6 +87,7 @@ const summaryView = <M>(
 ) => {
   const { t } = copy;
   const { isPartial } = summary;
+  const leftOut = describeLeftOut(summary.leftOut, t, copy.locale);
   return Stack(h, { gap: 8 }).children(
     Card(h, { padding: 12, testId }).children(
       Stack(h, {
@@ -138,10 +140,8 @@ const summaryView = <M>(
         )
       )
     ),
-    summary.excludesHidden &&
-      Text(h, { variant: "caption", tone: "muted" }).children(
-        t("portfolio.summary.excludes_confidential")
-      )
+    leftOut !== null &&
+      Text(h, { variant: "caption", tone: "muted" }).children(leftOut)
   );
 };
 
@@ -171,7 +171,7 @@ export const ManageSummarySkeleton = <M>(h: Html.H<M>, copy: Copy) =>
       claimableRewards: loadingFigure,
       borrow: null,
       isPartial: false,
-      excludesHidden: false,
+      leftOut: { unpriced: 0, unchecked: 0, hidden: 0 },
     },
     undefined
   );

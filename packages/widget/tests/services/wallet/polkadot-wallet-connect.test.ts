@@ -3,14 +3,13 @@ import { Effect, Fiber, FiberSet, Queue } from "effect";
 import { vi } from "vitest";
 
 import { substrateChainsMap } from "../../../src/services/wallet/internal/adapters/substrate/chains.ts";
-import type { ExtraProps } from "../../../src/services/wallet/internal/adapters/substrate/substrate-connector-meta.ts";
 import { getSubstrateConnectors } from "../../../src/services/wallet/internal/adapters/substrate/substrate-connector.ts";
-import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation.ts";
 import {
   WalletIntegrationError,
   WalletNotAvailableError,
 } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
+import { signWithConnector } from "../../support/connector-signer.ts";
 import {
   type FakeSignClient,
   makeFakeSignClient,
@@ -18,7 +17,7 @@ import {
   walletConnectSession,
 } from "../../support/wallet-connect.ts";
 
-const polkadotChain = "polkadot:91b171bb158e2d3848fa23a9f1c25182";
+const polkadotChain = "polkadot:68d56f15f85d3136970ec16946040bc1";
 const bittensorChain = "polkadot:2f0555cc76fc2840a25a6ea3b9637146";
 /**
  * Alice (public key 0xd43593c7…a56da27d) in the generic Substrate (42) and
@@ -59,7 +58,7 @@ const signerPayload = {
   version: 4,
 };
 
-type Connector = ExtraProps & {
+type Connector = {
   connect: (args?: {
     chainId?: number;
     isReconnecting?: boolean;
@@ -122,12 +121,26 @@ const connect = (
           }),
   });
 
-const sign = (connector: Connector) =>
-  connector.signTransaction({
-    tx: signerPayload as never,
-    metadataRpc: "0x04",
-    rawTx: "{}",
+const sign = (
+  connector: Connector,
+  tx: Partial<typeof signerPayload> = {},
+  owner = alicePolkadot
+) =>
+  signWithConnector(connector, {
+    address: owner,
+    network: "polkadot",
+    tx: JSON.stringify({
+      metadataRpc: "0x04",
+      specName: "statemint",
+      specVersion: 7,
+      tx: { ...signerPayload, ...tx },
+    }),
   });
+
+const signedExtrinsic = (signedTx: string) => ({
+  broadcasted: false,
+  signedTx,
+});
 
 /** Connects through an approved QR proposal. */
 const connected = Effect.fn("connectedPolkadotWalletConnect")(function* (
@@ -346,7 +359,9 @@ describe("Polkadot WalletConnect connector", () => {
           signedTransaction: "0xsigned-extrinsic",
         });
 
-        expect(yield* sign(connector)).toBe("0xsigned-extrinsic");
+        expect(yield* sign(connector)).toEqual(
+          signedExtrinsic("0xsigned-extrinsic")
+        );
         expect(signClient.state.requests).toEqual([
           {
             topic: "polkadot-topic",
@@ -382,8 +397,10 @@ describe("Polkadot WalletConnect connector", () => {
         // the response decoded and reached the encoder instead of failing
         // WalletConnect response decoding.
         expect(yield* Effect.flip(sign(connector))).toMatchObject({
-          message: "Failed to sign transaction",
-          operation: "substrate-sign",
+          cause: {
+            message: "Failed to sign transaction",
+            operation: "substrate-sign",
+          },
         });
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
@@ -398,25 +415,20 @@ describe("Polkadot WalletConnect connector", () => {
           signature: "0xsignature",
           signedTransaction: "0xsigned-extrinsic",
         });
-        const signAs = (address: string) =>
-          connector.signTransaction({
-            tx: { ...signerPayload, address } as never,
-            metadataRpc: "0x04",
-            rawTx: "{}",
-          });
+        const signAs = (address: string) => sign(connector, { address });
 
         expect(
           yield* signAs(
             "0xd43593c715fdd31c61141abd04a99fd6822c8558854ccde39a5684e7a56da27d"
           )
-        ).toBe("0xsigned-extrinsic");
+        ).toEqual(signedExtrinsic("0xsigned-extrinsic"));
         expect(signClient.state.requests).toMatchObject([
           { request: { params: { address: alicePolkadot } } },
         ]);
 
         for (const foreign of [bob, "not-an-address", "0xd43593c7"]) {
           expect(yield* Effect.flip(signAs(foreign))).toMatchObject({
-            operation: "substrate-sign",
+            cause: { operation: "substrate-sign" },
           });
         }
         expect(signClient.state.requests).toHaveLength(1);
@@ -429,20 +441,15 @@ describe("Polkadot WalletConnect connector", () => {
       signClient.state.respond = async () => ({ signature: 42 });
 
       expect(yield* Effect.flip(sign(connector))).toMatchObject({
-        _tag: "WalletIntegrationError",
+        _tag: "WalletSigningError",
       });
       expect(
         yield* Effect.flip(
-          connector.signTransaction({
-            tx: {
-              ...signerPayload,
-              genesisHash: substrateChainsMap.bittensor.genesisHash,
-            } as never,
-            metadataRpc: "0x04",
-            rawTx: "{}",
+          sign(connector, {
+            genesisHash: substrateChainsMap.bittensor.genesisHash,
           })
         )
-      ).toMatchObject({ operation: "substrate-sign" });
+      ).toMatchObject({ cause: { operation: "substrate-sign" } });
       expect(signClient.state.requests).toHaveLength(1);
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
@@ -454,8 +461,8 @@ describe("Polkadot WalletConnect connector", () => {
         throw { code: 5000, message: "User rejected" };
       };
 
-      expect(isWalletCancellation(yield* Effect.flip(sign(connector)))).toBe(
-        true
+      expect((yield* Effect.flip(sign(connector)))._tag).toBe(
+        "WalletRequestCancelledError"
       );
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
@@ -667,7 +674,9 @@ describe("Substrate extension wallets", () => {
         signature: "0xsignature",
         signedTransaction: "0xsigned-extrinsic",
       });
-      expect(yield* sign(connector)).toBe("0xsigned-extrinsic");
+      expect(yield* sign(connector, {}, alice)).toEqual(
+        signedExtrinsic("0xsigned-extrinsic")
+      );
       expect(extension.signPayload).toHaveBeenCalledWith({
         ...signerPayload,
         withSignedTransaction: true,
@@ -678,7 +687,9 @@ describe("Substrate extension wallets", () => {
         signature: "0xsignature",
         signedTransaction: new Uint8Array([0xde, 0xad, 0xbe, 0xef, 0x0a]),
       });
-      expect(yield* sign(connector)).toBe("0xdeadbeef0a");
+      expect(yield* sign(connector, {}, alice)).toEqual(
+        signedExtrinsic("0xdeadbeef0a")
+      );
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
@@ -690,10 +701,9 @@ describe("Substrate extension wallets", () => {
         injectedWeb3.talisman = fakeExtension({ signer: {} }).injected;
         yield* Effect.promise(() => connector.connect());
 
-        expect(yield* Effect.flip(sign(connector))).toMatchObject({
-          _tag: "WalletIntegrationError",
-          message: "signer missing",
-          operation: "substrate-sign",
+        expect(yield* Effect.flip(sign(connector, {}, alice))).toMatchObject({
+          _tag: "WalletSigningError",
+          cause: { message: "signer missing", operation: "substrate-sign" },
         });
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );

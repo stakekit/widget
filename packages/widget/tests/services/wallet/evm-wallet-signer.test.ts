@@ -5,9 +5,10 @@ import { zeroAddress } from "viem";
 import {
   decodeBorrowEvmTransaction,
   decodeEvmTransaction,
-  makeEvmWalletDriver,
-} from "../../../src/services/wallet/internal/adapters/evm/driver.ts";
+  makeWagmiSigner,
+} from "../../../src/services/wallet/internal/adapters/evm/signer.ts";
 import { WalletBroadcastError } from "../../../src/services/wallet/wallet-errors.ts";
+import { ownedTransaction } from "../../support/connector-signer.ts";
 
 const transaction = (fees: object) =>
   JSON.stringify({
@@ -33,7 +34,7 @@ const borrowTransaction = JSON.stringify({
   value: "12",
 });
 
-describe("EVM wallet driver", () => {
+describe("EVM wallet signer", () => {
   it.effect(
     "preserves a quoted Base Unit Amount beyond the JavaScript safe integer range",
     () =>
@@ -109,19 +110,30 @@ describe("EVM wallet driver", () => {
   it.effect("keeps decoding and broadcasting failures distinct", () =>
     Effect.gen(function* () {
       const cause = new Error("provider rejected");
-      const driver = makeEvmWalletDriver({
-        sendTransaction: () =>
+      const signer = makeWagmiSigner({
+        sendEvmTransaction: () =>
           Effect.fail(new WalletBroadcastError({ cause, customMessage: null })),
+        signMessage: () => Effect.die("unused"),
+        signTypedData: () => Effect.die("unused"),
       });
 
       const decodeFailure = yield* Effect.flip(
-        driver.signTransaction({ family: "yield", tx: "not-json" })
+        signer.signTransaction(
+          ownedTransaction({
+            address: zeroAddress,
+            network: "ethereum",
+            tx: "not-json",
+          })
+        )
       );
       const broadcastFailure = yield* Effect.flip(
-        driver.signTransaction({
-          family: "yield",
-          tx: transaction({ gasPrice: "7" }),
-        })
+        signer.signTransaction(
+          ownedTransaction({
+            address: zeroAddress,
+            network: "ethereum",
+            tx: transaction({ gasPrice: "7" }),
+          })
+        )
       );
 
       expect(decodeFailure._tag).toBe("WalletDecodeError");

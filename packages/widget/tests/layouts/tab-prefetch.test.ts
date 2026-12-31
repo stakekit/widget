@@ -129,7 +129,7 @@ const provideTabQueries = (reads: {
 describe("warmTabs", () => {
   it.effect("warms the Manage positions and the Activity All feed", () => {
     const getPositions = vi.fn<GetPositions>(() =>
-      Effect.succeed({ items: [] })
+      Effect.succeed({ items: [], uncheckedYieldIds: [] })
     );
     const listActivity = vi.fn<ListActivity>((request) =>
       Effect.succeed({
@@ -152,7 +152,9 @@ describe("warmTabs", () => {
 
   it.effect("reads again when a tab opens after its warming failed", () => {
     const getPositions = vi
-      .fn<GetPositions>(() => Effect.succeed({ items: [] }))
+      .fn<GetPositions>(() =>
+        Effect.succeed({ items: [], uncheckedYieldIds: [] })
+      )
       .mockReturnValueOnce(Effect.fail(unreachable("yield-positions")));
     const listActivity = vi
       .fn<ListActivity>(() =>

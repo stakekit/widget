@@ -6,13 +6,17 @@ import type {
   WalletDetailsParams,
   WalletList,
 } from "../../../wallet-descriptors.ts";
-import { WalletIntegrationError } from "../../../wallet-errors.ts";
 import { getWalletNetworkLogo } from "../../runtime/assets.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { toWagmiAccount } from "../../wagmi-seam.ts";
 import { cardano } from "../configured-chains.ts";
+import {
+  signedPayloadResult,
+  transactionUnavailable,
+} from "../transaction-signing.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
+import { asWidgetConnector } from "../wallet-signer.ts";
 import {
   configMeta,
   type ExtraProps,
@@ -100,15 +104,16 @@ const createCardanoConnector = ({
       id: wallet.id,
       name: wallet.name,
       type: configMeta.type,
-      signTransaction: (tx: string) =>
-        connectedApi
-          ? signCardanoTransaction(connectedApi, tx)
-          : Effect.fail(
-              new WalletIntegrationError({
-                message: "No wallet connected",
-                operation: "cardano-sign-transaction",
-              })
-            ),
+      ...asWidgetConnector({
+        signer: {
+          signTransaction: ({ tx }) =>
+            connectedApi
+              ? signedPayloadResult(signCardanoTransaction(connectedApi, tx))
+              : Effect.fail(transactionUnavailable(wallet.id)),
+        },
+        // CIP-30 wallets send no events.
+        releaseListeners: () => {},
+      }),
       connect: async (args) => {
         config.emitter.emit("message", { type: "connecting" });
 

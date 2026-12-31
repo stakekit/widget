@@ -18,9 +18,10 @@ import {
   getClaimableRewardsUsd,
   getPositionsAverageRate,
   getPositionsTotal,
-  hasHiddenPositions,
+  describeLeftOut,
   manageSummary,
 } from "../../../../src/features/portfolio/model/summary.ts";
+import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
 import type { Presentable } from "../../../../src/shared/effect/async-result.ts";
 import {
   confidentialYieldFixture,
@@ -76,6 +77,144 @@ const makePosition = ({
   return { item, yieldDto };
 };
 
+const nothingLeftOut = { unpriced: 0, unchecked: 0, hidden: 0 };
+
+/** What the summary of loaded `positions` leaves out of its total. */
+const leftOutOf = (
+  positions: ReturnType<typeof toPositionItems>,
+  uncheckedYields = 0
+) =>
+  manageSummary({
+    borrow: null,
+    positions: AsyncResult.success(positions),
+    shownCampaignOf: () => null,
+    uncheckedYields,
+    yields: AsyncResult.success(new Map()),
+  }).leftOut;
+
+describe("what the total leaves out", () => {
+  const english = standaloneTranslator();
+  const french = standaloneTranslator("fr");
+  const line = (
+    leftOut: Partial<typeof nothingLeftOut>,
+    { t, language }: typeof english = english
+  ) => describeLeftOut({ ...nothingLeftOut, ...leftOut }, t, language);
+
+  it("says nothing when it counts everything", () => {
+    expect(line({})).toBeNull();
+  });
+
+  it.each([
+    [
+      { unpriced: 1 },
+      "Excludes 1 balance without a price.",
+      "Hors 1 solde sans prix.",
+    ],
+    [
+      { unpriced: 2 },
+      "Excludes 2 balances without a price.",
+      "Hors 2 soldes sans prix.",
+    ],
+    [
+      { unchecked: 1 },
+      "Excludes 1 yield we couldn't check.",
+      "Hors 1 rendement que nous n'avons pas pu vérifier.",
+    ],
+    [
+      { unchecked: 2 },
+      "Excludes 2 yields we couldn't check.",
+      "Hors 2 rendements que nous n'avons pas pu vérifier.",
+    ],
+    [
+      { hidden: 1 },
+      "Excludes 1 hidden confidential balance.",
+      "Hors 1 solde confidentiel masqué.",
+    ],
+    [
+      { hidden: 2 },
+      "Excludes 2 hidden confidential balances.",
+      "Hors 2 soldes confidentiels masqués.",
+    ],
+    [
+      { unpriced: 1, unchecked: 2 },
+      "Excludes 1 balance without a price and 2 yields we couldn't check.",
+      "Hors 1 solde sans prix et 2 rendements que nous n'avons pas pu vérifier.",
+    ],
+    [
+      { unpriced: 2, hidden: 1 },
+      "Excludes 2 balances without a price and 1 hidden confidential balance.",
+      "Hors 2 soldes sans prix et 1 solde confidentiel masqué.",
+    ],
+    [
+      { unchecked: 1, hidden: 2 },
+      "Excludes 1 yield we couldn't check and 2 hidden confidential balances.",
+      "Hors 1 rendement que nous n'avons pas pu vérifier et 2 soldes confidentiels masqués.",
+    ],
+    [
+      { unpriced: 1, unchecked: 1, hidden: 1 },
+      "Excludes 1 balance without a price, 1 yield we couldn't check, and 1 hidden confidential balance.",
+      "Hors 1 solde sans prix, 1 rendement que nous n'avons pas pu vérifier et 1 solde confidentiel masqué.",
+    ],
+  ])("says so in one line for %j", (leftOut, inEnglish, inFrench) => {
+    expect(line(leftOut)).toBe(inEnglish);
+    expect(line(leftOut, french)).toBe(inFrench);
+  });
+
+  it("counts the balances without a price and totals the rest, points and dust aside", () => {
+    const { token, id } = yieldApiYieldFixture({ id: "mixed-yield" });
+    const itemsOf = (
+      ...balances: ReadonlyArray<Parameters<typeof yieldBalanceFixture>[0]>
+    ) =>
+      toPositionItems(
+        toPositionsData([
+          Schema.decodeSync(EarnPosition)({
+            balances: balances.map((balance) =>
+              yieldBalanceFixture({ token, ...balance })
+            ),
+            outputTokenBalance: null,
+            yieldId: id,
+          }),
+        ]),
+        false
+      );
+    const priced = { amount: "1", amountUsd: "100" };
+    const other = {
+      ...token,
+      address: "0x00000000000000000000000000000000000000f1",
+      symbol: "XYZ",
+    };
+
+    const partlyPriced = itemsOf(
+      priced,
+      { amount: "5000", amountUsd: null, token: other },
+      { amount: "20", amountUsd: null, token: other, type: "claimable" }
+    );
+    expect(getPositionsTotal(partlyPriced).toFixed()).toBe("100");
+    expect(leftOutOf(partlyPriced)).toEqual({ ...nothingLeftOut, unpriced: 2 });
+    expect(
+      leftOutOf(itemsOf({ amount: "5000", amountUsd: "0.000000" }))
+    ).toEqual({ ...nothingLeftOut, unpriced: 1 });
+    expect(
+      leftOutOf(
+        itemsOf(
+          priced,
+          // Worth under a millionth of a dollar, at a price the API has.
+          { amount: "0.000000000000000001", amountUsd: "0.000000" },
+          {
+            amount: "10",
+            amountUsd: null,
+            token: { ...other, isPoints: true },
+          }
+        )
+      )
+    ).toEqual(nothingLeftOut);
+  });
+
+  it("counts the yields that went unchecked, with no position found", () => {
+    expect(leftOutOf([], 3)).toEqual({ ...nothingLeftOut, unchecked: 3 });
+  });
+});
+
 describe("claimable rewards", () => {
   it("sums the USD value of every position's claimable balances", () => {
     const yieldDto = yieldApiYieldFixture({ id: "rewarding-yield" });
@@ -126,7 +265,7 @@ describe("summary derivations", () => {
     const yields = new Map([[position.yieldDto.id, position.yieldDto]]);
 
     expect(position.item.balancesWithAmount[0]?.amount.toFixed()).toBe("0.2");
-    expect(getPositionsTotal([position.item], yields).toFixed()).toBe("0");
+    expect(getPositionsTotal([position.item]).toFixed()).toBe("0");
     expect(
       getPositionsAverageRate(
         [position.item],
@@ -136,7 +275,7 @@ describe("summary derivations", () => {
     ).toBe("0");
   });
 
-  it("also zeros the summary when the Yield is missing from the multi-yield map", () => {
+  it("counts a position whose Yield is missing in the total, not in the average rate", () => {
     const position = makePosition({
       amount: "0.2",
       amountUsd: "0.2",
@@ -144,7 +283,7 @@ describe("summary derivations", () => {
       yieldId: "robinhood-usdg-morpho-steakhouse-v2",
     });
 
-    expect(getPositionsTotal([position.item], new Map()).toFixed()).toBe("0");
+    expect(getPositionsTotal([position.item]).toFixed()).toBe("0.2");
     expect(
       getPositionsAverageRate(
         [position.item],
@@ -181,7 +320,7 @@ describe("summary derivations", () => {
     ]);
 
     const hiddenPositions = [plain.item, hidden.item];
-    expect(getPositionsTotal(hiddenPositions, yields).toFixed()).toBe("4");
+    expect(getPositionsTotal(hiddenPositions).toFixed()).toBe("4");
     expect(
       getPositionsAverageRate(
         hiddenPositions,
@@ -189,10 +328,13 @@ describe("summary derivations", () => {
         () => null
       ).rate.toFixed()
     ).toBe("5");
-    expect(hasHiddenPositions(hiddenPositions)).toBe(true);
+    expect(leftOutOf(hiddenPositions)).toEqual({
+      ...nothingLeftOut,
+      hidden: 1,
+    });
 
     const revealedPositions = [plain.item, revealed.item];
-    expect(getPositionsTotal(revealedPositions, yields).toFixed()).toBe("10");
+    expect(getPositionsTotal(revealedPositions).toFixed()).toBe("10");
     expect(
       getPositionsAverageRate(
         revealedPositions,
@@ -200,14 +342,17 @@ describe("summary derivations", () => {
         () => null
       ).rate.toFixed()
     ).toBe("9.2");
-    expect(hasHiddenPositions(revealedPositions)).toBe(false);
+    expect(leftOutOf(revealedPositions)).toEqual(nothingLeftOut);
 
     const partiallyHidden = [plain.item, revealed.item, otherHidden.item];
-    expect(getPositionsTotal(partiallyHidden, yields).toFixed()).toBe("10");
-    expect(hasHiddenPositions(partiallyHidden)).toBe(true);
+    expect(getPositionsTotal(partiallyHidden).toFixed()).toBe("10");
+    expect(leftOutOf(partiallyHidden)).toEqual({
+      ...nothingLeftOut,
+      hidden: 1,
+    });
   });
 
-  it("carries a Yields failure into the figures it feeds", () => {
+  it("keeps the total when the Yields fail, which only the average rate needs", () => {
     const position = makePosition({
       amountUsd: "5",
       rewardRate: 0.05,
@@ -217,10 +362,14 @@ describe("summary derivations", () => {
       borrow: null,
       positions: AsyncResult.success([position.item]),
       shownCampaignOf: () => null,
+      uncheckedYields: 0,
       yields: AsyncResult.fail(new Error("Yield summary unavailable")),
     });
 
-    expect(summary.totalValue).toEqual({ _tag: "Unavailable" });
+    expect(summary.totalValue).toEqual({
+      _tag: "Ready",
+      value: new BigNumber(5),
+    });
     expect(summary.averageRate).toEqual({ _tag: "Unavailable" });
     expect(summary.claimableRewards).toEqual({
       _tag: "Ready",
@@ -245,6 +394,7 @@ describe("summary derivations", () => {
       borrow: null,
       positions: AsyncResult.success([position.item]),
       shownCampaignOf: () => null,
+      uncheckedYields: 0,
       yields: refetchFailed,
     });
 
@@ -313,7 +463,7 @@ describe("Manage summary", () => {
     earnPositions: ready([]),
     earnValue: ready({
       allPositionsSum: new BigNumber(1_230_000),
-      excludesHidden: false,
+      leftOut: nothingLeftOut,
     }),
   };
   const borrow = {
@@ -335,7 +485,7 @@ describe("Manage summary", () => {
       averageRateType: "apr",
       borrow: null,
       claimableRewards: readyFigure("5.09"),
-      excludesHidden: false,
+      leftOut: nothingLeftOut,
       isPartial: false,
       totalValue: readyFigure(1_230_000),
     });
@@ -347,7 +497,7 @@ describe("Manage summary", () => {
       averageRateType: "apr",
       borrow: { debt: readyFigure(18_250), netWorth: readyFigure(1_242_470) },
       claimableRewards: readyFigure("5.09"),
-      excludesHidden: false,
+      leftOut: nothingLeftOut,
       isPartial: false,
       totalValue: readyFigure(1_260_720),
     });

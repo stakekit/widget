@@ -15,11 +15,7 @@ import {
   EarnPageEvents,
   EarnPageNoDeps as Page,
 } from "../../../../src/features/earn/components/earn-page.ts";
-import type { EarnEntryIntent } from "../../../../src/features/earn/model/earn-selection/types.ts";
-import {
-  reconcileEarnEntry,
-  withEarnIntent,
-} from "../../../../src/features/earn/model/entry-owner.ts";
+import type { EarnEntryState } from "../../../../src/features/earn/model/earn-selection/entry-state.ts";
 import { MountAnimationKey } from "../../../../src/features/mount-animation/index.ts";
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
@@ -136,16 +132,16 @@ const searchArgs = (s: {
 }) =>
   s.current.queryInfo().find(({ name }) => name === "searchedValidators")?.args;
 
-/** The intent the page last sent its entry owner. */
-const sentIntent = (s: {
+/** The entry the page last sent its owner. */
+const sentEntry = (s: {
   readonly current: { readonly sent: ReadonlyArray<Component.Send> };
   sent: (provider: typeof EarnEntryKey, message: never) => unknown;
-}): EarnEntryIntent => {
+}): EarnEntryState => {
   const send = s.current.sent.at(-1);
   if (send === undefined) throw new Error("The page sent nothing");
-  const { intent } = send.message as { readonly intent: EarnEntryIntent };
+  const { entry } = send.message as { readonly entry: EarnEntryState };
   s.sent(EarnEntryKey, send.message as never);
-  return intent;
+  return entry;
 };
 
 const openSheet = HtmlLocator.role("dialog");
@@ -338,22 +334,13 @@ describe("Split Earn page validator sheet", () => {
             },
           })
         );
-        const intent = sentIntent(s);
+        const entry = sentEntry(s);
         s.resolve(TrackEvent, Component.noop);
         assert.deepStrictEqual(
-          intent.selectedValidators?.map(({ key }) => key),
+          entry.entered.selectedValidators?.map(({ key }) => key),
           ["catalog", "beta"]
         );
-        s.shared(
-          EarnEntryKey,
-          withEarnIntent(
-            reconcileEarnEntry(null, walletShare(), {
-              categoryGrouping: false,
-              initParams: null,
-            }),
-            intent
-          )
-        ).type(searchInput, "");
+        s.shared(EarnEntryKey, entry).type(searchInput, "");
 
         assert.deepStrictEqual(listedOptions(s), ["catalog"]);
         s.expect(Locator.text("beta", { exact: true })).toExist();
@@ -377,7 +364,7 @@ describe("Split Earn page provider options", () => {
         .click(Locator.testId("select-provider-option-OTHER"))
         .expect(openSheet)
         .toBeAbsent();
-      assert.strictEqual(sentIntent(s).selectedProviderOption, "OTHER");
+      assert.strictEqual(sentEntry(s).entered.selectedProviderOption, "OTHER");
     })
   );
 

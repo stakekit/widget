@@ -12,14 +12,11 @@ import {
   resolve,
   selectionQueries,
   settle,
-  type SettledSelection,
+  type ShownDirectory,
 } from "../../../../src/features/earn/components/earn-reconciliation.ts";
 import { setAmount } from "../../../../src/features/earn/model/earn-selection/transitions.ts";
 import type { EarnSelectionView } from "../../../../src/features/earn/model/earn-selection/types.ts";
-import {
-  reconcileEarnEntry,
-  withEarnIntent,
-} from "../../../../src/features/earn/model/entry-owner.ts";
+import { reconcileEarnEntry } from "../../../../src/features/earn/model/entry-owner.ts";
 import {
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
@@ -76,6 +73,22 @@ const queriesWith = (
   campaigns: AsyncResult.success([]),
 });
 
+const usdcLending = yieldApiYieldFixture({
+  id: "ethereum-usdc-lending",
+  token: { ...yieldApiYieldDtoFixture().token, ...usdc },
+});
+
+/** The reads once USDC's yield is on screen. */
+const shownUsdc = (
+  balances: ReadonlyArray<TokenBalance>
+): Partial<EarnQueryResults> => ({
+  ...queriesWith(balances),
+  tokenYields: AsyncResult.success({
+    items: [usdcLending],
+    missingYieldIds: [],
+  }),
+});
+
 const setup = Effect.gen(function* () {
   const instance = yield* instanceShare();
   const wallet = walletShare(connectedWallet());
@@ -85,7 +98,7 @@ const setup = Effect.gen(function* () {
   });
   const current = (
     queries: Partial<EarnQueryResults>,
-    previous: SettledSelection | null = null,
+    previous: ShownDirectory | null = null,
     earnEntry = state
   ) => ({
     reads: { instance, wallet, earnEntry },
@@ -104,10 +117,7 @@ describe("Earn reads", () => {
     () =>
       Effect.gen(function* () {
         const { current } = yield* setup;
-        const selected = yieldApiYieldFixture({
-          id: "ethereum-usdc-lending",
-          token: { ...yieldApiYieldDtoFixture().token, ...usdc },
-        });
+        const selected = usdcLending;
         const reads = selectionQueries(() => "Settled");
         // Effect UI opens the result by first evaluating the query's arguments.
         // Asking for the final view must not recursively open the same result.
@@ -136,7 +146,7 @@ describe("Earn reads", () => {
         current(
           queries,
           settle(initial),
-          withEarnIntent(state, setAmount(state.intent, "1.5"))
+          setAmount(state, resolve(initial).selection, "1.5")
         )
       );
 
@@ -168,9 +178,9 @@ describe("Earn reads", () => {
     () =>
       Effect.gen(function* () {
         const { current, state } = yield* setup;
-        const previous = settle(current(queriesWith(balancesOf({ USDC: 50 }))));
+        const previous = settle(current(shownUsdc(balancesOf({ USDC: 50 }))));
         const changed = current(
-          queriesWith(balancesOf({ DAI: 80, USDC: 50 })),
+          shownUsdc(balancesOf({ DAI: 80, USDC: 50 })),
           previous
         );
         assert.strictEqual(
@@ -189,6 +199,7 @@ describe("Earn reads", () => {
         });
         const next = resolve({
           ...changed,
+          queries: queriesWith(balancesOf({ DAI: 80, USDC: 50 })),
           reads: { ...changed.reads, wallet, earnEntry },
         });
         assert.strictEqual(next.selection.token?.token.symbol, "DAI");
@@ -200,11 +211,11 @@ describe("Earn reads", () => {
     () =>
       Effect.gen(function* () {
         const { current, state } = yield* setup;
-        const initial = settle(current(queriesWith(balancesOf({ USDC: 50 }))));
+        const initial = current(shownUsdc(balancesOf({ USDC: 50 })));
         const warm = current(
-          queriesWith(balancesOf({ USDC: 15, DAI: 80 })),
-          initial,
-          withEarnIntent(state, setAmount(state.intent, "1.5"))
+          shownUsdc(balancesOf({ USDC: 15, DAI: 80 })),
+          settle(initial),
+          setAmount(state, resolve(initial).selection, "1.5")
         );
         const view = resolve({
           ...warm,

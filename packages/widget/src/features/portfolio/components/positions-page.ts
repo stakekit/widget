@@ -17,7 +17,7 @@ import {
   WalletScopeOwnerArgs,
   walletScopeOwnerArgs,
 } from "../../../queries/conventions.ts";
-import { YieldPositions } from "../../../queries/yield-positions/yield-positions.ts";
+import { retryEarnPositions } from "../../../queries/earn-positions/earn-positions.ts";
 import { trackPage } from "../../tracking/views.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
@@ -38,7 +38,7 @@ export class RetryPositions extends Command.Service<RetryPositions>()(
   {
     args: { owner: WalletScopeOwnerArgs, borrow: Schema.Boolean },
     invalidates: ({ owner, borrow }) => [
-      YieldPositions.entry(owner),
+      ...retryEarnPositions(owner),
       ...(borrow ? retryBorrowPositions(owner) : []),
     ],
   }

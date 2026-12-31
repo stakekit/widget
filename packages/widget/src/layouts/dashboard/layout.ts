@@ -216,12 +216,13 @@ export const DashboardLayoutNoDeps = Html.component({
       // An accepted category tab opens Earn anew on its category.
       const category =
         route._tag === "Earn" ? (route.search.category ?? null) : null;
+      const { selected } = $.model.categories;
       const previous = $.model.route;
       const returning =
         dashboardPages[previous._tag] === dashboardPages[route._tag] &&
         isYieldFlow(previous) &&
         !isYieldFlow(route) &&
-        (category === null || category === $.model.categories.selected);
+        (category === null || category === selected);
       const earnVisit =
         category === null || returning
           ? $.model.earnVisit
@@ -230,7 +231,8 @@ export const DashboardLayoutNoDeps = Html.component({
         $,
         route,
         {
-          pendingCategory: returning ? null : category,
+          // Earn reports a change only, so its own category is never pending.
+          pendingCategory: category === selected ? null : category,
           earnVisit,
           leavingFlow: returning ? previous : null,
           earnFlowIntake:

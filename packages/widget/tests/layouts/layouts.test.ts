@@ -472,6 +472,33 @@ describe("DashboardLayout Yield Category tabs", () => {
       })
   );
 
+  it.effect("follows Earn after its own category's tab was opened again", () =>
+    Effect.gen(function* () {
+      const s = yield* dashboard("/activity", grouped);
+      const available = ["stake", "defi"] as const;
+      s.send({
+        _tag: "ResolvedCategories",
+        categories: { available, selected: "stake" },
+      })
+        .send({
+          _tag: "ChangedRoute",
+          route: DashboardRoute.Earn({ search: { category: "stake" } }),
+        })
+        .send({ _tag: "ExitedPages" })
+        .resolve(ScrollToTop, Component.noop)
+        // A Campaign Offer on Earn selects a yield of another category.
+        .send({
+          _tag: "ResolvedCategories",
+          categories: { available, selected: "defi" },
+        });
+
+      assert.strictEqual(
+        s.model.pendingCategory ?? s.model.categories.selected,
+        "defi"
+      );
+    })
+  );
+
   it.effect("keeps Earn's page on a route change within Earn", () =>
     Effect.gen(function* () {
       const s = yield* dashboard("/", grouped);

@@ -10,13 +10,16 @@ import {
 import { makeWalletConnectAttempts } from "../../platform/wallet-connect-attempts.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { InjectedMethod } from "../injected-method.ts";
+import { asWalletRejection, isWordedDecline } from "../wallet-decline.ts";
 import type { CosmosChain } from "./chains.ts";
 import type { KeplrChainInfo } from "./chains/keplr-chain-info.ts";
-import type { CosmosChainWallet } from "./cosmos-connector-meta.ts";
+import type {
+  CosmosChainWallet,
+  CosmosWalletConnection,
+} from "./cosmos-connector-meta.ts";
 import {
   CosmosExtensionChainRecord,
   type CosmosWallet,
-  type CosmosWalletConnection,
   cosmosExtensionChainStorageKey,
 } from "./cosmos-connector.ts";
 // Wallet logos from the wallets' cosmos-kit extension packages.
@@ -99,9 +102,12 @@ const signOptions = {
 /** A later account change, chain switch or disconnect replaced the read. */
 class AccountReadSuperseded extends Data.TaggedError("AccountReadSuperseded") {}
 
+/** Keplr rejects a declined request with "Request rejected" and no code. */
+const asCosmosRejection = asWalletRejection(isWordedDecline);
+
 const extensionError = (operation: string, cause: unknown) =>
   new WalletIntegrationError({
-    cause,
+    cause: asCosmosRejection(cause),
     message: "Cosmos extension wallet request failed",
     operation,
   });
@@ -239,13 +245,10 @@ export const makeExtensionWallet = (
   extension: CosmosExtension,
   {
     chainInfos,
-    lifetime,
     runWalletEffect,
   }: {
     /** Chain descriptions to suggest for chains the extension lacks. */
     readonly chainInfos: Readonly<Record<string, KeplrChainInfo>>;
-    /** Aborts when the Wallet Runtime closes; the wallet stops listening. */
-    readonly lifetime: AbortSignal;
     readonly runWalletEffect: RunWalletEffect;
   }
 ): CosmosWallet => ({
@@ -275,16 +278,12 @@ export const makeExtensionWallet = (
       )
     );
 
-    /** The latest account read; a newer read, `unwatch` or `lifetime` ends it. */
+    /** The latest account read; a newer read, `unwatch` or `release` ends it. */
     const accountReads = makeWalletConnectAttempts(
       () => new AccountReadSuperseded()
     );
-    lifetime.addEventListener(
-      "abort",
-      () => void runWalletEffect(accountReads.close),
-      { once: true }
-    );
 
+    let released = false;
     /** The chain whose account the session follows. */
     let watchedChainId: string | undefined;
     /** Stops following the connected chain's account. */
@@ -292,6 +291,8 @@ export const makeExtensionWallet = (
     /** Reads the account again whenever the user switches it in the extension. */
     const watch = (chainId: string) => {
       unwatch();
+      // A connect that settles after the release must not listen again.
+      if (released) return;
       watchedChainId = chainId;
       const onKeystoreChange = () =>
         void runWalletEffect(
@@ -312,9 +313,7 @@ export const makeExtensionWallet = (
               )
             )
         );
-      window.addEventListener(extension.keystoreChangeEvent, onKeystoreChange, {
-        signal: lifetime,
-      });
+      window.addEventListener(extension.keystoreChangeEvent, onKeystoreChange);
       unwatch = () => {
         window.removeEventListener(
           extension.keystoreChangeEvent,
@@ -400,6 +399,11 @@ export const makeExtensionWallet = (
             storage?.removeItem(cosmosExtensionChainStorageKey)
           )
         );
+      },
+      release: () => {
+        released = true;
+        unwatch();
+        void runWalletEffect(accountReads.close);
       },
     };
   },

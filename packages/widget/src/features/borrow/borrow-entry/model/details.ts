@@ -70,8 +70,8 @@ export const getBorrowDetailsModel = ({
   readonly networkLogo?: string | null;
   readonly projection?: BorrowFormProjection | undefined;
   /**
-   * The max LTV a captured flow projected, such as Review's: account-weighted
-   * across the collaterals, as the projection would read it.
+   * The max LTV a captured flow projected, such as Review's, as the
+   * projection would read it.
    */
   readonly projectedMaxLtv?: BigNumber | undefined;
   readonly t: TFunction;
@@ -96,8 +96,8 @@ export const getBorrowDetailsModel = ({
     },
   ];
 
-  // The figures exist but can't be projected, such as when the account's
-  // totals disagree with its collateral: say so rather than drop the rows.
+  // The figures exist but can't be projected, such as when a token has no
+  // price: say so rather than drop the rows.
   const projectionUnavailable = projection?.riskStatus === "unavailable";
   // The snapshot's risk can differ from a ratio of the rounded USD totals.
   // Use the same authoritative pair that travels to Review.
@@ -154,6 +154,9 @@ export const getBorrowDetailsModel = ({
             maxLtv,
             t,
           }),
+          ...(projection?.riskIsEstimate
+            ? { caption: t("borrow.form.projection_estimate") }
+            : {}),
         },
     {
       id: "max-ltv",

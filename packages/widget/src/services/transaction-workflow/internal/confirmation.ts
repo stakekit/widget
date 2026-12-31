@@ -1,4 +1,4 @@
-import { Data, Duration, Effect, Match, Ref, Schedule } from "effect";
+import { Data, Effect, Match, Ref, Schedule } from "effect";
 import { isHex } from "viem";
 
 import { isTransactionError } from "../../../domain/action/rules.ts";
@@ -27,6 +27,9 @@ import type { TransactionWorkflowContext } from "./state.ts";
 class ConfirmationPendingError extends Data.TaggedError(
   "ConfirmationPendingError"
 ) {}
+
+/** How long a pending transaction is checked before Retry is offered. */
+const confirmationWindowSeconds = 296;
 
 type ConfirmationCheckResult =
   | {
@@ -245,16 +248,11 @@ export const makeConfirmCurrent = Effect.gen(function* () {
       Match.exhaustive
     );
 
-    const pollAttempts = input._tag === "Borrow" ? 20 : 75;
+    const intervalSeconds = input._tag === "Borrow" ? 2 : 4;
     const result = yield* check.pipe(
       Effect.retry({
-        schedule: Schedule.spaced(
-          Duration.max(
-            Duration.zero,
-            input._tag === "Borrow" ? Duration.seconds(2) : Duration.seconds(4)
-          )
-        ),
-        times: pollAttempts - 1,
+        schedule: Schedule.spaced(`${intervalSeconds} seconds`),
+        times: confirmationWindowSeconds / intervalSeconds,
         while: (error) => error._tag === "ConfirmationPendingError",
       }),
       Effect.mapError((error) =>

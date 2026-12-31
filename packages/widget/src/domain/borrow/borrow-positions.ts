@@ -4,6 +4,7 @@ import { Schema } from "effect";
 import { sumExact } from "../finance/exact.ts";
 import type {
   BorrowAccountSnapshot,
+  DebtBalance,
   SupplyBalance,
 } from "./borrow-account-snapshot.ts";
 import { IntegrationId, type MarketId, type TokenAddress } from "./ids.ts";
@@ -40,7 +41,24 @@ type BorrowAccountTotals = {
   readonly totalSuppliedUsd: BigNumber;
 };
 
+/**
+ * A balance whose market the widget doesn't have. Without the market it has
+ * no position: it can be shown, not managed.
+ */
+export type UnmanagedBalance = {
+  readonly _tag: "UnmanagedBalance";
+  /** `unreadable` when the API lists the market but the widget can't read it. */
+  readonly market: "closed" | "unreadable";
+  readonly integration: Integration;
+  readonly network: BorrowNetwork;
+} & (
+  | { readonly balance: DebtBalance; readonly side: "debt" }
+  | { readonly balance: SupplyBalance; readonly side: "supply" }
+);
+
 export type BorrowPositions = {
+  /** Balances no position in `items` holds. `totals` count them already. */
+  readonly unmanagedBalances: ReadonlyArray<UnmanagedBalance>;
   readonly items: ReadonlyArray<MarketPosition>;
   readonly riskFor: (market: Market) => RiskPosition;
   readonly totals: BorrowAccountTotals;
@@ -66,11 +84,16 @@ const getPoolRiskId = ({
 export const deriveBorrowPositions = ({
   integrationAccountSnapshots,
   markets,
+  unreadableMarketIds = [],
 }: {
   readonly integrationAccountSnapshots: ReadonlyArray<IntegrationAccountSnapshot>;
   readonly markets: ReadonlyArray<Market>;
+  /** Markets the API lists but the widget can't read. */
+  readonly unreadableMarketIds?: ReadonlyArray<MarketId>;
 }): BorrowPositions => {
   const marketsById = new Map(markets.map((market) => [market.id, market]));
+  const marketStateOf = (marketId: MarketId) =>
+    unreadableMarketIds.includes(marketId) ? "unreadable" : "closed";
   const accountSnapshotsByPoolRiskId = new Map<
     PoolRiskId,
     BorrowAccountSnapshot
@@ -131,9 +154,15 @@ export const deriveBorrowPositions = ({
     return risk;
   };
   const positionsByMarketId = new Map<MarketId, MarketPosition>();
+  const unmanagedBalances: UnmanagedBalance[] = [];
 
   for (const { accountSnapshot, integration } of integrationAccountSnapshots) {
     const debtBalances = accountSnapshot.debtBalances;
+    const unmanaged = {
+      _tag: "UnmanagedBalance",
+      integration,
+      network: accountSnapshot.network,
+    } as const;
     const supplyBalances = accountSnapshot.supplyBalances;
     // The API keys every Aave balance by its own reserve, and every enabled
     // collateral backs every debt in the pool, so pool collateral is matched
@@ -176,6 +205,12 @@ export const deriveBorrowPositions = ({
     for (const debtBalance of debtBalances) {
       const market = marketsById.get(debtBalance.marketId);
       if (!market) {
+        unmanagedBalances.push({
+          ...unmanaged,
+          balance: debtBalance,
+          market: marketStateOf(debtBalance.marketId),
+          side: "debt",
+        });
         continue;
       }
 
@@ -211,6 +246,12 @@ export const deriveBorrowPositions = ({
 
       const market = marketsById.get(supplyBalance.marketId);
       if (!market) {
+        unmanagedBalances.push({
+          ...unmanaged,
+          balance: supplyBalance,
+          market: marketStateOf(supplyBalance.marketId),
+          side: "supply",
+        });
         continue;
       }
 
@@ -255,6 +296,7 @@ export const deriveBorrowPositions = ({
   }
 
   return {
+    unmanagedBalances,
     items: [...positionsByMarketId.values()],
     riskFor,
     totals: deriveBorrowAccountTotals(
@@ -264,6 +306,7 @@ export const deriveBorrowPositions = ({
 };
 
 export const emptyBorrowPositions: BorrowPositions = {
+  unmanagedBalances: [],
   items: [],
   riskFor: (market) =>
     market.type === "pool"

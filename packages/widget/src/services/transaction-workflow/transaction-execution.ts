@@ -69,8 +69,6 @@ type ExecutionTransaction = Readonly<{
   hash: TransactionHash | null;
   phases: TransactionPhaseProgress;
   sent: boolean;
-  /** Whether it is with the host as an External Request, or the host broadcast it from one. */
-  sentByHost: boolean;
 }> &
   (
     | { readonly kind: "Borrow"; readonly type: BorrowTransaction["type"] }

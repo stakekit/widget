@@ -15,10 +15,13 @@ export type PositionDetailsPageState =
   | { readonly _tag: "Ready" };
 
 export const resolvePositionDetailsPageState = ({
+  checked,
   position,
   validatorsLoading,
   yieldOpportunity,
 }: {
+  /** False for an Unchecked Yield: no position there says nothing. */
+  readonly checked: boolean;
   readonly position: Presentable<unknown, unknown>;
   /** The validators the exit picks from are still on their first load. */
   readonly validatorsLoading: boolean;
@@ -26,9 +29,12 @@ export const resolvePositionDetailsPageState = ({
 }): PositionDetailsPageState => {
   if (position._tag === "Failed") return { _tag: "Failed" };
   if (position._tag === "Ready" && position.value === null) {
-    // Gone only once a settled load says so; a refetch may still bring it.
+    // Gone only once a settled load that checked the yield says so; a refetch
+    // may still bring it.
     if (position.refreshing) return { _tag: "Loading" };
-    if (Option.isSome(position.refreshFailure)) return { _tag: "Failed" };
+    if (!checked || Option.isSome(position.refreshFailure)) {
+      return { _tag: "Failed" };
+    }
     return { _tag: "PositionLost" };
   }
   if (yieldOpportunity._tag === "Failed") return { _tag: "Failed" };

@@ -487,8 +487,6 @@ export const makeCompleteWalletStateStream = ({
             return {
               routing: {
                 actions: controller.actions,
-                cosmosChainWallet: chainWallet,
-                ledgerState: ledger,
                 state,
               },
               state: {

@@ -34,19 +34,19 @@ const walletError = (operation: string, message: string) =>
 
 /**
  * A Substrate wallet over the shared WalletConnect protocol (namespace
- * `polkadot`). One instance belongs to one wagmi connector; `onDisconnect`
- * fires when the wallet ends this connector's session.
+ * `polkadot`). One instance belongs to one wagmi connector; `onAccountsChanged`
+ * fires when the wallet changes the session's accounts or ends it.
  */
 export const makeSubstrateWalletConnect = ({
   chains: substrateChains,
   walletConnectProtocol: protocol,
   runWalletEffect,
-  onDisconnect,
+  onAccountsChanged,
 }: {
   readonly chains: EArray.NonEmptyReadonlyArray<SubstrateChain>;
   readonly walletConnectProtocol: WalletConnectProtocol;
   readonly runWalletEffect: RunWalletEffect;
-  readonly onDisconnect: () => void;
+  readonly onAccountsChanged: () => void;
 }): SubstrateWallet => {
   // Configured chains carry well-formed genesis hashes.
   const configured = EArray.map(substrateChains, (chain) => ({
@@ -56,8 +56,8 @@ export const makeSubstrateWalletConnect = ({
   const chains = EArray.map(configured, ({ chainId }) => chainId);
   const state: {
     session: WalletConnectSession | undefined;
-    unsubscribeEnded: (() => void) | undefined;
-  } = { session: undefined, unsubscribeEnded: undefined };
+    unsubscribe: (() => void) | undefined;
+  } = { session: undefined, unsubscribe: undefined };
   const attempts = makeWalletConnectAttempts(() =>
     walletError("substrate-connect", "Connection attempt was superseded")
   );
@@ -73,12 +73,18 @@ export const makeSubstrateWalletConnect = ({
     .pipe(Effect.map((sessions) => sessions.find(usable)));
 
   const release = () => {
-    state.unsubscribeEnded?.();
-    state.unsubscribeEnded = undefined;
+    state.unsubscribe?.();
+    state.unsubscribe = undefined;
     state.session = undefined;
   };
 
+  let released = false;
   const establish = (session: WalletConnectSession) => {
+    if (released) {
+      return Effect.fail(
+        walletError("substrate-connect", "The Widget Instance has ended")
+      );
+    }
     if (!usable(session)) {
       return Effect.fail(
         walletError(
@@ -89,9 +95,15 @@ export const makeSubstrateWalletConnect = ({
     }
     release();
     state.session = session;
-    state.unsubscribeEnded = protocol.subscribeEnded(session.topic, () => {
-      release();
-      onDisconnect();
+    state.unsubscribe = protocol.subscribe(session.topic, {
+      onAccounts: (accounts) => {
+        state.session = { ...session, accounts };
+        onAccountsChanged();
+      },
+      onEnded: () => {
+        release();
+        onAccountsChanged();
+      },
     });
     return Effect.void;
   };
@@ -131,13 +143,17 @@ export const makeSubstrateWalletConnect = ({
           })
         )
       ),
-    getAccounts: async (wagmiChainId) => {
+    getAccounts: (wagmiChainId) => {
       const chainId = configured.find(
         ({ chain }) => chain.wagmiChain.id === wagmiChainId
       )?.chainId;
       return state.session && chainId
         ? caipAddresses(state.session.accounts, chainId)
         : [];
+    },
+    releaseListeners: () => {
+      released = true;
+      release();
     },
     canRestore: () =>
       runWalletEffect(restoredSession).then(Predicate.isNotUndefined),

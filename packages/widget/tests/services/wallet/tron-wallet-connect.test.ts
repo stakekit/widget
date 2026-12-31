@@ -2,11 +2,12 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import type { Connector } from "@wagmi/core";
 import { Effect, Fiber, FiberSet, Queue } from "effect";
 
-import { makeTronWalletDriver } from "../../../src/services/wallet/internal/adapters/tron/driver.ts";
 import { getTronConnectors } from "../../../src/services/wallet/internal/adapters/tron/tron-connector.ts";
 import type { WalletConnectProtocol } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
-import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation.ts";
+import { isWalletRejection } from "../../../src/services/wallet/wallet-cancellation.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
+import type { WalletTransactionResult } from "../../../src/services/wallet/wallet-transactions.ts";
+import { signWithConnector } from "../../support/connector-signer.ts";
 import {
   type FakeSignClient,
   makeFakeSignClient,
@@ -62,7 +63,6 @@ type TronWcConnector = Connector & {
     accounts: ReadonlyArray<string>;
     chainId: number;
   }>;
-  signTransaction: (transaction: typeof unsigned) => Promise<unknown>;
 };
 
 /** wagmi storage over a Map, exposing its values for assertions. */
@@ -128,6 +128,16 @@ const makeFixture = Effect.fn("makeTronWcFixture")(function* (
   return { ...walletConnect, ...wagmi };
 });
 
+const sign = (connector: TronWcConnector) =>
+  signWithConnector(connector, {
+    address,
+    network: "tron",
+    tx: JSON.stringify(unsigned),
+  });
+
+const readSigned = (result: WalletTransactionResult): unknown =>
+  "signedTx" in result ? JSON.parse(result.signedTx) : result;
+
 const connect = (connector: TronWcConnector) =>
   Effect.tryPromise(() => connector.connect());
 
@@ -147,7 +157,7 @@ describe("Tron WalletConnect connector", () => {
               tron: {
                 chains: [mainnet],
                 methods: ["tron_signTransaction", "tron_signMessage"],
-                events: [],
+                events: ["accountsChanged"],
               },
             },
           },
@@ -180,9 +190,9 @@ describe("Tron WalletConnect connector", () => {
         );
         expect(yield* Queue.take(modal.opened)).toBe(uri);
         yield* Effect.promise(() => modal.modal.close());
-        expect(
-          isWalletCancellation(yield* Effect.flip(Fiber.join(first)))
-        ).toBe(true);
+        expect(isWalletRejection(yield* Effect.flip(Fiber.join(first)))).toBe(
+          true
+        );
 
         const retry = yield* connect(connector).pipe(
           Effect.forkScoped({ startImmediately: true })
@@ -279,7 +289,6 @@ describe("Tron WalletConnect connector", () => {
       signClient.end("tron-session");
 
       expect(emitter.emit).toHaveBeenCalledWith("disconnect");
-      expect(signClient.endedSubscribers()).toBe(1);
       yield* Effect.flip(Effect.tryPromise(() => connector.getAccounts()));
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
@@ -292,9 +301,7 @@ describe("Tron WalletConnect connector", () => {
       });
       yield* Effect.promise(() => connector.connect({ isReconnecting: true }));
 
-      expect(
-        yield* Effect.promise(() => connector.signTransaction(unsigned))
-      ).toEqual(signed);
+      expect(readSigned(yield* sign(connector))).toEqual(signed);
       expect(signClient.state.requests).toEqual([
         {
           topic: "tron-session",
@@ -321,13 +328,9 @@ describe("Tron WalletConnect connector", () => {
       });
       yield* Effect.promise(() => connector.connect({ isReconnecting: true }));
 
-      const result = yield* makeTronWalletDriver({ connector }).signTransaction(
-        {
-          tx: JSON.stringify(unsigned),
-        }
-      );
+      const result = yield* sign(connector);
 
-      expect(JSON.parse(result.signedTx)).toEqual(extended);
+      expect(readSigned(result)).toEqual(extended);
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
@@ -341,14 +344,10 @@ describe("Tron WalletConnect connector", () => {
       });
       yield* Effect.promise(() => connector.connect({ isReconnecting: true }));
 
-      const result = yield* makeTronWalletDriver({ connector }).signTransaction(
-        {
-          tx: JSON.stringify(unsigned),
-        }
-      );
+      const result = yield* sign(connector);
 
-      expect(result.broadcasted).toBe(false);
-      expect(JSON.parse(result.signedTx)).toEqual(signed);
+      expect(result).toMatchObject({ broadcasted: false });
+      expect(readSigned(result)).toEqual(signed);
       expect(signClient.state.requests[0]?.request.params).toEqual({
         address,
         transaction: unsigned,
@@ -366,13 +365,9 @@ describe("Tron WalletConnect connector", () => {
       });
       yield* Effect.promise(() => connector.connect({ isReconnecting: true }));
 
-      const error = yield* Effect.flip(
-        makeTronWalletDriver({ connector }).signTransaction({
-          tx: JSON.stringify(unsigned),
-        })
-      );
+      const error = yield* Effect.flip(sign(connector));
 
-      expect(isWalletCancellation(error)).toBe(true);
+      expect(error._tag).toBe("WalletRequestCancelledError");
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
@@ -387,7 +382,6 @@ describe("Tron WalletConnect connector", () => {
 
       expect(signClient.state.disconnects).toEqual(["tron-session"]);
       expect(signClient.state.sessions).toEqual([solanaSession]);
-      expect(signClient.endedSubscribers()).toBe(1);
       yield* Effect.flip(Effect.tryPromise(() => connector.getAccounts()));
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );

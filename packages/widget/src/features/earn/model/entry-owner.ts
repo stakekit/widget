@@ -12,7 +12,6 @@ import {
   type EarnEntryState,
   reconcileEarnEntryOwner,
 } from "./earn-selection/entry-state.ts";
-import type { EarnEntryIntent } from "./earn-selection/types.ts";
 
 /** The wallet as Earn's entry follows it. */
 export type EarnEntryWalletInput = Readonly<{
@@ -39,9 +38,10 @@ export const earnEntryWallet = ({ ready, connection }: EarnEntryWalletInput) =>
   }) as const;
 
 /**
- * Earn's entry state after the wallet or the settings changed: a new
- * Wallet Scope Owner or category grouping starts the entry over, and the
- * init params seed the first selection once the wallet is resolved.
+ * Earn's entry state after the wallet or the settings changed. The init params
+ * seed the first selection once the wallet is resolved. The first Wallet Scope
+ * Owner to connect takes the entry over from a visitor; from one owner to
+ * another, or to none, and for a new category grouping, it starts over.
  */
 export const reconcileEarnEntry = (
   previous: EarnEntryState | null,
@@ -49,25 +49,12 @@ export const reconcileEarnEntry = (
   settings: EarnEntrySettings
 ): EarnEntryState => {
   const { walletScope, walletResolution } = earnEntryWallet(wallet);
-  return reconcileEarnEntryOwner(
-    previous,
-    walletScope ? walletScopeOwnerKey(walletScope) : null,
-    settings.categoryGrouping,
+  return reconcileEarnEntryOwner(previous, {
+    ...settings,
+    owner: walletScope ? walletScopeOwnerKey(walletScope) : null,
     walletResolution,
-    settings.initParams
-  );
+  });
 };
-
-/** The entry once the user changed its intent: the init params are spent. */
-export const withEarnIntent = (
-  state: EarnEntryState,
-  intent: EarnEntryIntent
-): EarnEntryState => ({
-  ...state,
-  initializationPhase: "complete",
-  initParams: null,
-  intent,
-});
 
 /**
  * The entry once a Transaction Workflow started for `owner`: the workflow

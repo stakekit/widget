@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Semaphore } from "effect";
 import type { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 
@@ -17,6 +17,9 @@ import {
   withProviderList,
 } from "../yield-provider/yield-provider.ts";
 
+/** As many reads at once as the directory's; a wallet can hold many Yields. */
+const CONCURRENCY = 5;
+
 /** One Yield, read on its own. */
 export class YieldOpportunity extends Query.Service<YieldOpportunity>()(
   "@stakekit/widget/queries/YieldOpportunity",
@@ -30,7 +33,8 @@ export class YieldOpportunity extends Query.Service<YieldOpportunity>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const source = yield* YieldResourceSource;
-      return ({ yieldId }) => source.getOpportunity(yieldId);
+      const reads = yield* Semaphore.make(CONCURRENCY);
+      return ({ yieldId }) => reads.withPermit(source.getOpportunity(yieldId));
     })
   );
 }

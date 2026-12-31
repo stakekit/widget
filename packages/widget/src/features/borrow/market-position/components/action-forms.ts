@@ -40,6 +40,7 @@ const warningTranslationKeys = {
   walletBalance: "borrow.position_details.validation.wallet_balance",
   withdrawBalance: "borrow.position_details.validation.withdraw_balance",
   withdrawLtv: "borrow.position_details.validation.withdraw_ltv",
+  withdrawRisk: "borrow.position_details.validation.withdraw_risk",
 } as const satisfies Record<BorrowPositionActionFormWarning, string>;
 
 /** The same estimate and risk band as Review, or what the form still needs. */

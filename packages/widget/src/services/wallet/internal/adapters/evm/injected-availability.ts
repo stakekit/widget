@@ -4,7 +4,7 @@ import type { Store } from "mipd";
 
 import type { WalletAvailability } from "../../../wallet-descriptors.ts";
 import { WalletNotAvailableError } from "../../../wallet-errors.ts";
-import { wagmiConnectResult } from "../wagmi-connect-result.ts";
+import { connectEvmWallet } from "./decline.ts";
 
 /** An injected wallet detected while its EIP-6963 provider is announced. */
 export const announcedWalletAvailability = ({
@@ -33,15 +33,7 @@ export const failWhenProviderMissing =
       ...connector,
       async connect(parameters) {
         try {
-          const result = await connector.connect({
-            ...parameters,
-            withCapabilities: false,
-          });
-          return wagmiConnectResult(
-            parameters?.withCapabilities,
-            result.accounts,
-            result.chainId
-          );
+          return await connectEvmWallet(connector, parameters);
         } catch (cause) {
           if (cause instanceof ProviderNotFoundError) {
             throw new WalletNotAvailableError({ walletId });

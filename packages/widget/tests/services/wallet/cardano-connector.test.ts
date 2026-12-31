@@ -11,12 +11,10 @@ import type { Connector } from "@wagmi/core";
 import { Effect, Result } from "effect";
 
 import { getCardanoConnectors } from "../../../src/services/wallet/internal/adapters/cardano/cardano-connector.ts";
-import {
-  isWalletCancellation,
-  isWalletRejection,
-} from "../../../src/services/wallet/wallet-cancellation.ts";
+import { isWalletRejection } from "../../../src/services/wallet/wallet-cancellation.ts";
 import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors.ts";
 import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
+import { signWithConnector } from "../../support/connector-signer.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 
 // Mainnet enterprise address: header 0x61 followed by a 28-byte key hash.
@@ -326,13 +324,18 @@ const signWith = (witnessSet: string | (() => Promise<string>), tx: string) =>
     });
     const connector = makeConnector(descriptors().byId("eternl"));
     yield* Effect.promise(() => connector.connect());
-    const signed = yield* connector.signTransaction(tx).pipe(Effect.result);
+    const signed = yield* signWithConnector(connector, {
+      address: "addr1owner",
+      network: "cardano",
+      tx,
+    }).pipe(Effect.result);
     return { requests, signed };
   });
 
 const signed = (witnessSet: string, tx: string) =>
   signWith(witnessSet, tx).pipe(
-    Effect.flatMap(({ signed }) => Effect.fromResult(signed))
+    Effect.flatMap(({ signed }) => Effect.fromResult(signed)),
+    Effect.map((result) => ("signedTx" in result ? result.signedTx : result))
   );
 
 describe("Cardano transaction signing", () => {
@@ -346,7 +349,10 @@ describe("Cardano transaction signing", () => {
 
       expect(requests).toEqual([[tx, false]]);
       expect(result).toEqual(
-        Result.succeed(`84${body}a10081${walletWitness}f5f6`)
+        Result.succeed({
+          broadcasted: false,
+          signedTx: `84${body}a10081${walletWitness}f5f6`,
+        })
       );
     })
   );
@@ -432,7 +438,7 @@ describe("Cardano transaction signing", () => {
       })
   );
 
-  it.effect("fails as an integration error when signing fails", () =>
+  it.effect("fails as a signing error when signing fails", () =>
     Effect.gen(function* () {
       const tx = `84${body}a0f5f6`;
       const rejected = yield* signWith(
@@ -446,8 +452,11 @@ describe("Cardano transaction signing", () => {
         expect(result).toMatchObject({
           _tag: "Failure",
           failure: {
-            _tag: "WalletIntegrationError",
-            operation: "cardano-sign-transaction",
+            _tag: "WalletSigningError",
+            cause: {
+              _tag: "WalletIntegrationError",
+              operation: "cardano-sign-transaction",
+            },
           },
         });
       }
@@ -466,12 +475,14 @@ describe("Cardano transaction signing", () => {
         tx
       );
 
-      expect(Result.isFailure(declined.signed)).toBe(true);
-      expect(Result.isFailure(proofFailed.signed)).toBe(true);
-      if (Result.isFailure(declined.signed))
-        expect(isWalletRejection(declined.signed.failure)).toBe(true);
-      if (Result.isFailure(proofFailed.signed))
-        expect(isWalletRejection(proofFailed.signed.failure)).toBe(false);
+      expect(declined.signed).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "WalletRequestCancelledError" },
+      });
+      expect(proofFailed.signed).toMatchObject({
+        _tag: "Failure",
+        failure: { _tag: "WalletSigningError" },
+      });
     })
   );
 });
@@ -489,7 +500,7 @@ describe("Cardano wallet connection", () => {
       const error = yield* connectError(descriptors().byId("eternl"));
 
       expect(error).toBeDefined();
-      expect(isWalletCancellation(error)).toBe(true);
+      expect(isWalletRejection(error)).toBe(true);
     })
   );
 });

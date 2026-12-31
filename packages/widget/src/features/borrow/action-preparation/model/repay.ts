@@ -3,13 +3,11 @@ import BigNumber from "bignumber.js";
 import { getDebtUsd } from "../../../../domain/borrow/collateral-state.ts";
 import { getBorrowMarketPairLabel } from "../../../../domain/borrow/market.ts";
 import { isDebtBelowMarketMinimum } from "../../../../domain/borrow/minimum-debt.ts";
-import { assessRiskGate } from "../../../../domain/borrow/risk-gate.ts";
 import {
   exactZero,
   truncateToTokenDecimals,
 } from "../../../../domain/finance/exact.ts";
 import { toBorrowTransactionFlowReview } from "./review.ts";
-import { toBorrowRiskProjection } from "./risk-projection.ts";
 import type {
   BorrowActionPreparation,
   BorrowConstraintWarning,
@@ -40,7 +38,7 @@ export const prepareRepayAction = (
     debtBalance.balance.minus(effectiveAmount),
     exactZero()
   );
-  const assessment = position.risk.assess([
+  const proposal = position.risk.propose([
     {
       amount: effectiveAmount,
       marketId: action.args.marketId,
@@ -60,10 +58,7 @@ export const prepareRepayAction = (
       : remainingDebt.multipliedBy(loanTokenPriceUsd);
   };
   const projectedDebtUsd = debtAfter();
-  const risk = toBorrowRiskProjection({
-    current: position.risk.current,
-    projected: assessment.projection,
-  });
+  const risk = { current: position.risk.current, proposal };
   const projection: RepayProjection = {
     _tag: "Repay",
     amount,
@@ -115,7 +110,6 @@ export const prepareRepayAction = (
     providerName: position.integration.name,
     repayAll,
     risk,
-    riskVerdict: assessRiskGate(assessment),
     warnings,
   };
 

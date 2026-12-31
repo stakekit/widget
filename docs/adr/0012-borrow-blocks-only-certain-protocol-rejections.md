@@ -14,10 +14,27 @@ The Risk Gate is the only widget-side block:
   only the health factor on withdraw and collateral disable; Morpho's LLTV and
   health factor are the same limit.
 - **Margins**: oracle-anchored (isolated) projections block once past the
-  limit by 0.1%, absorbing a snapshot up to a minute old and an LTV the API
-  rounds to four places. Display-priced (pooled) projections block once past
-  by 5%, absorbing display prices that differ from the protocol oracle.
-  Overshoots inside the margin warn.
+  limit by 0.1%, absorbing a snapshot up to a minute old and a health factor
+  the API rounds to four places. Without debt the anchor is headroom in USD,
+  so the loan price's rounding to the cent widens that margin. Display-priced
+  (pooled) projections block once past by 5%, absorbing display prices that
+  differ from the protocol oracle. Overshoots inside the margin warn.
+
+A position's current LTV and health factor are always the API's. The widget
+calculates only projections, by applying the change to the API's figures. A
+change to collateral it can't value exactly warns at most. When it can't
+project a change that adds risk to a position already in caution or danger, it
+warns and doesn't block.
+
+A first borrow on an isolated market has no position to anchor an oracle price
+on, and headroom the market's liquidity may cap is no anchor either. The
+projection is then display-priced, is labelled an estimate, and warns at most,
+however far past the limit. The API doesn't see Morpho or Lista collateral
+supplied outside it, so a rejection is never certain.
+
+A market the API reports as not lending isn't offered. One that stops lending
+while it is chosen keeps its draft: the form says it can't borrow there now,
+and holds only the borrow back until the market lends again.
 
 Full repayment is not blocked when the scanned wallet balance falls short of
 the debt. The scan can be stale, and the API rechecks the live balance before

@@ -2,6 +2,7 @@ import { Route } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { TFunction } from "i18next";
 
+import type { UnmanagedBalance } from "../../../domain/borrow/borrow-positions.ts";
 import type { MarketPosition } from "../../../domain/borrow/market-position.ts";
 import type { YieldCategory } from "../../../domain/earn/contract.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
@@ -19,10 +20,12 @@ import {
   Text,
   TokenAvatar,
 } from "../../../ui/index.ts";
-import { tokenLogo } from "../../widget-instance/index.ts";
+import { networkLogo, tokenLogo } from "../../widget-instance/index.ts";
 import {
   borrowPositionRow,
+  unmanagedBalanceRow,
   type EarnPositionRow,
+  positionToken,
 } from "../model/position-row.ts";
 import type { PositionItem } from "../model/positions.ts";
 
@@ -42,7 +45,7 @@ type RowCopy = Readonly<{
 
 /**
  * An Earn position's row, opening the position's page: a stand-in until
- * its Yield loads.
+ * its Yield loads or turns out unreadable.
  */
 export const EarnPositionListItem = <M>(
   h: Html.H<M>,
@@ -55,31 +58,51 @@ export const EarnPositionListItem = <M>(
     onIntent,
   }: Readonly<{
     item: PositionItem;
+    /** The position's Yield, null until it loads or when it can't be read. */
     integrationData: EarnYieldWithProvider | null;
-    /** The row as it shows, null until its Yield loads. */
+    /** The row as it shows, null until its Yield settles. */
     row: EarnPositionRow | null;
     configuration: WidgetConfig;
     onOpen: M;
     onIntent: M;
   }>
 ) => {
-  if (integrationData === null || row === null) {
+  if (row === null) {
     return Box(h, { paddingBlock: 4 }).children(
       Skeleton(h, { shape: "rect", height: "lg" })
     );
   }
   // The primary Value Token labels the total.
-  const logo = tokenLogo(
-    configuration,
-    item.total[0]?.token ?? integrationData.token,
-    {
-      metadata: {
-        logoURI: integrationData.metadata.logoURI,
-        name: integrationData.metadata.name,
-        provider: integrationData.provider,
-      },
-    }
-  );
+  const token = positionToken(item) ?? integrationData?.token;
+  const logo =
+    token === undefined
+      ? { name: row.title }
+      : tokenLogo(
+          configuration,
+          token,
+          integrationData === null
+            ? undefined
+            : {
+                metadata: {
+                  logoURI: integrationData.metadata.logoURI,
+                  name: integrationData.metadata.name,
+                  provider: integrationData.provider,
+                },
+              }
+        );
+  const badges = [
+    ...(row.notUpToDate === undefined
+      ? []
+      : [Badge(h, { label: row.notUpToDate, tone: "warning" })]),
+    ...(row.campaignBadge
+      ? [
+          Badge(h, {
+            label: row.campaignBadge.label,
+            tone: row.campaignBadge.tone,
+          }),
+        ]
+      : []),
+  ];
   return Box(h, { paddingBlock: 4 }).children(
     ListRow(h, {
       link: {
@@ -112,14 +135,7 @@ export const EarnPositionListItem = <M>(
       value: row.value,
       subvalue: row.subvalue,
       details: row.details.length > 0 ? row.details : undefined,
-      badges: row.campaignBadge
-        ? [
-            Badge(h, {
-              label: row.campaignBadge.label,
-              tone: row.campaignBadge.tone,
-            }),
-          ]
-        : undefined,
+      badges: badges.length > 0 ? badges : undefined,
     })
   );
 };
@@ -160,6 +176,28 @@ export const BorrowPositionListItem = <M>(
       figure: { text: row.borrowApy, from: "sm" },
       value: row.value,
       subvalue: row.subvalue,
+    })
+  );
+};
+
+/** A balance without its market: nothing to open, as nothing can manage it. */
+export const UnmanagedBalanceListItem = <M>(
+  h: Html.H<M>,
+  { t, locale, configuration }: RowCopy,
+  unmanaged: UnmanagedBalance
+) => {
+  const row = unmanagedBalanceRow({ unmanaged, t, locale });
+  return Box(h, { paddingBlock: 4 }).children(
+    ListRow(h, {
+      leading: TokenAvatar(h, {
+        name: row.title,
+        networkSrc: networkLogo(configuration, unmanaged.network) ?? undefined,
+      }),
+      title: row.title,
+      subtitle: row.subtitle,
+      value: row.value,
+      subvalue: row.subvalue,
+      note: { text: row.note, tone: "warning" },
     })
   );
 };

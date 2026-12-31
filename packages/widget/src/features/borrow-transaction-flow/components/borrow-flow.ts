@@ -9,7 +9,7 @@
  * Execution asks first (Leave Confirmation, `Router.blocked`).
  */
 import { Effect, Option, Schema } from "effect";
-import { Command, Component, Route, Router, UiSchema } from "effect/ui";
+import { Command, Component, Route, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { ActionCommand } from "../../../domain/borrow/action-command.ts";
@@ -17,33 +17,25 @@ import {
   Action,
   isTerminalBorrowActionStatus,
 } from "../../../domain/borrow/action.ts";
-import {
-  type WalletScopeKey,
-  WalletScopeKeySchema,
-} from "../../../domain/wallet/wallet-scope.ts";
+import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
 import {
   BorrowOperations,
   getApiRejectionReason,
 } from "../../../services/api/operations.ts";
 import { borrowRoutes } from "../../../services/navigation/routes.ts";
 import { BorrowTransactionWorkflowInput } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
-import type { Translator } from "../../../services/translation/widget-translation.ts";
 import {
   formatTokenAmount,
   formatUsd,
 } from "../../../shared/lib/number-format.ts";
 import {
-  ErrorState,
   InlineIcon,
   Notice,
-  PageHeader,
   PaneTransition,
   Spinner,
-  Stack,
   Text,
 } from "../../../ui/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
-import { type FlowPage, signingWallet } from "../../transaction-flow/index.ts";
 import {
   defineTransactionFlow,
   TransactionFlowStepsPage,
@@ -79,24 +71,6 @@ export const BorrowFlowRoute = Route.union({
 });
 export type BorrowFlowRoute = typeof BorrowFlowRoute.Type;
 
-/** Which page of its flow a route shows. */
-const borrowFlowPageOf = (route: BorrowFlowRoute): FlowPage => {
-  switch (route._tag) {
-    case "BorrowReview":
-    case "BorrowPositionReview":
-      return "Review";
-    case "BorrowSteps":
-    case "BorrowPositionSteps":
-      return "Steps";
-    case "BorrowComplete":
-    case "BorrowPositionComplete":
-      return "Complete";
-    case "Borrow":
-    case "BorrowPosition":
-      return "Outside";
-  }
-};
-
 /** The intake a Review route carries; null on any other route or without one. */
 const reviewIntakeOf = (route: BorrowFlowRoute): BorrowFlowIntake | null => {
   switch (route._tag) {
@@ -126,55 +100,30 @@ const reviewIntakeOf = (route: BorrowFlowRoute): BorrowFlowIntake | null => {
   }
 };
 
-/** The Steps of the flow a Review route starts; null on any other route. */
-const stepsOf = (route: BorrowFlowRoute): BorrowFlowRoute | null => {
-  switch (route._tag) {
-    case "BorrowReview":
-      return BorrowFlowRoute.BorrowSteps();
-    case "BorrowPositionReview":
-      return BorrowFlowRoute.BorrowPositionSteps({ params: route.params });
-    default:
-      return null;
-  }
-};
-
-/** The Complete of the flow a Steps route runs; null on any other route. */
-const completeOf = (route: BorrowFlowRoute): BorrowFlowRoute | null => {
-  switch (route._tag) {
-    case "BorrowSteps":
-      return BorrowFlowRoute.BorrowComplete();
-    case "BorrowPositionSteps":
-      return BorrowFlowRoute.BorrowPositionComplete({ params: route.params });
-    default:
-      return null;
-  }
-};
-
-/** The page a flow began on, where it leaves for and finishes. */
-const baseOf = (route: BorrowFlowRoute): BorrowFlowRoute =>
-  "marketId" in route.params
-    ? BorrowFlowRoute.BorrowPosition({ params: route.params })
-    : BorrowFlowRoute.Borrow();
-
-/** The tab a flow's breadcrumb starts from: Borrow, or Manage for a position. */
-const trailOf = (route: BorrowFlowRoute) =>
-  "marketId" in route.params ? "tabs.manage" : "tabs.borrow";
-
-const pageTitleKeys = {
-  Review: "transaction_steps.page_title.review",
-  Steps: "transaction_steps.page_title.steps",
-  Complete: "transaction_steps.page_title.complete",
-} as const;
-
 const flow = defineTransactionFlow({
   name: "borrow-flow",
   routes: BorrowFlowRoute,
+  stages: [
+    {
+      base: "Borrow",
+      review: "BorrowReview",
+      steps: "BorrowSteps",
+      complete: "BorrowComplete",
+      finish: "Borrow",
+    },
+    // A position's flow ends on its page, which returns to the positions
+    // list once the position is closed.
+    {
+      base: "BorrowPosition",
+      review: "BorrowPositionReview",
+      steps: "BorrowPositionSteps",
+      complete: "BorrowPositionComplete",
+      finish: "BorrowPosition",
+    },
+  ],
   intake: BorrowFlowIntake,
   source: Schema.toType(Action),
   ownerOf: intakeOwner,
-  pageOf: borrowFlowPageOf,
-  stepsOf,
-  completeOf,
   finished: (state) => state.phase === "completed",
 });
 
@@ -189,22 +138,15 @@ const BorrowFlowModel = Schema.Struct({
   /** Review's gas fee explanation is open. */
   gasTipOpen: Schema.Boolean,
 });
-type BorrowFlowModel = typeof BorrowFlowModel.Type;
 
 export const BorrowFlowMessage = UiSchema.TaggedEnum({
   ...flow.messages,
   ChangedOwner: {},
   PressedConfirm: {},
   CreatedAction: { creation: ActionCreation },
-  PressedBack: {},
-  PressedExit: {},
-  PressedLeaveUnavailable: {},
-  FinishedFlow: {},
-  ViewedPosition: {},
   PressedTerms: {},
   ToggledGasTip: { open: Schema.Boolean },
 });
-type BorrowFlowMessage = typeof BorrowFlowMessage.Type;
 
 /**
  * Creates the reviewed action with the Borrow API. A refusal the API
@@ -265,77 +207,22 @@ export const ReviewConfirmation = Component.define({
   update: ($, creation) => $.emit(creation),
 });
 
-/**
- * Leaves the flow for the page it began on, back through the entries it
- * pushed (`depth`: Review, then Steps), so Back from there never returns to
- * the flow. A flow with fewer entries behind it replaces its own with
- * `base`.
- */
-export class LeaveBorrowFlow extends Command.Service<LeaveBorrowFlow>()(
-  "@stakekit/widget/features/borrow-transaction-flow/LeaveBorrowFlow",
-  {
-    args: { base: BorrowFlowRoute, depth: Schema.Number },
-    success: Router.Outcome,
-  }
-) {
-  static readonly layer = this.toLayer(
-    Effect.map(Router.Router, (router) => ({ base, depth }) => {
-      const { index } = router.location();
-      return index >= depth
-        ? router.retry({ _tag: "Go", index: index - depth })
-        : router.replace(base);
-    })
-  );
-}
-
-/** Replaces the flow's entry with `route`: where it finishes or what it opens. */
-const replaceWith = (route: BorrowFlowRoute) =>
-  Router.replace(BorrowFlowRoute, route).pipe(Command.asNoop);
-
-const arrive = (
-  model: BorrowFlowModel,
+const BorrowFlowProps = Schema.Struct({
   route: BorrowFlowRoute,
-  owner: WalletScopeKey | null
-) => {
-  const arrived = flow.arrive(model, route, owner, reviewIntakeOf(route));
-  return {
-    model: {
-      ...arrived.model,
-      confirming: false,
-      ...(borrowFlowPageOf(route) === "Review"
-        ? { failure: null, gasTipOpen: false }
-        : {}),
-    },
-    leave: arrived.leave,
-  };
-};
+  /** The connected wallet's scope; a flow it does not own leaves. */
+  owner: Schema.NullOr(WalletScopeKeySchema),
+});
+type BorrowFlowProps = typeof BorrowFlowProps.Type;
 
-/** The flow page's breadcrumb, from the tab it sits under, and its back button. */
-const flowHeader = (
-  h: Html.H<BorrowFlowMessage>,
-  { t }: Translator,
-  route: BorrowFlowRoute,
-  page: keyof typeof pageTitleKeys,
-  back: BorrowFlowMessage
-) =>
-  PageHeader(h, {
-    parent: t(trailOf(route)),
-    title: t(pageTitleKeys[page]),
-    back: {
-      label: t("shared.back"),
-      onPress: back,
-      testId: "transaction-flow-back",
-    },
-  });
+const hostOf = ({ owner }: BorrowFlowProps) => ({
+  owner,
+  intakeOf: reviewIntakeOf,
+});
 
 export const BorrowFlowNoDeps = flow.component(
   Html.component({
     name: "BorrowFlow",
-    props: Schema.Struct({
-      route: BorrowFlowRoute,
-      /** The connected wallet's scope; a flow it does not own leaves. */
-      owner: Schema.NullOr(WalletScopeKeySchema),
-    }),
+    props: BorrowFlowProps,
     model: BorrowFlowModel,
     message: BorrowFlowMessage,
     reads: { instance: WidgetInstanceKey, wallet: WalletKey },
@@ -354,39 +241,35 @@ export const BorrowFlowNoDeps = flow.component(
     onPropsChange: ({ owner }, previous) =>
       owner !== previous.owner ? BorrowFlowMessage.ChangedOwner() : undefined,
     init: ($) => {
-      const { model, leave } = arrive(
-        {
-          route: $.props.route,
-          ...flow.initial,
-          confirming: false,
-          failure: null,
-          gasTipOpen: false,
-        },
-        $.props.route,
-        $.props.owner
-      );
-      // Mounted without a Session to show (Back or Forward into an ended
-      // flow, a link): nothing to show, so it leaves for where it began.
-      return leave
-        ? $.set(model).run(replaceWith(baseOf($.props.route)))
-        : $.set(model);
+      const { model, commands } = flow.open($.props.route, hostOf($.props));
+      return $.set({
+        ...model,
+        confirming: false,
+        failure: null,
+        gasTipOpen: false,
+      }).run(...commands);
     },
     update: ($, message) => {
       const { model } = $;
       switch (message._tag) {
-        case "ChangedRoute": {
-          const arrived = arrive(model, message.route, $.props.owner);
-          return arrived.leave
-            ? $.set(arrived.model).run(replaceWith(baseOf(message.route)))
-            : $.set(arrived.model);
-        }
+        case "ChangedRoute":
+          return flow.update(
+            $.evolve({
+              confirming: false,
+              ...(flow.pageOf(message.route) === "Review"
+                ? { failure: null, gasTipOpen: false }
+                : {}),
+            }),
+            hostOf($.props),
+            message
+          );
         case "ChangedOwner":
           return model.confirming && !flow.owns($.props.owner, model)
             ? $.evolve({ confirming: false })
             : model;
         case "PressedConfirm":
           return model.intake === null ||
-            borrowFlowPageOf(model.route) !== "Review" ||
+            flow.pageOf(model.route) !== "Review" ||
             !flow.owns($.props.owner, model) ||
             model.confirming ||
             model.handoff !== null ||
@@ -400,52 +283,22 @@ export const BorrowFlowNoDeps = flow.component(
           if (creation._tag !== "Created") {
             return $.evolve({ confirming: false, failure: creation });
           }
-          const handed = flow.handOff(model, $.props.owner, creation.action);
-          return handed === null
-            ? $.evolve({ confirming: false })
-            : $.set({ ...handed.model, confirming: false }).run(handed.push);
-        }
-        // Review's back returns to where the flow began.
-        case "PressedBack":
-          return $.run(Router.Back.make().pipe(Command.asNoop));
-        // Cancel, Leave and Steps' back all leave for where the flow began,
-        // past its Review; a leave-guarded Execution asks first.
-        case "PressedExit":
-          return $.run(
-            LeaveBorrowFlow.make({ base: baseOf(model.route), depth: 2 }).pipe(
-              Command.asNoop
-            )
+          return flow.handOff(
+            $.evolve({ confirming: false }),
+            $.props.owner,
+            creation.action
           );
-        case "PressedLeaveUnavailable":
-        case "FinishedFlow":
-          // A position's flow ends on its page, which returns to the positions
-          // list once the position is closed; a new borrow where it began.
-          return $.run(replaceWith(baseOf(model.route)));
-        case "ViewedPosition":
-          return model.intake === null
-            ? model
-            : $.run(
-                replaceWith(
-                  BorrowFlowRoute.BorrowPosition({
-                    params: {
-                      marketId: model.intake.review.command.args.marketId,
-                    },
-                  })
-                )
-              );
+        }
         case "PressedTerms":
           return $.run(trackEvent("Terms clicked"));
         case "ToggledGasTip":
           return $.evolve({ gasTipOpen: message.open });
-        default: {
-          const next = flow.update(model, $.props.owner, message);
-          const changed = $.set(next.model);
-          return next.command === null ? changed : changed.run(next.command);
-        }
+        default:
+          return flow.update($, hostOf($.props), message);
       }
     },
     subscriptions: ({ model, props }) => {
-      const page = borrowFlowPageOf(model.route);
+      const page = flow.pageOf(model.route);
       return [
         ...flow.subscriptions(
           model,
@@ -461,167 +314,114 @@ export const BorrowFlowNoDeps = flow.component(
       const { instance, wallet } = h.reads;
       const { configuration, translator } = instance;
       const { t, language: locale } = translator;
-      const { intake, state } = model;
-      // The Router sees Back before the parent finishes the flow's exit.
-      // Keep drawing its last stage; Outside isn't a second navigation.
-      const route =
-        borrowFlowPageOf(model.route) === "Outside"
-          ? h.props.route
-          : model.route;
-      const page = borrowFlowPageOf(route);
-      const starting = () =>
-        PageContainer(h, { testId: "borrow-steps" }).children(
-          Stack(h, { align: "center", justify: "center", grow: true }).children(
-            Spinner(h, { size: "lg", label: t("transaction_steps.starting") })
-          )
-        );
-      const stage = () => {
-        switch (page) {
-          case "Outside":
-            return PageContainer(h);
-          case "Review":
-            return intake === null || !flow.owns(h.props.owner, model)
-              ? PageContainer(h)
-              : BorrowReviewPage(h, {
-                  translator,
-                  hideGasFee: configuration.hideGasFee,
-                  review: intake.review,
-                  header: flowHeader(
-                    h,
-                    translator,
-                    route,
-                    "Review",
-                    BorrowFlowMessage.PressedBack()
-                  ),
-                  confirming: model.confirming || model.handoff !== null,
-                  failure: model.failure,
-                  gasTipOpen: model.gasTipOpen,
-                  onGasTip: (open) => BorrowFlowMessage.ToggledGasTip({ open }),
-                  onConfirm: BorrowFlowMessage.PressedConfirm(),
-                  onTerms: BorrowFlowMessage.PressedTerms(),
-                });
-          case "Complete":
-            if (intake === null || state === null || h.props.owner === null) {
-              return starting();
-            }
-            return PageContainer(h).children(
-              flowHeader(
-                h,
+      const { intake } = model;
+      const page = flow.pageOf(model.shown);
+      const content = flow.page(h, model, {
+        owner: h.props.owner,
+        stepsTestId: "borrow-steps",
+        trail: "marketId" in model.shown.params ? "tabs.manage" : "tabs.borrow",
+        translator,
+        wallet: wallet.connection,
+        review: (header) =>
+          intake === null || !flow.owns(h.props.owner, model)
+            ? PageContainer(h)
+            : BorrowReviewPage(h, {
                 translator,
-                route,
-                "Complete",
-                BorrowFlowMessage.FinishedFlow()
-              ),
-              BorrowCompletePage(h, {
-                key: "complete",
-                props: { intake, state, owner: h.props.owner },
-                onEmit: {
-                  Done: () => BorrowFlowMessage.FinishedFlow(),
-                  ViewPosition: () => BorrowFlowMessage.ViewedPosition(),
-                },
-              })
-            );
-          case "Steps": {
-            if (model.failed) {
-              return PageContainer(h, { testId: "borrow-steps" }).children(
-                ErrorState(h, {
-                  title: t("transaction_steps.execution_unavailable.title"),
-                  body: t(
-                    "transaction_steps.execution_unavailable.description"
-                  ),
-                  action: {
-                    label: t("shared.continue"),
-                    onPress: BorrowFlowMessage.PressedLeaveUnavailable(),
-                  },
-                  fill: true,
-                })
-              );
-            }
-            if (intake === null || state === null) return starting();
-            const { review } = intake;
-            const { summary } = review;
-            const { rows, collateralSupplied } = projectBorrowExecution(
-              state,
-              summary.action,
-              t
-            );
-            const projected = projectBorrowTransactionFlowSummary(summary);
-            const headline = getBorrowFlowHeadline(summary, projected);
-            const title = getBorrowTransactionFlowTitle(summary);
-            // A borrow that stopped after its collateral went in says so, and
-            // what the user can do about it; what failed shows on its step.
-            const partialOutcome =
-              projected.collateral === null
-                ? t("borrow.execution_page.partial_supplied_without_amount")
-                : t("borrow.execution_page.partial_supplied", {
-                    amount: `${formatTokenAmount(projected.collateral.amount, locale, "down")} ${projected.collateral.symbol}`,
-                  });
-            return TransactionFlowStepsPage(h, {
-              translator,
-              testId: "borrow-steps",
-              retryTestId: "borrow-steps-retry",
-              header: flowHeader(
-                h,
-                translator,
-                route,
-                "Steps",
-                BorrowFlowMessage.PressedExit()
-              ),
-              title: t(title.key, { symbol: title.symbol }),
-              caption: borrowFlowDestination(review),
-              notice:
-                collateralSupplied &&
-                Notice(h, { tone: "warning", body: partialOutcome }),
-              status:
-                state.phase === "advancing" &&
-                state.failure === null &&
-                Text(h, { tone: "muted" }).children(
-                  InlineIcon(h, { variant: "body", gap: 8 }).children(
-                    Spinner(h)
-                  ),
-                  t("borrow.execution_page.preparing_next_step")
-                ),
-              rows,
-              numbered: true,
-              execution: state,
-              slowStepId: model.slowStep,
-              onRetry: BorrowFlowMessage.PressedRetry(),
-              onExit: BorrowFlowMessage.PressedExit(),
-              // What Review showed, under the steps: the amount with its value,
-              // and the market with who runs it.
-              details: [
-                ...(headline.amount === null
-                  ? []
-                  : [
-                      {
-                        label: t("steps.details.amount"),
-                        testId: "steps-details-amount",
-                        value: `${formatTokenAmount(headline.amount, locale, "down")} ${headline.symbol}`,
-                        caption:
-                          headline.usd === null
-                            ? undefined
-                            : formatUsd(headline.usd, locale),
+                hideGasFee: configuration.hideGasFee,
+                review: intake.review,
+                header,
+                confirming: model.confirming || model.handoff !== null,
+                failure: model.failure,
+                gasTipOpen: model.gasTipOpen,
+                onGasTip: (open) => BorrowFlowMessage.ToggledGasTip({ open }),
+                onConfirm: BorrowFlowMessage.PressedConfirm(),
+                onTerms: BorrowFlowMessage.PressedTerms(),
+              }),
+        complete: ({ header, intake, state, owner }) =>
+          PageContainer(h).children(
+            header,
+            BorrowCompletePage(h, {
+              key: "complete",
+              props: { intake, state, owner },
+              onEmit: {
+                Done: () => BorrowFlowMessage.FinishedFlow({}),
+                ViewPosition: () =>
+                  BorrowFlowMessage.FinishedFlow({
+                    open: BorrowFlowRoute.BorrowPosition({
+                      params: {
+                        marketId: intake.review.command.args.marketId,
                       },
-                    ]),
-                {
-                  caption: borrowFlowDestination(review),
-                  label: t("steps.details.market"),
-                  testId: "steps-details-market",
-                  value: summary.marketLabel,
-                },
-              ],
-              wallet: signingWallet(wallet.connection),
-              leave: {
-                open: model.leaving !== null,
-                // Borrow actions are not continued from Activity.
-                resumable: false,
-                onLeave: BorrowFlowMessage.ConfirmedLeave(),
-                onStay: BorrowFlowMessage.CancelledLeave(),
+                    }),
+                  }),
               },
-            });
-          }
-        }
-      };
+            })
+          ),
+        steps: ({ intake, state, session, leave }) => {
+          const { review } = intake;
+          const { summary } = review;
+          const { rows, collateralSupplied } = projectBorrowExecution(
+            state,
+            summary.action,
+            t
+          );
+          const projected = projectBorrowTransactionFlowSummary(summary);
+          const headline = getBorrowFlowHeadline(summary, projected);
+          const title = getBorrowTransactionFlowTitle(summary);
+          // A borrow that stopped after its collateral went in says so, and
+          // what the user can do about it; what failed shows on its step.
+          const partialOutcome =
+            projected.collateral === null
+              ? t("borrow.execution_page.partial_supplied_without_amount")
+              : t("borrow.execution_page.partial_supplied", {
+                  amount: `${formatTokenAmount(projected.collateral.amount, locale, "down")} ${projected.collateral.symbol}`,
+                });
+          return TransactionFlowStepsPage(h, {
+            translator,
+            ...session,
+            testId: "borrow-steps",
+            retryTestId: "borrow-steps-retry",
+            title: t(title.key, { symbol: title.symbol }),
+            caption: borrowFlowDestination(review),
+            notice:
+              collateralSupplied &&
+              Notice(h, { tone: "warning", body: partialOutcome }),
+            status:
+              state.phase === "advancing" &&
+              state.failure === null &&
+              Text(h, { tone: "muted" }).children(
+                InlineIcon(h, { variant: "body", gap: 8 }).children(Spinner(h)),
+                t("borrow.execution_page.preparing_next_step")
+              ),
+            rows,
+            numbered: true,
+            // What Review showed, under the steps: the amount with its value,
+            // and the market with who runs it.
+            details: [
+              ...(headline.amount === null
+                ? []
+                : [
+                    {
+                      label: t("steps.details.amount"),
+                      testId: "steps-details-amount",
+                      value: `${formatTokenAmount(headline.amount, locale, "down")} ${headline.symbol}`,
+                      caption:
+                        headline.usd === null
+                          ? undefined
+                          : formatUsd(headline.usd, locale),
+                    },
+                  ]),
+              {
+                caption: borrowFlowDestination(review),
+                label: t("steps.details.market"),
+                testId: "steps-details-market",
+                value: summary.marketLabel,
+              },
+            ],
+            // Borrow actions are not continued from Activity.
+            leave: { ...leave, resumable: false },
+          });
+        },
+      });
       // A switch in the details can open another collateral's Review while
       // Review is already showing. Only the action and token identify it.
       const positionReview =
@@ -632,7 +432,7 @@ export const BorrowFlowNoDeps = flow.component(
         positionReview === null
           ? page
           : `Review:${positionReview.summary.action}:${positionReview.command.args.tokenAddress ?? ""}`;
-      return PaneTransition(h, { pageKey, content: stage() });
+      return PaneTransition(h, { pageKey: pageKey ?? "", content });
     },
   })
 );
@@ -640,7 +440,6 @@ export const BorrowFlowNoDeps = flow.component(
 /** The Borrow Transaction Flow, with its Review's, Steps' and Complete's Commands. */
 export const BorrowFlow = Component.provide(BorrowFlowNoDeps, [
   CreateBorrowAction.layer,
-  LeaveBorrowFlow.layer,
   RefreshSettledPosition.layer,
 ]);
 

@@ -118,10 +118,12 @@ const exitOf = ({
   balances,
   form = {},
   integration,
+  upToDate = true,
 }: {
   readonly balances?: ReadonlyArray<EarnBalance>;
   readonly form?: Partial<PositionExitForm>;
   readonly integration: EarnYieldWithProvider;
+  readonly upToDate?: boolean;
 }) =>
   positionExit({
     balancesByType: toPositionBalancesByType(
@@ -130,6 +132,7 @@ const exitOf = ({
     form: { ...emptyPositionExitForm, ...form },
     integration,
     kycBlocking: false,
+    upToDate,
     wallet: { address, additionalAddresses: null },
   });
 
@@ -195,6 +198,45 @@ describe("Position exit form", () => {
       greaterThanAvailable: false,
       disabled: false,
     });
+  });
+
+  it("waits for a current balance to fill Max, keeping a typed amount", () => {
+    const integration = skyYield([amountField()]);
+    const max = { form: { amount: "0.4", useMax: true }, integration };
+
+    const waiting = exitOf({ ...max, upToDate: false });
+    expect(waiting).toMatchObject({
+      blocker: "AwaitingBalance",
+      canFillMax: false,
+      disabled: true,
+      simulation: null,
+      submission: { _tag: "Invalid" },
+    });
+    expect(waiting?.amount.toFixed()).toBe("0");
+
+    const current = exitOf(max);
+    expect(current).toMatchObject({ canFillMax: true, disabled: false });
+    expect(current?.amount.toFixed()).toBe("1");
+
+    const typed = exitOf({
+      form: { amount: "0.4" },
+      integration,
+      upToDate: false,
+    });
+    expect(typed).toMatchObject({ canFillMax: false, disabled: false });
+    expect(started(typed).arguments).toMatchObject({ amount: "0.4" });
+  });
+
+  it("never takes the whole of an old balance for an exit that must", () => {
+    const integration = skyYield([
+      amountField({ maximum: "-1", minimum: "-1" }),
+    ]);
+
+    expect(exitOf({ integration, upToDate: false })).toMatchObject({
+      blocker: "AwaitingBalance",
+      submission: { _tag: "Invalid" },
+    });
+    expect(exitOf({ integration })).toMatchObject({ disabled: false });
   });
 
   it.each([

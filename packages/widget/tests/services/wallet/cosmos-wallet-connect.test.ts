@@ -1,16 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { SignDoc, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx";
-import {
-  Effect,
-  Exit,
-  Fiber,
-  Option,
-  Queue,
-  Result,
-  Schema,
-  Scope,
-  Stream,
-} from "effect";
+import { Effect, Fiber, Option, Queue, Result, Schema, Stream } from "effect";
 import { Base64, Hex } from "effect/encoding";
 import { vi } from "vitest";
 
@@ -23,10 +13,13 @@ import {
   makeExtensionWallet,
 } from "../../../src/services/wallet/internal/adapters/cosmos/extension-wallet.ts";
 import { makeCosmosWalletConnectWallet } from "../../../src/services/wallet/internal/adapters/cosmos/wallet-connect.ts";
+import { widgetConnectorParts } from "../../../src/services/wallet/internal/adapters/wallet-signer.ts";
 import type { WalletConnectProtocol } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
-import { isWalletCancellation } from "../../../src/services/wallet/wallet-cancellation.ts";
+import { isWalletRejection } from "../../../src/services/wallet/wallet-cancellation.ts";
 import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
+import type { WalletTransactionResult } from "../../../src/services/wallet/wallet-transactions.ts";
+import { signWithConnector } from "../../support/connector-signer.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 import {
   type FakeSignClient,
@@ -217,6 +210,11 @@ const connectApproved = (fixture: Fixture) =>
     fixture.signClient.approve(cosmosSession());
     return yield* Fiber.join(connecting);
   });
+
+const decodeSigned = (result: WalletTransactionResult) => {
+  if (!("signedTx" in result)) throw new Error("Nothing was signed");
+  return TxRaw.decode(Result.getOrThrow(Hex.decode(result.signedTx)));
+};
 
 describe("Cosmos WalletConnect connector", () => {
   it.live(
@@ -411,14 +409,10 @@ describe("Cosmos WalletConnect connector", () => {
           },
         });
         yield* connectApproved(fixture);
-        const chainWallet = yield* fixture.connector.$chainWallet.pipe(
-          Stream.runHead,
-          Effect.map(Option.getOrNull)
-        );
-        if (!chainWallet) return yield* Effect.die("Chain wallet missing");
 
-        const signed = yield* fixture.connector.signTransaction({
-          cw: chainWallet,
+        const signed = yield* signWithConnector(fixture.connector, {
+          address,
+          network: "cosmos",
           tx: Hex.encode(SignDoc.encode(signDoc).finish()),
         });
 
@@ -438,7 +432,7 @@ describe("Cosmos WalletConnect connector", () => {
             },
           },
         });
-        const tx = TxRaw.decode(Result.getOrThrow(Hex.decode(signed)));
+        const tx = decodeSigned(signed);
         expect(tx.bodyBytes).toEqual(walletBody);
         expect(tx.authInfoBytes).toEqual(signDoc.authInfoBytes);
         expect(tx.signatures).toEqual([signature]);
@@ -456,22 +450,16 @@ describe("Cosmos WalletConnect connector", () => {
         },
       });
       yield* connectApproved(fixture);
-      const chainWallet = yield* fixture.connector.$chainWallet.pipe(
-        Stream.runHead,
-        Effect.map(Option.getOrNull)
-      );
-      if (!chainWallet) return yield* Effect.die("Chain wallet missing");
 
-      const error = yield* fixture.connector
-        .signTransaction({
-          cw: chainWallet,
-          tx: Hex.encode(
-            SignDoc.encode(SignDoc.fromPartial({ chainId })).finish()
-          ),
-        })
-        .pipe(Effect.flip);
+      const error = yield* signWithConnector(fixture.connector, {
+        address,
+        network: "cosmos",
+        tx: Hex.encode(
+          SignDoc.encode(SignDoc.fromPartial({ chainId })).finish()
+        ),
+      }).pipe(Effect.flip);
 
-      expect(isWalletCancellation(error)).toBe(true);
+      expect(error._tag).toBe("WalletRequestCancelledError");
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
@@ -676,7 +664,6 @@ describe("Cosmos extension wallets", () => {
     storage = makeStorage(),
     options: {
       readonly chainsMap?: Partial<CosmosChainsMap>;
-      readonly lifetime?: AbortSignal;
       /** Runs before each public-key save, which waits for it. */
       readonly beforePersist?: () => Promise<void>;
     } = {}
@@ -690,7 +677,6 @@ describe("Cosmos extension wallets", () => {
     const descriptor = createCosmosConnector({
       wallet: makeExtensionWallet(keplrExtension, {
         chainInfos: { [osmosisChainId]: osmosisChainInfo },
-        lifetime: options.lifetime ?? new AbortController().signal,
         runWalletEffect,
       }),
       cosmosChainsMap: chainsMap,
@@ -764,7 +750,7 @@ describe("Cosmos extension wallets", () => {
         connector.connect({ chainId: osmosisChainId as unknown as number })
       ).pipe(Effect.flip);
 
-      expect(isWalletCancellation(failure)).toBe(true);
+      expect(isWalletRejection(failure)).toBe(true);
       expect(keplr.provider.experimentalSuggestChain).not.toHaveBeenCalled();
       expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([]);
     }).pipe(Effect.scoped)
@@ -915,14 +901,10 @@ describe("Cosmos extension wallets", () => {
   it.live("stops following the account once the wallets are released", () =>
     Effect.gen(function* () {
       const keplr = yield* makeKeplr();
-      const wallets = yield* Scope.make();
-      const lifetime = yield* Effect.abortSignal.pipe(Scope.provide(wallets));
-      const { connector, emitter } = makeExtensionConnector(makeStorage(), {
-        lifetime,
-      });
+      const { connector, emitter } = makeExtensionConnector();
       yield* Effect.promise(() => connector.connect());
 
-      yield* Scope.close(wallets, Exit.void);
+      widgetConnectorParts(connector)?.releaseListeners();
       switchAccount(keplr, chainId, otherAddress);
       yield* Effect.sleep("20 millis");
 
@@ -1142,14 +1124,10 @@ describe("Cosmos extension wallets", () => {
             signature: Base64.encode(signature),
           },
         });
-        const chainWallet = yield* connector.$chainWallet.pipe(
-          Stream.runHead,
-          Effect.map(Option.getOrNull)
-        );
-        if (!chainWallet) return yield* Effect.die("Chain wallet missing");
 
-        const signed = yield* connector.signTransaction({
-          cw: chainWallet,
+        const signed = yield* signWithConnector(connector, {
+          address,
+          network: "cosmos",
           tx: Hex.encode(SignDoc.encode(signDoc).finish()),
         });
 
@@ -1163,7 +1141,7 @@ describe("Cosmos extension wallets", () => {
             disableBalanceCheck: true,
           }
         );
-        const tx = TxRaw.decode(Result.getOrThrow(Hex.decode(signed)));
+        const tx = decodeSigned(signed);
         expect(tx.bodyBytes).toEqual(signDoc.bodyBytes);
         expect(tx.authInfoBytes).toEqual(walletAuthInfo);
         expect(tx.signatures).toEqual([signature]);

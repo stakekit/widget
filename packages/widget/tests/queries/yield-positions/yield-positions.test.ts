@@ -5,7 +5,10 @@ import { TestQuery } from "effect/ui/testing";
 
 import { EarnPosition } from "../../../src/domain/earn/balance.ts";
 import type { YieldBalancesCommand } from "../../../src/domain/finance/models.ts";
-import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import {
+  WalletAddress,
+  YieldId,
+} from "../../../src/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
 import { walletScopeOwnerArgs } from "../../../src/queries/conventions.ts";
 import { YieldPositions } from "../../../src/queries/yield-positions/yield-positions.ts";
@@ -46,10 +49,13 @@ const position = Schema.decodeSync(EarnPosition)({
   yieldId: yieldModel.id,
 });
 
+const read = (
+  items: ReadonlyArray<EarnPosition>,
+  uncheckedYieldIds: ReadonlyArray<YieldId> = []
+) => Effect.succeed({ items, uncheckedYieldIds });
+
 const answering = () =>
-  vi.fn<GetPositions>((_command: YieldBalancesCommand) =>
-    Effect.succeed({ items: [position] })
-  );
+  vi.fn<GetPositions>((_command: YieldBalancesCommand) => read([position]));
 
 const providePositions = (getPositions: GetPositions) =>
   Effect.provide(
@@ -114,9 +120,7 @@ describe("YieldPositions", () => {
       ]);
     }).pipe(
       providePositions(() =>
-        offline
-          ? Effect.fail(requestError)
-          : Effect.succeed({ items: [position] })
+        offline ? Effect.fail(requestError) : read([position])
       )
     );
   });
@@ -180,4 +184,85 @@ describe("YieldPositions", () => {
       }).pipe(providePositions(getPositions));
     }
   );
+
+  describe("a yield the API couldn't check", () => {
+    const unseen = YieldId.make("ethereum-compound-usdc");
+
+    /** Reads `answers` in turn as the owner's positions refresh. */
+    const reading = (
+      ...answers: ReadonlyArray<ReturnType<GetPositions>>
+    ): GetPositions => {
+      let next = 0;
+      return () => answers[next++] ?? Effect.die("no answer left");
+    };
+
+    it.effect("keeps the position it last read, apart from the current", () =>
+      Effect.gen(function* () {
+        const positions = yield* watch(YieldPositions.changes(args));
+        yield* advance("1 minute");
+
+        expect(AsyncResult.getOrThrow(positions.latest())).toEqual({
+          items: [],
+          kept: [position],
+          uncheckedYieldIds: [position.yieldId, unseen],
+        });
+        // It is still the last one read when the next check fails too.
+        yield* advance("1 minute");
+        expect(AsyncResult.getOrThrow(positions.latest()).kept).toEqual([
+          position,
+        ]);
+      }).pipe(
+        providePositions(
+          reading(
+            read([position]),
+            read([], [position.yieldId, unseen]),
+            read([], [position.yieldId])
+          )
+        )
+      )
+    );
+
+    it.effect("forgets it once a read succeeds without the position", () =>
+      Effect.gen(function* () {
+        const positions = yield* watch(YieldPositions.changes(args));
+        yield* advance("1 minute");
+        expect(AsyncResult.getOrThrow(positions.latest()).kept).toEqual([]);
+
+        yield* advance("1 minute");
+        expect(AsyncResult.getOrThrow(positions.latest()).kept).toEqual([]);
+      }).pipe(
+        providePositions(
+          reading(read([position]), read([]), read([], [position.yieldId]))
+        )
+      )
+    );
+
+    it.effect("keeps nothing of another owner's", () =>
+      Effect.gen(function* () {
+        yield* YieldPositions.get(args);
+        const other = yield* YieldPositions.get({ ...args, network: "base" });
+
+        expect(other.kept).toEqual([]);
+      }).pipe(
+        providePositions(
+          reading(read([position]), read([], [position.yieldId]))
+        )
+      )
+    );
+
+    it.effect("still has it after the cache let the entry go", () =>
+      Effect.gen(function* () {
+        const positions = yield* watch(YieldPositions.changes(args));
+        yield* positions.stop;
+        yield* advance("10 minutes");
+
+        const again = yield* YieldPositions.get(args);
+        expect(again.kept).toEqual([position]);
+      }).pipe(
+        providePositions(
+          reading(read([position]), read([], [position.yieldId]))
+        )
+      )
+    );
+  });
 });

@@ -39,7 +39,7 @@ const mainnetAddress = (session: WalletConnectSession) =>
 type Connection = Readonly<{
   session: WalletConnectSession;
   address: string;
-  unsubscribeEnded: () => void;
+  unsubscribe: () => void;
 }>;
 
 /** A Tron wallet reached through the shared WalletConnect protocol. */
@@ -50,8 +50,9 @@ export const makeTronWalletConnect = ({
   readonly walletConnectProtocol: WalletConnectProtocol;
   readonly runWalletEffect: RunWalletEffect;
 }): TronWallet => {
-  const endedListeners = new Set<() => void>();
+  let report: (accounts: ReadonlyArray<string>) => void = () => {};
   let connection: Connection | undefined;
+  let released = false;
   const attempts = makeWalletConnectAttempts(
     () =>
       new WalletIntegrationError({
@@ -69,8 +70,15 @@ export const makeTronWalletConnect = ({
     );
 
   const release = () => {
-    connection?.unsubscribeEnded();
+    connection?.unsubscribe();
     connection = undefined;
+  };
+
+  /** The wallet switched the connection's account, or ended it. */
+  const moveTo = (address: string | undefined) => {
+    if (address === undefined) release();
+    else if (connection) connection = { ...connection, address };
+    report(address === undefined ? [] : [address]);
   };
 
   return {
@@ -100,6 +108,7 @@ export const makeTronWalletConnect = ({
                         "tron_signTransaction",
                         "tron_signMessage",
                       ],
+                      events: ["accountsChanged"],
                     })
               )
             );
@@ -110,13 +119,20 @@ export const makeTronWalletConnect = ({
                 operation: "tron-connect",
               });
             }
+            if (released) {
+              return yield* new WalletIntegrationError({
+                message: "The Widget Instance has ended",
+                operation: "tron-connect",
+              });
+            }
             release();
             connection = {
               session,
               address,
-              unsubscribeEnded: protocol.subscribeEnded(session.topic, () => {
-                release();
-                for (const listener of endedListeners) listener();
+              unsubscribe: protocol.subscribe(session.topic, {
+                onAccounts: (accounts) =>
+                  moveTo(caipAddresses(accounts, mainnet)[0]),
+                onEnded: () => moveTo(undefined),
               }),
             };
           })
@@ -157,8 +173,13 @@ export const makeTronWalletConnect = ({
           });
         })
       ) satisfies Promise<SignedTronTransaction>,
-    onEnded: (listener) => {
-      endedListeners.add(listener);
+    followAccounts: (listener) => {
+      report = listener;
+      return () => {
+        released = true;
+        report = () => {};
+        release();
+      };
     },
   };
 };

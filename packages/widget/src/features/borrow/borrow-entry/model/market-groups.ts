@@ -1,7 +1,7 @@
 import BigNumber from "bignumber.js";
 
 import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
-import { decodeTokenId } from "../../../../domain/borrow/ids.ts";
+import { decodeTokenId, type TokenId } from "../../../../domain/borrow/ids.ts";
 import type { Integration } from "../../../../domain/borrow/integration.ts";
 import {
   getBorrowMarketPairLabel,
@@ -127,14 +127,16 @@ export const filterBorrowMarketGroups = ({
 };
 
 /**
- * Listed collateral for the market, held tokens first by wallet USD value,
+ * Listed collateral for the market, and the one already chosen, held tokens first by wallet USD value,
  * then by max LTV. The first option is the default collateral.
  */
 export const rankBorrowCollateralOptions = ({
   balances,
+  chosenTokenId = null,
   market,
 }: {
   readonly balances: ReadonlyArray<TokenBalance> | null;
+  readonly chosenTokenId?: TokenId | null;
   readonly market: Market;
 }): readonly BorrowCollateralOption[] => {
   const walletAmounts = new Map(
@@ -149,7 +151,13 @@ export const rankBorrowCollateralOptions = ({
       : []
   );
 
-  return getListedCollateralTokens(market)
+  const listed = getListedCollateralTokens(market);
+  return market.collateralTokens
+    .filter(
+      (collateralToken) =>
+        listed.includes(collateralToken) ||
+        decodeTokenId(collateralToken.token) === chosenTokenId
+    )
     .map((collateralToken): BorrowCollateralOption => {
       const walletAmount = balances
         ? (walletAmounts.get(decodeTokenId(collateralToken.token)) ??

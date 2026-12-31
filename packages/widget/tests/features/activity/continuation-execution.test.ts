@@ -267,25 +267,36 @@ describe("Continuing an Activity action", () => {
       )
   );
 
-  it.effect(
-    "leaves a continuation whose first step was sent for Activity",
-    () =>
-      activityScenario((history) =>
-        Effect.gen(function* () {
-          const { play, ended } = yield* openWaitingStake([cancelled]);
-          yield* play.click(continueButton);
-          yield* play.expect(retry).toHaveCount(1);
+  it.effect("leaves a continuation already sent for the action's details", () =>
+    activityScenario((history) =>
+      Effect.gen(function* () {
+        const { play, ended } = yield* openWaitingStake([cancelled]);
+        yield* play.click(continueButton);
+        yield* play.expect(retry).toHaveCount(1);
 
-          // The approval went out before: what is sent can't be called
-          // back, so Steps offers Leave, which asks, then finishes on
-          // Activity.
-          yield* play.click(leave);
-          yield* play.click(confirmLeave);
-          yield* play.expect(openAction).toHaveCount(1);
-          assert.strictEqual(history.index(), 1);
-          assert.strictEqual(yield* ended, 1);
-        })
-      )
+        // The approval went out before: what is sent can't be called back, so
+        // Steps offers Leave, which asks. The details show the action itself.
+        yield* play.click(leave);
+        yield* play.click(confirmLeave);
+        yield* play.expect(receipt).toHaveCount(1);
+        assert.strictEqual(history.index(), 2);
+        assert.strictEqual(yield* ended, 1);
+      })
+    )
+  );
+
+  it.effect("finishes on Activity on Back from Complete", () =>
+    activityScenario((history) =>
+      Effect.gen(function* () {
+        const { play } = yield* openWaitingStake();
+        yield* play.click(continueButton);
+        yield* play.expect(complete).toHaveCount(1);
+
+        yield* Router.Back.make().effect;
+        yield* play.expect(openAction).toHaveCount(1);
+        assert.strictEqual(history.index(), 1);
+      })
+    )
   );
 
   it.effect("refuses an action whose wait ran out", () =>

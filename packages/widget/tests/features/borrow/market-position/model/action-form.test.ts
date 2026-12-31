@@ -158,16 +158,17 @@ describe("Borrow repay form view", () => {
   );
 });
 
-describe("Borrow withdraw form without projected risk", () => {
-  // The collateral is priced at $0, so the position's risk can't be computed.
+describe("Borrow withdraw form without debt", () => {
   const market = makeBorrowMarket();
   const position = deriveBorrowPositions({
     integrationAccountSnapshots: [
       {
         accountSnapshot: makeBorrowAccountSnapshot({
+          currentLtv: "0",
+          debtBalances: [],
+          healthFactor: null,
           supplyBalances: [
             makeBorrowSupplyBalanceDto({
-              balanceUsd: "0",
               pendingActions: [
                 {
                   args: {
@@ -181,25 +182,15 @@ describe("Borrow withdraw form without projected risk", () => {
               ],
             }),
           ],
-          totalCollateralUsd: "0",
-          totalSuppliedUsd: "0",
+          totalBorrowedUsd: "0",
+          totalCollateralUsd: "1000",
+          totalSuppliedUsd: "1000",
         }),
         integration: makeBorrowIntegration(),
       },
     ],
     markets: [market],
   }).items[0]!;
-
-  it("hides the health factor and loan to value from the position summary", () => {
-    const model = getBorrowPositionDetailsModel({
-      locale: "en",
-      position,
-      t: ((key: string) => key) as TFunction,
-    });
-
-    expect(model.summary.metrics.map((metric) => metric.id)).toEqual(["debt"]);
-    expect(model.currentLtv).toBeNull();
-  });
 
   it("does not replay a withdrawal against the default token if the selected reserve disappears", () => {
     const context = getBorrowPositionActionDescriptors(position).find(
@@ -236,8 +227,33 @@ describe("Borrow withdraw form without projected risk", () => {
     ).toMatchObject({
       canSubmit: true,
       riskBlock: null,
-      riskStatus: "unavailable",
       warning: "withdrawBalance",
     });
+  });
+});
+
+describe("Borrow position the API sends no risk figures for", () => {
+  it("hides the health factor and loan to value from the position summary", () => {
+    // An isolated debt whose collateral carries no position state.
+    const market = makeBorrowMarket({ type: "isolated" });
+    const position = deriveBorrowPositions({
+      integrationAccountSnapshots: [
+        {
+          accountSnapshot: makeBorrowAccountSnapshot({
+            supplyBalances: [makeBorrowSupplyBalanceDto()],
+          }),
+          integration: makeBorrowIntegration(),
+        },
+      ],
+      markets: [market],
+    }).items[0]!;
+    const model = getBorrowPositionDetailsModel({
+      locale: "en",
+      position,
+      t: ((key: string) => key) as TFunction,
+    });
+
+    expect(model.summary.metrics.map((metric) => metric.id)).toEqual(["debt"]);
+    expect(model.currentLtv).toBeNull();
   });
 });

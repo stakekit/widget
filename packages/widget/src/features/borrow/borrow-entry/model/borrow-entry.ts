@@ -16,12 +16,14 @@ import {
 import type { Integration } from "../../../../domain/borrow/integration.ts";
 import type { MarketPosition } from "../../../../domain/borrow/market-position.ts";
 import {
-  getListedCollateralTokens,
   isListedBorrowMarket,
   type Market,
 } from "../../../../domain/borrow/market.ts";
 import type { BorrowNetwork } from "../../../../domain/borrow/network.ts";
-import type { RiskGateBlockReason } from "../../../../domain/borrow/risk-gate.ts";
+import type {
+  RiskGateBlockReason,
+  RiskGateWarning,
+} from "../../../../domain/borrow/risk-gate.ts";
 import { exactDecimal, exactZero } from "../../../../domain/finance/exact.ts";
 import type { TokenBalance } from "../../../../domain/finance/models.ts";
 import type { WalletScopeKey } from "../../../../domain/wallet/wallet-scope.ts";
@@ -76,11 +78,13 @@ type BorrowFormValidation = {
   readonly borrowAmountGreaterThanAvailable: boolean;
   readonly collateralAmountGreaterThanBalance: boolean;
   readonly hasAmounts: boolean;
+  /** The chosen market doesn't lend now, though it is kept with its draft. */
+  readonly lendingPaused: boolean;
   readonly projectedDebtBelowMinimum: boolean;
   /** The limit the Risk Gate blocks on. */
   readonly riskBlock: RiskGateBlockReason | null;
-  /** A risk overshoot the user can still submit; never set with a block. */
-  readonly riskWarning: boolean;
+  /** Added risk the user can still submit; never set with a block. */
+  readonly riskWarning: RiskGateWarning | null;
 };
 
 export type BorrowFormProjection = {
@@ -102,13 +106,15 @@ export type BorrowFormProjection = {
    * has them but the position's figures can't be projected.
    */
   readonly riskStatus: "available" | "unavailable" | "pending";
+  /** The projection rests on display prices, with no protocol figure behind it. */
+  readonly riskIsEstimate: boolean;
 };
 
 export type BorrowEntryView = {
   readonly borrowAmount: BigNumber;
   readonly canSelectCollateralMaxAmount: boolean;
   readonly catalogResetNotice: boolean;
-  /** Listed collateral for the selected market, default first. */
+  /** Collateral for the selected market: listed, or chosen. Default first. */
   readonly collateralOptions: ReadonlyArray<BorrowCollateralOption>;
   readonly collateralAmount: BigNumber;
   readonly integrations: ReadonlyArray<Integration>;
@@ -119,7 +125,7 @@ export type BorrowEntryView = {
   readonly isActionReady: boolean;
   /** The read Review still needs. A failure can be retried without losing the draft. */
   readonly missingRead: "position" | "balance" | "catalog" | null;
-  /** Listed markets of the catalog, empty until it has a value. */
+  /** The catalog's listed markets and the chosen one; empty until it loads. */
   readonly markets: ReadonlyArray<Market>;
   readonly marketsView: Presentable<ReadonlyArray<Market>, BorrowReadError>;
   readonly preparation: BorrowActionPreparation<OpenPositionProjection> | null;
@@ -270,7 +276,7 @@ export const shouldResetBorrowFormForCatalog = ({
     (market) => market.id === intent.selectedMarketId
   );
 
-  if (!selectedMarket || !isListedBorrowMarket(selectedMarket)) {
+  if (!selectedMarket) {
     return true;
   }
 
@@ -278,7 +284,7 @@ export const shouldResetBorrowFormForCatalog = ({
     return false;
   }
 
-  return !getListedCollateralTokens(selectedMarket).some(
+  return !selectedMarket.collateralTokens.some(
     (collateralToken) =>
       decodeTokenId(collateralToken.token) === intent.selectedCollateralTokenId
   );
@@ -307,8 +313,12 @@ export const resolveBorrowEntryView = ({
   readonly tokenBalances: ReadonlyArray<TokenBalance>;
   readonly tokenBalancesAvailable?: boolean;
 }): BorrowEntryView => {
+  // Liquidity and rates move with every refetch, and a market lent out to the
+  // last token stops lending. The market the user chose stays through that, so
+  // what they typed for it does too.
   const markets = AsyncResult.getOrElse(marketsResult, () => []).filter(
-    isListedBorrowMarket
+    (market) =>
+      isListedBorrowMarket(market) || market.id === intent.selectedMarketId
   );
   const integrations = AsyncResult.getOrElse(integrationsResult, () => []);
   const positions = positionsResult.pipe(AsyncResult.value, Option.getOrNull);
@@ -323,6 +333,7 @@ export const resolveBorrowEntryView = ({
   const collateralOptions = selectedMarket
     ? rankBorrowCollateralOptions({
         balances: tokenBalancesAvailable ? tokenBalances : null,
+        chosenTokenId: intent.selectedCollateralTokenId,
         market: selectedMarket,
       })
     : [];
@@ -373,11 +384,9 @@ export const resolveBorrowEntryView = ({
       : null;
   const preparedProjection = preparation?.projection ?? null;
   const financials = preparedProjection?.financials;
-  const risk = preparedProjection?.risk ?? {
-    currentLtv: null,
-    status: "unavailable" as const,
-  };
-  const availableRisk = risk.status === "available" ? risk : null;
+  const currentRisk = preparedProjection?.risk?.current ?? null;
+  const proposal = preparedProjection?.risk?.proposal ?? null;
+  const projectedRisk = proposal?.figures ?? null;
   const hasAmounts = borrowAmount.gt(0) || collateralAmount.gt(0);
   const warnings: ReadonlyArray<BorrowConstraintWarning> =
     preparation?._tag === "Ready" ? preparation.warnings : [];
@@ -388,12 +397,24 @@ export const resolveBorrowEntryView = ({
     "AmountExceedsWalletBalance"
   );
   const riskBlock = getBorrowActionRiskBlock(preparation);
-  const riskWarning = warnings.includes("RiskCapacityExceeded");
+  const verdict = proposal?.verdict;
+  const riskWarning =
+    preparation?._tag === "Ready" && verdict?._tag === "Warn"
+      ? (verdict.warnings[0] ?? null)
+      : null;
   const projectedDebtBelowMinimum = warnings.includes(
     "ProjectedDebtBelowMarketMinimum"
   );
+  const getRiskStatus = () => {
+    if (!preparedProjection || AsyncResult.isInitial(positionsResult)) {
+      return "pending";
+    }
+    return projectedRisk === null ? "unavailable" : "available";
+  };
+  const lendingPaused = selectedMarket?.isBorrowEnabled === false;
   const isActionReady =
     preparation?._tag === "Ready" &&
+    !(lendingPaused && borrowAmount.gt(0)) &&
     !AsyncResult.isFailure(marketsResult) &&
     riskBlock === null;
   const projection: BorrowFormProjection = {
@@ -403,17 +424,15 @@ export const resolveBorrowEntryView = ({
     collateralUsd: preparedProjection?.collateralUsd ?? exactZero(),
     existingCollateralUsd: financials?.existingCollateralUsd ?? null,
     existingDebtUsd: financials?.existingDebtUsd ?? null,
-    currentLtv: risk.currentLtv,
-    currentHealthFactor: availableRisk?.currentHealthFactor ?? null,
-    maxLtv: availableRisk?.maxLtv ?? null,
+    currentLtv: currentRisk?.ltv ?? null,
+    currentHealthFactor: currentRisk?.healthFactor ?? null,
+    maxLtv: projectedRisk?.maxLtv ?? currentRisk?.maxLtv ?? null,
     projectedCollateralUsd: financials?.projectedCollateralUsd ?? null,
     projectedDebtUsd: financials?.projectedDebtUsd ?? null,
-    projectedHealthFactor: availableRisk?.projectedHealthFactor ?? null,
-    projectedLtv: availableRisk?.projectedLtv ?? null,
-    riskStatus:
-      preparedProjection && !AsyncResult.isInitial(positionsResult)
-        ? risk.status
-        : "pending",
+    projectedHealthFactor: projectedRisk?.healthFactor ?? null,
+    projectedLtv: projectedRisk?.ltv ?? null,
+    riskIsEstimate: proposal?.isEstimate ?? false,
+    riskStatus: getRiskStatus(),
   };
 
   return {
@@ -442,6 +461,7 @@ export const resolveBorrowEntryView = ({
       borrowAmountGreaterThanAvailable,
       collateralAmountGreaterThanBalance,
       hasAmounts,
+      lendingPaused,
       projectedDebtBelowMinimum,
       riskBlock,
       riskWarning,

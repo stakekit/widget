@@ -9,7 +9,7 @@ import {
 import { tokenString } from "../../../../src/domain/token/token.ts";
 import type { EarnEntryState } from "../../../../src/features/earn/model/earn-selection/entry-state.ts";
 import { clearEarnEntryAmounts } from "../../../../src/features/earn/model/earn-selection/entry-state.ts";
-import { makeDefaultEarnIntent } from "../../../../src/features/earn/model/earn-selection/types.ts";
+import { nothingEntered } from "../../../../src/features/earn/model/earn-selection/types.ts";
 
 const owner = {
   address: Schema.decodeSync(WalletAddress)(
@@ -20,9 +20,10 @@ const owner = {
 
 const settledEntry: EarnEntryState = {
   categoryGrouping: false,
-  initializationPhase: "complete",
-  initParams: null,
-  intent: makeDefaultEarnIntent(),
+  initialized: true,
+  seed: null,
+  chosen: null,
+  entered: nothingEntered,
   owner,
 };
 
@@ -32,31 +33,27 @@ describe("Earn Entry amount clearing on workflow start", () => {
   });
 
   it("clears the entered amount but keeps what the workflow executes against", () => {
-    const selection = {
-      ...settledEntry.intent,
-      selectedProviderOption: null,
-      selectedTokenKey: tokenString({ network: "ethereum", symbol: "ETH" }),
-      selectedYieldId: Schema.decodeSync(YieldId)("ethereum-eth-lido-staking"),
+    const chosen = {
+      category: null,
+      tokenKey: tokenString({ network: "ethereum", symbol: "ETH" }),
+      yieldId: Schema.decodeSync(YieldId)("ethereum-eth-lido-staking"),
     };
     const touched: EarnEntryState = {
       ...settledEntry,
-      intent: {
-        ...selection,
-        stakeAmount: "12",
-        useMaxAmount: true,
-      },
+      chosen,
+      entered: { ...nothingEntered, stakeAmount: "12", useMaxAmount: true },
     };
 
     expect(clearEarnEntryAmounts(touched)).toStrictEqual({
       ...settledEntry,
-      intent: selection,
+      chosen,
     });
   });
 
   it("keeps the initialization seed the selection was resolved from", () => {
     const seeded: EarnEntryState = {
       ...settledEntry,
-      initParams: {
+      seed: {
         accountId: null,
         balanceId: null,
         network: null,
@@ -66,8 +63,8 @@ describe("Earn Entry amount clearing on workflow start", () => {
         validator: Schema.decodeSync(ValidatorAddress)("validator-a"),
         yieldId: Schema.decodeSync(YieldId)("seeded-yield"),
       },
-      intent: {
-        ...settledEntry.intent,
+      entered: {
+        ...nothingEntered,
         requestedValidator: "validator-a",
         stakeAmount: "5",
       },
@@ -75,7 +72,7 @@ describe("Earn Entry amount clearing on workflow start", () => {
 
     expect(clearEarnEntryAmounts(seeded)).toStrictEqual({
       ...seeded,
-      intent: { ...seeded.intent, stakeAmount: "" },
+      entered: { ...seeded.entered, stakeAmount: "" },
     });
   });
 });

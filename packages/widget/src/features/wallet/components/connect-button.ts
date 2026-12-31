@@ -10,7 +10,12 @@ import { WalletModal } from "../../../services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
 import { Button, EmptyState } from "../../../ui/index.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
+import { unsupportedNetworkRecovery } from "../model/network-recovery.ts";
 import type { WalletShare } from "../model/wallet-share.ts";
+import {
+  NetworkRecoveryAction,
+  NetworkRecoveryState,
+} from "./network-recovery.ts";
 import { WalletKey } from "./wallet-key.ts";
 
 /** Opens the wallet picker. */
@@ -62,7 +67,10 @@ const connectAction = (wallet: WalletShare, { t }: Translator) => {
 
 const connectLayer = Layer.mergeAll(OpenConnectDialog.layer, AddAccount.layer);
 
-/** The primary call to action that connects a wallet or adds a Ledger account. */
+/**
+ * The primary call to action that connects a wallet, adds a Ledger account
+ * or gets a wallet back from a network the Widget does not support.
+ */
 const ConnectButtonNoDeps = Html.component({
   name: "ConnectButton",
   props: Schema.Struct({
@@ -75,13 +83,24 @@ const ConnectButtonNoDeps = Html.component({
   init: () => null,
   update: ($) =>
     $.run(connectAction($.reads.wallet, $.reads.instance.translator).command),
-  view: (h) =>
-    Button(h, {
-      label: connectAction(h.reads.wallet, h.reads.instance.translator).label,
+  view: (h) => {
+    const { wallet, instance } = h.reads;
+    const recovery = unsupportedNetworkRecovery(
+      wallet,
+      instance.configuration.initialChain
+    );
+    if (recovery !== null) {
+      return NetworkRecoveryAction(h, {
+        props: { recovery, canDisconnect: wallet.choices.canDisconnect },
+      });
+    }
+    return Button(h, {
+      label: connectAction(wallet, instance.translator).label,
       variant: "primary",
       size: h.props.size ?? "cta",
       onPress: ConnectActionMessage.Pressed(),
-    }),
+    });
+  },
 });
 
 export const ConnectButton = Component.provide(
@@ -92,7 +111,8 @@ export const ConnectButton = Component.provide(
 /**
  * Stands in for what a section shows once a wallet is connected, such as
  * positions or activity: a wallet spot, `title`, and the connect action,
- * which a host that connects through its External Provider does not get.
+ * which a host that connects through its External Provider does not get. A
+ * wallet on a network the Widget does not support gets its way back instead.
  */
 const ConnectWalletStateNoDeps = Html.component({
   name: "ConnectWalletState",
@@ -109,6 +129,18 @@ const ConnectWalletStateNoDeps = Html.component({
     $.run(connectAction($.reads.wallet, $.reads.instance.translator).command),
   view: (h) => {
     const { configuration, translator } = h.reads.instance;
+    const recovery = unsupportedNetworkRecovery(
+      h.reads.wallet,
+      configuration.initialChain
+    );
+    if (recovery !== null) {
+      return NetworkRecoveryState(h, {
+        props: {
+          recovery,
+          canDisconnect: h.reads.wallet.choices.canDisconnect,
+        },
+      });
+    }
     return EmptyState(h, {
       fill: true,
       icon: "WalletIcon",

@@ -50,6 +50,7 @@ const sdk = vi.hoisted(() => ({
   decryptPublicValues: vi.fn(),
   decryptValues: vi.fn(),
   encrypt: vi.fn(),
+  loadEncryptWorker: vi.fn(),
 }));
 
 const clientConfigs = vi.hoisted(
@@ -72,7 +73,11 @@ vi.mock("@zama-fhe/sdk/chains", () => ({
 vi.mock("@zama-fhe/sdk/web", () => ({ web: () => ({ type: "web" }) }));
 // Probes the page's origin, which Node does not have.
 vi.mock("../../src/services/zama/encrypt-worker.ts", () => ({
-  loadEncryptWorker: () => Effect.succeed("encrypt.worker.js"),
+  loadEncryptWorker: () =>
+    Effect.sync(() => {
+      sdk.loadEncryptWorker();
+      return "encrypt.worker.js";
+    }),
 }));
 vi.mock("@zama-fhe/sdk/viem", () => ({
   ViemProvider: class {},
@@ -511,6 +516,38 @@ describe("ZamaService", () => {
         expect(forwarded).toEqual([{ method: "eth_chainId" }]);
         expect(sdk.configs.at(-1)?.chains[0]?.network).toBe("https://rpc.test");
       })
+  );
+
+  it.effect("loads the SDK again after a failed load, then keeps it", () =>
+    Effect.gen(function* () {
+      sdk.decryptValues.mockResolvedValue({});
+      const loadViem = vi
+        .fn(() => ({ ViemProvider: class {} }))
+        .mockImplementationOnce(() => {
+          throw new Error("chunk unavailable");
+        });
+      vi.resetModules();
+      vi.doMock("@zama-fhe/sdk/viem", loadViem);
+      const { layer } = yield* makeLayer({});
+
+      yield* Effect.gen(function* () {
+        const zama = yield* ZamaService;
+        const reveal = zama.revealHandles({
+          chainId: 11155111,
+          handles: [],
+          owner,
+        });
+
+        expect(yield* Effect.flip(reveal)).toMatchObject({
+          operation: "load-sdk",
+        });
+
+        sdk.loadEncryptWorker.mockClear();
+        yield* Effect.all([reveal, reveal], { concurrency: "unbounded" });
+        yield* reveal;
+        expect(sdk.loadEncryptWorker).toHaveBeenCalledTimes(1);
+      }).pipe(Effect.provide(layer));
+    })
   );
 
   it.effect("forgets revealed values when the wallet account changes", () =>

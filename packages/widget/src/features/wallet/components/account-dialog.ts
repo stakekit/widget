@@ -25,6 +25,7 @@ import {
   Card,
   Divider,
   ExternalLink,
+  Icon,
   IconButton,
   ListGroup,
   Modal,
@@ -93,7 +94,10 @@ export class CopyAddress extends Command.Service<CopyAddress>()(
       return () =>
         Effect.gen(function* () {
           const { connection } = yield* wallet.state;
-          if (connection.status !== "connected") {
+          if (
+            connection.address === null ||
+            connection.status === "connecting"
+          ) {
             return AccountModalMessage.FailedCopy();
           }
           yield* clipboard.copyAddress(connection.address);
@@ -135,12 +139,13 @@ const copiedFor = "1500 millis";
 
 /**
  * The wallet header's account pill and the account dialog it opens, while
- * a wallet is on a network: the address to copy, the wallet it connected
+ * a wallet is connected: the address to copy, the wallet it connected
  * through, its network and gas token balance, the Ledger account's others,
- * the explorer link and disconnecting. Disconnecting or switching accounts
- * would end a leave-guarded Execution, so it asks first (Leave
- * Confirmation); staying returns to the dialog. `size` sizes the pill to its
- * header's row.
+ * the explorer link and disconnecting. On a network the Widget does not
+ * support it says so, without a balance or explorer link. Disconnecting or
+ * switching accounts would end a leave-guarded Execution, so it asks first
+ * (Leave Confirmation); staying returns to the dialog. `size` sizes the pill
+ * to its header's row.
  */
 const AccountModalNoDeps = Html.component({
   name: "AccountModal",
@@ -237,10 +242,9 @@ const AccountModalNoDeps = Html.component({
     const { connection, choices } = h.reads.wallet;
     const { translator } = h.reads.instance;
     const { t } = translator;
-    if (connection.network === null || connection.chain === null) {
-      return Stack(h);
-    }
-    const { address, chain } = connection;
+    const { address } = connection;
+    if (address === null) return Stack(h);
+    const chain = connection.network === null ? null : connection.chain;
     const copied =
       model.copy !== null &&
       sameWalletCommandIdentity(
@@ -249,7 +253,8 @@ const AccountModalNoDeps = Html.component({
       );
     const { otherAccounts, walletName } = choices;
     const displayAddress = formatAddress(address);
-    const explorerUrl = explorerAddressUrl(chain, address);
+    const explorerUrl =
+      chain === null ? null : explorerAddressUrl(chain, address);
     const balance = AsyncResult.isSuccess(h.queries.balances)
       ? h.queries.balances.value[0]
       : undefined;
@@ -345,22 +350,32 @@ const AccountModalNoDeps = Html.component({
                   align: "center",
                   gap: 8,
                 }).children(
-                  WalletIcon(h, {
-                    key: `chain-${chain.id}`,
-                    props: {
-                      source: walletChainIcon(chain).iconUrl ?? undefined,
-                      name: chain.name,
-                      shape: "round",
-                      size: "sm",
-                    },
-                  }),
+                  chain === null
+                    ? Icon(h, {
+                        name: "WarningIcon",
+                        size: "md",
+                        tone: "warning",
+                      })
+                    : WalletIcon(h, {
+                        key: `chain-${chain.id}`,
+                        props: {
+                          source: walletChainIcon(chain).iconUrl ?? undefined,
+                          name: chain.name,
+                          shape: "round",
+                          size: "sm",
+                        },
+                      }),
                   Stack(h, { grow: true }).children(
                     Text(h, {
                       variant: "label",
                       tone: "muted",
                       truncate: true,
                     }).children(
-                      t("wallet_modal.connected_to", { network: chain.name })
+                      chain === null
+                        ? t("wallet_modal.unsupported_network.title")
+                        : t("wallet_modal.connected_to", {
+                            network: chain.name,
+                          })
                     )
                   ),
                   balance !== undefined &&

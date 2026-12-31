@@ -1,7 +1,4 @@
-export {
-  TransactionFlowPageHeader,
-  TransactionFlowTrail,
-} from "./components/flow-page-header.ts";
+export { TransactionFlowTrail } from "./components/flow-page-header.ts";
 export { defineTransactionFlow } from "./components/flow-session.ts";
 export {
   type TransactionFlowStepsRow,

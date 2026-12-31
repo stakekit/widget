@@ -1,10 +1,19 @@
 /**
- * The lifetime shared by the two Transaction Flows. The flow owns the Model
- * and the Subscriptions under one key; only the route destinations, intake,
- * workflow input and completion rule depend on which flow it is.
+ * The lifetime the two Transaction Flows share, from arrival on Review to how
+ * the flow ends. A flow names its routes as `stages`; this Module decides
+ * which of them each arrival, exit and finish leads to.
  */
 import { DateTime, Effect, Schema, Stream } from "effect";
-import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
+import {
+  Command,
+  Component,
+  type Route,
+  Router,
+  Subscription,
+  UiSchema,
+  type View,
+} from "effect/ui";
+import type { Html } from "effect/ui/html";
 
 import {
   sameWalletScopeOwner,
@@ -14,14 +23,25 @@ import {
 import { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
 import { TransactionExecutions } from "../../../services/transaction-workflow/transaction-executions.ts";
 import type { TransactionWorkflowInput } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import type { Translator } from "../../../services/translation/widget-translation.ts";
+import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
+import { ErrorState, Spinner, Stack } from "../../../ui/index.ts";
+import { trackEvent } from "../../tracking/views.ts";
 import { slowStepSubscription } from "../../transaction-steps/views.ts";
+import { PageContainer } from "../../widget-shell/views.ts";
 import {
   arriveAt,
   type FlowPage,
   type FlowSession,
   Handoff,
   initialSession,
+  signingWallet,
 } from "../model/flow-session.ts";
+import { EndFlow } from "./end-flow.ts";
+import {
+  TransactionFlowPageHeader,
+  type TransactionFlowTrail,
+} from "./flow-page-header.ts";
 
 export class RetryExecution extends Command.Service<RetryExecution>()(
   "@stakekit/widget/features/transaction-flow/RetryExecution",
@@ -37,54 +57,117 @@ export class RetryExecution extends Command.Service<RetryExecution>()(
   );
 }
 
+type RouteValue = Readonly<{ _tag: string; params: object; search: object }>;
+
+/** The tags of the routes that `Params` alone open. */
+type OpenedBy<Params, Value extends RouteValue> = Value extends RouteValue
+  ? Params extends Value["params"]
+    ? {} extends Value["search"]
+      ? Value["_tag"]
+      : never
+    : never
+  : never;
+
+/**
+ * One flow's routes, by tag. The others open with `review`'s params: `base`,
+ * the page it starts from, where leaving leads; `finish`, where Done leads.
+ * Where `base` is the Review itself, that page shows the action as it stands,
+ * so going back to it is safe even once a transaction was sent.
+ */
+type FlowStage<
+  Value extends RouteValue,
+  Review extends Value = Value,
+> = Review extends RouteValue
+  ? Readonly<{
+      base: OpenedBy<Review["params"], Value>;
+      review: Review["_tag"];
+      steps: OpenedBy<Review["params"], Value>;
+      complete: OpenedBy<Review["params"], Value>;
+      finish: OpenedBy<Review["params"], Value>;
+    }>
+  : never;
+
+/**
+ * Whether a transaction went out that a new action would repeat. A Direct
+ * Transaction alone doesn't count: its Ledger resumes it from Review.
+ */
+const sentAction = (state: TransactionExecution | null) =>
+  state !== null &&
+  state.transactions.some(({ kind, sent }) => sent && kind !== "Direct");
+
 /** Compose one routed component with the Session and its Execution lifetime. */
 export const defineTransactionFlow = <
-  Routes extends Router.Routes,
+  Routes extends Route.AnyUnion &
+    Schema.Codec<RouteValue, unknown> & {
+      readonly routes: Readonly<Record<string, Route.Any>>;
+    },
   Intake extends Schema.Top,
   Source extends Schema.Top,
 >({
   name,
   routes,
+  stages,
   intake: intakeSchema,
   source: sourceSchema,
   ownerOf,
-  pageOf,
-  stepsOf,
-  completeOf,
   finished,
 }: Readonly<{
   name: "borrow-flow" | "yield-flow";
   routes: Routes;
+  stages: ReadonlyArray<FlowStage<Routes["Type"]>>;
   intake: Intake;
   source: Source;
   ownerOf: (intake: Intake["Type"]) => WalletScopeOwner;
-  pageOf: (route: Routes["Type"]) => FlowPage;
-  stepsOf: (route: Routes["Type"]) => Routes["Type"] | null;
-  completeOf: (route: Routes["Type"]) => Routes["Type"] | null;
   finished: (state: TransactionExecution) => boolean;
 }>) => {
+  type FlowRoute = Routes["Type"];
+  type Stage = (typeof stages)[number];
+
+  const places = new Map<string, Readonly<{ page: FlowPage; stage: Stage }>>(
+    stages.flatMap((stage) => [
+      [stage.review, { page: "Review", stage }],
+      [stage.steps, { page: "Steps", stage }],
+      [stage.complete, { page: "Complete", stage }],
+    ])
+  );
+  const pageOf = (route: FlowRoute) => places.get(route._tag)?.page ?? null;
+  /** The route tagged `tag` for what `from` is about. */
+  const routeAt = (tag: string, from: FlowRoute): FlowRoute => {
+    const given: Readonly<Record<string, unknown>> = { ...from.params };
+    const params = Object.keys(routes.routes[tag]?.params ?? {}).map(
+      (param) => [param, given[param]]
+    );
+    return { _tag: tag, params: Object.fromEntries(params), search: {} };
+  };
+  const samePath = (one: FlowRoute, other: FlowRoute) =>
+    routes.printPath(one) === routes.printPath(other);
+
   const fields = {
     route: routes,
+    /** The last of the flow's routes, whose page draws until its exit ends. */
+    shown: routes,
+    /** The Review the Session was confirmed on, or shows. */
+    review: Schema.NullOr(routes),
+    /** Where the flow is ending, while it passes its own routes on the way. */
+    ending: Schema.NullOr(routes),
     intake: Schema.NullOr(intakeSchema),
-    handoff: Schema.NullOr(Handoff(sourceSchema)),
+    handoff: Schema.NullOr(Handoff),
     nextHandoff: Schema.Number,
+    source: Schema.NullOr(sourceSchema),
     state: Schema.NullOr(TransactionExecution),
     failed: Schema.Boolean,
     slowStep: Schema.NullOr(Schema.String),
     leaving: Schema.NullOr(Router.Attempt),
     completedAt: Schema.NullOr(Schema.DateTimeUtc),
   };
-  const initial = {
-    ...initialSession,
-    failed: false,
-    slowStep: null,
-    leaving: null,
-    completedAt: null,
-  };
   type Session = FlowSession<Intake["Type"], Source["Type"]> &
     Readonly<{
-      route: Routes["Type"];
+      route: FlowRoute;
+      shown: FlowRoute;
+      review: FlowRoute | null;
+      ending: FlowRoute | null;
       failed: boolean;
+      slowStep: string | null;
       leaving: Router.Attempt | null;
       completedAt: DateTime.Utc | null;
     }>;
@@ -97,138 +180,256 @@ export const defineTransactionFlow = <
     FailedExecution: {},
     WentSlow: { stepId: Schema.String },
     PressedRetry: {},
+    /** Back, Cancel or Leave: where it leads is decided on arrival. */
+    PressedBack: {},
     RequestedLeave: { attempt: Router.Attempt },
     ConfirmedLeave: {},
     CancelledLeave: {},
+    PressedLeaveUnavailable: {},
   };
   const Message = UiSchema.TaggedEnum(messages);
+  // Written out, as a tagged enum over a generic Schema can't be narrowed.
+  type Message =
+    | typeof Message.Type
+    | Readonly<{ _tag: "ChangedRoute"; route: FlowRoute }>
+    | FinishedFlow;
+  /** Done, or the page Complete opens instead, over where Done leads. */
+  type FinishedFlow = Readonly<{ _tag: "FinishedFlow"; open?: FlowRoute }>;
+  /** What the flow's props say about the Session. */
+  type Host = Readonly<{
+    owner: WalletScopeKey | null;
+    /** The intake a Review route carries; null without one. */
+    intakeOf: (route: FlowRoute) => Intake["Type"] | null;
+  }>;
+
   const executionId = (id: number) => `${name}:${id}`;
   const owns = (owner: WalletScopeKey | null, model: Pick<Session, "intake">) =>
     model.intake === null ||
     (owner !== null && sameWalletScopeOwner(owner, ownerOf(model.intake)));
 
-  const arrive = <Model extends Session>(
+  /** The Handoff goes in the update that navigates, so its block can't stop it. */
+  const end = <Model extends Session>(
     model: Model,
-    route: Routes["Type"],
-    owner: WalletScopeKey | null,
-    review: Intake["Type"] | null
+    from: FlowRoute,
+    to: "base" | "finish",
+    open: FlowRoute | null = null
   ) => {
-    const page = pageOf(route);
-    const arrived = arriveAt(model, page, review, finished);
+    const stage = places.get(from._tag)?.stage;
+    if (stage === undefined) return { model, commands: [] };
+    const ending = routeAt(stage[to], from);
     return {
-      model: {
-        ...model,
-        route,
-        intake: arrived.intake,
-        handoff: arrived.handoff,
-        state: arrived.state,
-        slowStep: null,
-        leaving: null,
-        ...(page === "Review" ? { failed: false, completedAt: null } : {}),
-      },
-      leave: arrived.leave || !owns(owner, arrived),
+      model: { ...model, handoff: null, leaving: null, ending },
+      commands: [
+        EndFlow.make({
+          to: ending,
+          own: stages
+            .filter(({ finish }) => finish === stage.finish)
+            .flatMap(({ review, steps, complete }) => [
+              review,
+              steps,
+              complete,
+            ]),
+          open,
+        }).pipe(Command.asNoop),
+      ],
     };
   };
 
-  /** The Handoff and its navigation are issued in the same update. */
-  const handOff = <Model extends Session>(
+  const arrive = <Model extends Session>(
     model: Model,
-    owner: WalletScopeKey | null,
-    value: Source["Type"]
+    route: FlowRoute,
+    host: Host
   ) => {
+    const place = places.get(route._tag);
+    if (place === undefined) {
+      return {
+        model: { ...model, route, ending: null, slowStep: null, leaving: null },
+        commands: [],
+      };
+    }
+    const { page, stage } = place;
+    const { leave, ...arrived } = arriveAt(
+      model,
+      page,
+      page === "Review" ? host.intakeOf(route) : null,
+      finished
+    );
+    const next = {
+      ...model,
+      ...arrived,
+      route,
+      shown: route,
+      ending: null,
+      slowStep: null,
+      leaving: null,
+      ...(page === "Review"
+        ? { review: route, failed: false, completedAt: null }
+        : {}),
+    };
+    // Without a Session to show, or for another wallet, it leaves.
+    return (leave || !owns(host.owner, arrived)) &&
+      !samePath(route, routeAt(stage.base, route))
+      ? end(next, route, "base")
+      : { model: next, commands: [] };
+  };
+
+  const changeRoute = <Model extends Session>(
+    model: Model,
+    route: FlowRoute,
+    host: Host
+  ) => {
+    const { ending, review } = model;
+    if (ending !== null && places.has(route._tag) && !samePath(route, ending)) {
+      return { model: { ...model, route }, commands: [] };
+    }
+    const left = places.get(model.route._tag);
+    // Another Review, such as another collateral's, starts another Session.
+    const returned =
+      review !== null && routes.print(route) === routes.print(review);
+    if (!returned || left === undefined || left.page === "Review") {
+      return arrive(model, route, host);
+    }
+    const past = { ...model, route };
+    if (left.page === "Complete") return end(past, route, "finish");
+    const sent = sentAction(model.state);
+    if (sent && left.stage.base !== left.stage.review) {
+      return end(past, route, "base");
+    }
+    const arrived = arrive(model, route, host);
+    return {
+      ...arrived,
+      commands:
+        sent || !owns(host.owner, model)
+          ? arrived.commands
+          : [...arrived.commands, trackEvent("Action steps cancelled")],
+    };
+  };
+
+  /** A Session opened on `route`, and the Commands its component starts with. */
+  const open = (route: FlowRoute, host: Host) =>
+    arrive(
+      {
+        ...initialSession,
+        route,
+        shown: route,
+        review: null,
+        ending: null,
+        failed: false,
+        slowStep: null,
+        leaving: null,
+        completedAt: null,
+      },
+      route,
+      host
+    );
+
+  /** The Handoff and its navigation are issued in the same update. */
+  const handOff = <Model extends Session, Msg, Events>(
+    $: Component.Step<Model, Msg | Message, Events>,
+    owner: WalletScopeKey | null,
+    source: Source["Type"]
+  ) => {
+    const { model } = $;
+    const place = places.get(model.route._tag);
     if (
+      place?.page !== "Review" ||
       model.handoff !== null ||
       model.intake === null ||
       !owns(owner, model)
     ) {
-      return null;
+      return $;
     }
-    const steps = stepsOf(model.route);
-    if (steps === null) return null;
-    return {
-      model: {
-        ...model,
-        handoff: {
-          _tag: "Waiting" as const,
-          id: model.nextHandoff,
-          source: value,
-        },
-        nextHandoff: model.nextHandoff + 1,
-      },
-      push: Router.push(routes, steps).pipe(
+    return $.set({
+      ...model,
+      source,
+      handoff: { _tag: "Waiting", id: model.nextHandoff },
+      nextHandoff: model.nextHandoff + 1,
+    }).run(
+      Router.push(routes, routeAt(place.stage.steps, model.route)).pipe(
         Command.map((outcome) => Message.NavigatedToSteps({ outcome }))
-      ),
-    };
+      )
+    );
   };
 
-  const update = <Model extends Session, R = never>(
-    model: Model,
-    owner: WalletScopeKey | null,
-    message: typeof Message.Type,
-    finish?: () => Command.Command<Component.Noop, R>
+  const update = <Model extends Session, Msg, Events, R>(
+    $: Component.Step<Model, Msg | Message, Events, R>,
+    host: Host,
+    message: Message
   ) => {
+    const { model } = $;
     const { handoff, leaving } = model;
-    const unchanged = { model, command: null };
     switch (message._tag) {
+      case "ChangedRoute": {
+        const next = changeRoute(model, message.route, host);
+        return $.set(next.model).run(...next.commands);
+      }
       case "NavigatedToSteps":
         return message.outcome === "blocked" && handoff?._tag === "Waiting"
-          ? { model: { ...model, handoff: null }, command: null }
-          : unchanged;
+          ? $.set({ ...model, handoff: null })
+          : $;
       case "ChangedWorkflow": {
-        if (handoff?._tag !== "Running") return unchanged;
+        if (handoff?._tag !== "Running") return $;
         const complete = finished(message.state);
-        const destination = complete ? completeOf(model.route) : null;
-        return {
-          model: {
-            ...model,
-            state: message.state,
-            // A declined signature can make a held question irrelevant.
-            leaving: message.state.leaveGuarded ? leaving : null,
-            completedAt:
-              model.completedAt ?? (complete ? (message.at ?? null) : null),
-          },
-          command:
-            destination === null
-              ? null
-              : Router.replace(routes, destination).pipe(Command.asNoop),
-        };
+        const place = places.get(model.route._tag);
+        const changed = $.set({
+          ...model,
+          state: message.state,
+          // A declined signature can make a held question irrelevant.
+          leaving: message.state.leaveGuarded ? leaving : null,
+          completedAt:
+            model.completedAt ?? (complete ? (message.at ?? null) : null),
+        });
+        return complete && place?.page === "Steps"
+          ? changed.run(
+              Router.replace(
+                routes,
+                routeAt(place.stage.complete, model.route)
+              ).pipe(Command.asNoop)
+            )
+          : changed;
       }
       case "FailedExecution":
-        return { model: { ...model, failed: true }, command: null };
+        return $.set({ ...model, failed: true });
       case "WentSlow":
-        return { model: { ...model, slowStep: message.stepId }, command: null };
+        return $.set({ ...model, slowStep: message.stepId });
       case "PressedRetry":
         return handoff?._tag !== "Running"
-          ? unchanged
-          : {
-              model,
-              command: RetryExecution.make({
-                id: executionId(handoff.id),
-              }).pipe(Command.asNoop),
-            };
-      case "RequestedLeave":
-        return owns(owner, model)
-          ? { model: { ...model, leaving: message.attempt }, command: null }
-          : {
-              model: { ...model, handoff: null, state: null, leaving: null },
-              command: Router.Retry.make({ attempt: message.attempt }).pipe(
+          ? $
+          : $.run(
+              RetryExecution.make({ id: executionId(handoff.id) }).pipe(
                 Command.asNoop
-              ),
-            };
+              )
+            );
+      case "PressedBack":
+        return $.run(Router.Back.make().pipe(Command.asNoop));
+      case "RequestedLeave":
+        return owns(host.owner, model)
+          ? $.set({ ...model, leaving: message.attempt })
+          : $.set({ ...model, handoff: null, state: null, leaving: null }).run(
+              Router.Retry.make({ attempt: message.attempt }).pipe(
+                Command.asNoop
+              )
+            );
       case "ConfirmedLeave":
         // Drop the block and the Execution before retrying. The last figures
-        // remain available to a pane drawing its exit, not a live workflow.
+        // remain, for where the navigation arrives and for the exit drawn.
         return leaving === null
-          ? unchanged
-          : {
-              model: { ...model, handoff: null, leaving: null },
-              command:
-                finish === undefined
-                  ? Router.Retry.make({ attempt: leaving }).pipe(Command.asNoop)
-                  : finish(),
-            };
+          ? $
+          : $.set({ ...model, handoff: null, leaving: null }).run(
+              Router.Retry.make({ attempt: leaving }).pipe(Command.asNoop)
+            );
       case "CancelledLeave":
-        return { model: { ...model, leaving: null }, command: null };
+        return $.set({ ...model, leaving: null });
+      case "PressedLeaveUnavailable":
+      case "FinishedFlow": {
+        // Pressed again while the page is on its way out.
+        if (model.ending !== null) return $;
+        const next =
+          message._tag === "FinishedFlow"
+            ? end(model, model.route, "finish", message.open)
+            : end(model, model.route, "base");
+        return $.set(next.model).run(...next.commands);
+      }
     }
   };
 
@@ -243,7 +444,7 @@ export const defineTransactionFlow = <
         ) => TransactionWorkflowInput)
       | null
   ) => {
-    const { handoff, state, intake } = model;
+    const { handoff, source, state, intake } = model;
     const running = handoff?._tag === "Running";
     return [
       Router.subscription(routes, model.route, (route) => ({
@@ -253,13 +454,14 @@ export const defineTransactionFlow = <
       running &&
         !model.failed &&
         intake !== null &&
+        source !== null &&
         owner !== null &&
         owns(owner, model) &&
         input !== null &&
         Subscription.make("execution", executionId(handoff.id), (id) =>
           Stream.unwrap(
             Effect.map(TransactionExecutions, (executions) =>
-              executions.run(id, input(intake, handoff.source, owner))
+              executions.run(id, input(intake, source, owner))
             )
           ).pipe(
             Stream.mapEffect((reported) =>
@@ -288,15 +490,136 @@ export const defineTransactionFlow = <
     ];
   };
 
+  /**
+   * The page the flow shows, or shows while it leaves: the flow's own Review,
+   * Steps and Complete, each given its header under a `trail`. Steps without
+   * figures yet, and an Execution that can't start, look the same in every
+   * flow.
+   */
+  const page = <M, Review, Steps, Complete>(
+    h: Html.H<M | Message>,
+    model: Session,
+    {
+      owner,
+      stepsTestId,
+      trail,
+      translator,
+      wallet,
+      review,
+      steps,
+      complete,
+    }: Readonly<{
+      owner: WalletScopeKey | null;
+      stepsTestId: string;
+      /** The tab the pages lead back to; null, and the shell offers Back. */
+      trail: TransactionFlowTrail | null;
+      translator: Translator;
+      wallet: NormalizedWalletState;
+      review: (
+        header: View.Input<M | Message>
+      ) => View.Content<M | Message, Review>;
+      steps: (
+        shown: Readonly<{
+          intake: Intake["Type"];
+          source: Source["Type"];
+          state: TransactionExecution;
+          /** What `TransactionFlowStepsPage` takes of the Session. */
+          session: Readonly<{
+            header: View.Input<M | Message>;
+            execution: TransactionExecution;
+            slowStepId: string | null;
+            wallet: ReturnType<typeof signingWallet>;
+            onRetry: Message;
+            onExit: Message;
+          }>;
+          leave: Readonly<{ open: boolean; onLeave: Message; onStay: Message }>;
+        }>
+      ) => View.Content<M | Message, Steps>;
+      complete: (
+        shown: Readonly<{
+          header: View.Input<M | Message>;
+          intake: Intake["Type"];
+          state: TransactionExecution;
+          owner: WalletScopeKey;
+        }>
+      ) => View.Content<M | Message, Complete>;
+    }>
+  ): View.Content<M | Message, Review | Steps | Complete> => {
+    const { t } = translator;
+    const { intake, source, state } = model;
+    const shown = pageOf(model.shown);
+    const header =
+      trail !== null &&
+      shown !== null &&
+      TransactionFlowPageHeader(h, {
+        trail,
+        page: shown,
+        back:
+          shown === "Complete"
+            ? { _tag: "FinishedFlow" as const }
+            : Message.PressedBack(),
+        translator,
+      });
+    if (shown === "Review") return review(header);
+    if (shown === "Steps" && model.failed) {
+      return PageContainer(h, { testId: stepsTestId }).children(
+        ErrorState(h, {
+          title: t("transaction_steps.execution_unavailable.title"),
+          body: t("transaction_steps.execution_unavailable.description"),
+          action: {
+            label: t("shared.continue"),
+            onPress: Message.PressedLeaveUnavailable(),
+          },
+          fill: true,
+        })
+      );
+    }
+    if (intake !== null && state !== null) {
+      if (shown === "Complete" && owner !== null) {
+        return complete({ header, intake, state, owner });
+      }
+      if (shown === "Steps" && source !== null) {
+        return steps({
+          intake,
+          source,
+          state,
+          session: {
+            header,
+            execution: state,
+            slowStepId: model.slowStep,
+            wallet: signingWallet(wallet),
+            onRetry: Message.PressedRetry(),
+            onExit: Message.PressedBack(),
+          },
+          leave: {
+            open: model.leaving !== null,
+            onLeave: Message.ConfirmedLeave(),
+            onStay: Message.CancelledLeave(),
+          },
+        });
+      }
+    }
+    return PageContainer(h, { testId: stepsTestId }).children(
+      Stack(h, { align: "center", justify: "center", grow: true }).children(
+        Spinner(h, { size: "lg", label: t("transaction_steps.starting") })
+      )
+    );
+  };
+
   return {
-    component: Component.provide(RetryExecution.layer),
+    component: Component.provide([RetryExecution.layer, EndFlow.layer]),
     fields,
-    initial,
-    messages: { ChangedRoute: { route: routes }, ...messages },
+    messages: {
+      ChangedRoute: { route: routes },
+      FinishedFlow: { open: Schema.optionalKey(routes) },
+      ...messages,
+    },
     owns,
-    arrive,
+    pageOf,
+    open,
     handOff,
     update,
     subscriptions,
+    page,
   };
 };

@@ -1,9 +1,9 @@
 import type { SignerPayloadJSON } from "@polkadot/types/types";
-import type { Connector } from "@wagmi/core";
 import type { Effect } from "effect";
 
 import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
 import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import type { WidgetConnector } from "../wallet-signer.ts";
 
 export const configMeta = { type: "substrateProvider" };
 
@@ -14,13 +14,7 @@ export const substrateSigningError = (cause: unknown) =>
     operation: "substrate-sign",
   });
 
-export type ExtraProps = ConnectorWithFilteredChains & {
-  signTransaction: (payload: {
-    tx: SignerPayloadJSON;
-    metadataRpc: string;
-    rawTx: string;
-  }) => Effect.Effect<string, Error>;
-};
+export type ExtraProps = ConnectorWithFilteredChains & WidgetConnector;
 
 export type StorageItem = {
   "substrate.disconnected": boolean;
@@ -39,15 +33,12 @@ export type SubstrateWallet = Readonly<{
   connect: (options: { readonly isReconnecting: boolean }) => Promise<void>;
   disconnect: () => Promise<void>;
   /** Connected addresses usable on the wagmi chain `chainId`. */
-  getAccounts: (chainId: number) => Promise<ReadonlyArray<string>>;
+  getAccounts: (chainId: number) => ReadonlyArray<string>;
+  /** Stops listening to the wallet and leaves it connected. */
+  releaseListeners: () => void;
   /** Whether `connect({ isReconnecting: true })` can succeed silently. */
   canRestore: () => Promise<boolean>;
   signPayload: (
     payload: SignerPayloadJSON
   ) => Effect.Effect<SubstrateSignerResult, WalletIntegrationError>;
 }>;
-type SubstrateConnector = Connector & ExtraProps;
-
-export const isSubstrateConnector = (
-  connector: Connector
-): connector is SubstrateConnector => connector.type === configMeta.type;

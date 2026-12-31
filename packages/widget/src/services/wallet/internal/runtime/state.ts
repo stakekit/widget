@@ -98,8 +98,6 @@ const makeTransitionContext = ({
     core,
     routing: {
       actions: controller.actions,
-      cosmosChainWallet: null,
-      ledgerState: disconnectedLedgerConnectorState,
       state: connection,
     },
     state: {

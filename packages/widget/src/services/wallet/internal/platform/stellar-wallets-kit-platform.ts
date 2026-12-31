@@ -13,6 +13,7 @@ import {
   WalletIntegrationError,
   WalletNotAvailableError,
 } from "../../wallet-errors.ts";
+import { asWalletRejection } from "../adapters/wallet-decline.ts";
 import { runLatest } from "./wallet-connect-attempts.ts";
 import {
   CaipChainId,
@@ -92,15 +93,28 @@ export type StellarWalletClient = Readonly<{
     WalletIntegrationError
   >;
   /**
-   * Calls `listener` when the wallet ends the selected connection remotely.
-   * Returns the unsubscribe function.
+   * Calls `listener` with the account the wallet switched the connection to,
+   * or null when the wallet ended it. Returns the unsubscribe function.
    */
-  subscribeEnded: (listener: () => void) => () => void;
+  subscribe: (listener: (address: string | null) => void) => () => void;
 }>;
+
+/**
+ * How the extensions word a decline: SEP-43's code -4 (Freighter, Albedo), or
+ * only a message (LOBSTR, xBull). A closed xBull popup ends its response
+ * without a value, which rxjs words as an empty sequence.
+ */
+const asStellarRejection = asWalletRejection(
+  ({ code, message }) =>
+    code === -4 ||
+    message === "User declined access" ||
+    message === "Request rejected from the wallet" ||
+    message === "no elements in sequence"
+);
 
 const integrationError = (operation: string, cause?: unknown) =>
   new WalletIntegrationError({
-    cause,
+    cause: asStellarRejection(cause),
     message: "Stellar wallet request failed",
     operation,
   });
@@ -266,8 +280,8 @@ export const makeDirectStellarWalletClient = ({
             })
           ),
     signTransaction: (input) => moduleSignTransaction(module, input),
-    // Extension wallets expose no remote-end event.
-    subscribeEnded: () => () => {},
+    // Extension wallets expose no account or remote-end event.
+    subscribe: () => () => {},
   };
 };
 
@@ -277,25 +291,32 @@ export const makeWalletConnectStellarWalletClient = Effect.fn(
   protocol: WalletConnectProtocol
 ): Effect.fn.Return<StellarWalletClient, never, Scope.Scope> {
   let selected: { address: string; topic: WalletConnectTopic } | undefined;
-  let unsubscribeEnded: (() => void) | undefined;
-  const endedListeners = new Set<() => void>();
+  let unsubscribe: (() => void) | undefined;
+  const listeners = new Set<(address: string | null) => void>();
   const cancelled = () => integrationError("stellar-wallet-connect-cancelled");
   const select = (next: typeof selected) => {
-    unsubscribeEnded?.();
-    unsubscribeEnded = undefined;
+    unsubscribe?.();
+    unsubscribe = undefined;
     selected = next;
     if (!next) return;
-    unsubscribeEnded = protocol.subscribeEnded(next.topic, () => {
-      if (selected !== next) return;
-      select(undefined);
+    const { topic } = next;
+    const moveTo = (address: string | undefined) => {
+      if (selected?.topic !== topic) return;
+      if (address === undefined) select(undefined);
+      else selected = { address, topic };
       // Snapshot: a listener may unsubscribe or subscribe while this runs.
-      for (const listener of Array.from(endedListeners)) listener();
+      for (const listener of Array.from(listeners)) listener(address ?? null);
+    };
+    unsubscribe = protocol.subscribe(topic, {
+      onAccounts: (accounts) =>
+        moveTo(caipAddresses(accounts, walletConnectPublicChain)[0]),
+      onEnded: () => moveTo(undefined),
     });
   };
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
       select(undefined);
-      endedListeners.clear();
+      listeners.clear();
     })
   );
 
@@ -339,6 +360,7 @@ export const makeWalletConnectStellarWalletClient = Effect.fn(
             "stellar_signAuthEntry",
             "stellar_signMessage",
           ],
+          optionalEvents: ["accountsChanged"],
         });
         const address = caipAddresses(
           session.accounts,
@@ -425,10 +447,10 @@ export const makeWalletConnectStellarWalletClient = Effect.fn(
         return { signedTxXdr: result.signedXDR };
       }
     ),
-    subscribeEnded: (listener) => {
-      endedListeners.add(listener);
+    subscribe: (listener) => {
+      listeners.add(listener);
       return () => {
-        endedListeners.delete(listener);
+        listeners.delete(listener);
       };
     },
   };

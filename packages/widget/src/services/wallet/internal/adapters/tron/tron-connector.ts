@@ -25,7 +25,12 @@ import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { toWagmiAccount } from "../../wagmi-seam.ts";
 import { tron } from "../configured-chains.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
-import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
+import {
+  followAccounts,
+  makeWagmiConnectorEvents,
+} from "../wagmi-connector-events.ts";
+import { asWidgetConnector } from "../wallet-signer.ts";
+import { asTronRejection, makeTronSigner } from "./signer.ts";
 import type {
   ExtraProps,
   StorageItem,
@@ -40,6 +45,8 @@ type TronAdapter = Pick<
   | "connected"
   | "connect"
   | "disconnect"
+  | "off"
+  | "on"
   | "readyState"
   | "signTransaction"
 >;
@@ -56,24 +63,87 @@ const BitgetProvider = Schema.Struct({
   tronLink: Schema.Struct({}),
 });
 
+/**
+ * Forgets the account in this adapter only, and with it TronLink's listeners
+ * on the page's provider.
+ */
+const forget = (adapter: TronAdapter) => {
+  void adapter.disconnect().catch(() => undefined);
+};
+
 const adapterWallet = (
-  adapter: () => TronAdapter,
+  /** None before the wallet's SDK has loaded. */
+  adapter: () => TronAdapter | undefined,
   walletId: string
-): TronWallet => ({
-  address: () => adapter().address,
-  connect: () =>
-    adapter()
-      .connect()
-      .catch((error: unknown) => {
+): TronWallet => {
+  let report: (accounts: ReadonlyArray<string>) => void = () => {};
+  const onAccountsChanged = (address: string) =>
+    report(address ? [address] : []);
+  const onDisconnect = () => report([]);
+
+  let released = false;
+  let followed: TronAdapter | undefined;
+  const unfollow = () => {
+    followed?.off("accountsChanged", onAccountsChanged);
+    followed?.off("disconnect", onDisconnect);
+    followed = undefined;
+  };
+  /** Follows the adapter in use, which replaces one that gave up. */
+  const follow = () => {
+    if (released) return;
+    const next = adapter();
+    if (next === followed) return;
+    unfollow();
+    followed = next;
+    next?.on("accountsChanged", onAccountsChanged);
+    next?.on("disconnect", onDisconnect);
+  };
+  const requireLive = () => {
+    if (released) throw new Error("The Widget Instance has ended");
+  };
+  const current = () => {
+    requireLive();
+    follow();
+    if (!followed) throw new Error("Tron wallet is not loaded");
+    return followed;
+  };
+
+  return {
+    address: () => current().address,
+    connect: async () => {
+      const connecting = current();
+      try {
+        await connecting.connect();
+      } catch (error) {
         if (error instanceof WalletNotFoundError) {
           throw new WalletNotAvailableError({ walletId });
         }
-        throw error;
-      }),
-  disconnect: () => adapter().disconnect(),
-  signTransaction: (transaction) => adapter().signTransaction(transaction),
-  isAuthorized: async () => adapter().connected && !!adapter().address,
-});
+        throw asTronRejection(error);
+      } finally {
+        // An answer after the release makes the adapter listen again.
+        if (released) forget(connecting);
+      }
+      requireLive();
+    },
+    disconnect: () => current().disconnect(),
+    signTransaction: (transaction) => current().signTransaction(transaction),
+    isAuthorized: async () => current().connected && !!current().address,
+    followAccounts: (listener) => {
+      report = listener;
+      follow();
+      return () => {
+        const last = followed;
+        released = true;
+        unfollow();
+        report = () => {};
+        if (!last) return;
+        forget(last);
+        // TronLink's adapter also listens once it finds the extension.
+        last.on("readyStateChanged", () => forget(last));
+      };
+    },
+  };
+};
 
 /**
  * The Ledger wallet. Its SDK bundles TronWeb, WebHID and its own account
@@ -84,11 +154,7 @@ const ledgerWallet = (): TronWallet => {
   let ledger: TronAdapter | undefined;
   // Concurrent connects share one load; a failed load is retried next time.
   let loading: Promise<TronAdapter> | undefined;
-  const loadedLedger = () => {
-    if (!ledger) throw new Error("Ledger is not connected");
-    return ledger;
-  };
-  const wallet = adapterWallet(loadedLedger, configMeta.tronLedger.id);
+  const wallet = adapterWallet(() => ledger, configMeta.tronLedger.id);
   return {
     ...wallet,
     address: () => ledger?.address ?? null,
@@ -120,18 +186,22 @@ const createTronConnector = ({
   walletDetailsParams: WalletDetailsParams;
 }) =>
   createConnector<unknown, ExtraProps, StorageItem>((config) => {
-    wallet.onEnded?.(() => config.emitter.emit("disconnect"));
-    const accounts = () => {
+    const events = makeWagmiConnectorEvents(config.emitter);
+    const accounts = followAccounts(events);
+    const connectedAddress = () => {
       const address = wallet.address();
       if (!address) throw new Error("No account found");
-      return [toWagmiAccount(address)];
+      return address;
     };
     return {
       ...walletDetailsParams,
       id: configMeta[metaConfig].id,
       name: configMeta[metaConfig].name,
       type: configMeta[metaConfig].type,
-      signTransaction: wallet.signTransaction,
+      ...asWidgetConnector({
+        signer: makeTronSigner(wallet),
+        releaseListeners: wallet.followAccounts(accounts.reported),
+      }),
       connect: async (args) => {
         config.emitter.emit("message", { type: "connecting" });
 
@@ -139,13 +209,16 @@ const createTronConnector = ({
 
         await config.storage?.removeItem("tron.disconnected");
 
-        return wagmiConnectResult(args?.withCapabilities, accounts(), tron.id);
+        const address = connectedAddress();
+        accounts.connected([address]);
+        return wagmiConnectResult(args?.withCapabilities, [address], tron.id);
       },
       disconnect: async () => {
         await config.storage?.setItem("tron.disconnected", true);
+        accounts.disconnected();
         await wallet.disconnect();
       },
-      getAccounts: async () => accounts(),
+      getAccounts: async () => [toWagmiAccount(connectedAddress())],
       switchChain: async () => tron,
       getChainId: async () => tron.id,
       isAuthorized: async () => {
@@ -156,7 +229,7 @@ const createTronConnector = ({
 
         return wallet.isAuthorized();
       },
-      ...makeWagmiConnectorEvents(config.emitter),
+      ...events,
       getProvider: async () => wallet,
       $filteredChains: Stream.succeed<Chain[]>([tron]),
     };

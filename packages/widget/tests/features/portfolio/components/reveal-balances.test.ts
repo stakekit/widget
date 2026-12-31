@@ -10,6 +10,7 @@ import { ConfidentialBalances } from "../../../../src/features/portfolio/compone
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import { earnPosition, positionYield } from "./positions-fixtures.ts";
 
@@ -37,7 +38,7 @@ const page = (
       .loaded("providers", new Map())
       .loaded("campaigns", [])
       .loaded("campaignRewards", { items: [] })
-      .loaded("positions", { items: positions })
+      .loaded("positions", walletPositions(positions))
       .loaded("yields", yields);
   });
 

@@ -30,7 +30,11 @@ import {
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
 import { unreachable } from "../../../support/queries.ts";
-import { connectedWallet, walletShare } from "../../../support/wallet.ts";
+import {
+  connectedWallet,
+  unsupportedWallet,
+  walletShare,
+} from "../../../support/wallet.ts";
 import { entryInput, nativeYield } from "./entry-fixture.ts";
 const eth = nativeYield.token;
 const usdc: Token = {
@@ -641,6 +645,15 @@ describe("Yield Entry call to action", () => {
         configuration: { hideGasFee: false, externalProviders: [] },
       },
       expected: { _tag: "Hidden" },
+    },
+    {
+      name: "host's wallet is on an unsupported network",
+      input: {
+        ...disconnected,
+        configuration: { hideGasFee: false, externalProviders: [] },
+        wallet: walletShare(unsupportedWallet()),
+      },
+      expected: { _tag: "ConnectWallet", disabled: false, loading: false },
     },
     {
       name: "wallet is connecting",

@@ -31,3 +31,34 @@ export const makeWagmiConnectorEvents = (
     emitter.emit("disconnect");
   },
 });
+
+/**
+ * Reports the wallet's own account changes to wagmi. Wallet adapters announce
+ * the same accounts again, and the widget's own connects and disconnects too;
+ * only a change to a connected wallet is news. No account left means the
+ * wallet disconnected.
+ */
+export const followAccounts = ({
+  onAccountsChanged,
+}: Pick<WagmiConnectorEvents, "onAccountsChanged">) => {
+  let connected: ReadonlyArray<string> = [];
+  return {
+    /** The accounts a connect gives wagmi. */
+    connected: (accounts: ReadonlyArray<string>) => {
+      connected = accounts;
+    },
+    /** The widget is disconnecting the wallet itself. */
+    disconnected: () => {
+      connected = [];
+    },
+    /** The accounts the wallet shares now. */
+    reported: (accounts: ReadonlyArray<string>) => {
+      const unchanged =
+        accounts.length === connected.length &&
+        accounts.every((account, index) => account === connected[index]);
+      if (connected.length === 0 || unchanged) return;
+      connected = accounts;
+      onAccountsChanged([...accounts]);
+    },
+  };
+};

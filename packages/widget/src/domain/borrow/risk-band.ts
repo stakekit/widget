@@ -4,9 +4,8 @@ import { exactZero } from "../finance/exact.ts";
 
 /**
  * How close a position sits to liquidation: `safe`, `caution` once a modest
- * price move would liquidate it, `danger` once a small one would. One band
- * judges the loan to value and the health factor together, so every figure
- * of a position reads the same risk.
+ * price move would liquidate it, `danger` once a small one would. Every
+ * figure of a position reads in its one band.
  */
 export type RiskBand = "safe" | "caution" | "danger";
 
@@ -18,8 +17,10 @@ const DANGER_HEALTH_FACTOR = 1.1;
 const CAUTION_MAX_LTV_RATIO = 0.9;
 
 /**
- * The band of a position's risk figures, the worse of what its health factor
- * and its LTV against max LTV say. Null without debt: nothing is at risk.
+ * The band of a position's risk figures; null without debt, as nothing is at
+ * risk. The health factor alone decides when there is one: collateral that
+ * lends nothing lowers max LTV but still holds off a liquidation, so an LTV
+ * past max LTV is no liquidation risk by itself.
  */
 export const classifyRiskBand = ({
   healthFactor,
@@ -30,24 +31,16 @@ export const classifyRiskBand = ({
   readonly ltv: BigNumber | null;
   readonly maxLtv: BigNumber | null;
 }): RiskBand | null => {
-  const hasDebt = ltv?.gt(0) === true || healthFactor !== null;
-  if (!hasDebt) return null;
-
-  if (
-    healthFactor?.lt(DANGER_HEALTH_FACTOR) ||
-    ltv?.gte(1) ||
-    (ltv && maxLtv && ltv.gt(maxLtv))
-  ) {
-    return "danger";
+  if (healthFactor !== null) {
+    if (healthFactor.lt(DANGER_HEALTH_FACTOR)) return "danger";
+    return healthFactor.lt(CAUTION_HEALTH_FACTOR) ? "caution" : "safe";
   }
-  if (
-    healthFactor?.lt(CAUTION_HEALTH_FACTOR) ||
-    (ltv && maxLtv && ltv.gte(maxLtv.multipliedBy(CAUTION_MAX_LTV_RATIO)))
-  ) {
-    return "caution";
-  }
+  if (!ltv?.gt(0)) return null;
 
-  return "safe";
+  if (ltv.gte(1) || (maxLtv && ltv.gt(maxLtv))) return "danger";
+  return maxLtv && ltv.gte(maxLtv.multipliedBy(CAUTION_MAX_LTV_RATIO))
+    ? "caution"
+    : "safe";
 };
 
 /**

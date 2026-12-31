@@ -87,7 +87,10 @@ export class ConnectWallet extends Command.Service<ConnectWallet>()(
   }
 ) {
   static readonly layer = this.toLayer(
-    Effect.map(WalletService, (wallet) => wallet.connect)
+    Effect.map(
+      WalletService,
+      (wallet) => (request) => wallet.connect(request).pipe(Effect.orDie)
+    )
   );
 }
 

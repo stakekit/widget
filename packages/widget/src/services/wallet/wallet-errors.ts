@@ -66,6 +66,15 @@ export class WalletCapabilityUnavailableError extends Data.TaggedError(
   readonly connectorId: string | null;
 }> {}
 
+/** Why a Wallet Signer did not answer a signing command. */
+export type WalletSignFailure =
+  | WalletBroadcastError
+  | WalletCapabilityUnavailableError
+  | WalletDecodeError
+  | WalletOwnerMismatchError
+  | WalletRequestCancelledError
+  | WalletSigningError;
+
 export class WalletRuntimeInvariantError extends Data.TaggedError(
   "WalletRuntimeInvariantError"
 )<{

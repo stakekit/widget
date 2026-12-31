@@ -48,6 +48,21 @@ export const connectedWallet = ({
   ledgerAccounts: [],
 });
 
+/** A wallet connected through `connector` on a chain the Widget does not know. */
+export const unsupportedWallet = ({
+  connector = mockConnector,
+  connectorChains = [mainnet],
+}: Readonly<{
+  connector?: NormalizedWalletState["connector"];
+  connectorChains?: Array<Chain>;
+}> = {}): Extract<NormalizedWalletState, { status: "unsupported" }> => ({
+  ...disconnectedNormalizedWalletState,
+  status: "unsupported",
+  address: Schema.decodeSync(WalletAddress)(walletAddress),
+  connector,
+  connectorChains,
+});
+
 /** What the wallet scope's owner shares for `connection`. */
 export const walletShare = (
   connection: NormalizedWalletState = disconnectedNormalizedWalletState

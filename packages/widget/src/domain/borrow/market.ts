@@ -79,9 +79,9 @@ export const getListedCollateralTokens = (market: Market) => {
 /** Markets offered for new borrows. Unpriced loan tokens count as no liquidity. */
 export const isListedBorrowMarket = (market: Market) =>
   market.isBorrowEnabled &&
+  getListedCollateralTokens(market).length > 0 &&
   getMarketAvailableLiquidityUsd(market).gte(MIN_LISTED_LIQUIDITY_USD) &&
-  market.borrowRate.lte(MAX_LISTED_BORROW_RATE) &&
-  getListedCollateralTokens(market).length > 0;
+  market.borrowRate.lte(MAX_LISTED_BORROW_RATE);
 
 // Only isolated markets have a single collateral; pool markets list every
 // eligible collateral, so naming one of them would invent a pair.

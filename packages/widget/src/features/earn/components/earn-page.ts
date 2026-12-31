@@ -98,6 +98,7 @@ import {
   selectYield,
   setAmount,
 } from "../model/earn-selection/transitions.ts";
+import type { EarnSelection } from "../model/earn-selection/types.ts";
 import { getYieldPercent } from "../model/yield-percent.ts";
 import {
   campaignOffers,
@@ -109,12 +110,12 @@ import {
   initialCatalog,
   changeCatalog,
 } from "./catalog-pickers.ts";
-import { changedEarnIntent, EarnEntryKey } from "./earn-entry-key.ts";
+import { changedEarnEntry, EarnEntryKey } from "./earn-entry-key.ts";
 import { EarnPageMessage as Msg, Sheet } from "./earn-message.ts";
 import { EarnPaneDetails } from "./earn-pane-details.ts";
 import type { EarnQueryResults } from "./earn-reads.ts";
 import {
-  entryStateOf,
+  entryState,
   ownerArgs,
   resolve,
   tokensReady,
@@ -122,7 +123,8 @@ import {
   RetryEarn,
   selectionQueries,
   settle,
-  SettledSelectionSchema,
+  ShownDirectorySchema,
+  shownEntryState,
 } from "./earn-reconciliation.ts";
 import { entryProviders, providerOptions } from "./entry-providers.ts";
 import {
@@ -133,8 +135,10 @@ import {
 import { rewardDetails } from "./reward-details.ts";
 
 const EarnPageModel = Schema.Struct({
-  /** The selection last resolved, which keeps a default from jumping. */
-  previous: Schema.NullOr(SettledSelectionSchema),
+  /** The directory shown: a wider one loads behind it, and a default keeps its token. */
+  previous: Schema.NullOr(ShownDirectorySchema),
+  /** The token the user last switched to: its details wait on their own. */
+  switchedToken: Schema.NullOr(Schema.String),
   /** The presentation clock: what is earning now. */
   now: Schema.NullOr(Schema.DateTimeUtc),
   sheet: Schema.NullOr(Sheet),
@@ -251,9 +255,9 @@ const providerOptionsOf = perContext((current) =>
 
 /**
  * The Earn page (spec §4): the Earn form over the entry state its owner
- * keeps above the routes. The user's choices go to the owner as a new
- * intent. Failures show in place with a retry, never in the rich-error
- * modal. It reports its page view.
+ * keeps above the routes. The user's changes go to the owner with the
+ * selection they were made on. Failures show in place with a retry, never in
+ * the rich-error modal. It reports its page view.
  *
  * `stacked`, the form holds every control in one column and stands in a
  * skeleton while the mount animation runs. `split`, the form sits beside the
@@ -312,6 +316,7 @@ export const EarnPageNoDeps = Html.component({
 }).make({
   init: () => ({
     previous: null,
+    switchedToken: null,
     now: null,
     sheet: null,
     ...initialCatalog,
@@ -325,39 +330,47 @@ export const EarnPageNoDeps = Html.component({
   }),
   update: ($, message) => {
     const current = $ as Current;
-    const changeIntent = (
-      change: (
-        intent: ReturnType<typeof entryStateOf>["intent"]
-      ) => ReturnType<typeof entryStateOf>["intent"]
+    const changeEntry = (
+      change: (entry: EarnEntryState, shown: EarnSelection) => EarnEntryState
     ) => {
-      const { intent } = entryStateOf(current);
-      const next = change(intent);
-      return next === intent
-        ? $.evolve({})
-        : $.send(EarnEntryKey, changedEarnIntent(next));
+      const entry = shownEntryState(current);
+      const shown = resolve(current).selection;
+      const next = change(entry, shown);
+      if (next === entry) return $.evolve({});
+      const sent = $.send(EarnEntryKey, changedEarnEntry(next));
+      const tokenKey = next.chosen?.tokenKey ?? null;
+      return shown.token && tokenString(shown.token.token) === tokenKey
+        ? sent
+        : sent.evolve({ switchedToken: tokenKey });
     };
     switch (message._tag) {
       case "Settled": {
         const previous = settle(current);
-        if (previous === $.model.previous) return $.model;
-        return !$.model.tokensReady && tokensReady(current)
-          ? $.evolve({ previous, tokensReady: true }).emit(
-              EarnPageEvents.TokensReady()
-            )
-          : $.evolve({ previous });
+        const ready = $.model.tokensReady || tokensReady(current);
+        const settled = $.evolve({ previous, tokensReady: ready });
+        const reported =
+          ready === $.model.tokensReady
+            ? settled
+            : settled.emit(EarnPageEvents.TokensReady());
+        const entry = shownEntryState(current);
+        return entry === entryState(current)
+          ? reported
+          : reported.send(EarnEntryKey, changedEarnEntry(entry));
       }
       case "Ticked":
         return $.evolve({ now: message.now });
       case "ChangedAmount":
-        return changeIntent((intent) => setAmount(intent, message.value));
+        return changeEntry((entry, shown) =>
+          setAmount(entry, shown, message.value)
+        );
       case "PressedMax":
       case "PressedMin": {
         const form = entryProjection(current).form;
         const fill =
           message._tag === "PressedMax" ? form.fillMax : form.fillMin;
         if (!fill) return $.model;
-        return changeIntent((intent) =>
-          setAmount(intent, fill.amount, fill.useMax)
+        return changeEntry((entry, shown) =>
+          setAmount(entry, shown, fill.amount, fill.useMax)
         ).run(
           trackEvent(
             fill.useMax ? "Earn page max clicked" : "Earn page min clicked"
@@ -407,7 +420,7 @@ export const EarnPageNoDeps = Html.component({
           message._tag === "SelectedValidator"
             ? "Validator selected"
             : "Validator removed";
-        const changed = changeIntent(change.apply).run(
+        const changed = changeEntry(change.apply).run(
           trackEvent(event, change.details)
         );
         return change.close
@@ -422,16 +435,16 @@ export const EarnPageNoDeps = Html.component({
         );
         if (!option) return $.evolve({ sheet: null });
         const value = option.value;
-        return changeIntent((intent) =>
-          selectProviderOption(intent, value)
+        return changeEntry((entry, shown) =>
+          selectProviderOption(entry, shown, value)
         ).evolve({ sheet: null });
       }
       case "ChangedTronOpen":
         return $.evolve({ tronOpen: message.open });
       case "SelectedTron": {
         const value = message.value;
-        return changeIntent((intent) =>
-          selectTronResource(intent, value)
+        return changeEntry((entry, shown) =>
+          selectTronResource(entry, shown, value)
         ).evolve({ tronOpen: false });
       }
       case "SearchedToken":
@@ -445,7 +458,7 @@ export const EarnPageNoDeps = Html.component({
         );
         if (!option) return $.evolve({ sheet: null });
         const key = tokenString(option.token);
-        return changeIntent((intent) => selectToken(intent, key))
+        return changeEntry((entry, shown) => selectToken(entry, shown, key))
           .evolve({ sheet: null })
           .run(trackEvent("Token selected", { token: option.token.symbol }));
       }
@@ -455,7 +468,9 @@ export const EarnPageNoDeps = Html.component({
         );
         if (!item) return $.evolve({ sheet: null });
         const yieldId: YieldId = item.id;
-        return changeIntent((intent) => selectYield(intent, yieldId)).evolve({
+        return changeEntry((entry, shown) =>
+          selectYield(entry, shown, yieldId)
+        ).evolve({
           sheet: null,
         });
       }
@@ -503,7 +518,9 @@ export const EarnPageNoDeps = Html.component({
       case "PressedCampaignOffer": {
         const offer = offers.resolve(current);
         return offer
-          ? changeIntent((intent) => selectCatalogYield(intent, offer.target))
+          ? changeEntry((entry, shown) =>
+              selectCatalogYield(entry, shown, offer.target)
+            )
           : $.model;
       }
       case "PressedRevealBalance":
@@ -529,7 +546,9 @@ export const EarnPageNoDeps = Html.component({
         );
       case "RequestedCategory": {
         const { category } = message;
-        return changeIntent((intent) => selectCategory(intent, category));
+        return changeEntry((entry, shown) =>
+          selectCategory(entry, shown, category)
+        );
       }
     }
   },
@@ -613,7 +632,7 @@ export const EarnPageNoDeps = Html.component({
         optionsOf: () => providerOptionsOf(current),
         choices: () => validatorSheetOf(current),
       });
-    const { owner, intent } = entryStateOf(current);
+    const { owner, chosen } = shownEntryState(current);
     /**
      * The form waits as one region until its amount, yield and action can
      * all show, so the first load never draws one skeleton after another.
@@ -623,7 +642,7 @@ export const EarnPageNoDeps = Html.component({
     const formLoading =
       entry.appLoading ||
       tokenSelection.isLoading ||
-      (yieldSelection.isLoading && intent.selectedTokenKey === null);
+      (yieldSelection.isLoading && !chosen?.tokenKey);
     // A new wallet owner is a new form: its wait starts over.
     const formKey = compositeKey([
       "earn-form",
@@ -1012,7 +1031,7 @@ export const EarnPageNoDeps = Html.component({
             intake: null,
             entry: {
               yieldDto: entry.selectedStake,
-              selectionKey: compositeKey([formKey, intent.selectedTokenKey]),
+              selectionKey: compositeKey([formKey, model.switchedToken]),
               selectedValidators: [...entry.selectedValidators.values()],
               loading: entry.appLoading || yieldSelection.isLoading,
             },

@@ -403,6 +403,56 @@ describe("API responses with values added after client generation", () => {
       })
   );
 
+  it.effect("names each yield whose balance the API couldn't read", () =>
+    Effect.gen(function* () {
+      const result = yield* decode(EarnPositionsResponse, {
+        errors: [
+          {
+            yieldId: "ethereum-compound-usdc",
+            error: "Failed to fetch data from blockchain: RPC timeout",
+          },
+          { error: "An error without its yield" },
+        ],
+        items: [
+          {
+            yieldId: "ethereum-eth-native-staking",
+            balances: [yieldBalanceFixture()],
+          },
+        ],
+      });
+
+      expect(result.items.map(({ yieldId }) => yieldId)).toEqual([
+        "ethereum-eth-native-staking",
+      ]);
+      expect(result.uncheckedYieldIds).toEqual(["ethereum-compound-usdc"]);
+    })
+  );
+
+  it.effect(
+    "leaves a yield unchecked when its position can't be decoded, unless its ID can't be read either",
+    () =>
+      Effect.gen(function* () {
+        const unknownBalance = { ...yieldBalanceFixture(), type: UNKNOWN };
+        const result = yield* decode(EarnPositionsResponse, {
+          errors: [],
+          items: [
+            { yieldId: "ethereum-aave-usdc", balances: "malformed" },
+            { yieldId: "ethereum-compound-usdc", balances: [unknownBalance] },
+            { yieldId: 1, balances: [] },
+            { yieldId: "ethereum-eth-native-staking", balances: [] },
+          ],
+        });
+
+        expect(result.items.map(({ yieldId }) => yieldId)).toEqual([
+          "ethereum-eth-native-staking",
+        ]);
+        expect(result.uncheckedYieldIds).toEqual([
+          "ethereum-aave-usdc",
+          "ethereum-compound-usdc",
+        ]);
+      })
+  );
+
   it.effect("decodes an action whose unread metadata has unknown values", () =>
     Effect.gen(function* () {
       const actionDto = yieldApiActionDtoFixture();

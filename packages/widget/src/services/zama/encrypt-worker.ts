@@ -43,7 +43,7 @@ export const isEncryptWorkerServed = Effect.fn("isEncryptWorkerServed")(
  * Picks the encrypt worker for this page: the host's copy when it serves one,
  * otherwise a copy inlined into a lazy chunk and started from a Blob URL, so
  * ZK proofs do not block the page's main thread. Never fails: a failure here
- * must not fail the SDK load, which the Zama service caches.
+ * must not fail the SDK load, since the SDK can encrypt without this worker.
  */
 export const loadEncryptWorker = Effect.fn("loadEncryptWorker")(function* (
   client: HttpClient.HttpClient

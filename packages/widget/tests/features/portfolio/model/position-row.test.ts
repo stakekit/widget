@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { EarnBalance } from "../../../../src/domain/earn/balance.ts";
 import { WalletCampaignRewards } from "../../../../src/domain/earn/campaign-rewards.ts";
 import type { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
@@ -15,6 +16,7 @@ import { standaloneTranslator } from "../../../../src/services/translation/widge
 import {
   yieldApiCampaignRewardsDtoFixture,
   yieldApiYieldFixture,
+  yieldBalanceFixture,
 } from "../../../fixtures/index.ts";
 
 const { t } = standaloneTranslator();
@@ -66,7 +68,8 @@ const rowOf = (
 ) =>
   earnPositionRow({
     item,
-    integrationData,
+    positionYield: { _tag: "Known", yieldDto: integrationData },
+    upToDate: true,
     shownCampaign: null,
     campaignRow,
     presentation,
@@ -107,7 +110,8 @@ describe("Earn position row", () => {
     expect(
       earnPositionRow({
         item: createItem(),
-        integrationData: null,
+        positionYield: { _tag: "Loading" },
+        upToDate: true,
         shownCampaign: null,
         campaignRow: null,
         presentation: compact,
@@ -153,6 +157,36 @@ describe("Earn position row", () => {
     );
 
     expect(row).toMatchObject({ value: "$1,005.00", subvalue: undefined });
+  });
+
+  it("leads with the token amounts when one of them has no price", () => {
+    const row = rowOf(
+      createItem({
+        total: [
+          { amount: exactDecimal("5"), amountUsd: exactDecimal("5"), token },
+          {
+            amount: exactDecimal("1000"),
+            amountUsd: exactDecimal("0"),
+            token: { ...token, symbol: "FOO" },
+          },
+        ],
+        balancesWithAmount: [
+          Schema.decodeSync(EarnBalance)(
+            yieldBalanceFixture({
+              amount: "1000",
+              amountUsd: null,
+              token: { ...token, symbol: "FOO" },
+            })
+          ),
+        ],
+      }),
+      compact
+    );
+
+    expect(row).toMatchObject({
+      value: `5 ${token.symbol} · 1,000 FOO`,
+      subvalue: "≈ $5.00",
+    });
   });
 
   it("shows the USD estimate in the Widget language", () => {

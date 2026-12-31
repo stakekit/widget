@@ -145,6 +145,9 @@ export const getBorrowFlowPositionChangeRows = ({
     const row = withRiskTone({
       label: t("borrow.review_page.ltv"),
       value: ltv,
+      ...(summary?.riskStatus === "available" && summary.riskIsEstimate
+        ? { caption: t("borrow.form.projection_estimate") }
+        : {}),
     });
     if (band === null) return row;
     return { ...row, meter: toLtvMeter({ locale, ltv: ltvAfter, maxLtv, t }) };

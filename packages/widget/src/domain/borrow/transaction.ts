@@ -1,7 +1,7 @@
 import { Effect, Schema, SchemaTransformation, Struct } from "effect";
 
 import * as BorrowApi from "../../generated/api/borrow.ts";
-import { TolerantNullOr } from "../decoding/response-schema.ts";
+import { OpenLiterals, TolerantNullOr } from "../decoding/response-schema.ts";
 import { ExactBaseUnitAmount } from "../finance/scalars.ts";
 import {
   SignedTransactionPayload,
@@ -13,7 +13,6 @@ import { BorrowNetwork } from "./network.ts";
 
 export const Transaction = Schema.Struct({
   ...Struct.pick(BorrowApi.TransactionDto.fields, [
-    "type",
     "status",
     "signingFormat",
     "signablePayload",
@@ -23,6 +22,7 @@ export const Transaction = Schema.Struct({
   chainId: Schema.FiniteFromString,
   id: TransactionId,
   network: BorrowNetwork,
+  type: OpenLiterals(BorrowApi.TransactionDto.fields.type),
 });
 export type Transaction = typeof Transaction.Type;
 

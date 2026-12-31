@@ -25,6 +25,7 @@ import type {
 } from "../../platform/wallet-connect-page-clients.ts";
 import { walletConnectStoragePrefixes } from "../../platform/wallet-storage.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
+import { asEvmConnectRejection } from "./decline.ts";
 
 /** The provider events the connector listens to, with their argument. */
 export type WalletConnectEvmProviderEvents = {
@@ -304,11 +305,7 @@ export const walletConnectConnector = (
             switchedChainId
           );
         } catch (error) {
-          if (
-            /(user rejected|connection request reset)/i.test(messageOf(error))
-          )
-            throw userRejected(error);
-          throw error;
+          throw asEvmConnectRejection(error);
         }
       },
       async disconnect() {

@@ -101,8 +101,8 @@ const borrowAction = ({
   readonly status?: string;
   readonly totalSteps?: number;
   readonly transactions?: ReadonlyArray<Transaction>;
-} = {}) =>
-  Schema.decodeUnknownSync(Action)({
+} = {}) => ({
+  ...Schema.decodeUnknownSync(Action)({
     address: owner,
     action: "borrow",
     createdAt: "2026-07-10T12:00:00.000Z",
@@ -112,10 +112,10 @@ const borrowAction = ({
     integrationId: "morpho-blue",
     status,
     totalSteps,
-    transactions: transactions.map((transaction) =>
-      Schema.encodeSync(Transaction)(transaction)
-    ),
-  });
+    transactions: [],
+  }),
+  transactions,
+});
 
 describe("transaction workflow model", () => {
   it("captures distinct top-level inputs while retaining structural equality", () => {

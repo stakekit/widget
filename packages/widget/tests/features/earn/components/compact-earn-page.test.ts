@@ -12,11 +12,7 @@ import {
   EarnPageNoDeps as Page,
 } from "../../../../src/features/earn/components/earn-page.ts";
 import { RetryEarn } from "../../../../src/features/earn/components/earn-reconciliation.ts";
-import type { EarnEntryIntent } from "../../../../src/features/earn/model/earn-selection/types.ts";
-import {
-  reconcileEarnEntry,
-  withEarnIntent,
-} from "../../../../src/features/earn/model/entry-owner.ts";
+import type { EarnEntryState } from "../../../../src/features/earn/model/earn-selection/entry-state.ts";
 import { MountAnimationKey } from "../../../../src/features/mount-animation/index.ts";
 import { TrackEvent } from "../../../../src/features/tracking/views.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
@@ -28,6 +24,7 @@ import {
 } from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { unreachable } from "../../../support/queries.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
 /** The Compact Layout's arrangement: every control in one column. */
@@ -112,16 +109,16 @@ const loadedScene = (...yields: ReadonlyArray<typeof ethStaking>) =>
       )
   );
 
-/** The intent the page last sent its entry owner, acknowledged. */
-const sentIntent = (s: {
+/** The entry the page last sent its owner, acknowledged. */
+const sentEntry = (s: {
   readonly current: { readonly sent: ReadonlyArray<Component.Send> };
   sent: (provider: typeof EarnEntryKey, message: never) => unknown;
-}): EarnEntryIntent => {
+}): EarnEntryState => {
   const send = s.current.sent[0];
   if (send === undefined) throw new Error("The page sent nothing");
-  const { intent } = send.message as { readonly intent: EarnEntryIntent };
+  const { entry } = send.message as { readonly entry: EarnEntryState };
   s.sent(EarnEntryKey, send.message as never);
-  return intent;
+  return entry;
 };
 
 describe("Compact Earn page", () => {
@@ -267,7 +264,7 @@ describe("Compact Earn page logic", () => {
     Effect.gen(function* () {
       const s = yield* story(ethStaking);
       s.send(Msg.ChangedAmount({ value: "1.5" }));
-      assert.strictEqual(sentIntent(s).stakeAmount, "1.5");
+      assert.strictEqual(sentEntry(s).entered.stakeAmount, "1.5");
     })
   );
 
@@ -278,9 +275,33 @@ describe("Compact Earn page logic", () => {
         .expectExact(TrackEvent)
         .resolve(TrackEvent, Component.noop)
         .send(Msg.SelectedYield({ id: ethLending.id }));
-      assert.strictEqual(sentIntent(s).selectedYieldId, ethLending.id);
+      assert.strictEqual(sentEntry(s).chosen?.yieldId, ethLending.id);
       assert.isNull(s.model.sheet);
     })
+  );
+
+  it.effect(
+    "has the entry owner clear a choice the Earn Catalog no longer offers",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* story(ethStaking, ethLending);
+        s.send(Msg.SelectedYield({ id: ethLending.id }));
+        s.shared(EarnEntryKey, sentEntry(s)).send(
+          Msg.ChangedAmount({ value: "1.5" })
+        );
+        s.shared(EarnEntryKey, sentEntry(s)).loaded(
+          "tokenCatalog",
+          catalogOf(ethStaking)
+        );
+
+        const cleared = sentEntry(s);
+        assert.isNull(cleared.chosen);
+        assert.strictEqual(cleared.entered.stakeAmount, "");
+        s.shared(EarnEntryKey, cleared).loaded("tokenYields", {
+          items: [ethStaking],
+          missingYieldIds: [],
+        });
+      })
   );
 
   it.effect("sorts the yields, closing the sort's list", () =>
@@ -352,7 +373,7 @@ describe("Compact Earn page logic", () => {
           .shared(MountAnimationKey, { finished: true, revealReady: true })
           .loaded("providers", new Map())
           .loaded("campaigns", [])
-          .loaded("positions", { items: [] })
+          .loaded("positions", walletPositions([]))
           .loaded("balances", [])
           .loaded("tokenOffers", [])
           .loaded("tokenCatalog", catalogOf(ethStaking))
@@ -360,13 +381,7 @@ describe("Compact Earn page logic", () => {
           .loaded("tokenYields", { items: [ethStaking], missingYieldIds: [] })
           .keepPending("entryPrices")
           .send(Msg.ChangedAmount({ value: "1" }));
-        const typed = withEarnIntent(
-          reconcileEarnEntry(null, wallet, {
-            categoryGrouping: false,
-            initParams: null,
-          }),
-          sentIntent(s)
-        );
+        const typed = sentEntry(s);
         s.shared(EarnEntryKey, typed);
         assert.isNull(s.model.submittedValidationKey);
 

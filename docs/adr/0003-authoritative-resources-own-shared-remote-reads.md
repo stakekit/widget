@@ -28,4 +28,5 @@ depend on, since a failure in any one can prevent the first result.
 The same owner's last usable Borrow Positions can still be shown after a
 failed refresh. Complete cannot use them to decide whether a Market Position
 is still open: it requires a post-action account refresh and successful,
-settled results from both reads.
+settled results from both reads. Once it had them, everything both Resources
+show is from after the action, so it follows them through later refetches.

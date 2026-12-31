@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import type { UnmanagedBalance } from "../../../domain/borrow/borrow-positions.ts";
 import type { MarketPosition } from "../../../domain/borrow/market-position.ts";
 import type { YieldCategory } from "../../../domain/earn/contract.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
@@ -26,6 +27,15 @@ export const earnPositionKey = (position: PositionItem) =>
 
 const borrowPositionKey = (position: MarketPosition) => `borrow:${position.id}`;
 
+const unmanagedBalanceKey = ({ balance, side }: UnmanagedBalance) =>
+  `borrow-unmanaged:${balance.marketId}:${side}:${balance.tokenAddress}`;
+
+/** What the list shows of Borrow: a position, or a closed market's balance. */
+export type BorrowListItem = UnmanagedBalance | MarketPosition;
+
+const isUnmanagedBalance = (item: BorrowListItem): item is UnmanagedBalance =>
+  "_tag" in item;
+
 /** Keep surviving positions in view order, then new ones in live Manage order.
  * Applied before grouping so a category change never restores stale sections. */
 export const inVisitOrder = <A>(
@@ -49,6 +59,7 @@ export const inVisitOrder = <A>(
 
 type UnifiedPositionItem =
   | { readonly kind: "borrow"; readonly position: MarketPosition }
+  | { readonly kind: "unmanaged"; readonly position: UnmanagedBalance }
   | { readonly kind: "earn"; readonly position: PositionItem };
 
 export type PositionsListRow =
@@ -81,11 +92,16 @@ const borrowRow = (position: MarketPosition): PositionsListRow => ({
   kind: "position",
 });
 
+const unmanagedBalanceRow = (position: UnmanagedBalance): PositionsListRow => ({
+  item: { kind: "unmanaged", position },
+  kind: "position",
+});
+
 /**
  * The Dashboard list's rows: the Earn positions, grouped by Yield category
  * when configured (`yields` names each position's category; a position
  * without one follows the groups), then the wallet's
- * Borrow positions in Manage order.
+ * Borrow positions in Manage order and its balances in closed markets.
  */
 export const positionsListRows = ({
   borrow,
@@ -95,7 +111,7 @@ export const positionsListRows = ({
   yields,
 }: {
   readonly order?: ReadonlyArray<string> | undefined;
-  readonly borrow: ReadonlyArray<MarketPosition>;
+  readonly borrow: ReadonlyArray<BorrowListItem>;
   readonly earn: ReadonlyArray<PositionItem>;
   readonly grouping: {
     readonly yieldGrouping: string;
@@ -104,14 +120,19 @@ export const positionsListRows = ({
   readonly yields: ReadonlyMap<YieldId, EarnYieldWithProvider>;
 }): ReadonlyArray<PositionsListRow> => {
   const earnPositions = inVisitOrder(earn, order, earnPositionKey);
-  const borrowPositions = inVisitOrder(
-    toBorrowManageOrder(borrow),
-    order,
-    borrowPositionKey
-  );
+  const borrowRows = [
+    ...inVisitOrder(
+      toBorrowManageOrder(
+        borrow.flatMap((item) => (isUnmanagedBalance(item) ? [] : [item]))
+      ),
+      order,
+      borrowPositionKey
+    ).map(borrowRow),
+    ...borrow.filter(isUnmanagedBalance).map(unmanagedBalanceRow),
+  ];
 
   if (grouping.yieldGrouping !== "category") {
-    return [...earnPositions.map(earnRow), ...borrowPositions.map(borrowRow)];
+    return [...earnPositions.map(earnRow), ...borrowRows];
   }
 
   const grouped = new Map<YieldCategory, PositionItem[]>();
@@ -141,13 +162,13 @@ export const positionsListRows = ({
 
   rows.push(...ungrouped.map(earnRow));
 
-  if (borrowPositions.length > 0) {
+  if (borrowRows.length > 0) {
     rows.push({
       category: "borrow",
-      count: borrowPositions.length,
+      count: borrowRows.length,
       kind: "section",
     });
-    rows.push(...borrowPositions.map(borrowRow));
+    rows.push(...borrowRows);
   }
 
   return rows;
@@ -156,7 +177,12 @@ export const positionsListRows = ({
 /** A list row's key, unique across the Dashboard list. */
 export const positionsListRowKey = (row: PositionsListRow) => {
   if (row.kind === "section") return `section:${row.category}`;
-  return row.item.kind === "borrow"
-    ? borrowPositionKey(row.item.position)
-    : earnPositionKey(row.item.position);
+  switch (row.item.kind) {
+    case "borrow":
+      return borrowPositionKey(row.item.position);
+    case "unmanaged":
+      return unmanagedBalanceKey(row.item.position);
+    case "earn":
+      return earnPositionKey(row.item.position);
+  }
 };

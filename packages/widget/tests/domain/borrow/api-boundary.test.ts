@@ -111,7 +111,9 @@ describe("Borrow API boundary policies", () => {
         total: 2,
       });
 
-      expect(result.items?.map((item) => item.id)).toEqual([market.id]);
+      expect(result.items?.items.map((item) => item.id)).toEqual([market.id]);
+      // The API still lists it, so it isn't a closed market.
+      expect(result.items?.rejected).toEqual(["invalid-market"]);
       // Pagination reads `total` to fetch the remaining pages.
       expect(result.total).toBe(2);
     })
@@ -198,6 +200,28 @@ describe("Borrow API boundary policies", () => {
       })
   );
 
+  it.effect(
+    "keeps an action whose transactions unwrap or have a type added later",
+    () =>
+      Effect.gen(function* () {
+        const result = yield* decode(Action, {
+          ...action,
+          action: "withdraw",
+          transactions: [
+            { ...transaction, id: "withdraw-1", type: "WITHDRAW" },
+            { ...transaction, id: "unwrap-1", type: "UNWRAP" },
+            { ...transaction, id: "later-1", type: "TYPE_ADDED_LATER" },
+          ],
+        });
+
+        expect(result.transactions.map(({ id, type }) => [id, type])).toEqual([
+          ["withdraw-1", "WITHDRAW"],
+          ["unwrap-1", "UNWRAP"],
+          ["later-1", "unknown"],
+        ]);
+      })
+  );
+
   it.effect("strictly rejects malformed single actions", () =>
     Effect.gen(function* () {
       const failure = yield* Effect.flip(
@@ -250,7 +274,9 @@ describe("Borrow schemas decode only the fields the widget reads", () => {
 
         expect(integrations.map((item) => item.id)).toEqual([integration.id]);
         expect(integrations[0]).not.toHaveProperty("actions");
-        expect(markets.items?.map((item) => item.id)).toEqual([market.id]);
+        expect(markets.items?.items.map((item) => item.id)).toEqual([
+          market.id,
+        ]);
       })
   );
 

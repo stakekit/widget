@@ -434,7 +434,10 @@ export type SKBorrowTxMeta = {
     | "ENABLE_COLLATERAL"
     | "DISABLE_COLLATERAL"
     | "BUNDLE"
-    | "WRAP";
+    | "WRAP"
+    | "UNWRAP"
+    /** A type the Borrow API added after this widget version. */
+    | "unknown";
 };
 
 /**

@@ -6,7 +6,6 @@ import {
   ActionCommand,
   type ActionSimulation,
 } from "../../../domain/earn/action-models.ts";
-import type { EarnPosition } from "../../../domain/earn/balance.ts";
 import {
   getLiveCampaignBalance,
   getWalletCampaignStanding,
@@ -60,6 +59,11 @@ import type {
   ApiInputReadError,
   ApiReadError,
 } from "../../../queries/conventions.ts";
+import {
+  type EarnPositionsResults,
+  heldIn,
+  unseenYieldIds,
+} from "../../../queries/earn-positions/earn-positions.ts";
 import { toPresentable } from "../../../shared/effect/async-result.ts";
 import { fromAmountValue } from "../../../shared/lib/amount-value.ts";
 import type { WalletShare } from "../../wallet/index.ts";
@@ -78,10 +82,7 @@ export type YieldEntryContext = Readonly<{
   campaign: CampaignAtTime | null;
   queries: Readonly<{
     /** All positions, not just the balances selected for a top-up. */
-    positions?: AsyncResult.AsyncResult<
-      { readonly items: ReadonlyArray<EarnPosition> },
-      ApiReadError
-    >;
+    positions?: EarnPositionsResults["positions"];
     campaignRewards?: AsyncResult.AsyncResult<
       typeof WalletCampaignRewardsPage.Type,
       ApiReadError
@@ -128,20 +129,41 @@ type YieldEntryInput<T extends Token | null = Token | null> =
 const valueOf = <A, E>(read: AsyncResult.AsyncResult<A, E> | undefined) =>
   read ? Option.getOrNull(AsyncResult.value(read)) : null;
 
-/** A missing rewards read is not evidence that the wallet holds nothing. */
+/**
+ * Whether the selected yield is an Unchecked Yield no earlier read had a
+ * position in, so the wallet may hold one there or not.
+ */
+const holdingUnknown = ({
+  queries,
+  yield: selectedYield,
+}: Pick<YieldEntryInput, "queries" | "yield">) => {
+  const read = valueOf(queries.positions);
+  return (
+    read !== null &&
+    selectedYield !== null &&
+    unseenYieldIds(read).includes(selectedYield.id)
+  );
+};
+
+/**
+ * Neither a missing rewards read nor an unchecked yield is evidence that the
+ * wallet holds nothing.
+ */
 const campaignStandingOf = (
-  { campaign, queries, yield: selectedYield }: YieldEntryInput,
+  input: YieldEntryInput,
   connected: boolean
 ): WalletCampaignStanding => {
+  const { campaign, queries, yield: selectedYield } = input;
   if (!selectedYield) return { _tag: "Unknown" };
   if (!campaign || !connected) return { _tag: "Counted", held: exactZero() };
   const rewards = valueOf(queries.campaignRewards);
   if (!rewards) return { _tag: "Unknown" };
+  const read = valueOf(queries.positions);
   const balances =
-    valueOf(queries.positions)?.items.find(
+    (read ? heldIn(read) : []).find(
       (position) => position.yieldId === selectedYield.id
     )?.balances ?? [];
-  return getWalletCampaignStanding({
+  const standing = getWalletCampaignStanding({
     liveBalance: getLiveCampaignBalance(
       balances,
       tokenString(selectedYield.token)
@@ -150,6 +172,9 @@ const campaignStandingOf = (
       rewards.items.find((item) => item.campaignId === campaign.campaign.id) ??
       null,
   });
+  return standing._tag === "Counted" && holdingUnknown(input)
+    ? { _tag: "Unknown" }
+    : standing;
 };
 
 /** Why the selected yield cannot be entered as selected, for the CTA. */
@@ -302,6 +327,7 @@ const getYieldEntryCta = ({
   ledgerAccountPlaceholder,
   preparationAvailable,
   readiness,
+  unsupportedNetwork,
 }: {
   readonly blocker: YieldEntryCtaBlocker | null;
   readonly connected: boolean;
@@ -311,6 +337,8 @@ const getYieldEntryCta = ({
   readonly ledgerAccountPlaceholder: boolean;
   readonly preparationAvailable: boolean;
   readonly readiness: YieldEntryReadiness;
+  /** The wallet is connected on a network the Widget does not support. */
+  readonly unsupportedNetwork: boolean;
 }): YieldEntryCta => {
   if (connected && readiness === "Empty") return { _tag: "Hidden" };
   if (connected && !ledgerAccountPlaceholder) {
@@ -325,7 +353,8 @@ const getYieldEntryCta = ({
       loading,
     };
   }
-  if (externalProviders) return { _tag: "Hidden" };
+  // The host connects its own wallet, but the user can still switch it.
+  if (externalProviders && !unsupportedNetwork) return { _tag: "Hidden" };
   const appLoading = readiness === "Loading";
   return {
     _tag: ledgerAccountPlaceholder ? "AddLedgerAccount" : "ConnectWallet",
@@ -668,7 +697,10 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
   const constraints = getYieldAmountConstraints({
     type: "enter",
     availableAmount,
-    selectedYieldHasActivePosition: input.selectedYieldHasActivePosition,
+    // A wallet that may hold a position is not held to a first deposit's
+    // minimum: the API decides.
+    selectedYieldHasActivePosition:
+      input.selectedYieldHasActivePosition || holdingUnknown(input),
     yield: selectedYield,
   });
   const { forceMax, allowedMinimum, allowedMaximum } = constraints;
@@ -746,6 +778,7 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
       connected && connection.isLedgerLiveAccountPlaceholder,
     preparationAvailable: request !== null && !validation.errors.tronResource,
     readiness,
+    unsupportedNetwork: connection.status === "unsupported",
   });
   const gasToken =
     !forceMax &&

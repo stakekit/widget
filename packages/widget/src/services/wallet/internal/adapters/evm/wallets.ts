@@ -21,6 +21,8 @@ import {
 } from "../../platform/wallet-connect-presentation.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
+import { asWidgetConnector, type WidgetConnector } from "../wallet-signer.ts";
+import { connectEvmWallet, withConnectDeclines } from "./decline.ts";
 import coinbaseWalletIcon from "./icons/coinbase-wallet.svg";
 import injectedWalletIcon from "./icons/injected-wallet.svg";
 import ledgerWalletIcon from "./icons/ledger-wallet.svg";
@@ -173,7 +175,7 @@ const createWalletConnectConnector =
   ) =>
   (
     config: Parameters<CreateConnectorFn>[0]
-  ): ReturnType<CreateConnectorFn> & ReleasableListeners => {
+  ): ReturnType<CreateConnectorFn> & WidgetConnector & ReleasableListeners => {
     const { walletConnectPresentation, runWalletEffect } = presentation;
     const sharedFactory = getFactory(options);
     const connector = sharedFactory.factory(config);
@@ -187,6 +189,10 @@ const createWalletConnectConnector =
 
     return {
       ...connector,
+      ...asWidgetConnector({
+        signer: null,
+        releaseListeners: connector.releaseListeners,
+      }),
       connect: (parameters) => {
         const request = {
           connector,
@@ -377,16 +383,7 @@ const createMetaMaskWallet =
           await connector.setup?.();
         },
         async connect(parameters) {
-          const connector = await selectConnector();
-          const result = await connector.connect({
-            ...parameters,
-            withCapabilities: false,
-          });
-          return wagmiConnectResult(
-            parameters?.withCapabilities,
-            result.accounts,
-            result.chainId
-          );
+          return connectEvmWallet(await selectConnector(), parameters);
         },
         disconnect: () => activeConnector.disconnect(),
         getAccounts: () => activeConnector.getAccounts(),
@@ -410,7 +407,10 @@ const createMetaMaskWallet =
           activeConnector.onAccountsChanged(accounts),
         onChainChanged: (chainId) => activeConnector.onChainChanged(chainId),
         onDisconnect: (error) => activeConnector.onDisconnect(error),
-        releaseListeners: remoteConnector.releaseListeners,
+        ...asWidgetConnector({
+          signer: null,
+          releaseListeners: remoteConnector.releaseListeners,
+        }),
       };
     },
     iconBackground: "#fff",
@@ -432,16 +432,21 @@ export const coinbaseWallet: CreateWalletDescriptor = ({
 }) => ({
   chainGroup: evmChainGroup,
   createConnector: (details) =>
-    ((config) => ({
-      ...createCoinbaseConnector({
-        appName,
-        ...(appIcon === undefined ? {} : { appLogoUrl: appIcon }),
-        // The SDK otherwise posts analytics to cca-lite.coinbase.com once
-        // wagmi creates it, as when checking for a stored connection.
-        preference: { options: "all", telemetry: false },
-      })(config),
-      walletDetails: details.walletDetails,
-    })) satisfies ReturnType<WalletDescriptor["createConnector"]>,
+    ((config) => {
+      const connector = withConnectDeclines(
+        createCoinbaseConnector({
+          appName,
+          ...(appIcon === undefined ? {} : { appLogoUrl: appIcon }),
+          // The SDK otherwise posts analytics to cca-lite.coinbase.com once
+          // wagmi creates it, as when checking for a stored connection.
+          preference: { options: "all", telemetry: false },
+        })
+      )(config);
+      return {
+        ...connector,
+        walletDetails: details.walletDetails,
+      };
+    }) satisfies ReturnType<WalletDescriptor["createConnector"]>,
   iconBackground: "#0052FF",
   iconUrl: coinbaseWalletIcon,
   id: "coinbase",

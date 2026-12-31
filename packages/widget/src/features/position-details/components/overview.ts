@@ -16,6 +16,7 @@ import {
   Disclosure,
   ErrorState,
   InfoTip,
+  Notice,
   PositionSummary,
   Skeleton,
   Stack,
@@ -114,19 +115,52 @@ export const PositionDetailsSkeleton = <M>(h: Html.H<M>, t: TFunction) =>
 
 /**
  * The position failed to load with nothing to show: one error in the place
- * of what it would show, with a retry.
+ * of what it would show, with a retry. An Unchecked Yield says so, as the
+ * wallet may hold nothing there.
  */
 export const PositionDetailsLoadFailed = <M>(
   h: Html.H<M>,
-  { t, onRetry }: Readonly<{ t: TFunction; onRetry: M }>
+  {
+    t,
+    upToDate,
+    onRetry,
+  }: Readonly<{ t: TFunction; upToDate: boolean; onRetry: M }>
 ) =>
   ErrorState(h, {
     fill: true,
     testId: "position-details-load-failed",
-    title: t("position_details.load_failed_title"),
-    body: t("shared.load_failed_description"),
+    title: upToDate
+      ? t("position_details.load_failed_title")
+      : t("position_details.unchecked_title"),
+    body: upToDate
+      ? t("shared.load_failed_description")
+      : t("position_details.unchecked_body"),
     action: { label: t("shared.retry"), onPress: onRetry },
   });
+
+/**
+ * Says the position is as last read, since its yield couldn't be checked
+ * again; nothing for one read now.
+ */
+export const PositionNotUpToDate = <M>(
+  h: Html.H<M>,
+  {
+    t,
+    upToDate,
+    onRetry,
+  }: Readonly<{ t: TFunction; upToDate: boolean; onRetry: M }>
+) =>
+  upToDate
+    ? null
+    : Notice(h, {
+        tone: "warning",
+        testId: "position-not-up-to-date",
+        title: t("positions.not_up_to_date"),
+        body: t("position_details.not_up_to_date_body"),
+        actions: [
+          Button(h, { size: "sm", label: t("shared.retry"), onPress: onRetry }),
+        ],
+      });
 
 /**
  * What the position is worth, leading its page under the header: the USD

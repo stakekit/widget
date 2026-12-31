@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 
 import { ActivityActionsPage } from "../../../domain/activity/models.ts";
 import type { ActivityActionsQuery } from "../../../domain/activity/query.ts";
@@ -49,6 +49,19 @@ import {
   decodeOptionalApiResponse,
   encodeApiRequest,
 } from "./api-operation.ts";
+
+// The client hands over the body unread, so a malformed position reaches its
+// decoder as it is.
+const zeroEncryptedBalances = (position: unknown): unknown =>
+  Predicate.hasProperty(position, "balances") &&
+  Array.isArray(position.balances)
+    ? {
+        ...position,
+        balances: position.balances.map((balance: unknown) =>
+          Predicate.isObject(balance) ? zeroEncryptedBalance(balance) : balance
+        ),
+      }
+    : position;
 
 const toYieldDirectoryParams = (request: YieldDirectoryRequest) => ({
   limit: request.limit,
@@ -261,10 +274,7 @@ export const makeYieldResourceSource = (yieldApi: YieldApi.YieldApi) => {
       .pipe(
         Effect.map((response) => ({
           ...response,
-          items: response.items.map((item) => ({
-            ...item,
-            balances: item.balances.map(zeroEncryptedBalance),
-          })),
+          items: response.items.map(zeroEncryptedBalances),
         })),
         decodeApiResponse("yield-positions", EarnPositionsResponse)
       );

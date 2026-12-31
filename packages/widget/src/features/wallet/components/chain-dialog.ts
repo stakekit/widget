@@ -34,6 +34,10 @@ import {
 } from "../../leave-confirmation/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { networkPickerGroups } from "../model/network-picker.ts";
+import {
+  unsupportedNetworkBody,
+  unsupportedNetworkRecovery,
+} from "../model/network-recovery.ts";
 import { resolveWalletIcon } from "../model/wallet-icon.ts";
 import type { WalletShare } from "../model/wallet-share.ts";
 import { WalletIcon } from "./wallet-icon.ts";
@@ -114,7 +118,8 @@ const chainSheet = <M>(
     currentChainId: number | null;
     accountRequired: ReadonlySet<number> | undefined;
     selection: typeof WalletChainSelectionState.Type;
-    query: string;
+    /** Unset without networks to choose here: only the notice shows. */
+    query: string | undefined;
     notice?: View.Content<M> | undefined;
     /** A button under the networks, such as disconnecting the wallet. */
     footer?: Readonly<{ label: string; onPress: NoInfer<M> }> | undefined;
@@ -189,18 +194,22 @@ const chainSheet = <M>(
         closeLabel: t("wallet_modal.close"),
         listLabel: t("wallet_modal.network"),
         ...(options.notice === undefined ? {} : { notice: options.notice }),
-        search: {
-          value: options.query,
-          onChange: options.onQuery,
-          label: t("chain_modal.search"),
-          placeholder: t("chain_modal.search"),
-          clearLabel: t("shared.clear_search"),
-        },
-        empty: { title: t("chain_modal.no_results") },
+        ...(options.query === undefined
+          ? {}
+          : {
+              search: {
+                value: options.query,
+                onChange: options.onQuery,
+                label: t("chain_modal.search"),
+                placeholder: t("chain_modal.search"),
+                clearLabel: t("shared.clear_search"),
+              },
+              empty: { title: t("chain_modal.no_results") },
+            }),
         groups: networkPickerGroups({
           chains: options.chains,
           currentChainId,
-          query: options.query,
+          query: options.query ?? "",
         }).map((group) => ({
           key: group.kind,
           label: groupLabels[group.kind],
@@ -316,10 +325,12 @@ const HeldChainAction = Schema.Union([
 
 /**
  * The wallet header's network pill and the network dialog it opens, while
- * a wallet is on a network. `size` sizes the pill to its header's row. The
- * wallet modal service keeps whether the dialog is open. Switching networks
- * or disconnecting would end a leave-guarded Execution, so it asks first
- * (Leave Confirmation); staying returns to the dialog.
+ * a wallet is on a network. On one the Widget does not support, the pill
+ * says so and the dialog offers the wallet's way back, and to disconnect a
+ * wallet the user can disconnect. `size` sizes the pill to its header's
+ * row. The wallet modal service keeps whether the dialog is open. Switching
+ * networks or disconnecting would end a leave-guarded Execution, so it asks
+ * first (Leave Confirmation); staying returns to the dialog.
  */
 const ChainModalNoDeps = Html.component({
   name: "ChainModal",
@@ -440,36 +451,45 @@ const ChainModalNoDeps = Html.component({
     const { connection, choices } = h.reads.wallet;
     const { translator } = h.reads.instance;
     const { t } = translator;
-    if (connection.network === null || connection.chain === null) {
-      return Box(h);
-    }
+    const recovery = unsupportedNetworkRecovery(
+      h.reads.wallet,
+      h.reads.instance.configuration.initialChain
+    );
+    const chain = connection.network === null ? null : connection.chain;
+    if (chain === null && recovery === null) return Box(h);
     const wrongNetwork = choices.currentChain === null;
+    const listed = recovery === null || recovery._tag === "SwitchChain";
+    const recoverable = recovery?._tag === "SwitchChain" ? recovery.chains : [];
     return Stack(h, { direction: "row" }).children(
       PickerTrigger(h, {
         size: h.props.size,
         testId: "wallet-chain-trigger",
         pickerKey: "wallet-chain-dialog",
-        label: connection.chain.name,
-        logo: {
-          src:
-            model.icon?.chainId === connection.chain.id
-              ? model.icon.src
-              : undefined,
-        },
+        label: chain?.name ?? t("wallet_modal.unsupported_network.title"),
+        logo:
+          chain === null
+            ? undefined
+            : {
+                src:
+                  model.icon?.chainId === chain.id ? model.icon.src : undefined,
+              },
         onPress: ChainModalMessage.PressedTrigger(),
       }),
       chainSheet(h, {
         translator,
         open: model.open,
-        chains: choices.chains,
-        currentChainId: connection.chain.id,
+        chains: recovery === null ? choices.chains : recoverable,
+        currentChainId: chain?.id ?? null,
         accountRequired: choices.accountRequired,
         selection: model.selection,
-        query: model.query,
+        query: listed ? model.query : undefined,
         notice: wrongNetwork
           ? Notice(h, {
               tone: "warning",
-              body: t("wallet_modal.wrong_network"),
+              body:
+                recovery === null
+                  ? t("wallet_modal.wrong_network")
+                  : unsupportedNetworkBody(translator, recovery),
             })
           : undefined,
         footer:

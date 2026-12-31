@@ -27,6 +27,7 @@ import {
   type PositionData,
   type PositionTokenSum,
   type PositionValidators,
+  unpricedBalances,
 } from "../../../domain/portfolio/positions.ts";
 
 /**
@@ -167,13 +168,7 @@ type BorrowManageFigures = {
 export const getBorrowPositionRiskBand = ({
   risk: { current },
 }: Pick<BorrowManageFigures, "risk">): RiskBand | null =>
-  current.status === "available"
-    ? classifyRiskBand({
-        healthFactor: current.healthFactor,
-        ltv: current.ltv,
-        maxLtv: current.maxLtv,
-      })
-    : null;
+  current && classifyRiskBand(current);
 
 /** A borrow position in the caution or danger band: it asks for action. */
 export const isBorrowPositionAtRisk = (
@@ -205,25 +200,32 @@ export const toBorrowManageOrder = <P extends BorrowManageFigures>(
     (position) => position.metrics.totalSuppliedUsd
   );
 
-/** What a row shows of its total: its amount, and the USD value beside it. */
+/** What a row shows of its total: its amounts, and the USD value beside them. */
 export type PositionTotalDisplay = Readonly<{
-  /** The total in its token, when it is a single sum. */
-  readonly amount: TokenAmount | null;
-  /** The positive USD value, when priced. */
+  /** The total in its tokens; none when its USD value says it all. */
+  readonly amounts: ReadonlyArray<TokenAmount>;
+  /** The positive USD value of what is priced. */
   readonly amountUsd: BigNumber | null;
 }>;
 
 /**
  * A single sum shows its amount beside its USD value; several sums in
- * different tokens show only their USD total.
+ * different tokens show only their USD total, unless it leaves a balance out
+ * for want of a price: then every amount shows, the USD value beside.
  */
-export const toPositionTotalDisplay = (
-  total: ReadonlyArray<PositionTokenSum>
-): PositionTotalDisplay => {
-  const [single, ...others] = total;
+export const toPositionTotalDisplay = ({
+  balancesWithAmount,
+  total,
+}: Pick<
+  PositionItem,
+  "balancesWithAmount" | "total"
+>): PositionTotalDisplay => {
   const amountUsd = getTokenSumsUsd(total);
   return {
-    amount: single && others.length === 0 ? single : null,
+    amounts:
+      total.length === 1 || unpricedBalances(balancesWithAmount).length > 0
+        ? total
+        : [],
     amountUsd: amountUsd.isGreaterThan(0) ? amountUsd : null,
   };
 };

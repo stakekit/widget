@@ -42,6 +42,7 @@ import {
   yieldRewardRateFixture,
 } from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
 /** A staking yield whose exit and entry take a typed amount. */
@@ -184,7 +185,7 @@ const actionProps = (
       positions:
         position === null
           ? AsyncResult.initial(true)
-          : AsyncResult.success({ items: [position] }),
+          : AsyncResult.success(walletPositions([position])),
       prices: AsyncResult.initial(true),
       cancels: AsyncResult.initial(),
       rewardsSummary: AsyncResult.initial(true),

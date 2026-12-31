@@ -1,8 +1,6 @@
 import type { Html } from "effect/ui/html";
 import type { TFunction } from "i18next";
 
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
-import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
 import { getRewardTypeFormatted } from "../../../shared/lib/formatters.ts";
 import {
@@ -21,7 +19,6 @@ export const positionRowView = (
   {
     item,
     visit,
-    yields,
     sources,
     configuration,
     t,
@@ -30,7 +27,6 @@ export const positionRowView = (
   }: Readonly<{
     item: PositionItem;
     visit: PositionsVisit;
-    yields: ReadonlyMap<YieldId, EarnYieldWithProvider>;
     sources: PositionsSources;
     configuration: WidgetConfig;
     t: TFunction;
@@ -38,14 +34,16 @@ export const positionRowView = (
     presentation: PositionRowPresentation;
   }>
 ) => {
-  const integrationData = yields.get(item.integrationId) ?? null;
+  const positionYield = sources.yieldOf(item.integrationId);
   return EarnPositionListItem(h, {
     item,
-    integrationData,
+    integrationData:
+      positionYield._tag === "Known" ? positionYield.yieldDto : null,
     configuration,
     row: earnPositionRow({
       item,
-      integrationData,
+      positionYield,
+      upToDate: sources.isUpToDate(item.integrationId),
       shownCampaign: sources.shownCampaignOf(item.integrationId),
       campaignRow: sources.campaignRowOf(item.integrationId),
       presentation,

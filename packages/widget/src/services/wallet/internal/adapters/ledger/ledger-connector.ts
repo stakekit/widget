@@ -1,6 +1,5 @@
 import type { Account, Currency } from "@ledgerhq/wallet-api-client";
 import {
-  deserializeTransaction,
   WalletAPIClient,
   WindowMessageTransport,
 } from "@ledgerhq/wallet-api-client";
@@ -21,6 +20,7 @@ import { parseWalletRoutingId, toWagmiAccount } from "../../wagmi-seam.ts";
 import { makeCurrentValueStream } from "../current-value-stream.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
+import { asWidgetConnector } from "../wallet-signer.ts";
 import {
   ledgerChainPriority,
   type SupportedLedgerLiveFamilies,
@@ -30,6 +30,7 @@ import {
   makePrepareLedgerLiveTransaction,
   type PrepareLedgerLiveTransaction,
 } from "./prepare-ledger-live-transaction.ts";
+import { makeLedgerSigner } from "./signer.ts";
 import {
   type EnabledChainsMap,
   getFilteredSupportedLedgerFamiliesWithCurrency,
@@ -379,14 +380,25 @@ const createLedgerLiveConnector = ({
       getAccounts,
       switchAccount,
       requestAndSwitchAccount,
-      walletApiClient,
+      ...asWidgetConnector({
+        signer: makeLedgerSigner({
+          prepareTransaction,
+          selection: () => {
+            const account = currentAccount.get();
+            return account && currentChain
+              ? { account, network: currentChain.network }
+              : undefined;
+          },
+          walletApiClient,
+        }),
+        // Ledger Live ends with the page; this stops only our messages.
+        releaseListeners: () => transport.disconnect(),
+      }),
       $accountsOnCurrentChain: accountsOnCurrentChainState.changes,
       $filteredChains: filteredChains.changes,
       $currentAccountId: currentAccountId,
       $disabledChains: disabledChains.changes,
       noAccountPlaceholder,
-      deserializeTransaction,
-      prepareTransaction,
     };
   });
 

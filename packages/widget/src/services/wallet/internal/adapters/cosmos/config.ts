@@ -19,7 +19,7 @@ import { getWagmiChain } from "./chains/index.ts";
 import type { CosmosConnectorsOptions } from "./cosmos-wallets.ts";
 
 const loadCosmosConnector = Effect.fn("loadCosmosConnector")(function* (
-  options: Omit<CosmosConnectorsOptions, "lifetime">
+  options: CosmosConnectorsOptions
 ) {
   const cosmosWallets = yield* Effect.tryPromise({
     try: () => import("./cosmos-wallets.ts"),
@@ -43,9 +43,7 @@ const loadCosmosConnector = Effect.fn("loadCosmosConnector")(function* (
   );
   if (!cosmosWallets) return null;
 
-  // The extension wallets listen on the page until the Wallet Runtime closes.
-  const lifetime = yield* Effect.abortSignal;
-  return cosmosWallets.getCosmosConnectors({ ...options, lifetime });
+  return cosmosWallets.getCosmosConnectors(options);
 });
 
 const makeCosmosChainEntry = <Key extends WalletCosmosNetwork>(

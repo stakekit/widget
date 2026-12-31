@@ -10,7 +10,6 @@ import { Story } from "effect/ui/testing";
 
 import { ActionId } from "../../../src/domain/identity/identifiers.ts";
 import {
-  FinishFlow,
   YieldFlowMessage,
   YieldFlowNoDeps,
   YieldFlowRoute,
@@ -50,8 +49,8 @@ describe("Yield Action Continuation", () => {
       assert.deepStrictEqual(s.model.handoff, {
         _tag: "Waiting",
         id: 0,
-        source: { _tag: "Action", action },
       });
+      assert.deepStrictEqual(s.model.source, { _tag: "Action", action });
       assert.strictEqual(s.model.subject?.yieldDto, stake);
       s.resolve(Router.Push, "navigated");
 
@@ -69,35 +68,6 @@ describe("Yield Action Continuation", () => {
       });
       s.expectNone();
       assert.isNull(s.model.intake);
-    })
-  );
-
-  it.effect("goes back to the action's details from an ended Steps", () =>
-    Effect.gen(function* () {
-      const s = yield* Story.make(YieldFlowNoDeps, {
-        route: YieldFlowRoute.ActivityActionSteps({ params }),
-        owner,
-      });
-      s.expectExact(Router.Replace);
-      assert.deepStrictEqual(s.pending[0]?.command.args, { route: details });
-      s.resolve(Router.Replace, "navigated");
-    })
-  );
-
-  it.effect("finishes on Activity, back through its Review and Steps", () =>
-    Effect.gen(function* () {
-      const s = yield* Story.make(YieldFlowNoDeps, {
-        route: YieldFlowRoute.ActivityActionComplete({ params }),
-        owner,
-      });
-      s.resolve(Router.Replace, "navigated");
-
-      s.send(YieldFlowMessage.FinishedFlow()).expectExact(FinishFlow);
-      assert.deepStrictEqual(s.pending[0]?.command.args, {
-        finish: YieldFlowRoute.Activity(),
-        depth: 2,
-      });
-      s.resolve(FinishFlow, "navigated");
     })
   );
 });

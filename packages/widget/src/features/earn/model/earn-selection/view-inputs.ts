@@ -1,18 +1,24 @@
-import type { AsyncResult } from "effect/reactivity/AsyncResult";
+import { AsyncResult } from "effect/reactivity";
 
 import type { YieldCategory } from "../../../../domain/earn/contract.ts";
 import type { EarnValidator } from "../../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
 import type { ValidatorsConfig } from "../../../../domain/earn/yield.ts";
 import type { Network } from "../../../../domain/network/network.ts";
-import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
-import type { EarnCatalogError, EarnTokenOption } from "./types.ts";
+import type {
+  EarnCatalogError,
+  EarnTokenOption,
+  WalletHoldings,
+} from "./types.ts";
 
-export type EarnResourceResult<A> = AsyncResult<A, EarnCatalogError>;
+export type EarnResourceResult<A> = AsyncResult.AsyncResult<
+  A,
+  EarnCatalogError
+>;
 
 type InitialViewObservations = {
   readonly network: Network | null;
-  readonly positions: EarnResourceResult<PositionsData>;
+  readonly positions: EarnResourceResult<WalletHoldings>;
 };
 
 export type CategoryObservation =
@@ -37,7 +43,27 @@ export type ValidatorObservation =
       readonly validatorsConfig: ValidatorsConfig;
     }>;
 
+/**
+ * Where the Earn Catalog stands on the user's choice. Only settled reads
+ * without it say it left: while one loads or after one failed, what is missing
+ * says nothing.
+ */
+type ChoiceListing = "listed" | "left" | "loading" | "failed";
+
+export const choiceListing = (
+  listed: boolean,
+  reads: ReadonlyArray<EarnResourceResult<unknown>>
+): ChoiceListing => {
+  if (listed) return "listed";
+  if (reads.some((read) => read.waiting || AsyncResult.isInitial(read))) {
+    return "loading";
+  }
+  return reads.some(AsyncResult.isFailure) ? "failed" : "left";
+};
+
 export type EarnViewObservations = Readonly<{
+  /** The token catalog on the chosen token and yield; null without them. */
+  readonly choice: ChoiceListing | null;
   readonly category: CategoryObservation;
   readonly initial: InitialViewObservations;
   /**
@@ -49,6 +75,10 @@ export type EarnViewObservations = Readonly<{
   > | null;
   readonly tokenOptions: EarnResourceResult<ReadonlyArray<EarnTokenOption>>;
   readonly validators: ValidatorObservation;
+  /** The wider directory `yieldCatalog` stands in for while it loads; null otherwise. */
+  readonly widerYieldCatalog: EarnResourceResult<
+    ReadonlyArray<EarnYieldWithProvider>
+  > | null;
   readonly yieldCatalog: EarnResourceResult<
     ReadonlyArray<EarnYieldWithProvider>
   >;

@@ -5,7 +5,7 @@ import type { TokenAddress } from "../../../../domain/borrow/ids.ts";
 import type { Market } from "../../../../domain/borrow/market.ts";
 import type { BorrowTransactionFlowReview } from "../../../borrow-transaction-flow/index.ts";
 import type {
-  BorrowRiskProjection,
+  BorrowActionRisk,
   OpenPositionFinancialFacts,
   OpenPositionOriginationFacts,
   PreparedActionCommonFacts,
@@ -86,7 +86,7 @@ const optionalCollateralTokenAddress = (
 ) => (collateralTokenAddress ? { collateralTokenAddress } : {});
 
 const getRiskSummary = (
-  risk: BorrowRiskProjection
+  risk: BorrowActionRisk | null
 ):
   | {
       readonly currentHealthFactor?: string;
@@ -94,26 +94,28 @@ const getRiskSummary = (
       readonly maxLtv?: string;
       readonly projectedHealthFactor?: string;
       readonly projectedLtv: string;
+      readonly riskIsEstimate?: true;
       readonly riskStatus: "available";
     }
   | { readonly riskStatus: "unavailable" } => {
-  if (risk.status === "unavailable") {
-    return { riskStatus: risk.status };
-  }
+  const projected = risk?.proposal.figures;
+  if (!risk || !projected) return { riskStatus: "unavailable" };
+  const { current } = risk;
 
   return {
-    ...(risk.currentHealthFactor == null
+    ...(current?.healthFactor == null
       ? {}
-      : { currentHealthFactor: risk.currentHealthFactor.toString(10) }),
-    ...(risk.currentLtv == null
+      : { currentHealthFactor: current.healthFactor.toString(10) }),
+    ...(current == null ? {} : { currentLtv: current.ltv.toString(10) }),
+    ...(projected.maxLtv == null
       ? {}
-      : { currentLtv: risk.currentLtv.toString(10) }),
-    ...(risk.maxLtv == null ? {} : { maxLtv: risk.maxLtv.toString(10) }),
-    ...(risk.projectedHealthFactor == null
+      : { maxLtv: projected.maxLtv.toString(10) }),
+    ...(projected.healthFactor == null
       ? {}
-      : { projectedHealthFactor: risk.projectedHealthFactor.toString(10) }),
-    projectedLtv: risk.projectedLtv.toString(10),
-    riskStatus: risk.status,
+      : { projectedHealthFactor: projected.healthFactor.toString(10) }),
+    projectedLtv: projected.ltv.toString(10),
+    ...(risk.proposal.isEstimate ? { riskIsEstimate: true as const } : {}),
+    riskStatus: "available",
   };
 };
 
@@ -308,5 +310,6 @@ export const toBorrowTransactionFlowReview = (
   facts: PreparedActionFacts
 ): BorrowTransactionFlowReview => ({
   ...toCommandAndSummary(facts),
-  riskVerdict: facts.riskVerdict,
+  // A supply without debt can proceed without a position read.
+  riskVerdict: facts.risk?.proposal.verdict ?? { _tag: "Allow" },
 });

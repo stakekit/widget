@@ -9,126 +9,168 @@ import type {
   YieldId,
 } from "../../../../domain/identity/identifiers.ts";
 import type { Network } from "../../../../domain/network/network.ts";
+import { tokenString } from "../../../../domain/token/token.ts";
 import {
   chooseValidator,
   withoutValidator,
 } from "../../../validator-selection/index.ts";
-import type {
-  CatalogYieldTarget,
-  EarnEntryIntent,
-  EarnTokenKey,
+import type { EarnEntryState } from "./entry-state.ts";
+import {
+  type CatalogYieldTarget,
+  type EarnChoice,
+  type EarnEntered,
+  type EarnSelection,
+  type EarnTokenKey,
+  nothingEntered,
 } from "./types.ts";
 
-const resetYieldIntent = (
-  intent: EarnEntryIntent,
-  selectedYieldId: YieldId | null
-): EarnEntryIntent => ({
-  ...intent,
-  amountTouched: false,
-  requestedValidator: null,
-  // The user chose; the selection is theirs, no longer the init params'.
-  seededSelection: false,
-  selectedProviderOption: null,
-  selectedValidators: null,
-  selectedYieldId,
-  stakeAmount: "",
-  tronResource: null,
-  useMaxAmount: false,
+/**
+ * The user's changes to Earn's entry. Each takes the selection `shown` as the
+ * user made it, and spends the seed that selection came from.
+ */
+const choose = (state: EarnEntryState, chosen: EarnChoice): EarnEntryState => ({
+  ...state,
+  initialized: true,
+  seed: null,
+  chosen,
+  entered: nothingEntered,
 });
 
+const shownToken = ({ token }: EarnSelection) =>
+  token ? tokenString(token.token) : null;
+
+/** The selection shown becomes the user's own, with `entered` added for it. */
+const enterFor = (
+  state: EarnEntryState,
+  shown: EarnSelection,
+  entered: Partial<EarnEntered>
+): EarnEntryState => {
+  const tokenKey = shownToken(shown);
+  if (tokenKey === null) return state;
+  const { chosen } = state;
+  return {
+    ...state,
+    initialized: true,
+    seed: null,
+    chosen:
+      // A chosen yield that is loading again is still the one shown.
+      chosen?.tokenKey === tokenKey && !shown.yield
+        ? chosen
+        : {
+            category: shown.category,
+            tokenKey,
+            yieldId: shown.yield?.id ?? null,
+          },
+    entered: { ...state.entered, ...entered },
+  };
+};
+
 export const selectCategory = (
-  intent: EarnEntryIntent,
+  state: EarnEntryState,
+  shown: EarnSelection,
   category: YieldCategory
-): EarnEntryIntent =>
-  intent.selectedCategory === category
-    ? intent
-    : resetYieldIntent(
-        { ...intent, selectedCategory: category, selectedTokenKey: null },
-        null
-      );
+): EarnEntryState =>
+  (state.chosen?.category ?? shown.category) === category
+    ? state
+    : choose(state, { category, tokenKey: null, yieldId: null });
 
 export const selectToken = (
-  intent: EarnEntryIntent,
+  state: EarnEntryState,
+  shown: EarnSelection,
   tokenKey: EarnTokenKey
-): EarnEntryIntent =>
-  intent.selectedTokenKey === tokenKey
-    ? intent
-    : resetYieldIntent({ ...intent, selectedTokenKey: tokenKey }, null);
+): EarnEntryState => {
+  if (state.chosen?.tokenKey === tokenKey) return state;
+  return shownToken(shown) === tokenKey
+    ? enterFor(state, shown, {})
+    : choose(state, { category: shown.category, tokenKey, yieldId: null });
+};
 
 export const selectYield = (
-  intent: EarnEntryIntent,
+  state: EarnEntryState,
+  shown: EarnSelection,
   yieldId: YieldId
-): EarnEntryIntent =>
-  intent.selectedYieldId === yieldId
-    ? intent
-    : resetYieldIntent(intent, yieldId);
+): EarnEntryState => {
+  if (state.chosen?.yieldId === yieldId) return state;
+  return shown.yield?.id === yieldId
+    ? enterFor(state, shown, {})
+    : choose(state, {
+        category: shown.category,
+        tokenKey: shownToken(shown),
+        yieldId,
+      });
+};
 
 /**
  * Selects a yield from anywhere in Earn's catalog: its category, when Earn
  * groups by one, and its token along with it, as a deep link would.
  */
 export const selectCatalogYield = (
-  intent: EarnEntryIntent,
+  state: EarnEntryState,
+  shown: EarnSelection,
   { category, tokenKey, yieldId }: CatalogYieldTarget
-): EarnEntryIntent =>
-  resetYieldIntent(
-    {
-      ...intent,
-      selectedCategory: category ?? intent.selectedCategory,
-      selectedTokenKey: tokenKey,
-    },
-    yieldId
-  );
+): EarnEntryState =>
+  choose(state, { category: category ?? shown.category, tokenKey, yieldId });
 
-export const selectValidator = ({
-  fallbackSelection,
-  intent,
-  network,
-  multiselect,
-  validator,
-}: {
-  readonly fallbackSelection: ReadonlyArray<EarnValidator>;
-  readonly intent: EarnEntryIntent;
-  readonly network: Network;
-  readonly multiselect: boolean;
-  readonly validator: EarnValidator;
-}): EarnEntryIntent => {
-  const selected = intent.selectedValidators ?? fallbackSelection;
+export const selectValidator = (
+  state: EarnEntryState,
+  shown: EarnSelection,
+  {
+    network,
+    multiselect,
+    validator,
+  }: Readonly<{
+    network: Network;
+    multiselect: boolean;
+    validator: EarnValidator;
+  }>
+): EarnEntryState => {
+  const selected = state.entered.selectedValidators ?? shown.validators;
   const next = chooseValidator(selected, validator, multiselect, network);
-  return next === selected ? intent : { ...intent, selectedValidators: next };
+  return next === selected
+    ? state
+    : enterFor(state, shown, { selectedValidators: next });
 };
 
-export const removeValidator = ({
-  fallbackSelection,
-  intent,
-  validatorKey,
-}: {
-  readonly fallbackSelection: ReadonlyArray<EarnValidator>;
-  readonly intent: EarnEntryIntent;
-  readonly validatorKey: EarnValidatorKey;
-}): EarnEntryIntent => {
-  const selected = intent.selectedValidators ?? fallbackSelection;
+export const removeValidator = (
+  state: EarnEntryState,
+  shown: EarnSelection,
+  validatorKey: EarnValidatorKey
+): EarnEntryState => {
+  const selected = state.entered.selectedValidators ?? shown.validators;
   const next = withoutValidator(selected, validatorKey);
-  return next === selected ? intent : { ...intent, selectedValidators: next };
+  return next === selected
+    ? state
+    : enterFor(state, shown, { selectedValidators: next });
 };
 
 export const selectProviderOption = (
-  intent: EarnEntryIntent,
+  state: EarnEntryState,
+  shown: EarnSelection,
   selectedProviderOption: ProviderOption
-): EarnEntryIntent => ({ ...intent, selectedProviderOption });
+): EarnEntryState => enterFor(state, shown, { selectedProviderOption });
 
 export const selectTronResource = (
-  intent: EarnEntryIntent,
+  state: EarnEntryState,
+  shown: EarnSelection,
   tronResource: TronResource
-): EarnEntryIntent => ({ ...intent, tronResource });
+): EarnEntryState => enterFor(state, shown, { tronResource });
 
 export const setAmount = (
-  intent: EarnEntryIntent,
+  state: EarnEntryState,
+  shown: EarnSelection,
   stakeAmount: string,
   useMaxAmount = false
-): EarnEntryIntent => ({
-  ...intent,
-  amountTouched: true,
-  stakeAmount,
-  useMaxAmount,
-});
+): EarnEntryState =>
+  enterFor(state, shown, { amountTouched: true, stakeAmount, useMaxAmount });
+
+/**
+ * An amount typed while a chosen token's yields load belongs to the yield
+ * shown once they have.
+ */
+export const pinShownYield = (
+  state: EarnEntryState,
+  shown: EarnSelection
+): EarnEntryState =>
+  state.chosen?.yieldId === null && state.entered.amountTouched && shown.yield
+    ? enterFor(state, shown, {})
+    : state;

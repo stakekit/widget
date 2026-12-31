@@ -4,14 +4,13 @@
  * the route they started from, and finish on the page they left.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { DateTime, Effect, Layer } from "effect";
+import { DateTime, Effect } from "effect";
 import { Router } from "effect/ui";
 import { Story } from "effect/ui/testing";
 
-import { ActionId } from "../../../src/domain/identity/identifiers.ts";
 import { BalanceDataKey } from "../../../src/domain/portfolio/positions.ts";
+import { EndFlow } from "../../../src/features/transaction-flow/components/end-flow.ts";
 import {
-  FinishFlow,
   YieldFlowMessage,
   YieldFlowNoDeps,
   YieldFlowRoute,
@@ -19,7 +18,6 @@ import {
 import type { YieldFlowIntake } from "../../../src/features/yield-transaction-flow/model/review.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
 import { makeDirectTransactionLedger } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
-import { outsideComponent } from "../../support/commands.ts";
 import { executionFixture } from "../../support/transaction-workflow.ts";
 import {
   claimFlow,
@@ -125,6 +123,14 @@ describe("Yield flow destinations", () => {
     "runs %s flow from its Review through its own Steps and Complete, back to where it started",
     ([, { intake, review, steps, complete, finish }]) =>
       Effect.gen(function* () {
+        // Every flow of a position ends past whichever of them ran.
+        const own = destinations
+          .filter(([, other]) => other.finish === finish)
+          .flatMap(([, flow]) => [
+            flow.review._tag,
+            flow.steps._tag,
+            flow.complete._tag,
+          ]);
         const s = yield* Story.make(YieldFlowNoDeps, { route: review, owner });
         s.expectNone();
         assert.deepStrictEqual(s.model.intake, intake);
@@ -150,90 +156,9 @@ describe("Yield flow destinations", () => {
         s.resolve(Router.Replace, "navigated");
 
         s.send(YieldFlowMessage.ChangedRoute({ route: complete }))
-          .send(YieldFlowMessage.FinishedFlow())
-          .expectExact(FinishFlow);
-        assert.deepStrictEqual(s.pending[0]?.command.args, {
-          finish,
-          depth: 2,
-        });
-        s.resolve(FinishFlow, "navigated");
-      })
-  );
-});
-
-/** Runs FinishFlow against a memory history that went through `visited`. */
-const finishAfter = (
-  visited: ReadonlyArray<YieldFlowRoute>,
-  args: Readonly<{ finish: YieldFlowRoute; depth: number }>
-) => {
-  const history = Router.memoryHistory("/");
-  return Effect.gen(function* () {
-    const router = yield* Router.Router;
-    for (const route of visited) yield* router.push(route);
-    const finish = yield* FinishFlow;
-    const outcome = yield* outsideComponent(finish(args));
-    return { outcome, history, location: router.location() };
-  }).pipe(
-    Effect.provide(
-      FinishFlow.layer.pipe(
-        Layer.provideMerge(
-          Router.memory({ routes: YieldFlowRoute, history, restore: false })
-        )
-      )
-    )
-  );
-};
-
-describe("FinishFlow", () => {
-  it.effect(
-    "lands on a Manage flow's position, not on the Earn page a deep link started it from",
-    () =>
-      Effect.gen(function* () {
-        const { outcome, history, location } = yield* finishAfter(
-          [
-            YieldFlowRoute.PositionManageReview({ params, search: {} }),
-            YieldFlowRoute.PositionManageComplete({ params }),
-          ],
-          { finish: position, depth: 2 }
-        );
-        assert.strictEqual(outcome, "navigated");
-        assert.strictEqual(history.index(), 0);
-        assert.deepStrictEqual(location.route, position);
-      })
-  );
-
-  it.effect(
-    "lands on Activity when the continued action's page replaced another tab's",
-    () =>
-      Effect.gen(function* () {
-        const actionParams = { actionId: ActionId.make("action") };
-        const { history, location } = yield* finishAfter(
-          [
-            YieldFlowRoute.ActivityAction({ params: actionParams }),
-            YieldFlowRoute.ActivityActionComplete({ params: actionParams }),
-          ],
-          { finish: YieldFlowRoute.Activity(), depth: 2 }
-        );
-        assert.strictEqual(history.index(), 0);
-        assert.deepStrictEqual(location.route, YieldFlowRoute.Activity());
-      })
-  );
-
-  it.effect(
-    "goes back to the page it started from when that is the finish",
-    () =>
-      Effect.gen(function* () {
-        const { history, location } = yield* finishAfter(
-          [
-            YieldFlowRoute.Activity(),
-            YieldFlowRoute.Earn(),
-            YieldFlowRoute.EarnReview({ search: {} }),
-            YieldFlowRoute.EarnComplete(),
-          ],
-          { finish: YieldFlowRoute.Earn(), depth: 2 }
-        );
-        assert.strictEqual(history.index(), 2);
-        assert.deepStrictEqual(location.route, YieldFlowRoute.Earn());
+          .send(YieldFlowMessage.FinishedFlow({}))
+          .expectExact(EndFlow.make({ to: finish, own, open: null }));
+        s.resolve(EndFlow, "navigated");
       })
   );
 });

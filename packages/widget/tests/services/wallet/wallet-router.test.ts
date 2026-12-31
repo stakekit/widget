@@ -11,6 +11,11 @@ import {
 } from "../../../src/domain/identity/identifiers.ts";
 import type { Network } from "../../../src/domain/network/network.ts";
 import {
+  asWidgetConnector,
+  type WalletSigner,
+} from "../../../src/services/wallet/internal/adapters/wallet-signer.ts";
+import {
+  canRouteWalletPermit,
   routeWalletAccountSwitch,
   routeWalletLedgerAccountRequest,
   routeWalletMessage,
@@ -21,12 +26,16 @@ import {
 import type { WagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions.ts";
 import { walletCommandIdentity } from "../../../src/services/wallet/wallet-command-identity.ts";
 import {
-  disconnectedLedgerConnectorState,
   disconnectedNormalizedWalletState,
   type NormalizedWalletState,
 } from "../../../src/services/wallet/wallet-state.ts";
 
+const walletAddress = Schema.decodeSync(WalletAddress)(zeroAddress);
+const owner = { address: walletAddress, network: "ethereum" as const };
+
 const transactionInput = {
+  execution: Symbol("Execution"),
+  owner,
   family: "yield" as const,
   ledgerHwAppId: null,
   network: "ethereum" as Network,
@@ -52,12 +61,16 @@ const typedData = {
   },
 } as const;
 
-const typedDataInput = { txMeta: {} as never, typedData };
+const typedDataInput = { owner, txMeta: {} as never, typedData };
 
 const makeConnector = (uid: string) =>
   ({ id: uid, uid }) as unknown as Connector;
 
-const walletAddress = Schema.decodeSync(WalletAddress)(zeroAddress);
+/** A connector the widget built, which signs with `signer`. */
+const ownedConnector = (id: string, signer: WalletSigner | null) => ({
+  ...makeConnector(id),
+  ...asWidgetConnector({ signer, releaseListeners: () => {} }),
+});
 
 const connectedState = (
   connector: Connector
@@ -97,8 +110,6 @@ const routingContext = (
   walletActions = actions()
 ): WalletRoutingContext => ({
   actions: walletActions,
-  cosmosChainWallet: null,
-  ledgerState: disconnectedLedgerConnectorState,
   state,
 });
 
@@ -160,7 +171,7 @@ describe("wallet router", () => {
         );
 
         expect(walletActions.sendEvmTransaction).toHaveBeenCalledWith(
-          expect.objectContaining({ connector })
+          expect.objectContaining({ account: zeroAddress, chainId: 1 })
         );
       })
   );
@@ -190,88 +201,79 @@ describe("wallet router", () => {
     })
   );
 
-  it.effect("rejects Ledger typed data before the Wagmi fallback", () =>
+  it.effect("signs through the connector's own signer, not Wagmi", () =>
     Effect.gen(function* () {
-      const connector = makeConnector("ledgerLive");
-      const walletActions = actions();
-
-      const failure = yield* Effect.flip(
-        routeWalletTypedData(
-          routingContext(connectedState(connector), walletActions),
-          typedDataInput
-        )
-      );
-
-      expect(failure).toMatchObject({
-        _tag: "WalletCapabilityUnavailableError",
-        capability: "typed-data",
-        connectorId: "ledgerLive",
-      });
-      expect(walletActions.signTypedData).not.toHaveBeenCalled();
-    })
-  );
-
-  it.effect("routes Stellar transactions through the generic connector", () =>
-    Effect.gen(function* () {
-      const stellarAddress = `G${"A".repeat(55)}`;
       const signTransaction = vi.fn(() =>
         Effect.succeed({
-          signedTxXdr: "signed-xdr",
+          broadcasted: true as const,
+          signedTx: TransactionHash.make("0xown"),
         })
       );
-      const connector = {
-        id: "freighter",
-        signTransaction,
-        type: "stellar-wallet",
-        uid: "freighter",
-      } as unknown as Connector;
       const walletActions = actions();
-      const decodedAddress =
-        yield* Schema.decodeEffect(WalletAddress)(stellarAddress);
-      const state = {
-        ...connectedState(connector),
-        address: decodedAddress,
-        network: "stellar" as const,
-      };
+      const routing = routingContext(
+        connectedState(ownedConnector("ledgerLive", { signTransaction })),
+        walletActions
+      );
 
-      expect(
-        yield* routeWalletTransaction(routingContext(state, walletActions), {
-          ...transactionInput,
-          network: "stellar" as Network,
-          tx: "AAAA",
-        })
-      ).toEqual({ broadcasted: false, signedTx: "signed-xdr" });
-      expect(signTransaction).toHaveBeenCalledWith({
-        address: stellarAddress,
-        networkPassphrase: "Public Global Stellar Network ; September 2015",
-        transactionXdr: "AAAA",
+      expect(yield* routeWalletTransaction(routing, transactionInput)).toEqual({
+        broadcasted: true,
+        signedTx: "0xown",
       });
+      expect(signTransaction).toHaveBeenCalledWith(transactionInput);
       expect(walletActions.sendEvmTransaction).not.toHaveBeenCalled();
     })
   );
 
-  it.effect("rejects Stellar message signing before the Wagmi fallback", () =>
+  it.effect("fails a capability the connector's own signer lacks", () =>
     Effect.gen(function* () {
-      const connector = {
-        id: "freighter",
-        type: "stellar-wallet",
-        uid: "freighter",
-      } as unknown as Connector;
       const walletActions = actions();
-
-      const failure = yield* Effect.flip(
-        routeWalletMessage(
-          routingContext(connectedState(connector), walletActions),
-          { message: "hello" }
-        )
+      const routing = routingContext(
+        connectedState(
+          ownedConnector("ledgerLive", {
+            signTransaction: () => Effect.die("unused"),
+          })
+        ),
+        walletActions
       );
 
-      expect(failure).toMatchObject({
+      expect(
+        yield* Effect.flip(routeWalletTypedData(routing, typedDataInput))
+      ).toMatchObject({
+        _tag: "WalletCapabilityUnavailableError",
+        capability: "typed-data",
+        connectorId: "ledgerLive",
+      });
+      expect(
+        yield* Effect.flip(
+          routeWalletMessage(routing, { message: "hello", owner })
+        )
+      ).toMatchObject({
         _tag: "WalletCapabilityUnavailableError",
         capability: "message",
-        connectorId: "freighter",
+        connectorId: "ledgerLive",
       });
+      expect(canRouteWalletPermit(routing)).toBe(false);
+      expect(walletActions.signTypedData).not.toHaveBeenCalled();
       expect(walletActions.signMessage).not.toHaveBeenCalled();
+    })
+  );
+
+  it.effect("signs with Wagmi for a widget connector without a signer", () =>
+    Effect.gen(function* () {
+      const walletActions = actions();
+
+      yield* routeWalletMessage(
+        routingContext(
+          connectedState(ownedConnector("walletConnect", null)),
+          walletActions
+        ),
+        { message: "hello", owner }
+      );
+
+      expect(walletActions.signMessage).toHaveBeenCalledWith({
+        account: owner.address,
+        message: "hello",
+      });
     })
   );
 

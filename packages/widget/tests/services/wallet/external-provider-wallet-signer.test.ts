@@ -6,7 +6,6 @@ import {
   internal,
   storeMessageRelaxed,
 } from "@ton/core";
-import type { Connector } from "@wagmi/core";
 import { Effect, Schema } from "effect";
 import { zeroAddress } from "viem";
 
@@ -21,6 +20,7 @@ import {
   Transaction,
 } from "../../../src/domain/borrow/transaction.ts";
 import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import type { WalletNetwork } from "../../../src/domain/wallet/network.ts";
 import type {
   SKBorrowTxMeta,
   SKBorrowWallet,
@@ -31,8 +31,11 @@ import {
   ExternalProvider,
   ExternalProviderError,
 } from "../../../src/services/wallet/external-provider.ts";
-import { makeExternalProviderWalletDriver } from "../../../src/services/wallet/internal/adapters/external-provider/driver.ts";
-import type { BorrowTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
+import { makeExternalProviderSigner } from "../../../src/services/wallet/internal/adapters/external-provider/signer.ts";
+import type {
+  BorrowTransactionMeta,
+  YieldTransactionMeta,
+} from "../../../src/services/wallet/wallet-transactions.ts";
 
 const tx = JSON.stringify({
   chainId: 1,
@@ -45,14 +48,25 @@ const tx = JSON.stringify({
   type: 0,
 });
 
-type ExternalProviderTransactionInput = Parameters<
-  ReturnType<typeof makeExternalProviderWalletDriver>["signTransaction"]
->[0];
+const txMeta = {} as YieldTransactionMeta;
 
-const txMeta = {} as Extract<
-  ExternalProviderTransactionInput,
-  { readonly family: "yield" }
->["txMeta"];
+/** Signs as `address` with the methods of a host's provider. */
+const signerFor = (
+  provider: object,
+  currentAddress: () => string | undefined = () => zeroAddress
+) =>
+  makeExternalProviderSigner(
+    provider as unknown as ExternalProvider,
+    currentAddress
+  );
+
+/** The command fields the host never sees. */
+const signingAs = (address: string, network: WalletNetwork = "ethereum") => ({
+  execution: Symbol("Execution"),
+  ledgerHwAppId: null,
+  network,
+  owner: { address: Schema.decodeSync(WalletAddress)(address), network },
+});
 
 const borrowTxMeta = {
   actionId: Schema.decodeSync(BorrowActionId)("borrow-action-id"),
@@ -67,24 +81,22 @@ const borrowTxMeta = {
   txType: "BORROW",
 } satisfies BorrowTransactionMeta;
 
-describe("external-provider wallet driver", () => {
+describe("external-provider wallet signer", () => {
   it.effect("maps host custom errors to the broadcast failure", () =>
     Effect.gen(function* () {
-      const connector = {
-        id: "externalProviderConnector",
+      const provider = {
         sendTransaction: () =>
           Effect.fail(
             new ExternalProviderError({
-              customMessage: "Open your host wallet",
-              message: "Open your host wallet",
+              customMessage: "Request rejected by host policy",
+              message: "Request rejected by host policy",
             })
           ),
-      } as unknown as Connector;
+      };
       const failure = yield* Effect.flip(
-        makeExternalProviderWalletDriver({ connector }).signTransaction({
-          address: zeroAddress,
+        signerFor(provider).signTransaction({
+          ...signingAs(zeroAddress),
           family: "yield",
-          network: "ethereum",
           tx,
           txMeta,
         })
@@ -92,16 +104,57 @@ describe("external-provider wallet driver", () => {
 
       expect(failure._tag).toBe("WalletBroadcastError");
       if (failure._tag === "WalletBroadcastError") {
-        expect(failure.customMessage).toBe("Open your host wallet");
+        expect(failure.customMessage).toBe("Request rejected by host policy");
       }
     })
+  );
+
+  it.effect.each([
+    {
+      current: "0x1111111111111111111111111111111111111111",
+      reason: "account-changed",
+    },
+    { current: undefined, reason: "disconnected" },
+  ])(
+    "asks the host nothing for an account it left: $reason",
+    ({ current, reason }) =>
+      Effect.gen(function* () {
+        const provider = {
+          canSignZamaPermit: () => true,
+          sendBorrowTransaction: () => Effect.die("asked"),
+          sendTransaction: () => Effect.die("asked"),
+          signMessage: () => Effect.die("asked"),
+          signTypedData: () => Effect.die("asked"),
+          signZamaPermit: () => Effect.die("asked"),
+        };
+        const signer = signerFor(provider, () => current);
+        const owned = signingAs(zeroAddress);
+        const commands: ReadonlyArray<Effect.Effect<unknown, unknown>> = [
+          signer.signTransaction({ ...owned, family: "yield", tx, txMeta }),
+          signer.signTransaction({
+            ...owned,
+            family: "borrow",
+            tx,
+            txMeta: borrowTxMeta,
+          }),
+          signer.signMessage!({ message: "hello", owner: owned.owner }),
+          signer.signTypedData!({ owner: owned.owner } as never),
+          signer.signPermit!({ owner: owned.owner } as never),
+        ];
+
+        for (const command of commands) {
+          expect(yield* Effect.flip(command)).toMatchObject({
+            _tag: "WalletOwnerMismatchError",
+            reason,
+          });
+        }
+      })
   );
 
   it.effect("never passes a quoted nonce to the host wallet", () =>
     Effect.gen(function* () {
       const received: Array<unknown> = [];
-      const connector = {
-        id: "externalProviderConnector",
+      const provider = {
         sendBorrowTransaction: (input: unknown) => {
           received.push(input);
           return Effect.succeed("borrow-hash");
@@ -110,20 +163,18 @@ describe("external-provider wallet driver", () => {
           received.push(input);
           return Effect.succeed("yield-hash");
         },
-      } as unknown as Connector;
-      const driver = makeExternalProviderWalletDriver({ connector });
+      };
+      const signer = signerFor(provider);
 
-      yield* driver.signTransaction({
-        address: zeroAddress,
+      yield* signer.signTransaction({
+        ...signingAs(zeroAddress),
         family: "yield",
-        network: "ethereum",
         tx,
         txMeta,
       });
-      yield* driver.signTransaction({
-        address: zeroAddress,
+      yield* signer.signTransaction({
+        ...signingAs(zeroAddress),
         family: "borrow",
-        network: "ethereum",
         tx,
         txMeta: borrowTxMeta,
       });
@@ -209,21 +260,19 @@ describe("external-provider wallet driver", () => {
   ])("hands the host $name", ({ expected, payload }) =>
     Effect.gen(function* () {
       let received: unknown;
-      const connector = {
-        id: "externalProviderConnector",
+      const provider = {
         sendBorrowTransaction: (input: unknown) => {
           received = input;
           return Effect.succeed("borrow-hash");
         },
-      } as unknown as Connector;
+      };
       const walletPayload = yield* decodeBorrowTransactionForWallet(
         borrowApiTransaction(payload)
       );
 
-      yield* makeExternalProviderWalletDriver({ connector }).signTransaction({
-        address: zeroAddress,
+      yield* signerFor(provider).signTransaction({
+        ...signingAs(zeroAddress, "base"),
         family: "borrow",
-        network: "base",
         tx: walletPayload,
         txMeta: borrowTxMeta,
       });
@@ -302,19 +351,17 @@ describe("external-provider wallet driver", () => {
   ] as const)("hands the host $name", ({ network, tx, expected }) =>
     Effect.gen(function* () {
       const received: Array<unknown> = [];
-      const connector = {
-        id: "externalProviderConnector",
+      const provider = {
         sendTransaction: (input: unknown, meta: unknown) => {
           received.push(input, meta);
           return Effect.succeed("hash");
         },
-      } as unknown as Connector;
+      };
 
       expect(
-        yield* makeExternalProviderWalletDriver({ connector }).signTransaction({
-          address: "host-address",
+        yield* signerFor(provider, () => "host-address").signTransaction({
+          ...signingAs("host-address", network),
           family: "yield",
-          network,
           tx,
           txMeta,
         })
@@ -328,18 +375,16 @@ describe("external-provider wallet driver", () => {
     () =>
       Effect.gen(function* () {
         let calls = 0;
-        const connector = {
-          id: "externalProviderConnector",
+        const provider = {
           sendTransaction: () => {
             calls += 1;
             return Effect.succeed("hash");
           },
-        } as unknown as Connector;
+        };
         const failure = yield* Effect.flip(
-          makeExternalProviderWalletDriver({ connector }).signTransaction({
-            address: zeroAddress,
+          signerFor(provider).signTransaction({
+            ...signingAs(zeroAddress),
             family: "yield",
-            network: "ethereum",
             tx: JSON.stringify({ ...JSON.parse(tx), to: undefined }),
             txMeta,
           })
@@ -351,10 +396,10 @@ describe("external-provider wallet driver", () => {
   );
 });
 
-describe("external-provider wallet driver: External Transaction Requests", () => {
+describe("external-provider wallet signer: External Transaction Requests", () => {
   const evmMeta = { txId: "yield-transaction-id" } as unknown as typeof txMeta;
 
-  const driverFor = (wallet: SKBorrowWallet) => {
+  const hostSigner = (wallet: SKBorrowWallet) => {
     const provider = new ExternalProvider({
       current: {
         type: "generic",
@@ -364,13 +409,7 @@ describe("external-provider wallet driver: External Transaction Requests", () =>
         provider: wallet,
       },
     });
-    return makeExternalProviderWalletDriver({
-      connector: {
-        id: "externalProviderConnector",
-        sendBorrowTransaction: provider.sendBorrowTransaction.bind(provider),
-        sendTransaction: provider.sendTransaction.bind(provider),
-      } as unknown as Connector,
-    });
+    return signerFor(provider);
   };
 
   const hostWallet = (result: SKTransactionResult) => {
@@ -402,11 +441,10 @@ describe("external-provider wallet driver: External Transaction Requests", () =>
         });
 
         expect(
-          yield* driverFor(wallet).signTransaction({
-            address: zeroAddress,
+          yield* hostSigner(wallet).signTransaction({
+            ...signingAs(zeroAddress),
             externalRequest: true,
             family: "yield",
-            network: "ethereum",
             tx,
             txMeta: evmMeta,
           })
@@ -420,11 +458,10 @@ describe("external-provider wallet driver: External Transaction Requests", () =>
       const { wallet } = hostWallet({ type: "success", txHash: "hash" });
 
       expect(
-        yield* driverFor(wallet).signTransaction({
-          address: zeroAddress,
+        yield* hostSigner(wallet).signTransaction({
+          ...signingAs(zeroAddress),
           externalRequest: true,
           family: "yield",
-          network: "ethereum",
           tx,
           txMeta: evmMeta,
         })
@@ -440,22 +477,20 @@ describe("external-provider wallet driver: External Transaction Requests", () =>
           type: "pending",
           externalId: "workspace:request-28",
         });
-        const driver = driverFor(wallet);
+        const signer = hostSigner(wallet);
 
         // A Direct Transaction: no Yield transaction to register against.
         const failure = yield* Effect.flip(
-          driver.signTransaction({
-            address: zeroAddress,
+          signer.signTransaction({
+            ...signingAs(zeroAddress),
             family: "yield",
-            network: "ethereum",
             tx,
             txMeta: evmMeta,
           })
         );
-        yield* driver.signTransaction({
-          address: zeroAddress,
+        yield* signer.signTransaction({
+          ...signingAs(zeroAddress),
           family: "borrow",
-          network: "ethereum",
           tx,
           txMeta: borrowTxMeta,
         });
@@ -475,11 +510,10 @@ describe("external-provider wallet driver: External Transaction Requests", () =>
       const { getTransactionStatus: _, ...immediateWallet } = wallet;
 
       const failure = yield* Effect.flip(
-        driverFor(immediateWallet).signTransaction({
-          address: zeroAddress,
+        hostSigner(immediateWallet).signTransaction({
+          ...signingAs(zeroAddress),
           externalRequest: true,
           family: "yield",
-          network: "ethereum",
           tx,
           txMeta: evmMeta,
         })
@@ -497,11 +531,10 @@ describe("external-provider wallet driver: External Transaction Requests", () =>
         const { wallet } = hostWallet({ type: "pending", externalId });
 
         const failure = yield* Effect.flip(
-          driverFor(wallet).signTransaction({
-            address: zeroAddress,
+          hostSigner(wallet).signTransaction({
+            ...signingAs(zeroAddress),
             externalRequest: true,
             family: "yield",
-            network: "ethereum",
             tx,
             txMeta: evmMeta,
           })

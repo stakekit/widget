@@ -274,7 +274,7 @@ describe("Stellar Wallets Kit platform", () => {
                   "stellar_signAuthEntry",
                   "stellar_signMessage",
                 ],
-                events: [],
+                events: ["accountsChanged"],
               },
             },
           },

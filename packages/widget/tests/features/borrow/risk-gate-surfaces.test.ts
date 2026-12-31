@@ -173,7 +173,9 @@ describe("Risk Gate across Borrow surfaces", () => {
       // A block names the limit it crosses; the softer warning is only for
       // overshoots that can still be submitted.
       expect(entry.validation.riskBlock).toBe(blockOf(borrowVerdict));
-      expect(entry.validation.riskWarning).toBe(borrowVerdict._tag === "Warn");
+      expect(entry.validation.riskWarning).toBe(
+        borrowVerdict._tag === "Warn" ? "RiskCapacityExceeded" : null
+      );
       expect(withdraw.riskBlock).toBe(blockOf(withdrawVerdict));
       expect(withdraw.warning).toBe(
         withdrawVerdict._tag === "Warn" ? "withdrawLtv" : null

@@ -4,6 +4,7 @@ import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
+import { YieldId } from "../../../../src/domain/identity/identifiers.ts";
 import { PositionsPageNoDeps } from "../../../../src/features/portfolio/components/compact/positions-page.ts";
 import { ManagePageNoDeps } from "../../../../src/features/portfolio/components/dashboard/manage-page.ts";
 import {
@@ -17,11 +18,18 @@ import { ApiRequestError } from "../../../../src/services/api/resource-sources.t
 import type { HostInput } from "../../../../src/services/config/host-configuration.ts";
 import { disconnectedNormalizedWalletState } from "../../../../src/services/wallet/wallet-state.ts";
 import {
+  borrowMarkets,
   makeBorrowAccountSnapshot,
+  makeBorrowDebtBalanceDto,
   makeBorrowIntegration,
   makeBorrowMarket,
 } from "../../../fixtures/borrow.ts";
+import {
+  yieldApiYieldDtoFixture,
+  yieldApiYieldFixture,
+} from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import { earnPosition, positionYield } from "./positions-fixtures.ts";
 
@@ -77,7 +85,7 @@ describe("Compact positions page", () => {
       const s = yield* page(PositionsPageNoDeps);
       s.expect(skeleton)
         .toExist()
-        .loaded("positions", { items: [earnPosition()] })
+        .loaded("positions", walletPositions([earnPosition()]))
         .loaded("yields", yields)
         .expect(skeleton)
         .toBeAbsent()
@@ -93,7 +101,7 @@ describe("Compact positions page", () => {
     () =>
       Effect.gen(function* () {
         const s = yield* page(PositionsPageNoDeps);
-        s.loaded("positions", { items: [earnPosition()] })
+        s.loaded("positions", walletPositions([earnPosition()]))
           .keepPending("yields")
           // No row shows on its own stand-in before the others.
           .expect(skeleton)
@@ -103,7 +111,9 @@ describe("Compact positions page", () => {
           .loaded("yields", yields)
           .expect(positionLink)
           .toExist()
-          .loaded("positions", { items: [earnPosition()] }, { waiting: true })
+          .loaded("positions", walletPositions([earnPosition()]), {
+            waiting: true,
+          })
           .loaded("yields", yields, { waiting: true })
           .expect(skeleton)
           .toBeAbsent()
@@ -117,7 +127,7 @@ describe("Compact positions page", () => {
   it.effect("leads an empty wallet to Earn", () =>
     Effect.gen(function* () {
       const s = yield* page(PositionsPageNoDeps);
-      s.loaded("positions", { items: [] })
+      s.loaded("positions", walletPositions([]))
         .loaded("yields", { items: [], missingYieldIds: [] })
         .expect(Locator.testId("positions-empty"))
         .toExist()
@@ -143,7 +153,7 @@ describe("Compact positions page", () => {
   it.effect("opens a position's page", () =>
     Effect.gen(function* () {
       const s = yield* page(PositionsPageNoDeps);
-      s.loaded("positions", { items: [earnPosition()] })
+      s.loaded("positions", walletPositions([earnPosition()]))
         .loaded("yields", yields)
         .click(positionLink)
         .emitted({
@@ -166,9 +176,9 @@ describe("Dashboard Manage page", () => {
           layout: "dashboard",
           borrowEnabled: true,
         });
-        s.loaded("positions", { items: [earnPosition()] })
+        s.loaded("positions", walletPositions([earnPosition()]))
           .keepPending("yields")
-          .loaded("positionMarkets", [makeBorrowMarket()])
+          .loaded("positionMarkets", borrowMarkets(makeBorrowMarket()))
           .loaded("positionData", [
             {
               integration: makeBorrowIntegration(),
@@ -185,10 +195,84 @@ describe("Dashboard Manage page", () => {
       })
   );
 
+  it.effect(
+    "lists a balance in a closed market once, with nothing to open or repay",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page(ManagePageNoDeps, {
+          apiKey: "key",
+          layout: "dashboard",
+          borrowEnabled: true,
+        });
+        s.loaded("positions", walletPositions([]))
+          .loaded("yields", { items: [], missingYieldIds: [] })
+          .loaded("positionMarkets", borrowMarkets())
+          .loaded("positionData", [
+            {
+              integration: makeBorrowIntegration(),
+              position: makeBorrowAccountSnapshot({
+                debtBalances: [
+                  makeBorrowDebtBalanceDto({
+                    balance: "820",
+                    balanceUsd: "820",
+                  }),
+                ],
+                totalBorrowedUsd: "820",
+              }),
+            },
+          ])
+          .expect(Locator.text("This market is closed"))
+          .toExist()
+          .expect(Locator.text("820 USDC"))
+          .toExist()
+          .expect(Locator.text("1 active"))
+          .toExist()
+          // The summary's debt is the account's, not added to by the row.
+          .expect(summary)
+          .toHaveText(/Debt\$820\.00/)
+          .expect(Locator.testId("positions-empty"))
+          .toBeAbsent()
+          .expect(HtmlLocator.role("link", { name: /USDC/ }))
+          .toBeAbsent()
+          .expect(HtmlLocator.role("button", { name: "Repay" }))
+          .toBeAbsent();
+      })
+  );
+
+  it.effect(
+    "doesn't call a market closed when only its details are unread",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page(ManagePageNoDeps, {
+          apiKey: "key",
+          layout: "dashboard",
+          borrowEnabled: true,
+        });
+        s.loaded("positions", walletPositions([]))
+          .loaded("yields", { items: [], missingYieldIds: [] })
+          .loaded("positionMarkets", {
+            items: [],
+            rejected: [makeBorrowMarket().id],
+          })
+          .loaded("positionData", [
+            {
+              integration: makeBorrowIntegration(),
+              position: makeBorrowAccountSnapshot(),
+            },
+          ])
+          .expect(Locator.text("Market details unavailable"))
+          .toExist()
+          .expect(Locator.text("400 USDC"))
+          .toExist()
+          .expect(Locator.text("This market is closed"))
+          .toBeAbsent();
+      })
+  );
+
   it.effect("titles the list and counts its active positions", () =>
     Effect.gen(function* () {
       const s = yield* page(ManagePageNoDeps);
-      s.loaded("positions", { items: [earnPosition()] })
+      s.loaded("positions", walletPositions([earnPosition()]))
         .loaded("yields", yields)
         .expect(HtmlLocator.role("heading", { name: "My positions" }))
         .toExist()
@@ -202,7 +286,7 @@ describe("Dashboard Manage page", () => {
   it.effect("keeps the positions over a failed refetch and flags it", () =>
     Effect.gen(function* () {
       const s = yield* page(ManagePageNoDeps);
-      s.loaded("positions", { items: [earnPosition()] })
+      s.loaded("positions", walletPositions([earnPosition()]))
         .loaded("yields", yields)
         .loadFailed("positions", offline)
         .expect(Locator.testId("positions-partial-error"))
@@ -210,6 +294,180 @@ describe("Dashboard Manage page", () => {
         .expect(positionLink)
         .toExist();
     })
+  );
+});
+
+describe.each([
+  ["Compact", PositionsPageNoDeps],
+  ["Dashboard", ManagePageNoDeps],
+])("%s positions the widget knows only in part", (_layout, component) => {
+  const { metadata } = yieldApiYieldDtoFixture();
+  const notice = Locator.testId("positions-unchecked");
+  const empty = Locator.testId("positions-empty");
+  const retry = HtmlLocator.role("button", { name: "Try again" });
+  const aave = yieldApiYieldFixture({ id: "ethereum-aave-usdc" });
+  const unseen = YieldId.make("ethereum-compound-usdc");
+  const noYields = { items: [], missingYieldIds: [] };
+  /** A row whose Yield is unknown goes by its token. */
+  const tokenLink = HtmlLocator.role("link", {
+    name: new RegExp(`${positionYield.token.symbol}.*Details unavailable`),
+  });
+
+  it.effect("marks a position it couldn't check as not up to date", () =>
+    Effect.gen(function* () {
+      const s = yield* page(component);
+      s.loaded("positions", walletPositions([], { kept: [earnPosition()] }))
+        .loaded("yields", yields)
+        .expect(positionLink)
+        .toHaveText(/Not up to date/)
+        .expect(summary)
+        .toHaveText(/\$5\.00/)
+        // Only what was never seen needs naming.
+        .expect(notice)
+        .toBeAbsent()
+        .loaded("positions", walletPositions([earnPosition()]))
+        .expect(Locator.text("Not up to date"))
+        .toBeAbsent();
+    })
+  );
+
+  it.effect(
+    "names a yield it couldn't check in place of Start earning, and checks again",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page(component);
+        s.loaded(
+          "positions",
+          walletPositions([], { unseen: [aave.id, unseen] })
+        )
+          .loaded("yields", noYields)
+          .keepPending("uncheckedYields")
+          .expect(notice)
+          .toHaveText(/We couldn't check 2 yields/)
+          .loaded("uncheckedYields", {
+            items: [aave],
+            missingYieldIds: [unseen],
+          })
+          .expect(notice)
+          .toHaveText(
+            new RegExp(`${aave.metadata.name} and ethereum-compound-usdc`)
+          )
+          .expect(empty)
+          .toBeAbsent()
+          .expect(Locator.text("Excludes 2 yields we couldn't check."))
+          .toExist()
+          .click(retry)
+          .expectExact(RetryPositions)
+          .resolve(RetryPositions, Component.noop)
+          // The next check finds nothing: only now is the wallet empty.
+          .loaded("positions", walletPositions([]))
+          .expect(notice)
+          .toBeAbsent()
+          .expect(empty)
+          .toExist();
+      })
+  );
+
+  it.effect("names three yields it couldn't check and counts the rest", () =>
+    Effect.gen(function* () {
+      const s = yield* page(component);
+      const unchecked = ["a", "b", "c", "d", "e"].map((name) =>
+        yieldApiYieldFixture({
+          id: `yield-${name}`,
+          metadata: { ...metadata, name: `Vault ${name}` },
+        })
+      );
+      s.loaded(
+        "positions",
+        walletPositions([], { unseen: unchecked.map(({ id }) => id) })
+      )
+        .loaded("yields", noYields)
+        .loaded("uncheckedYields", {
+          items: unchecked.slice(0, 3),
+          missingYieldIds: [],
+        })
+        .expect(notice)
+        .toHaveText(/Vault a, Vault b, Vault c,? and 2 more/);
+    })
+  );
+
+  it.effect("reads by its ID a yield the list leaves out", () =>
+    Effect.gen(function* () {
+      const s = yield* page(component);
+      s.loaded("positions", walletPositions([earnPosition()]))
+        .loaded("yields", { items: [], missingYieldIds: [positionYield.id] })
+        .keepPending("missingYields")
+        .expect(positionLink)
+        .toBeAbsent()
+        .loaded("missingYields", { yieldId: positionYield.id }, positionYield)
+        .expect(positionLink)
+        .toExist();
+    })
+  );
+
+  it.effect(
+    "lists a position whose yield can't be read by its token and value, beside the others",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page(component);
+        const other = yieldApiYieldFixture({
+          id: aave.id,
+          metadata: { ...metadata, name: "Aave USDC" },
+        });
+        s.loaded(
+          "positions",
+          walletPositions([
+            earnPosition(),
+            earnPosition({ amount: "3", amountUsd: "7", integration: other }),
+          ])
+        )
+          .loaded("yields", {
+            items: [],
+            missingYieldIds: [positionYield.id, other.id],
+          })
+          .loadFailed("missingYields", { yieldId: positionYield.id }, offline)
+          .loaded("missingYields", { yieldId: other.id }, other)
+          .expect(HtmlLocator.role("link", { name: /Aave USDC/ }))
+          .toExist()
+          .expect(tokenLink)
+          .toHaveText(/2 ETH.*\$5\.00/)
+          .expect(summary)
+          .toHaveText(/\$12\.00/)
+          .click(tokenLink)
+          .emitted({
+            _tag: "OpenedPosition",
+            visit: {
+              anchor: null,
+              order: [
+                `earn:${other.id}:default`,
+                `earn:${positionYield.id}:default`,
+              ],
+            },
+          })
+          .expectExact(Router.Push)
+          .resolve(Router.Push, "navigated");
+      })
+  );
+
+  it.effect(
+    "keeps the positions listed and offers a retry when their yields fail to load",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* page(component);
+        s.loaded("positions", walletPositions([earnPosition()]))
+          .loadFailed("yields", offline)
+          // The list failed, not one yield: nothing is read by its ID.
+          .expectNone()
+          .expect(tokenLink)
+          .toExist()
+          .expect(summary)
+          .toHaveText(/\$5\.00/)
+          .expect(Locator.testId("positions-details-error"))
+          .toExist()
+          .click(retry)
+          .expectExact(RetryPositions)
+          .resolve(RetryPositions, Component.noop);
+      })
   );
 });
 
@@ -222,7 +480,7 @@ describe("Positions page logic", () => {
         .given(
           { now: null, reveal: "idle" },
           {
-            positions: { items: [earnPosition()] },
+            positions: walletPositions([earnPosition()]),
             handles: new Map(),
             providers: new Map(),
             campaigns: [],
@@ -251,7 +509,7 @@ describe("Positions page logic", () => {
         .given(
           { now: null, reveal: "revealing" },
           {
-            positions: { items: [earnPosition()] },
+            positions: walletPositions([earnPosition()]),
             handles: new Map(),
             providers: new Map(),
             campaigns: [],

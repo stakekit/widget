@@ -109,7 +109,7 @@ const owner = walletScopeOwnerArgs(
  */
 const revealing = () => {
   const getPositions = vi.fn(() =>
-    Effect.succeed({ items: [encryptedPosition] })
+    Effect.succeed({ items: [encryptedPosition], uncheckedYieldIds: [] })
   );
   const getSingleYieldBalances = vi.fn(() => Effect.succeed(encryptedPosition));
   const getOpportunity = vi.fn(() => Effect.succeed(revealedYield));

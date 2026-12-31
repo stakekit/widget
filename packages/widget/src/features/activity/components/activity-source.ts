@@ -430,7 +430,7 @@ const enrichmentFacts = (results: EnrichmentResults) => {
     const known = settled(result);
     if (Option.isNone(known)) continue;
     knownNetworks.add(args.network);
-    for (const market of known.value ?? []) {
+    for (const market of known.value?.items ?? []) {
       borrowMarketsById.set(market.id, market);
     }
   }
