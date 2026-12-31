@@ -17,45 +17,51 @@ type ActivityStatusLook = {
   readonly factTone: "default" | "warning" | "danger";
 };
 
+const pending: ActivityStatusLook = {
+  callout: { tone: "info", icon: "HistoryIcon" },
+  factTone: "default",
+};
+const warning: ActivityStatusLook = {
+  callout: { tone: "warning", icon: "WarningIcon" },
+  factTone: "warning",
+};
+const failed: ActivityStatusLook = {
+  callout: { tone: "danger", icon: "XIcon" },
+  factTone: "danger",
+};
+// Cancelling is not an error or a risk, so it reads neutral.
+const neutral: ActivityStatusLook = {
+  callout: { tone: "neutral", icon: "MinusIcon" },
+  factTone: "default",
+};
+
 /** How each status reads wherever Activity shows it. */
 export const activityStatusLook: Record<
   ActivityStatusLabel,
   ActivityStatusLook
 > = {
-  awaiting_settlement: {
-    callout: { tone: "info", icon: "HistoryIcon" },
+  awaiting_approval: {
+    callout: { tone: "info", icon: "ClockIcon" },
     factTone: "default",
   },
-  // Cancelling is not an error or a risk, so it reads neutral.
-  canceled: {
-    callout: { tone: "neutral", icon: "MinusIcon" },
-    factTone: "default",
-  },
+  awaiting_broadcast: pending,
+  awaiting_settlement: pending,
+  canceled: neutral,
   completed: { callout: null, factTone: "default" },
-  created: {
-    callout: { tone: "info", icon: "HistoryIcon" },
+  created: pending,
+  expired: warning,
+  failed,
+  in_progress: pending,
+  processing: pending,
+  ready_to_continue: {
+    callout: { tone: "info", icon: "ChevronRightIcon" },
     factTone: "default",
   },
-  expired: {
-    callout: { tone: "warning", icon: "WarningIcon" },
-    factTone: "warning",
-  },
-  failed: {
-    callout: { tone: "danger", icon: "XIcon" },
-    factTone: "danger",
-  },
-  in_progress: {
-    callout: { tone: "info", icon: "HistoryIcon" },
-    factTone: "default",
-  },
-  processing: {
-    callout: { tone: "info", icon: "HistoryIcon" },
-    factTone: "default",
-  },
-  stale: {
-    callout: { tone: "warning", icon: "WarningIcon" },
-    factTone: "warning",
-  },
+  request_cancelled: neutral,
+  request_expired: warning,
+  request_failed: failed,
+  request_rejected: failed,
+  stale: warning,
 };
 
 /** The status a row or the receipt's head calls out, with its text. */

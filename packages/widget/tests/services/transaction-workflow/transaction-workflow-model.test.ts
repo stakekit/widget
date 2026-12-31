@@ -1,10 +1,12 @@
-import { Equal, Schema } from "effect";
+import { DateTime, Equal, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { nextYieldStep } from "../../../src/domain/activity/action-capabilities";
 import { Action } from "../../../src/domain/borrow/action";
 import { Transaction } from "../../../src/domain/borrow/transaction";
 import type { ActionTransaction } from "../../../src/domain/earn/action-models";
 import {
+  SignedTransactionPayload,
   TransactionId,
   TransactionWorkflowId,
   WalletAddress,
@@ -43,7 +45,10 @@ import {
   WalletSigningError,
 } from "../../../src/services/wallet/wallet-errors";
 import type { YieldActionMeta } from "../../../src/services/wallet/wallet-transactions";
-import { yieldApiTransactionFixture } from "../../fixtures";
+import {
+  yieldApiActionFixture,
+  yieldApiTransactionFixture,
+} from "../../fixtures";
 
 const address = Schema.decodeSync(WalletAddress)(
   "0x0000000000000000000000000000000000000001"
@@ -250,14 +255,58 @@ describe("transaction workflow model", () => {
     ).context;
     const updated = updateCurrentTransactionWorkflowTransaction({
       context: initial,
-      update: (transaction) => ({
-        ...transaction,
-        meta: { ...transaction.meta, done: true },
-      }),
+      update: ({ source }) => ({ source, state: { _tag: "Skipped" } }),
     });
 
-    expect(initial.batches[0]?.transactions[0]?.meta.done).toBe(false);
-    expect(updated.batches[0]?.transactions[0]?.meta.done).toBe(true);
+    expect(initial.batches[0]?.transactions[0]?.state).toEqual({
+      _tag: "Unsigned",
+    });
+    expect(updated.batches[0]?.transactions[0]?.state).toEqual({
+      _tag: "Skipped",
+    });
+  });
+
+  it("starts at the step Activity offers, when steps share an index or have none", () => {
+    const step = (id: string, minute: number, stepIndex?: number) =>
+      yieldApiTransactionFixture({
+        id,
+        network: "ethereum",
+        status: "CREATED",
+        createdAt: DateTime.makeUnsafe(minute * 60_000),
+        unsignedTransaction: "unsigned-payload",
+        stepIndex: stepIndex as never,
+      });
+    const transactions = [
+      step("unindexed", 0),
+      step("indexed-later", 2, 1),
+      step("indexed-first", 1, 1),
+    ];
+    const next = nextYieldStep(
+      yieldApiActionFixture({
+        address,
+        status: "WAITING_FOR_NEXT",
+        transactions,
+      }),
+      DateTime.makeUnsafe(0)
+    );
+    const { context } = initializeTransactionWorkflow(
+      new YieldTransactionWorkflowInput({
+        actionMeta,
+        transactions,
+        walletScope: yieldWalletScope,
+        yieldId,
+      })
+    );
+
+    expect(next).toMatchObject({
+      _tag: "Signable",
+      transaction: { id: "indexed-first" },
+    });
+    expect(
+      context.batches[0]?.transactions.map(
+        ({ source }) => source.transaction.id
+      )
+    ).toEqual(["indexed-first", "indexed-later", "unindexed"]);
   });
 
   it("appends a borrow batch while retaining history and deduplicating a server step", () => {
@@ -311,6 +360,16 @@ describe("transaction workflow model", () => {
       transactionId: TransactionId.make("yield-1"),
       workflowId: TransactionWorkflowId.make("action-1"),
     };
+    const signed = updateCurrentTransactionWorkflowTransaction({
+      context,
+      update: ({ source }) => ({
+        source,
+        state: {
+          _tag: "Signed",
+          payload: SignedTransactionPayload.make("0xsigned"),
+        },
+      }),
+    });
     const states = [
       {
         state: {
@@ -327,10 +386,11 @@ describe("transaction workflow model", () => {
       {
         state: {
           _tag: "SubmissionFailed",
-          context,
+          context: signed,
           error: new TransactionSubmissionError({
             ...common,
             broadcasted: false,
+            external: false,
           }),
         } as const,
         stage: { _tag: "Submit" },
@@ -443,7 +503,15 @@ describe("transaction workflow model", () => {
     ).context;
     const [current, waiting] = context.batches[0]?.transactions ?? [];
     if (!current || !waiting) throw new Error("Expected two transactions.");
-    const done = { ...current, meta: { ...current.meta, done: true } };
+    const done = {
+      ...current,
+      state: {
+        _tag: "Confirmed" as const,
+        hash: null,
+        link: null,
+        sent: true,
+      },
+    };
     const common = {
       batchId: "yield",
       message: "failed",
@@ -479,6 +547,7 @@ describe("transaction workflow model", () => {
           error: new TransactionSubmissionError({
             ...common,
             broadcasted: false,
+            external: false,
           }),
         },
         phases("done", "failed", "idle"),
@@ -620,17 +689,13 @@ describe("transaction workflow model", () => {
         yieldId,
       })
     ).context;
-    const firstDone = {
-      ...context,
-      batches: context.batches.map((batch) => ({
-        ...batch,
-        transactions: batch.transactions.map((transaction, index) =>
-          index === 0
-            ? { ...transaction, meta: { ...transaction.meta, done: true } }
-            : transaction
-        ),
-      })),
-    };
+    const firstDone = updateCurrentTransactionWorkflowTransaction({
+      context,
+      update: ({ source }) => ({
+        source,
+        state: { _tag: "Confirmed", hash: null, link: null, sent: true },
+      }),
+    });
     const signError = new TransactionSignError({
       batchId: "yield",
       message: "declined",

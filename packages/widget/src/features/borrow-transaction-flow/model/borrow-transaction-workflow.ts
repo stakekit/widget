@@ -65,7 +65,9 @@ const getExecutionStatus = (
     case "Completed":
       return { error: null, isRunning: false, phase: "completed" };
     case "Disabled":
-    // Only a confidential Yield workflow prepares its action.
+    // Only a Yield workflow prepares its action or awaits an External Request.
+    case "AwaitingExternal":
+    case "ExternalEnded":
     case "Preparing":
     case "PrepareFailed":
       return { error: null, isRunning: false, phase: "disabled" };

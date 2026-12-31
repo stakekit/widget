@@ -67,10 +67,16 @@ const detailsView = (
     activityDetailsViewAtom(
       new ActivitySelectionKey({ intent, scope: walletScope, surface })
     ),
-    { canContinue, item: details, providersDetails: [], status: "ready" },
+    {
+      canContinue,
+      item: details,
+      nextStep: null,
+      providersDetails: [],
+      status: "ready",
+    },
   ] as const;
 // Activity only offers a Continuation on the Review surface.
-const seededDetails = [
+const defaultDetails = [
   detailsView(new ActivityExplicitIntent({ actionId }), "review", item, true),
   detailsView(
     new ActivityExplicitIntent({ actionId }),
@@ -86,16 +92,21 @@ const seededDetails = [
   ),
   detailsView(new ActivityDefaultIntent(), "review", item, true),
 ] as const;
+type SeededDetails = ReturnType<typeof detailsView>;
 
 // The registry drops idle nodes with their seeded values; holding the seeded
 // wallet scope and Activity details keeps them in place while the route
 // switches surface or leaves Activity.
-const SeededValuesRetainer = () => {
+const SeededWalletRetainer = () => {
   useAtomValue(walletScopeAtom);
-  useAtomValue(seededDetails[0][0]);
-  useAtomValue(seededDetails[1][0]);
-  useAtomValue(seededDetails[2][0]);
-  useAtomValue(seededDetails[3][0]);
+  return null;
+};
+const SeededDetailsRetainer = ({
+  details,
+}: {
+  readonly details: SeededDetails[0];
+}) => {
+  useAtomValue(details);
   return null;
 };
 
@@ -138,7 +149,8 @@ const ReviewPage = ({ sessions }: Pick<SessionPageProps, "sessions">) =>
 
 const renderActivity = async (
   initialPath: string,
-  selectsDefaultAction = false
+  selectsDefaultAction = false,
+  seededDetails: ReadonlyArray<SeededDetails> = defaultDetails
 ) => {
   const sessions: Array<YieldFlowSession> = [];
   const navigation: { current: NavigateFunction | null } = { current: null };
@@ -148,7 +160,10 @@ const renderActivity = async (
       <RegistryProvider
         initialValues={[[walletScopeAtom, walletScope], ...seededDetails]}
       >
-        <SeededValuesRetainer />
+        <SeededWalletRetainer />
+        {seededDetails.map(([details], index) => (
+          <SeededDetailsRetainer key={index} details={details} />
+        ))}
         <MemoryRouter initialEntries={[initialPath]}>
           <NavigationCapture
             capture={(navigate) => {
@@ -234,6 +249,20 @@ describe("Activity Yield Action Continuation route", () => {
     await activity.navigate(`${reviewPath}/steps`);
     await expect.poll(activity.location).toBe(reviewPath);
     await expect.poll(activity.page).toBe("Review:2");
+  });
+
+  it("keeps the running Session when its action's reads lose the yield's details", async () => {
+    const intent = new ActivityExplicitIntent({ actionId });
+    const activity = await renderActivity(reviewPath, false, [
+      detailsView(intent, "review", item, true),
+      detailsView(intent, "execution", { ...item, yieldData: null }, false),
+    ]);
+    await expect.poll(activity.page).toBe("Review:1");
+
+    await activity.navigate(`${reviewPath}/steps`);
+
+    await expect.poll(activity.page).toBe("Steps:1");
+    expect(activity.location()).toBe(`${reviewPath}/steps`);
   });
 
   it("redirects an execution URL without a mounted continuation to Review", async () => {

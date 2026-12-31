@@ -204,11 +204,17 @@ const projectPagination = ({
 export const projectActivityPageView = <E, F>({
   actionsResult,
   filterOptionsResult,
+  pendingActions = null,
   selectedFilter,
   walletStatus,
 }: {
   readonly actionsResult: ActivityActionsResult<E>;
   readonly filterOptionsResult: ActivityFilterOptionsResult<F>;
+  /**
+   * What the Pending filter shows, all at once as ExternalRequests holds
+   * them; null while their rows' facts load.
+   */
+  readonly pendingActions?: ReadonlyArray<ActivityActionItem> | null;
   readonly selectedFilter: ActivityFilter;
   readonly walletStatus: ActivityPageWalletStatus;
 }): ActivityPageView => {
@@ -218,6 +224,21 @@ export const projectActivityPageView = <E, F>({
 
   if (walletStatus === "connecting") {
     return { status: "connecting" };
+  }
+
+  if (selectedFilter === "pending") {
+    if (pendingActions === null) return { status: "loading" };
+    return {
+      actions: [...pendingActions],
+      filterOptions: getVisibleFilterOptions(
+        toPresentable(filterOptionsResult)
+      ),
+      pagination: { status: "complete" },
+      selectedFilter,
+      showingCount: pendingActions.length,
+      status: "ready",
+      total: pendingActions.length,
+    };
   }
 
   const history = toPresentable(actionsResult);

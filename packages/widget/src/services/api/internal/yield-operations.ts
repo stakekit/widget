@@ -4,6 +4,7 @@ import {
   ActionCommand,
   ActionTransactionReceipt,
   ManageActionCommand,
+  type ReportExternalTransactionCommand,
   type SubmitSignedTransactionCommand,
   type SubmitTransactionHashCommand,
   type TransactionStatusCommand,
@@ -72,12 +73,34 @@ export const makeYieldOperations = (
 
   const getTransactionStatus = Effect.fn(
     "YieldOperations.getTransactionStatus"
-  )(function* (command: TransactionStatusCommand) {
-    return yield* yieldApi.read
+  )(function* (
+    command: TransactionStatusCommand,
+    options?: { readonly background: boolean }
+  ) {
+    const read = yieldApi.read
       .TransactionsControllerGetTransaction(command.transactionId, undefined)
       .pipe(
-        decodeApiResponse("get-transaction-status", ActionTransactionReceipt),
-        presentRequestError
+        decodeApiResponse("get-transaction-status", ActionTransactionReceipt)
+      );
+    return yield* options?.background ? read : read.pipe(presentRequestError);
+  });
+
+  const reportExternalTransaction = Effect.fn(
+    "YieldOperations.reportExternalTransaction"
+  )(function* ({
+    transactionId,
+    externalId,
+    status,
+  }: ReportExternalTransactionCommand) {
+    return yield* yieldApi.write
+      .TransactionsControllerReportExternalTransaction(transactionId, {
+        payload: { externalId, status },
+      })
+      .pipe(
+        decodeApiResponse(
+          "report-external-transaction",
+          ActionTransactionReceipt
+        )
       );
   });
 
@@ -122,6 +145,7 @@ export const makeYieldOperations = (
     getTransactionStatus,
     getYieldBalances: getSingleYieldBalances,
     previewAction,
+    reportExternalTransaction,
     submitSignedTransaction,
     submitTransactionHash,
     submitTransactionHashInBackground,

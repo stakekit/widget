@@ -22,7 +22,7 @@ export const useComplete = (execution: YieldFlowExecutionPage) => {
   const opensLedgerEarn = (useSKWallet()?.isLedgerLive ?? false) && !isMobile();
 
   const urls = workflowView.state
-    ? getYieldTransactionCompletionUrls(workflowView.state.context)
+    ? getYieldTransactionCompletionUrls(workflowView.state)
     : [];
 
   const trackEvent = useTrackEvent();

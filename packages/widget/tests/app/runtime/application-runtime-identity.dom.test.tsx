@@ -392,7 +392,11 @@ describe("dynamic Widget Configuration", () => {
     // The workflow's raw result is private machinery, built as the page does.
     const { workflowAtom: executionAtom } = makeTransactionFlowWorkflowAtoms(
       startYieldFlowExecution(session, handoff),
-      { isFinished: () => false, label: "yieldFlowExecution" }
+      {
+        isFinished: () => false,
+        label: "yieldFlowExecution",
+        pages: session.destination,
+      }
     );
     const app = await render(
       <SKAtomRegistryProvider

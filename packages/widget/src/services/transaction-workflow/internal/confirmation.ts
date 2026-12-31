@@ -85,8 +85,8 @@ export const makeConfirmCurrent = Effect.gen(function* () {
     if (current._tag === "Direct") {
       const direct = current.transaction.source.transaction;
       const { chainId } = direct;
-      const { meta } = current.transaction;
-      const hash = meta.broadcasted === true ? meta.signedTx : null;
+      const { state } = current.transaction;
+      const hash = state._tag === "Broadcast" ? state.hash : null;
       if (!hash) return yield* fail("The transaction hash is not available.");
       // viem takes hex, and an EVM wallet answers in it.
       if (!isHex(hash)) {
@@ -106,15 +106,7 @@ export const makeConfirmCurrent = Effect.gen(function* () {
         yield* Ref.update(latestContextRef, (latest) =>
           updateCurrentTransactionWorkflowTransaction({
             context: latest,
-            update: (current) => ({
-              ...current,
-              meta: {
-                ...current.meta,
-                broadcasted: null,
-                signedTx: null,
-                submissionIndex: null,
-              },
-            }),
+            update: ({ source }) => ({ source, state: { _tag: "Unsigned" } }),
           })
         );
         return yield* outcome === "Reverted"
@@ -129,8 +121,8 @@ export const makeConfirmCurrent = Effect.gen(function* () {
       return {
         context: confirmCurrentTransactionWorkflowTransaction({
           context,
+          explorerUrl: evmRpc.explorerUrl({ chainId, hash }),
           terminal: false,
-          url: () => evmRpc.explorerUrl({ chainId, hash }),
         }),
       };
     }
@@ -282,14 +274,9 @@ export const makeConfirmCurrent = Effect.gen(function* () {
                 context,
               })
             : context,
+        explorerUrl: result.explorerUrl,
         terminal:
           result._tag === "Borrow" && result.action.status === "SUCCESS",
-        url: (current) =>
-          result.explorerUrl ??
-          (current.meta.submissionIndex === null
-            ? current.meta.url
-            : (context.submissions[current.meta.submissionIndex]?.link ??
-              current.meta.url)),
       }),
     };
   });

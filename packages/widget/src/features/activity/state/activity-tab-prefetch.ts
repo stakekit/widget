@@ -2,6 +2,7 @@ import * as Atom from "effect/reactivity/Atom";
 
 import { widgetConfigAtom } from "../../../runtime/widget-config";
 import { walletScopeAtom } from "../../wallet/index";
+import { tracksExternalRequestsAtom } from "./external-requests";
 import { ActivityActionsKey, activityActionsPullAtom } from "./page-resources";
 
 /**
@@ -13,7 +14,12 @@ export const activityTabResourcesPrefetchAtom = Atom.make((get) => {
   const { borrowEnabled } = get(widgetConfigAtom);
   get(
     activityActionsPullAtom(
-      new ActivityActionsKey({ borrowEnabled, filter: "all", scope })
+      new ActivityActionsKey({
+        borrowEnabled,
+        filter: "all",
+        scope,
+        tracksExternalRequests: get(tracksExternalRequestsAtom),
+      })
     )
   );
 }).pipe(Atom.withLabel("activityTabResourcesPrefetchAtom"));

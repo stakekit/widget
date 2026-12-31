@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router";
 import {
   AnimatedActivityPage,
   createActivityActionRoutes,
+  ExternalRequestsBanner,
 } from "../../../features/activity/composition";
 import { AnimatedEarnPage } from "../../../features/earn/composition";
 import { WidgetNavigate } from "../../../features/navigation/views";
@@ -24,7 +25,12 @@ import { PageScrollReset } from "../../routes/ui/page-scroll-reset";
 
 const CompactDetails = () => {
   const pendingActionsCount = usePortfolioPendingActionsCount();
-  return <Details pendingActionsCount={pendingActionsCount} />;
+  return (
+    <Details
+      notice={<ExternalRequestsBanner />}
+      pendingActionsCount={pendingActionsCount}
+    />
+  );
 };
 
 /** The Compact Layout's route tree. */

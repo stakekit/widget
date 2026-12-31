@@ -196,6 +196,7 @@ const makeYieldFlowExecutionPage = (
       // Confidential steps run before the workflow has a state.
       isFinished: isYieldTransactionWorkflowFinished,
       label: "yieldFlowExecution",
+      pages: session.destination,
     }
   );
 
@@ -245,11 +246,16 @@ const makeYieldFlowExecutionPage = (
             yieldId,
           })
         : {
+            acceptsExternalRequest: false,
+            awaitingExternal: false,
+            awaitsWallet: false,
+            ended: false,
             error: null,
             numbered: true,
             resumable: false,
             retryable: false,
             sent: false,
+            sentByHost: false,
             txStates: [],
             yieldId,
           },

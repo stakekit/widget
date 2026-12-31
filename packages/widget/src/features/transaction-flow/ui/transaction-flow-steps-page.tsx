@@ -6,8 +6,15 @@ import type { WidgetPath } from "../../../services/navigation/widget-routes";
 import type {
   TransactionPhaseProgress,
   TransactionWorkflowError,
+  TransactionWorkflowTransactionView,
 } from "../../../services/transaction-workflow/transaction-workflow-model";
-import { Button, type HostHook, Stack, Text } from "../../../ui/index";
+import {
+  Button,
+  ExternalLink,
+  type HostHook,
+  Stack,
+  Text,
+} from "../../../ui/index";
 import { useExecutionLeaveConfirmation } from "../../leave-confirmation/index";
 import { LeaveConfirmationDialog } from "../../leave-confirmation/views";
 import {
@@ -32,6 +39,8 @@ import { TransactionFlowPageHeader } from "./transaction-flow-page-header";
 export type TransactionFlowStepsRow = Readonly<{
   readonly done: boolean;
   readonly explorerUrl: string | null;
+  /** The External Request the host holds for it, until it broadcasts. */
+  readonly external?: TransactionWorkflowTransactionView["external"];
   readonly hash: TransactionHash | null;
   readonly id: string;
   readonly phases: TransactionPhaseProgress;
@@ -62,6 +71,10 @@ type TransactionFlowStepsPageProps = Readonly<{
   readonly retry: (() => void) | null;
   /** A transaction went out: the footer offers Leave, not Cancel. */
   readonly sent: boolean;
+  /** The action ended for good: Review has nothing left to send again. */
+  readonly ended?: boolean;
+  /** A host holds or broadcast it: no way back may reach a Review of it. */
+  readonly sentByHost?: boolean;
   /** Leaving lets the Execution be continued from Activity. */
   readonly resumable: boolean;
   /** Complete, where leaving needs no confirmation. */
@@ -87,6 +100,7 @@ type TransactionFlowStepsPageProps = Readonly<{
 export const TransactionFlowStepsPage = ({
   completePath,
   details,
+  ended = false,
   error,
   hostHook,
   notice,
@@ -98,18 +112,23 @@ export const TransactionFlowStepsPage = ({
   retryHostHook,
   rows,
   sent,
+  sentByHost = false,
   status,
   summary,
   title,
   wallet,
 }: TransactionFlowStepsPageProps) => {
-  const { t } = useTranslation();
+  const { i18n, t } = useTranslation();
   const leaveConfirmation = useExecutionLeaveConfirmation(completePath, {
+    exit: sentByHost || ended ? onLeave : null,
     resumable,
   });
   // What is sent cannot be called back: leaving lets it run on, out of the
-  // flow, rather than back to a Review that could send it again.
-  const leave = () => leaveConfirmation.confirm(sent ? onLeave : onCancel);
+  // flow, rather than back to a Review that could send it again. An action
+  // that ended can't be sent again either.
+  const leavesFlow = sent || ended;
+  const leave = () =>
+    leaveConfirmation.confirm(leavesFlow ? onLeave : onCancel);
   const slowStepId = useSlowTransactionStep(rows);
   // One surface for what failed: its step, with the wallet's or API's own
   // words after the plain message.
@@ -137,11 +156,23 @@ export const TransactionFlowStepsPage = ({
     ...(row.placed ??
       getTransactionStepState(t, {
         done: row.done,
+        external: row.external ?? null,
         failure: stepFailure,
+        locale: i18n.language,
         phases: row.phases,
         slow: row.id === slowStepId,
       })),
   }));
+
+  // A request the host holds: where to follow it, and whether leaving is safe.
+  const external = rows.find((row) => row.external)?.external ?? null;
+  const requestUrl = external?.progress?.url;
+  const getSentNote = () => {
+    if (external === null) return t("steps.sent_note");
+    return external.registered
+      ? t("steps.external.leave_note")
+      : t("steps.external.recording_note");
+  };
 
   return (
     <AnimationPage>
@@ -160,6 +191,17 @@ export const TransactionFlowStepsPage = ({
               steps={steps}
               wallet={wallet}
             />
+          )}
+
+          {requestUrl && (
+            <Text as="p" variant="caption">
+              <ExternalLink
+                href={requestUrl}
+                newTabLabel={t("shared.opens_in_new_tab")}
+              >
+                {t("steps.external.view_request")}
+              </ExternalLink>
+            </Text>
           )}
 
           {status}
@@ -183,7 +225,7 @@ export const TransactionFlowStepsPage = ({
                   ? {
                       disabled: false,
                       isLoading: false,
-                      label: sent ? t("steps.leave") : t("shared.cancel"),
+                      label: leavesFlow ? t("steps.leave") : t("shared.cancel"),
                       onClick: leave,
                       variant: "secondary",
                     }
@@ -199,7 +241,7 @@ export const TransactionFlowStepsPage = ({
                         tone="muted"
                         align="center"
                       >
-                        {t("steps.sent_note")}
+                        {getSentNote()}
                       </Text>
                     ),
                   }

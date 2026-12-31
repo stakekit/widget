@@ -1,6 +1,7 @@
 import { Match } from "effect";
 import type { TFunction } from "i18next";
 
+import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request";
 import {
   getTransactionSignCustomMessage,
   type TransactionSignError,
@@ -19,6 +20,13 @@ export type TransactionFailure = Readonly<{
   readonly detail: string | null;
   readonly message: string;
 }>;
+
+const externalRequestEndedMessages = {
+  CANCELLED: "steps.failure.external_cancelled",
+  EXPIRED: "steps.failure.external_expired",
+  FAILED: "steps.failure.external_failed",
+  REJECTED: "steps.failure.external_rejected",
+} as const satisfies Record<UnsuccessfulExternalStatus, string>;
 
 /** A reason short enough to finish the sentence it explains. */
 const SHORT_REASON_LENGTH = 80;
@@ -47,6 +55,9 @@ const describeSignFailure = (
     EstimateFailed: () => plain(t("steps.failure.estimate_failed")),
     MissingBorrowMeta: () => plain(t("steps.failure.unsignable")),
     MissingUnsignedPayload: () => plain(t("steps.failure.unsignable")),
+    NextStepExpired: () => plain(t("steps.failure.next_step_expired")),
+    NextStepInvalid: () => plain(t("steps.failure.next_step_invalid")),
+    NextStepUnavailable: () => plain(t("steps.failure.next_step_unavailable")),
     UnsupportedBorrowSigningFormat: () => plain(t("steps.failure.unsignable")),
     WalletOperationFailed: ({ cause }) =>
       cause._tag === "WalletRequestCancelledError"
@@ -110,6 +121,9 @@ export const describeTransactionFailure = (
         Match.when("Unconfirmed", () => plain(t("steps.failure.unconfirmed"))),
         Match.exhaustive
       ),
+    // The host's outcome, not the chain's: nothing reached the network.
+    TransactionExternalRequestError: ({ outcome }) =>
+      plain(t(externalRequestEndedMessages[outcome])),
     TransactionPrepareError: ({ retryable }) =>
       plain(
         retryable
@@ -117,6 +131,13 @@ export const describeTransactionFailure = (
           : t("steps.prepare_rejected")
       ),
     TransactionSignError: (signError) => describeSignFailure(t, signError),
-    TransactionSubmissionError: () => plain(t("steps.failure.not_sent")),
+    TransactionSubmissionError: ({ external }) =>
+      plain(
+        t(
+          external
+            ? "steps.failure.external_not_registered"
+            : "steps.failure.not_sent"
+        )
+      ),
   });
 };

@@ -6,6 +6,7 @@ import {
   TransactionHash,
   type WalletSignature,
 } from "../../../domain/identity/identifiers";
+import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope";
 import { BorrowOperations, YieldOperations } from "../../api/operations";
 import { EvmRpc } from "../../evm-rpc/evm-rpc";
 import { TrackingService } from "../../tracking/tracking-service";
@@ -19,32 +20,13 @@ import {
   getCurrentWorkflowTrackingYieldId,
   requireCurrentWorkflow,
 } from "./current";
+import type { HeldHashRegistration } from "./held-hash-registration";
 import { recordDirectTransaction } from "./ledger";
 import { updateCurrentTransactionWorkflowTransaction } from "./model";
 
-type TransactionWorkflowTransactionMeta =
-  TransactionWorkflowContext["batches"][number]["transactions"][number]["meta"];
-
-/** What the wallet returned that a submission records. */
-type SubmittableSigned =
-  | { readonly broadcasted: true; readonly signedTx: TransactionHash }
-  | {
-      readonly broadcasted: false;
-      readonly signedTx: SignedTransactionPayload | WalletSignature;
-    };
-
-/** Null until the wallet returned something, or when no hash is known. */
-const getSubmittableSigned = (
-  meta: TransactionWorkflowTransactionMeta
-): SubmittableSigned | null => {
-  if (meta.broadcasted === null) return null;
-  if (meta.broadcasted === false) return meta;
-  return meta.signedTx === null
-    ? null
-    : { broadcasted: true, signedTx: meta.signedTx };
-};
-
-export const makeSubmitCurrent = Effect.gen(function* () {
+export const makeSubmitCurrent = Effect.fn("makeSubmitCurrent")(function* (
+  heldHashes: HeldHashRegistration
+) {
   const [borrowOperations, evmRpc, tracking, yieldOperations] =
     yield* Effect.all([
       BorrowOperations,
@@ -55,26 +37,60 @@ export const makeSubmitCurrent = Effect.gen(function* () {
 
   return Effect.fn("TransactionWorkflow.submitCurrent")(function* ({
     context,
+    expectedOwner,
     ledger,
   }: {
     readonly context: TransactionWorkflowContext;
+    readonly expectedOwner: WalletScopeOwner;
     readonly ledger: DirectTransactionLedger;
   }) {
     const current = yield* requireCurrentWorkflow(context);
     const { batch, transaction, workflowId } = current;
-    const { source } = transaction;
-    const signed = getSubmittableSigned(transaction.meta);
-    const broadcasted = transaction.meta.broadcasted === true;
+    const { source, state } = transaction;
     const fail = (message: string, cause?: unknown) =>
       new TransactionSubmissionError({
         batchId: batch.id,
-        broadcasted,
+        broadcasted: state._tag === "Broadcast",
         cause,
+        external: state._tag === "HostHeld",
         message,
         transactionId: source.transaction.id,
         workflowId,
       });
 
+    // The host accepted an External Request: Yield records its ID, retried
+    // with the same ID and never by asking the wallet again.
+    if (
+      current._tag === "Yield" &&
+      state._tag === "HostHeld" &&
+      !state.registered
+    ) {
+      yield* heldHashes
+        .registerCurrentRequest(
+          expectedOwner,
+          current.transaction.source.transaction.id,
+          state.id
+        )
+        .pipe(
+          Effect.mapError((cause) =>
+            fail("The External Request could not be registered.", cause)
+          )
+        );
+      return updateCurrentTransactionWorkflowTransaction({
+        context,
+        update: ({ source }) => ({
+          source,
+          state: { ...state, registered: true },
+        }),
+      });
+    }
+
+    // Only what the wallet returned and nobody received yet is submitted.
+    const signed =
+      state._tag === "Signed" ||
+      (state._tag === "Broadcast" && !state.submitted)
+        ? state
+        : null;
     if (!signed) {
       return yield* fail("The signed transaction payload is not available.");
     }
@@ -83,31 +99,28 @@ export const makeSubmitCurrent = Effect.gen(function* () {
       Match.tag("Direct", ({ transaction }) => {
         const { source } = transaction;
         const direct = source.transaction;
-        const { chainId, id } = direct;
+        const { chainId } = direct;
         const submitted = (
           hash: TransactionHash,
           evmHash: Hex,
           signedPayload: SignedTransactionPayload | WalletSignature | null
         ) =>
           ({
-            batchId: batch.id,
             hash,
             link: evmRpc.explorerUrl({ chainId, hash: evmHash }),
             signedPayload,
             source,
-            status: null,
-            transactionId: id,
           }) satisfies TransactionWorkflowSubmission;
 
         // viem takes hex, and an EVM wallet answers in it.
-        if (signed.broadcasted) {
-          const hash = signed.signedTx;
+        if (signed._tag === "Broadcast") {
+          const { hash } = signed;
           return isHex(hash)
             ? Effect.succeed(submitted(hash, hash, null))
             : Effect.fail(fail("The transaction hash is not EVM hex."));
         }
 
-        const payload = signed.signedTx;
+        const { payload } = signed;
         if (!isHex(payload)) {
           return Effect.fail(fail("The signed transaction is not EVM hex."));
         }
@@ -143,36 +156,35 @@ export const makeSubmitCurrent = Effect.gen(function* () {
       }),
       Match.tag("Yield", ({ transaction }) => {
         const { source } = transaction;
-        const submit = signed.broadcasted
-          ? yieldOperations.submitTransactionHash({
-              payload: { hash: signed.signedTx },
-              transactionId: source.transaction.id,
-            })
-          : yieldOperations.submitSignedTransaction({
-              payload: { signedTransaction: signed.signedTx },
-              transactionId: source.transaction.id,
-            });
+        const submit =
+          signed._tag === "Broadcast"
+            ? yieldOperations.submitTransactionHash({
+                payload: { hash: signed.hash },
+                transactionId: source.transaction.id,
+              })
+            : yieldOperations.submitSignedTransaction({
+                payload: { signedTransaction: signed.payload },
+                transactionId: source.transaction.id,
+              });
 
         return submit.pipe(
           Effect.mapBoth({
             onFailure: (cause) =>
               fail(
-                broadcasted
+                signed._tag === "Broadcast"
                   ? "Transaction hash submission failed."
                   : "Signed transaction submission failed.",
                 cause
               ),
             onSuccess: (response) =>
               ({
-                batchId: batch.id,
-                hash: signed.broadcasted
-                  ? signed.signedTx
-                  : (response.hash ?? null),
+                hash:
+                  signed._tag === "Broadcast"
+                    ? signed.hash
+                    : (response.hash ?? null),
                 link: response.explorerUrl ?? null,
-                signedPayload: signed.broadcasted ? null : signed.signedTx,
+                signedPayload: signed._tag === "Signed" ? signed.payload : null,
                 source,
-                status: response.status ?? null,
-                transactionId: source.transaction.id,
               }) satisfies TransactionWorkflowSubmission,
           })
         );
@@ -182,9 +194,10 @@ export const makeSubmitCurrent = Effect.gen(function* () {
 
         return borrowOperations
           .submitTransaction({
-            command: signed.broadcasted
-              ? { transactionHash: signed.signedTx }
-              : { signedPayload: signed.signedTx },
+            command:
+              signed._tag === "Broadcast"
+                ? { transactionHash: signed.hash }
+                : { signedPayload: signed.payload },
             transactionId: source.transaction.id,
           })
           .pipe(
@@ -193,15 +206,14 @@ export const makeSubmitCurrent = Effect.gen(function* () {
                 fail("Borrow transaction could not be submitted.", cause),
               onSuccess: (response) =>
                 ({
-                  batchId: batch.id,
-                  hash: signed.broadcasted
-                    ? signed.signedTx
-                    : (response.transactionHash ?? null),
+                  hash:
+                    signed._tag === "Broadcast"
+                      ? signed.hash
+                      : (response.transactionHash ?? null),
                   link: response.link ?? null,
-                  signedPayload: signed.broadcasted ? null : signed.signedTx,
+                  signedPayload:
+                    signed._tag === "Signed" ? signed.payload : null,
                   source,
-                  status: response.status ?? null,
-                  transactionId: source.transaction.id,
                 }) satisfies TransactionWorkflowSubmission,
             })
           );
@@ -209,28 +221,22 @@ export const makeSubmitCurrent = Effect.gen(function* () {
       Match.exhaustive
     );
 
-    const submissionIndex = context.submissions.length;
+    const { hash, link } = submission;
     const updated = updateCurrentTransactionWorkflowTransaction({
       context: {
         ...context,
         submissions: [...context.submissions, submission],
       },
-      update: (current) => {
-        const meta = {
-          ...current.meta,
-          confirmationError: null,
-          signError: null,
-          submissionIndex,
-        };
-        return {
-          ...current,
-          // A Direct transaction is confirmed by its hash.
-          meta:
-            current.source._tag === "Direct"
-              ? { ...meta, broadcasted: true, signedTx: submission.hash }
-              : meta,
-        };
-      },
+      update: ({ source }) => ({
+        source,
+        state: {
+          _tag: "Broadcast",
+          hash,
+          link,
+          sent: hash !== null,
+          submitted: true,
+        },
+      }),
     });
 
     yield* tracking.trackEvent("txSubmitted", {
@@ -239,6 +245,6 @@ export const makeSubmitCurrent = Effect.gen(function* () {
       yieldId: getCurrentWorkflowTrackingYieldId(current),
     });
 
-    return { context: updated, submission };
+    return updated;
   });
 });

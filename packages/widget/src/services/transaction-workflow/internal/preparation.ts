@@ -21,7 +21,6 @@ import {
 import { ZamaService } from "../../zama/zama-service";
 import {
   type ConfidentialTransactionWorkflowInput,
-  flattenTransactionWorkflowTransactions,
   makeYieldTransactionWorkflowInput,
   TransactionPrepareError,
   type TransactionWorkflowContext,
@@ -161,16 +160,10 @@ export const makePrepareAction = Effect.gen(function* () {
     }) {
       const fail = failFor(context);
       const owner = input.walletScope.address;
-      const unwrap = flattenTransactionWorkflowTransactions(context).find(
-        ({ meta, source }) =>
-          source._tag === "Yield" &&
-          source.transaction.type === "UNWRAP" &&
-          meta.done
+      const submission = context.submissions.find(
+        ({ source }) =>
+          source._tag === "Yield" && source.transaction.type === "UNWRAP"
       );
-      const submission =
-        unwrap?.meta.submissionIndex == null
-          ? null
-          : (context.submissions[unwrap.meta.submissionIndex] ?? null);
       // The API may not return the hash; a signed EVM transaction's keccak256
       // is its hash.
       const signedPayload = submission?.signedPayload ?? null;

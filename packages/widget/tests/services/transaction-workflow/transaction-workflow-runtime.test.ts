@@ -9,6 +9,7 @@ import {
   Schema,
   Scope,
   Stream,
+  Struct,
 } from "effect";
 import {
   HttpClientError,
@@ -60,6 +61,7 @@ import type {
 import { yieldApiTransactionFixture } from "../../fixtures";
 import { makeConnectedWalletState } from "../../fixtures/wallet-state";
 import type { TestWalletBehaviorOptions } from "../../utils/services/wallet-service";
+import { projectTransactionExecution } from "../../utils/transaction-execution";
 import {
   makeTransactionWorkflowTestKit,
   type TransactionWorkflowTestKitOptions,
@@ -803,6 +805,129 @@ describe("transaction workflow runtime", () => {
   );
 
   it.effect(
+    "confirms a transaction the API reports broadcast, keeping the hash and link it was created with",
+    () =>
+      Effect.gen(function* () {
+        const signTransaction = vi.fn(() => Effect.die("asked to sign"));
+        const { finalState } = yield* runToCompletion(
+          new YieldTransactionWorkflowInput({
+            actionMeta,
+            transactions: [
+              yieldTransaction("broadcast", {
+                explorerUrl: "https://explorer.test/created",
+                hash: transactionHash,
+                status: "BROADCASTED",
+              }),
+            ],
+            walletScope: yieldWalletScope,
+            yieldId,
+          }),
+          makeCapabilities({
+            wallet: { signTransaction },
+            yieldOperations: {
+              getTransactionStatus: () =>
+                Effect.succeed({
+                  explorerUrl: null,
+                  status: "CONFIRMED",
+                } as never),
+            },
+          })
+        );
+
+        expect(signTransaction).not.toHaveBeenCalled();
+        expect(
+          projectTransactionExecution(finalState).transactions[0]
+        ).toMatchObject({
+          done: true,
+          explorerUrl: "https://explorer.test/created",
+          hash: transactionHash,
+          sent: true,
+        });
+      })
+  );
+
+  it.effect(
+    "does not count a signed payload the API accepted without a hash as sent",
+    () =>
+      Effect.gen(function* () {
+        const confirmed = yield* Deferred.make<void>();
+        const machine = yield* makeWorkflowFromService({
+          capabilities: makeCapabilities({
+            yieldOperations: {
+              getTransactionStatus: () =>
+                Deferred.await(confirmed).pipe(
+                  Effect.as({ explorerUrl: null, status: "CONFIRMED" } as never)
+                ),
+            },
+          }),
+          key: new YieldTransactionWorkflowInput({
+            actionMeta,
+            transactions: [yieldTransaction("no-hash")],
+            walletScope: yieldWalletScope,
+            yieldId,
+          }),
+        });
+        const project = (tag: TransactionWorkflowState["_tag"]) =>
+          waitForState(machine, ({ _tag }) => _tag === tag).pipe(
+            Effect.flatMap(Fiber.join),
+            Effect.map(Option.getOrThrow),
+            Effect.map(projectTransactionExecution)
+          );
+
+        const confirming = yield* project("Confirming");
+        yield* Deferred.succeed(confirmed, undefined);
+        const completed = yield* project("Completed");
+
+        expect(confirming.transactions[0]).toMatchObject({
+          done: false,
+          hash: null,
+          sent: false,
+        });
+        expect(completed.transactions[0]).toMatchObject({
+          done: true,
+          hash: null,
+          sent: false,
+        });
+      })
+  );
+
+  it.effect("confirms a borrow transaction that has nothing to sign", () =>
+    Effect.gen(function* () {
+      const signTransaction = vi.fn(() => Effect.die("asked to sign"));
+      const { finalState } = yield* runToCompletion(
+        new BorrowTransactionWorkflowInput({
+          action: borrowAction({
+            transactions: [
+              Struct.omit(borrowTransaction("borrow-1"), ["signablePayload"]),
+            ],
+          }),
+          walletScope: borrowWalletScope,
+        }),
+        makeCapabilities({
+          borrow: {
+            getAction: () =>
+              Effect.succeed(
+                borrowAction({
+                  status: "SUCCESS",
+                  transactions: [
+                    borrowTransaction("borrow-1", { status: "CONFIRMED" }),
+                  ],
+                })
+              ),
+          },
+          initialWalletState: makeConnectedWalletState(borrowWalletScope),
+          wallet: { signTransaction },
+        })
+      );
+
+      expect(signTransaction).not.toHaveBeenCalled();
+      const { transactions } = projectTransactionExecution(finalState);
+      expect(transactions[0]?.done).toBe(true);
+      expect(finalState.context.submissions).toEqual([]);
+    })
+  );
+
+  it.effect(
     "uses the yield confirmation interval and exhausts its attempt limit",
     () =>
       Effect.gen(function* () {
@@ -899,6 +1024,7 @@ describe("transaction workflow runtime", () => {
           Effect.succeed({
             error: "execution reverted: insufficient allowance",
             explorerUrl: null,
+            external: null,
             hash: transactionHash,
             status,
           })
@@ -1013,10 +1139,10 @@ describe("transaction workflow runtime", () => {
       expect(result.finalState.context.batches).toHaveLength(1);
       expect(result.finalState.context.submissions).toHaveLength(2);
       expect(
-        result.finalState.context.batches[0]?.transactions.every(
-          ({ meta }) => meta.done
+        projectTransactionExecution(result.finalState).transactions.map(
+          ({ done }) => done
         )
-      ).toBe(true);
+      ).toEqual([true, true]);
     })
   );
 
@@ -1073,10 +1199,13 @@ describe("transaction workflow runtime", () => {
           expect(submit).toHaveBeenCalledWith(
             expect.objectContaining({ transactionId: "borrow-1" })
           );
-          expect(second?.meta).toMatchObject({
+          expect(
+            projectTransactionExecution(result.finalState).transactions[1]
+          ).toMatchObject({
             done: true,
-            signedTx: null,
-            submissionIndex: null,
+            explorerUrl: null,
+            hash: null,
+            sent: false,
           });
           expect(
             second?.source._tag === "Borrow" && second.source.transaction.status
@@ -1131,11 +1260,13 @@ describe("transaction workflow runtime", () => {
           _tag: "Borrow",
           transaction: succeeded.transactions[0],
         });
-        expect(reconciled?.meta).toMatchObject({
-          broadcasted: true,
+        expect(
+          projectTransactionExecution(result.finalState).transactions[0]
+        ).toMatchObject({
           done: true,
-          signedTx: transactionHash,
-          submissionIndex: 0,
+          explorerUrl: "https://explorer.test/borrow",
+          hash: transactionHash,
+          sent: true,
         });
         expect(context.submissions[0]).toMatchObject({
           hash: transactionHash,

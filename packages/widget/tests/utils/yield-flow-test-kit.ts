@@ -18,7 +18,10 @@ import {
   type TestNavigationOptions,
 } from "./services/widget-navigation";
 import { makeTestZamaLayer } from "./services/zama-service";
-import { makeTestDomainEvents } from "./transaction-workflow-test-kit";
+import {
+  makeTestDomainEvents,
+  workflowRequestLayers,
+} from "./transaction-workflow-test-kit";
 
 type YieldFlowTestKitBehavior = Readonly<{
   /** Runs the real workflow engine against this RPC and these API answers. */
@@ -75,6 +78,10 @@ export const makeYieldFlowTestKit = Effect.fn("makeYieldFlowTestKit")(
           previewAction:
             options.previewAction ??
             (() => unexpectedYieldFlowCall("YieldOperations.previewAction")),
+          reportExternalTransaction: () =>
+            unexpectedYieldFlowCall(
+              "YieldOperations.reportExternalTransaction"
+            ),
           submitSignedTransaction: () =>
             unexpectedYieldFlowCall("YieldOperations.submitSignedTransaction"),
           submitTransactionHash: () =>
@@ -103,7 +110,12 @@ export const makeYieldFlowTestKit = Effect.fn("makeYieldFlowTestKit")(
     );
     const engineLayer = TransactionWorkflowService.layer.pipe(
       Layer.provide(
-        Layer.mergeAll(dependencies, events.layer, borrowOperationsLayer())
+        Layer.mergeAll(
+          dependencies,
+          events.layer,
+          borrowOperationsLayer(),
+          workflowRequestLayers()
+        )
       )
     );
     const workflow = options.engine

@@ -85,12 +85,14 @@ const makeZamaService = Effect.fn("makeZamaService")(function* () {
     Effect.forkScoped
   );
 
-  // A revealed balance is stale once a Yield workflow moved funds.
+  // A revealed balance is stale once a Yield workflow or an External
+  // Transaction Request, which only Yield Actions have, may have moved funds.
   yield* events.events.pipe(
     Stream.runForEach((event) =>
-      (event._tag === "TransactionWorkflowResourcesChanged" ||
+      event._tag === "ExternalRequestsChanged" ||
+      ((event._tag === "TransactionWorkflowResourcesChanged" ||
         event._tag === "TransactionWorkflowEnded") &&
-      event.workflowKind === "Yield"
+        event.workflowKind === "Yield")
         ? values.forgetTokenBalancesOf(event.owner)
         : Effect.void
     ),

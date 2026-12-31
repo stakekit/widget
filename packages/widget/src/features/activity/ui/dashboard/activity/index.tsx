@@ -20,7 +20,9 @@ export const ActivityTabPage = () => {
     widgetYieldFlowRoutes.YieldActionContinuation.complete
   );
   const isExecution = stepsMatch !== null || completeMatch !== null;
-  const showSplit = wallet?.status === "connected" && hasActivityActions(view);
+  // A running Execution stays mounted whatever the list shows meanwhile.
+  const showSplit =
+    wallet?.status === "connected" && (isExecution || hasActivityActions(view));
 
   if (!showSplit) {
     return (

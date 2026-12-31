@@ -1,12 +1,15 @@
 import { useAtomValue } from "@effect/atom-react";
 import { capitalize, toLowerCase } from "effect/String";
+import type { TFunction } from "i18next";
 import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import { isEthenaUsdeStaking } from "../../../../domain/earn/yield";
+import { widgetRoutes } from "../../../../services/navigation/widget-routes";
 import { presentationClockAtom } from "../../../../shared/effect/presentation-clock";
 import { capitalizeFirstLetters } from "../../../../shared/lib/formatters";
 import { formatTransactionHash } from "../../../../shared/lib/general";
+import { formatCompactNumber } from "../../../../shared/lib/number-format";
 import { useNetworkLogoResolver } from "../../../../shared/react/token-logo";
 import {
   Badge,
@@ -18,12 +21,14 @@ import {
   DetailRow,
   Disclosure,
   Divider,
+  ExternalLink,
   Icon,
   IconButton,
   Notice,
   Stack,
   Text,
 } from "../../../../ui/index";
+import { useWidgetNavigate } from "../../../navigation/index";
 import { useTrackEvent, useTrackPage } from "../../../tracking/index";
 import { TransactionTerms } from "../../../transaction-steps/views";
 import { PageCtaButton } from "../../../widget-shell/views";
@@ -36,6 +41,7 @@ import {
   type ActivityActionDetailsProjection,
   projectActivityActionDetails,
 } from "../../model/activity-action-details";
+import { externalProgressAtom } from "../../state/external-requests";
 import { useActivityActionRoute } from "../activity-action-route";
 import { useActivityActionTitle } from "../activity-page/hooks/use-activity-action-title";
 import { ActivityAvatar } from "../components/activity-avatar";
@@ -141,6 +147,68 @@ const statusLabelKey = {
   skipped: "steps.skipped",
 } as const satisfies Record<ActivityDetailsTransaction["status"], string>;
 
+/** What a transaction's line says of its status. */
+const getTransactionStatusText = (
+  t: TFunction,
+  { externalOutcome, externalRequest, status }: ActivityDetailsTransaction
+) => {
+  if (externalRequest !== null) {
+    return externalRequest.approved
+      ? t("activity.external.awaiting_broadcast")
+      : t("activity.external.awaiting_approval");
+  }
+  return externalOutcome === null
+    ? t(statusLabelKey[status])
+    : t(`activity.external.outcome.${toLowerCase(externalOutcome)}`);
+};
+
+/**
+ * What the host shared of an External Request it holds: its approvals and a
+ * link to its page.
+ */
+const ExternalRequestFacts = ({
+  request,
+}: {
+  readonly request: NonNullable<ActivityDetailsTransaction["externalRequest"]>;
+}) => {
+  const { i18n, t } = useTranslation();
+  if (request.approvals === null && request.url === null) return null;
+
+  return (
+    <Stack
+      direction="row"
+      align="center"
+      gap={8}
+      wrap
+      testId="activity-details-external-request"
+    >
+      {request.approvals === null ? null : (
+        <Text variant="caption" tone="muted" numeric>
+          {t("activity.external.approvals", {
+            received: formatCompactNumber(
+              request.approvals.received,
+              i18n.language
+            ),
+            required: formatCompactNumber(
+              request.approvals.required,
+              i18n.language
+            ),
+          })}
+        </Text>
+      )}
+      {request.url === null ? null : (
+        <ExternalLink
+          button={{ size: "sm" }}
+          href={request.url}
+          newTabLabel={t("shared.opens_in_new_tab")}
+        >
+          {t("activity.external.open_request")}
+        </ExternalLink>
+      )}
+    </Stack>
+  );
+};
+
 /**
  * One transaction on one line: its status, its type over when it was sent,
  * then its short hash with copy and explorer buttons. Why it failed follows
@@ -172,7 +240,7 @@ const TransactionRow = ({
           })
     )
   );
-  const statusLabel = t(statusLabelKey[transaction.status]);
+  const statusLabel = getTransactionStatusText(t, transaction);
   const sentAt =
     transaction.status === "confirmed" ? transaction.broadcastedAt : null;
   const { error, errorReason, explorerUrl, hash } = transaction;
@@ -231,6 +299,9 @@ const TransactionRow = ({
             />
           ) : null}
         </Stack>
+        {transaction.externalRequest === null ? null : (
+          <ExternalRequestFacts request={transaction.externalRequest} />
+        )}
         {errorReason === null ? null : (
           <Stack gap={2}>
             <Text
@@ -459,6 +530,13 @@ const Receipt = ({
   );
 };
 
+/** Where a new action like the expired one starts: Earn, or its position. */
+const startPathByIntent = {
+  enter: widgetRoutes.earn.build(),
+  exit: widgetRoutes.positions.build(),
+  manage: widgetRoutes.positions.build(),
+} as const;
+
 const YieldReceipt = ({
   item,
   view,
@@ -468,6 +546,7 @@ const YieldReceipt = ({
 }) => {
   const { t } = useTranslation();
   const { continuationReady } = useActivityActionRoute();
+  const navigation = useWidgetNavigate();
   useTrackPage(reviewPageByIntent[item.actionData.intent]);
 
   return (
@@ -483,6 +562,26 @@ const YieldReceipt = ({
         </Notice>
       ) : null}
 
+      {view.continuationExpired ? (
+        <Notice
+          tone="warning"
+          testId="activity-details-continuation-expired"
+          title={t("activity.details.continuation_expired_title")}
+          action={
+            <Button
+              size="sm"
+              onClick={() =>
+                void navigation.push(startPathByIntent[item.actionData.intent])
+              }
+            >
+              {t("activity.details.start_again")}
+            </Button>
+          }
+        >
+          {t("activity.details.continuation_expired")}
+        </Notice>
+      ) : null}
+
       {view.canContinue && continuationReady ? <ContinuationControls /> : null}
     </Receipt>
   );
@@ -492,9 +591,11 @@ export const ActivityDetailsPage = () => {
   const { i18n } = useTranslation();
   const { item } = useActivityActionRoute();
   const presentationTime = useAtomValue(presentationClockAtom);
+  const externalProgress = useAtomValue(externalProgressAtom);
   if (!presentationTime) return null;
 
   const view = projectActivityActionDetails({
+    externalProgress,
     item,
     locale: i18n.language,
     presentationTime,

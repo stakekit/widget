@@ -4,7 +4,9 @@ import type { DataRouter } from "react-router";
 import { ApplicationRouter } from "./application-router";
 import type { ScrollReset, ScrollResetRequest } from "./scroll-reset";
 import {
+  isWidgetPath,
   type WidgetNavigationTarget,
+  type WidgetPath,
   widgetTargetPath,
   widgetTargetState,
 } from "./widget-routes";
@@ -78,7 +80,7 @@ const settleScrollReset = (
   });
 };
 
-export type WidgetNavigationService = Readonly<{
+type WidgetNavigationCommands = Readonly<{
   readonly back: (
     options?: WidgetBackOptions
   ) => Effect.Effect<void, WidgetNavigationError>;
@@ -95,9 +97,21 @@ export type WidgetNavigationService = Readonly<{
   ) => Effect.Effect<void, WidgetNavigationError>;
 }>;
 
+export type WidgetNavigationService = WidgetNavigationCommands &
+  Readonly<{
+    /**
+     * Waits until the location is none of `paths`: at once when a navigation
+     * is accepted, though the page it leaves may still animate out, and never
+     * for one that is blocked.
+     */
+    readonly untilOff: (
+      paths: ReadonlyArray<WidgetPath>
+    ) => Effect.Effect<void>;
+  }>;
+
 export const makeWidgetNavigation = (
-  methods: Omit<WidgetNavigationService, "execute">
-): WidgetNavigationService => ({
+  methods: Omit<WidgetNavigationCommands, "execute">
+): WidgetNavigationCommands => ({
   ...methods,
   execute: (command) => {
     switch (command._tag) {
@@ -158,7 +172,26 @@ export class WidgetNavigation extends Context.Service<
               state: widgetTargetState(to),
             })
           );
-        return makeWidgetNavigation({ back, push, replace });
+        const untilOff: WidgetNavigation["Service"]["untilOff"] = (paths) => {
+          const isOff = ({ location }: DataRouter["state"]) =>
+            !paths.some((path) => isWidgetPath(location.pathname, path));
+          return Effect.suspend(() =>
+            isOff(router.state)
+              ? Effect.void
+              : Effect.callback<void>((resume) => {
+                  const unsubscribe = router.subscribe((state) => {
+                    if (!isOff(state)) return;
+                    unsubscribe();
+                    resume(Effect.void);
+                  });
+                  return Effect.sync(unsubscribe);
+                })
+          );
+        };
+        return {
+          ...makeWidgetNavigation({ back, push, replace }),
+          untilOff,
+        };
       })
     );
 }

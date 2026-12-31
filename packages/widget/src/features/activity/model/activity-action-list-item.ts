@@ -5,8 +5,12 @@ import {
   type ActionType,
   findYieldToken,
   getActionInputToken,
+  TransactionStatus,
 } from "../../../domain/action/rules";
-import { isContinuableYieldAction } from "../../../domain/activity/action-capabilities";
+import {
+  isContinuableYieldAction,
+  isExternallyExecutedYieldAction,
+} from "../../../domain/activity/action-capabilities";
 import { toBorrowNetworkToken } from "../../../domain/borrow/token";
 import {
   type ConfidentialActionKind,
@@ -15,6 +19,7 @@ import {
   getConfidentialSettlement,
 } from "../../../domain/earn/confidential";
 import { getExitAmountToken } from "../../../domain/earn/denomination";
+import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
 import { fromBaseUnits } from "../../../domain/finance/base-units";
 import type { Token } from "../../../domain/token/token";
@@ -33,6 +38,11 @@ import type {
   YieldActivityItem,
 } from "./activity-action";
 import { getActivityDayKey } from "./activity-days";
+import {
+  awaitingExternalStage,
+  type ExternalProgressById,
+  noExternalProgress,
+} from "./external-requests";
 
 export type ActivityDirection = "deposit" | "withdraw" | "rewards" | "neutral";
 
@@ -47,7 +57,18 @@ export type ActivityStatusLabel =
   /** Waiting for its next transaction; a yield action continues from Activity. */
   | "in_progress"
   | "processing"
-  | "stale";
+  | "stale"
+  /** Its External Request waits for approvals in the host. */
+  | "awaiting_approval"
+  /** The host approved its External Request but has not broadcast it. */
+  | "awaiting_broadcast"
+  /** An External Request ran its last step; its next step can continue. */
+  | "ready_to_continue"
+  /** The host ended its External Request without broadcasting it. */
+  | "request_cancelled"
+  | "request_expired"
+  | "request_failed"
+  | "request_rejected";
 
 type BorrowActivityActionType = BorrowActivityItem["actionData"]["action"];
 
@@ -187,7 +208,34 @@ const VOIDED_STATUS: Record<ActivityStatusLabel, boolean> = {
   in_progress: false,
   processing: false,
   stale: false,
+  awaiting_approval: false,
+  awaiting_broadcast: false,
+  ready_to_continue: false,
+  request_cancelled: true,
+  request_expired: true,
+  request_failed: true,
+  request_rejected: true,
 };
+
+/**
+ * An External Request that is still in the host, or ended there without a
+ * broadcast: the action did not do what it set out to.
+ */
+const UNSENT_REQUEST_STATUS: ReadonlySet<ActivityStatusLabel> = new Set([
+  "awaiting_approval",
+  "awaiting_broadcast",
+  "request_cancelled",
+  "request_expired",
+  "request_failed",
+  "request_rejected",
+]);
+
+const REQUEST_OUTCOME_LABEL = {
+  CANCELLED: "request_cancelled",
+  EXPIRED: "request_expired",
+  FAILED: "request_failed",
+  REJECTED: "request_rejected",
+} as const satisfies Record<UnsuccessfulExternalStatus, ActivityStatusLabel>;
 
 /**
  * When a voided Yield action ended: its batch's cancellation, its completion,
@@ -285,23 +333,44 @@ const SETTLEMENT_STATUS_LABEL: Record<
   Settled: "completed",
 };
 
-/** A waiting action is in progress until its continuation window closes. */
+/**
+ * A waiting action is in progress until its continuation window closes. An
+ * External Request's unsuccessful outcome reads as the host reported it,
+ * apart from a failure on chain; one still in the host reads as where it
+ * stands there.
+ */
 const projectActivityStatusLabel = (
   action: YieldActivityItem["actionData"],
   settlement: ConfidentialSettlement | null,
-  presentationTime: ActivityPresentationTime | null
+  presentationTime: ActivityPresentationTime | null,
+  externalProgress: ExternalProgressById
 ): ActivityStatusLabel | null => {
   if (settlement) return SETTLEMENT_STATUS_LABEL[settlement._tag];
+  if (action.status !== ActionStatus.SUCCESS) {
+    for (const { external, status } of action.transactions) {
+      // The action went on without a skipped step, whatever became of its request.
+      if (external?._tag === "Ended" && status !== TransactionStatus.SKIPPED)
+        return REQUEST_OUTCOME_LABEL[external.outcome];
+    }
+  }
+  const awaiting =
+    presentationTime === null
+      ? null
+      : awaitingExternalStage(action, externalProgress, presentationTime.now);
+  if (awaiting !== null) return awaiting;
   switch (action.status) {
     case ActionStatus.SUCCESS:
       return "completed";
     case ActionStatus.FAILED:
       return "failed";
     case ActionStatus.WAITING_FOR_NEXT:
-      return presentationTime &&
-        !isContinuableYieldAction(action, presentationTime.now)
-        ? "expired"
-        : "in_progress";
+      if (presentationTime === null) return "in_progress";
+      if (isContinuableYieldAction(action, presentationTime.now)) {
+        return isExternallyExecutedYieldAction(action)
+          ? "ready_to_continue"
+          : "in_progress";
+      }
+      return "expired";
     case ActionStatus.CANCELED:
       return "canceled";
     case ActionStatus.CREATED:
@@ -452,18 +521,20 @@ const resolveTitle = ({
   direction,
   settlement,
   tokenSymbol,
+  unfinished,
 }: {
   readonly action: YieldActivityItem;
   readonly confidentialKind: ConfidentialActionKind | null;
   readonly direction: ActivityDirection;
   readonly settlement: ConfidentialSettlement | null;
   readonly tokenSymbol: string | null;
+  /** It reads as what it does, not what it did. */
+  readonly unfinished: boolean;
 }): ActivityActionTitle => {
-  const waiting = action.actionData.status === ActionStatus.WAITING_FOR_NEXT;
   switch (direction) {
     case "deposit":
       if (confidentialKind !== "deposit" || settlement?._tag === "Settled") {
-        return waiting
+        return unfinished
           ? { _tag: "deposit", tokenSymbol }
           : { _tag: "deposited", tokenSymbol };
       }
@@ -482,7 +553,7 @@ const resolveTitle = ({
       if (confidentialKind === "instantExitPayout") {
         return { _tag: "instant_withdrawal_finalized", tokenSymbol };
       }
-      return waiting
+      return unfinished
         ? { _tag: "withdraw", tokenSymbol }
         : { _tag: "withdrew", tokenSymbol };
     case "rewards":
@@ -571,10 +642,13 @@ const projectBorrowActivityListItem = ({
 
 export const projectActivityActionListItem = ({
   action,
+  externalProgress = noExternalProgress,
   locale,
   presentationTime,
 }: {
   readonly action: ActivityActionItem;
+  /** The host's progress on the wallet's External Requests. */
+  readonly externalProgress?: ExternalProgressById;
   readonly locale: string;
   readonly presentationTime: ActivityPresentationTime | null;
 }): ActivityActionListItemProjection => {
@@ -608,7 +682,8 @@ export const projectActivityActionListItem = ({
   const statusLabel = projectActivityStatusLabel(
     action.actionData,
     settlement,
-    presentationTime
+    presentationTime,
+    externalProgress
   );
   const voided = statusLabel !== null && VOIDED_STATUS[statusLabel];
   const { createdAt } = action.actionData;
@@ -634,6 +709,9 @@ export const projectActivityActionListItem = ({
       direction,
       settlement,
       tokenSymbol: titleTokenSymbol,
+      unfinished:
+        action.actionData.status === ActionStatus.WAITING_FOR_NEXT ||
+        (statusLabel !== null && UNSENT_REQUEST_STATUS.has(statusLabel)),
     }),
     token: titleToken,
     amountTokenSymbol,

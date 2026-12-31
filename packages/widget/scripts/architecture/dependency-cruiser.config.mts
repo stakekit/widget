@@ -267,11 +267,12 @@ const architectureConfiguration: IConfiguration = {
       name: "api-operations-importers",
       severity: "error",
       comment:
-        "API operations serve Feature state and transaction internals; Resources read through resource-sources.ts.",
+        "API operations serve Feature state, transaction internals and External Request reconciliation; Resources read through resource-sources.ts.",
       from: {
         pathNot: [
           "^src/services/api/",
           `^(?:${collectionChildPattern}|src/features/[^/]+)/state/`,
+          "^src/services/external-requests/",
           "^src/services/transaction-workflow/internal/",
         ],
       },
@@ -280,8 +281,16 @@ const architectureConfiguration: IConfiguration = {
     {
       name: "api-resource-sources-importers",
       severity: "error",
-      comment: "Only Resources read API resource sources.",
-      from: { pathNot: ["^src/services/api/", "^src/resources/"] },
+      comment:
+        "Only Resources read API resource sources, and the services that act on what they read: External Request reconciliation and the check of a next step before it is signed (ADR 0017).",
+      from: {
+        pathNot: [
+          "^src/services/api/",
+          "^src/resources/",
+          "^src/services/external-requests/",
+          "^src/services/transaction-workflow/internal/external-request\\.ts$",
+        ],
+      },
       to: { path: "^src/services/api/resource-sources\\.ts$" },
     },
     {

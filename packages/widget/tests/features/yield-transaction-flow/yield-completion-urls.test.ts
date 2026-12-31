@@ -114,7 +114,7 @@ describe("yield completion urls", () => {
           } as never),
       });
 
-      expect(getYieldTransactionCompletionUrls(result.context)).toEqual([
+      expect(getYieldTransactionCompletionUrls(result)).toEqual([
         expect.objectContaining({
           type: "STAKE" satisfies TransactionType,
           url: "https://explorer.test/from-status",
@@ -142,7 +142,7 @@ describe("yield completion urls", () => {
         submitSignedTransaction: submit,
       });
 
-      expect(getYieldTransactionCompletionUrls(result.context)).toEqual([
+      expect(getYieldTransactionCompletionUrls(result)).toEqual([
         expect.objectContaining({
           type: "STAKE" satisfies TransactionType,
           url: "https://explorer.test/from-submit",
