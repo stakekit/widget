@@ -21,6 +21,7 @@ import {
   yieldApiYieldFixture,
   yieldBalanceFixture,
 } from "../../../fixtures/index.ts";
+import { tronStaking, votedBalance } from "../../../support/tron-wallets.ts";
 
 const selectedYield = yieldApiYieldFixture();
 const wallet = {
@@ -130,7 +131,6 @@ describe("Position pending actions", () => {
       entered.map(
         (offer) =>
           pendingActionDecision({
-            amounts,
             integration: selectedYield,
             offer,
             validators: null,
@@ -147,7 +147,6 @@ describe("Position pending actions", () => {
     });
     expect(
       pendingActionDecision({
-        amounts: inRange,
         integration: selectedYield,
         offer: offersOf([balance], inRange)[1],
         validators: null,
@@ -161,6 +160,44 @@ describe("Position pending actions", () => {
           passthrough: "claim-rewards-second-tranche",
         },
       },
+    });
+  });
+
+  it.each([
+    {
+      name: "the most it takes, untouched",
+      limits: { maximum: "6", minimum: "0" },
+      typed: null,
+      sent: "6",
+    },
+    {
+      name: "the whole balance it must, whatever was typed",
+      limits: { maximum: "-1", minimum: "-1" },
+      typed: "4",
+      sent: "10",
+    },
+  ])("sends the amount it shows: $name", ({ limits, typed, sent }) => {
+    const balance = balanceOf({
+      amount: "10",
+      pendingActions: [amountAction("claim", limits)],
+    });
+    const [untouched] = offersOf([balance]);
+    if (!untouched) throw new Error("Expected an offer");
+    const amounts =
+      typed === null ? [] : [{ key: untouched.key, amount: typed }];
+    const [offer] = offersOf([balance], amounts);
+
+    expect(offer?.amount?.toFixed()).toBe(sent);
+    expect(
+      pendingActionDecision({
+        integration: selectedYield,
+        offer,
+        validators: null,
+        wallet,
+      })
+    ).toMatchObject({
+      _tag: "Start",
+      prepared: { command: { arguments: { amount: sent } } },
     });
   });
 
@@ -248,7 +285,6 @@ describe("Position pending actions", () => {
 
     expect(
       pendingActionDecision({
-        amounts: [],
         integration: selectedYield,
         offer: undefined,
         validators: null,
@@ -257,7 +293,6 @@ describe("Position pending actions", () => {
     ).toEqual({ _tag: "Unavailable" });
     expect(
       pendingActionDecision({
-        amounts: [],
         integration: selectedYield,
         offer,
         validators: null,
@@ -275,7 +310,6 @@ describe("Pending action validator selection", () => {
         balanceOf({ pendingActions: [validatorsAction(name)] }),
       ]);
       const decision = pendingActionDecision({
-        amounts: [],
         integration: selectedYield,
         offer,
         validators: null,
@@ -288,13 +322,35 @@ describe("Pending action validator selection", () => {
       });
       expect(
         pendingActionDecision({
-          amounts: [],
           integration: selectedYield,
           offer,
           validators: [],
           wallet,
         })
       ).toEqual({ _tag: "Unavailable" });
+    }
+  );
+
+  it.each([
+    { count: 5, tag: "Start" },
+    { count: 6, tag: "Unavailable" },
+  ])(
+    "answers $tag for a Tron revote on $count validators",
+    ({ count, tag }) => {
+      const voted = Schema.decodeSync(EarnBalance)(votedBalance);
+      const [offer] = offersOf([voted]);
+
+      expect(
+        pendingActionDecision({
+          integration: tronStaking,
+          offer,
+          validators: Array.from(
+            { length: count },
+            (_, index) => validatorOf(`super-representative-${index}`).address
+          ),
+          wallet,
+        })._tag
+      ).toBe(tag);
     }
   );
 
@@ -309,7 +365,6 @@ describe("Pending action validator selection", () => {
       }),
     ]);
     const opened = pendingActionDecision({
-      amounts: [],
       integration: selectedYield,
       offer,
       validators: null,
@@ -333,7 +388,6 @@ describe("Pending action validator selection", () => {
     ]);
     expect(
       pendingActionDecision({
-        amounts: [],
         integration: selectedYield,
         offer,
         validators: onlyB.chosen.map(({ address }) => address),
@@ -366,7 +420,6 @@ describe("Pending action validator selection", () => {
       }),
     ]);
     const opened = pendingActionDecision({
-      amounts: [],
       integration: selectedYield,
       offer,
       validators: null,
@@ -388,7 +441,6 @@ describe("Pending action validator selection", () => {
     ]);
     expect(
       pendingActionDecision({
-        amounts: [],
         integration: selectedYield,
         offer,
         validators: [destination.address],

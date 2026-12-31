@@ -154,6 +154,36 @@ const asListed = (part: RatePart | null) =>
   part && { ...part, source: "listed" as const };
 
 /**
+ * The most a campaign may add to `baseRate`, the yield's rate without it, by
+ * its APY ceiling; null without one. The API caps the part it lists in a
+ * yield's rate the same way, but not the campaign's own rate.
+ */
+const getCampaignRateCap = (
+  { apyCeiling, apyCeilingMode }: YieldCampaign,
+  baseRate: BigNumber
+) => {
+  if (!apyCeiling || !apyCeilingMode || apyCeilingMode === "unknown") {
+    return null;
+  }
+  if (apyCeilingMode === "incentive" || baseRate.isNegative()) {
+    return apyCeiling;
+  }
+  return apyCeiling.minus(baseRate);
+};
+
+/** A campaign's own rate over `baseRate`; null when it adds nothing. */
+const getOwnCampaignPart = (
+  campaign: YieldCampaign,
+  baseRate: BigNumber
+): RatePart | null => {
+  const own = campaign.rewardRate;
+  if (!own) return null;
+  const cap = getCampaignRateCap(campaign, baseRate);
+  const rate = cap?.isLessThan(own.total) ? cap : own.total;
+  return rate.isGreaterThan(0) ? { rate, rateType: own.rateType } : null;
+};
+
+/**
  * The campaign part as the shown campaign stands: while it earns, the part
  * the rate lists, else its own rate when the listed parts make up the total
  * (else a dropped part may be it); before it starts, its planned rate;
@@ -162,13 +192,14 @@ const asListed = (part: RatePart | null) =>
 const getCampaignPart = (
   listed: SourcedRatePart<"listed" | "campaign"> | null,
   partsMakeUpTotal: boolean,
-  shown: DisplayedCampaign | null
+  shown: DisplayedCampaign | null,
+  total: BigNumber
 ): RateComposition["campaign"] => {
   if (!shown) return listed;
-  const own = shown.campaign.rewardRate;
-  const ownPart = own?.total.isGreaterThan(0)
-    ? { rate: own.total, rateType: own.rateType }
-    : null;
+  const ownPart = getOwnCampaignPart(
+    shown.campaign,
+    listed ? total.minus(listed.rate) : total
+  );
   switch (shown.lifecycle) {
     case "paused":
       return null;
@@ -224,7 +255,8 @@ export const getRateComposition = (
   const campaign = getCampaignPart(
     listedCampaign,
     partsMakeUpTotal,
-    shownCampaign
+    shownCampaign,
+    total
   );
   // The campaign's own rate, when the rate lists no campaign part.
   const withAdded = total.plus(

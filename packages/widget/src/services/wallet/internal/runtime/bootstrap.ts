@@ -1,11 +1,10 @@
-import { Duration, Effect, Schedule, Schema } from "effect";
+import { Effect, Fiber, Schema } from "effect";
 
 import type { EarnYield } from "../../../../domain/earn/yield-schema.ts";
 import { hostTokenKey } from "../../../../domain/token/token.ts";
 import type { EnabledWalletNetworks } from "../../../../domain/wallet/models.ts";
 import type { ExternalProviderSnapshot } from "../../../config/external-provider-snapshot.ts";
 import {
-  decodeInitParams,
   type InitParams,
   InitParams as InitParamsSchema,
 } from "../../../config/init-params.ts";
@@ -37,7 +36,6 @@ export class WalletBootstrapError extends Schema.TaggedError<
   stage: Schema.Literals([
     "enabled-networks",
     "initial-parameters",
-    "solana",
     "wallet-state",
     "wagmi-config",
     "wagmi-observation",
@@ -50,7 +48,6 @@ type MutableExternalProviderRef = {
 
 type WalletBootstrapSnapshot = {
   readonly browser: {
-    readonly href: string;
     readonly isLedgerDappBrowser: boolean;
     readonly isMobileWallet: boolean;
   };
@@ -64,17 +61,10 @@ export type WalletBootstrapResult = {
   readonly controller: WalletController;
   readonly core: WagmiCoreObservation;
   readonly externalProviders: MutableExternalProviderRef | undefined;
+  /** What the start asks the wallet for, once the wallet service is up. */
+  readonly prompts: Effect.Effect<void>;
   readonly snapshot: WalletBootstrapSnapshot;
 };
-
-const enabledNetworksRetrySchedule = Schedule.exponential(
-  Duration.millis(100)
-).pipe(
-  Schedule.upTo({ times: 5 }),
-  Schedule.modifyDelay(({ duration }) =>
-    Effect.succeed(Duration.min(duration, Duration.seconds(5)))
-  )
-);
 
 const resolveWalletInitParams = Effect.fn("resolveWalletInitParams")(function* (
   initParams: InitParams,
@@ -109,19 +99,10 @@ export const bootstrapWallet = Effect.gen(function* () {
   const solana = yield* SolanaPlatform;
   const wagmi = yield* WagmiPlatform;
   const settings = yield* config.current;
-  const [href, isMobileWallet] = yield* Effect.all([
-    environment.href,
-    environment.isMobileWallet,
-  ]);
   const configSnapshot = selectWidgetBootstrapSnapshot(settings);
   const browser = Object.freeze({
-    href,
     isLedgerDappBrowser: configSnapshot.wallet.isLedgerLive,
-    isMobileWallet,
-  });
-  const initParams = decodeInitParams({
-    externalProviderInitToken: configSnapshot.wallet.externalProviderInitToken,
-    href: browser.href,
+    isMobileWallet: yield* environment.isMobileWallet,
   });
   const externalProviderSnapshot = settings.externalProviders;
   const externalProviders = externalProviderSnapshot
@@ -132,12 +113,15 @@ export const bootstrapWallet = Effect.gen(function* () {
   const [enabledNetworks, queryParams] = yield* Effect.all(
     [
       bootstrapSource.getEnabledWalletNetworks.pipe(
-        Effect.retry(enabledNetworksRetrySchedule),
         Effect.mapError((cause) =>
           WalletBootstrapError.make({ cause, stage: "enabled-networks" })
         )
       ),
-      resolveWalletInitParams(initParams, bootstrapSource.getOpportunity).pipe(
+      resolveWalletInitParams(
+        // As the element connected: a repeated start follows the same link.
+        config.initParams,
+        bootstrapSource.getOpportunity
+      ).pipe(
         Effect.mapError((cause) =>
           WalletBootstrapError.make({ cause, stage: "initial-parameters" })
         )
@@ -163,18 +147,11 @@ export const bootstrapWallet = Effect.gen(function* () {
     !walletConfig.isLedgerLive &&
     !walletConfig.isSafe &&
     !connectorSource.walletListFactory;
-  const solanaRuntime = includeSolanaWalletAdapters
+  // Loads beside the families `buildConfig` loads.
+  const solanaLoading = includeSolanaWalletAdapters
     ? yield* solana.makeRuntime.pipe(
-        Effect.mapError((cause) =>
-          WalletBootstrapError.make({ cause, stage: "solana" })
-        )
+        Effect.forkScoped({ startImmediately: true })
       )
-    : null;
-  const solanaWallets = solanaRuntime
-    ? {
-        connection: solanaRuntime.connection,
-        wallets: (yield* solanaRuntime.current).wallets,
-      }
     : null;
   const controller = yield* wagmi
     .buildConfig({
@@ -183,7 +160,12 @@ export const bootstrapWallet = Effect.gen(function* () {
       externalProviders: snapshot.externalProviders,
       persistPublicKey: persistence.upsertStoredPublicKey,
       queryParams: snapshot.initParams,
-      solana: solanaWallets,
+      solana:
+        solanaLoading &&
+        Effect.gen(function* () {
+          const { connection, current } = yield* Fiber.join(solanaLoading);
+          return { connection, wallets: (yield* current).wallets };
+        }),
       walletListFactory: connectorSource.walletListFactory,
     })
     .pipe(
@@ -191,6 +173,9 @@ export const bootstrapWallet = Effect.gen(function* () {
         WalletBootstrapError.make({ cause, stage: "wagmi-config" })
       )
     );
+  // Loaded: without it, `buildConfig` has failed.
+  const solanaRuntime =
+    solanaLoading && (yield* Fiber.join(solanaLoading).pipe(Effect.orDie));
   const core = yield* wagmi
     .observeCore(controller)
     .pipe(
@@ -208,10 +193,12 @@ export const bootstrapWallet = Effect.gen(function* () {
       runtime: solanaRuntime,
     });
   }
-  yield* wagmi.initialize({
+  const prompts = yield* wagmi.initialize({
+    evmChains: controller.evmConfig.evmChains,
     hasExternalProvider: walletConfig.hasExternalProvider,
     isLedgerDappBrowser: browser.isLedgerDappBrowser,
     isMobileWallet: browser.isMobileWallet,
+    lateListing: controller.lateListing,
     queryParamsInitChainId: controller.queryParamsInitChainId,
     wagmiConfig: controller.wagmiConfig,
   });
@@ -220,6 +207,7 @@ export const bootstrapWallet = Effect.gen(function* () {
     controller,
     core,
     externalProviders,
+    prompts,
     snapshot,
   };
 });

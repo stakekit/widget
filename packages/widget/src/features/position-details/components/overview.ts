@@ -292,9 +292,9 @@ export const PositionDetailsDisclosure = <M>(
             onPress: onReveal,
           }),
           reveal === "failed" &&
-            Text(h, { tone: "danger" }).children(
-              t("shared.confidential.reveal_failed")
-            )
+            Text(h, { tone: "danger" })
+              .attr("role", "alert")
+              .children(t("shared.confidential.reveal_failed"))
         ),
       revealed &&
         Button(h, {

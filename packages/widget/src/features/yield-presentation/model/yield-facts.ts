@@ -6,15 +6,11 @@ import type { SelectedValidators } from "../../../domain/earn/reward-rate.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getYieldRiskDisplay,
-  getYieldWarmupPeriod,
   isMakinaYield,
   type YieldRiskDisplay,
 } from "../../../domain/earn/yield.ts";
 import type { Token } from "../../../domain/token/token.ts";
-import {
-  formatNetworkName,
-  humanizeEnumValue,
-} from "../../../shared/lib/formatters.ts";
+import { formatNetworkName } from "../../../shared/lib/formatters.ts";
 import {
   formatRoundedPercent,
   formatTokenAmountWithSymbol,
@@ -29,7 +25,6 @@ import {
   formatMeaningfulCompactUsd,
   formatMinStake,
   formatMinStakeLabel,
-  formatOptionalDays,
   formatPricePerShare,
   formatProviderWebsite,
   formatProviderWebsiteHref,
@@ -135,6 +130,9 @@ export const getYieldFacts = ({
     locale
   );
   const website = yieldDto.provider?.website;
+  const rewardSchedule = t(
+    `earn_details.reward_schedules.${yieldDto.mechanics.rewardSchedule}`
+  );
 
   const facts: Array<YieldFact | null> = [
     figures.rate && {
@@ -236,7 +234,7 @@ export const getYieldFacts = ({
       id: "reward-schedule",
       label: t("earn_details.reward_schedule"),
       notable: false,
-      value: humanizeEnumValue(yieldDto.mechanics.rewardSchedule),
+      value: rewardSchedule.charAt(0).toUpperCase() + rewardSchedule.slice(1),
     },
     {
       id: "reward-claiming",
@@ -367,14 +365,25 @@ const getFeeFacts = ({
     ];
   });
 
-/** Keep sub-day waits visible and never round a lockup down. */
+const hourSeconds = 3600;
+const daySeconds = 24 * hourSeconds;
+
+/**
+ * A wait in days from 48 hours, in hours from one hour, else in minutes,
+ * rounded up so it is never understated.
+ */
 export const formatYieldWait = (seconds: number | undefined, t: TFunction) => {
   if (!seconds || seconds < 0) return null;
-  if (seconds % 86400 === 0)
-    return t("position_details.duration.days", { count: seconds / 86400 });
-  if (seconds % 3600 === 0)
-    return t("position_details.duration.hours", { count: seconds / 3600 });
-  if (seconds < 60) return t("position_details.duration.less_than_minute");
+  if (seconds >= 2 * daySeconds) {
+    return t("position_details.duration.days", {
+      count: Math.ceil(seconds / daySeconds),
+    });
+  }
+  if (seconds >= hourSeconds) {
+    return t("position_details.duration.hours", {
+      count: Math.ceil(seconds / hourSeconds),
+    });
+  }
   return t("position_details.duration.minutes", {
     count: Math.ceil(seconds / 60),
   });
@@ -420,7 +429,7 @@ const getWarmupFact = ({
   if (isConfidentialYield(yieldDto)) return null;
   const value =
     formatDailyBatch({ side: "subscription", t, yieldDto }) ??
-    formatOptionalDays(getYieldWarmupPeriod(yieldDto)?.days, t);
+    formatYieldWait(yieldDto.mechanics.warmupPeriod?.seconds, t);
 
   return value
     ? {

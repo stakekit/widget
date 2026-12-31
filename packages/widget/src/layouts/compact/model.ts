@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 
-import { layoutMessages } from "../layout-frame.ts";
+import { layoutMessages, PendingActions } from "../layout-frame.ts";
 import { PageRetries } from "../lazy-pages.ts";
 import { navigationFields } from "../navigation-transition.ts";
 import { CompactRoute } from "../routes.ts";
@@ -22,7 +22,7 @@ export const CompactModel = Schema.Struct({
   firstTab: Schema.NullOr(Schema.String),
   /** The Earn token catalog settled, so the other tabs may warm. */
   earnTokensReady: Schema.Boolean,
-  /** Manage's positions with an action to take, for its tab. */
-  pendingActionsCount: Schema.Number,
+  /** The last count of positions to act on, for Manage's tab. */
+  pendingActions: Schema.NullOr(PendingActions),
 });
 export type CompactModel = typeof CompactModel.Type;

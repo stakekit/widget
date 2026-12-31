@@ -1,10 +1,11 @@
 import { assert, describe, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Effect, Equal } from "effect";
 
 import type { ConfigurationIssue } from "../../../src/domain/host-events/contract.ts";
 import { checkHostConfiguration } from "../../../src/services/config/host-configuration.ts";
 import { hostWalletGuard } from "../../../src/services/config/host-wallet.ts";
 import {
+  canTrackExternalRequests,
   ExternalProvider,
   ExternalProviderError,
 } from "../../../src/services/wallet/external-provider.ts";
@@ -39,7 +40,7 @@ class HostWallet {
 }
 
 /** The widget's adapter over the host wallet, guarded as the element guards it. */
-const adapterOver = (wallet: HostWallet) => {
+const adapterOver = (wallet: object) => {
   const issues: Array<ConfigurationIssue> = [];
   const check = checkHostConfiguration(
     {
@@ -61,6 +62,7 @@ const adapterOver = (wallet: HostWallet) => {
     issues,
     guard,
     configuration: check.configuration,
+    externalProviders,
     adapter: new ExternalProvider({ current: externalProviders }),
   };
 };
@@ -125,6 +127,59 @@ describe("hostWalletGuard", () => {
       assert.deepStrictEqual(issues, []);
     })
   );
+
+  it.effect("calls a frozen host wallet", () =>
+    Effect.gen(function* () {
+      const switched: Array<number> = [];
+      const { adapter, externalProviders } = adapterOver(
+        Object.freeze({
+          getTransactionStatus: async () => ({ status: "pending" }),
+          sendTransaction: async () => ({ type: "success", txHash: hash }),
+          signMessage: async () => ({ type: "success", signature: "0xsigned" }),
+          switchChain: async (chainId: number) => {
+            switched.push(chainId);
+          },
+        })
+      );
+
+      assert.strictEqual<unknown>(
+        yield* adapter.sendTransaction(tx, meta),
+        hash
+      );
+      assert.strictEqual(yield* adapter.signMessage("0xmessage"), "0xsigned");
+      yield* adapter.switchChain({ chainId: 10 });
+      assert.deepStrictEqual(switched, [10]);
+      assert.isTrue(canTrackExternalRequests(externalProviders));
+    })
+  );
+
+  it.each([
+    [
+      "frozen wallets",
+      () => {
+        const decline = async () => ({ type: "cancelled" });
+        return Object.freeze({
+          sendTransaction: decline,
+          signMessage: decline,
+          switchChain: async () => undefined,
+        });
+      },
+    ],
+    [
+      "class instances that differ only inside",
+      () => new HostWallet({ type: "cancelled" }, { type: "cancelled" }),
+    ],
+  ])("tells configurations with two %s apart", (_, makeWallet) => {
+    const { guard, configuration } = adapterOver(makeWallet());
+
+    assert.isTrue(Equal.equals(guard(configuration), guard(configuration)));
+    assert.isFalse(
+      Equal.equals(
+        guard(configuration),
+        guard(adapterOver(makeWallet()).configuration)
+      )
+    );
+  });
 
   it("keeps one guarded wallet per host wallet across updates", () => {
     const { guard, configuration } = adapterOver(

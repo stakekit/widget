@@ -7,7 +7,10 @@ import {
   diffWidgetWalletConfig,
   selectWidgetBootstrapSnapshot,
 } from "../../../src/services/config/widget-bootstrap-snapshot.ts";
-import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
+import {
+  connectContextAt,
+  WidgetConfigService,
+} from "../../../src/services/config/widget-config.ts";
 import {
   getTestWidgetConfig,
   widgetConfigLayer,
@@ -279,6 +282,20 @@ describe("WidgetConfigService", () => {
       expect(values.map((value) => value.mapWalletFn)).toEqual([first, second]);
     })
   );
+});
+
+describe("connectContextAt", () => {
+  it.each([
+    ["?embed=true", true],
+    ["?tab=earn&embed=1", true],
+    ["?embed=false", false],
+    ["?embed=0", false],
+    ["?embed", false],
+    ["", false],
+  ])("reads Ledger Live mode from %j as %s", (search, isLedgerLive) => {
+    const href = `https://host.test/${search}`;
+    expect(connectContextAt(href)).toEqual({ href, isLedgerLive });
+  });
 });
 
 describe("wallet topology difference", () => {

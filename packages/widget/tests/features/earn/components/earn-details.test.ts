@@ -58,11 +58,11 @@ const toYear = { _tag: "Toggled", value: ["1y"] } as const;
 const dimmed = Locator.attr("aria-busy", "true");
 /** The reward-rate chart, drawn. */
 const drawnRateChart = Locator.and(
-  HtmlLocator.role("img", { name: /history$/ }),
+  HtmlLocator.role("group", { name: /history$/ }),
   Locator.attr("aria-busy", "false")
 );
 
-const rateImage = HtmlLocator.role("img", { name: "APY history" });
+const rateChart = HtmlLocator.role("group", { name: "APY history" });
 const showAll = HtmlLocator.role("button", { name: "Show all APY history" });
 const retry = HtmlLocator.role("button", { name: "Retry APY history" });
 
@@ -96,7 +96,7 @@ describe("Earn details history charts", () => {
         const s = yield* pendingDetails();
         s.loaded("rateHistory", history([]))
           .loaded("allRates", history(["0.15"], "all"))
-          .expect(rateImage)
+          .expect(rateChart)
           .toBeAbsent()
           .expect(showAll)
           .toBeAbsent()
@@ -115,7 +115,7 @@ describe("Earn details history charts", () => {
         const older = history(["0.1", "0.15"], "all");
         s.loaded("rateHistory", history([]))
           .loaded("allRates", older)
-          .expect(rateImage)
+          .expect(rateChart)
           .toBeAbsent()
           .expect(Locator.text("15.00%"))
           .toBeAbsent()
@@ -138,7 +138,7 @@ describe("Earn details history charts", () => {
         value: ["30d"],
       })
         .loaded("rateHistory", history(["0.15"], "30d"))
-        .expect(rateImage)
+        .expect(rateChart)
         .toBeAbsent()
         .expect(showAll)
         .toExist()
@@ -172,7 +172,7 @@ describe("Earn details history charts", () => {
         const s = yield* details();
         s.props({ yieldDto: other, selectedValidators: [], loading: false })
           .keepPending("rateHistory")
-          .expect(rateImage)
+          .expect(rateChart)
           .toBeAbsent()
           .expect(Locator.and(dimmed, Locator.attr("inert", "")))
           .toExist()
@@ -340,7 +340,7 @@ describe("Earn details history reads", () => {
       yield* play.expect(dimmed).toExist();
       yield* TestClock.adjust("1 millis");
       yield* play.expect(dimmed).toBeAbsent();
-      yield* play.expect(rateImage).toBeAbsent();
+      yield* play.expect(rateChart).toBeAbsent();
       yield* play.expect(showAll).toBeAbsent();
     }).pipe(Effect.provide(queries), Effect.scoped);
   });
@@ -362,10 +362,10 @@ describe("Earn details history reads", () => {
         yield* TestClock.adjust("499 millis");
         yield* play.expect(drawnRateChart).toExist();
         yield* TestClock.adjust("1 millis");
-        yield* play.expect(Locator.and(rateImage, dimmed)).toExist();
+        yield* play.expect(Locator.and(rateChart, dimmed)).toExist();
         yield* TestClock.adjust("50 millis");
         yield* play.expect(Locator.text("4.00%")).toExist();
-        yield* play.expect(Locator.and(rateImage, dimmed)).toExist();
+        yield* play.expect(Locator.and(rateChart, dimmed)).toExist();
         yield* TestClock.adjust("150 millis");
         yield* play.expect(drawnRateChart).toExist();
       }).pipe(Effect.provide(queries), Effect.scoped);
@@ -387,7 +387,7 @@ describe("Earn details history reads", () => {
         offline = false;
         yield* play.click(retry);
         yield* TestHost.settle;
-        yield* play.expect(rateImage).toBeAbsent();
+        yield* play.expect(rateChart).toBeAbsent();
         yield* play.click(showAll);
         yield* TestHost.settle;
         yield* play.expect(drawnRateChart).toExist();
@@ -405,7 +405,7 @@ describe("Earn details history reads", () => {
     return Effect.gen(function* () {
       const play = yield* switcher;
       yield* TestHost.settle;
-      yield* play.expect(rateImage).toBeAbsent();
+      yield* play.expect(rateChart).toBeAbsent();
       yield* play.click(retry);
       yield* TestHost.settle;
       yield* play.expect(drawnRateChart).toExist();

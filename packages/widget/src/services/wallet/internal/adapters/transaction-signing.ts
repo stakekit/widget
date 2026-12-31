@@ -10,6 +10,7 @@ import {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
   WalletIntegrationError,
+  WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
   WalletRequestCancelledError,
   WalletSigningError,
@@ -104,15 +105,19 @@ export const broadcastResult = <E, R>(
   sign: Effect.Effect<unknown, E, R>
 ): Effect.Effect<
   WalletBroadcastResult,
-  WalletBroadcastError | WalletRequestCancelledError,
+  | WalletBroadcastError
+  | WalletOutcomeUnknownError
+  | WalletRequestCancelledError,
   R
 > =>
   sign.pipe(
-    Effect.mapError(
-      signFailure(
-        "transaction",
-        (cause) => new WalletBroadcastError({ cause, customMessage: null })
-      )
+    Effect.mapError((failure) =>
+      failure instanceof WalletOutcomeUnknownError
+        ? failure
+        : signFailure(
+            "transaction",
+            (cause) => new WalletBroadcastError({ cause, customMessage: null })
+          )(failure)
     ),
     Effect.flatMap(decodeWalletBroadcastResult)
   );

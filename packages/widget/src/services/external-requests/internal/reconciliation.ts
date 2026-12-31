@@ -1,11 +1,18 @@
-import { Effect } from "effect";
+import { type DateTime, Duration, Effect } from "effect";
 
-import type { YieldAction } from "../../../domain/earn/action-models.ts";
-import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
+import { isTransactionError } from "../../../domain/action/rules.ts";
 import {
-  type ExternalRequestId,
-  TransactionHash,
-  type TransactionId,
+  needsBlockhashCheck,
+  nextYieldStep,
+} from "../../../domain/activity/action-capabilities.ts";
+import type {
+  ActionTransactionReceipt,
+  YieldAction,
+} from "../../../domain/earn/action-models.ts";
+import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
+import type {
+  ExternalRequestId,
+  TransactionId,
 } from "../../../domain/identity/identifiers.ts";
 import {
   sameWalletScopeOwner,
@@ -14,6 +21,9 @@ import {
 import type { YieldOperations } from "../../api/operations.ts";
 import type { YieldResourceSource } from "../../api/resource-sources.ts";
 import type { ExternalProvider } from "../../wallet/external-provider.ts";
+
+/** How long Yield may take to answer before a call to it counts as failed. */
+export const yieldTimeout = Duration.seconds(30);
 
 /**
  * The owner's Yield Actions with a pending External Transaction Request, or
@@ -73,6 +83,27 @@ export const pendingRequests = (
     )
   );
 
+/**
+ * The step a listed action could continue with if its blockhash is still
+ * valid, which only Yield's own read of the action tells; null for any other
+ * action.
+ */
+export const uncheckedStepId = (
+  action: YieldAction,
+  now: DateTime.Utc
+): TransactionId | null => {
+  if (!needsBlockhashCheck(action)) return null;
+  const next = nextYieldStep(action, now);
+  return next._tag === "Signable" ? next.transaction.id : null;
+};
+
+/** Whether a transaction's outcome is final: on-chain, or ended by its host. */
+export const isSettled = ({ external, status }: ActionTransactionReceipt) =>
+  external?._tag === "Ended" ||
+  status === "CONFIRMED" ||
+  status === "SKIPPED" ||
+  isTransactionError(status);
+
 /** Whether two lists differ in their actions, or in how far any of them got. */
 export const actionsChanged = (
   previous: ReadonlyArray<YieldAction>,
@@ -108,7 +139,9 @@ const outcomeByHostStatus = {
 /**
  * Asks the host about one request and records its outcome with Yield.
  * `isCurrent` is checked once the host answers: an answer for a wallet or
- * provider that was replaced meanwhile is dropped, never recorded.
+ * provider that was replaced meanwhile is dropped, never recorded. A host
+ * that rejects the lookup may be denying access, so it discloses nothing;
+ * one that takes too long only fails.
  */
 export const reconcile = Effect.fn("ExternalRequests.reconcile")(function* (
   operations: YieldOperations["Service"],
@@ -116,13 +149,17 @@ export const reconcile = Effect.fn("ExternalRequests.reconcile")(function* (
   { externalId, transactionId }: PendingRequest,
   isCurrent: Effect.Effect<boolean>
 ) {
-  const status = yield* provider
-    .getTransactionStatus(externalId)
-    .pipe(Effect.timeout("10 seconds"));
+  const status = yield* provider.getTransactionStatus(externalId).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.catchTag("ExternalProviderError", () =>
+      Effect.succeed({ status: "refused" } as const)
+    )
+  );
   if (!(yield* isCurrent)) return { _tag: "Unanswered" } as const;
   switch (status.status) {
     case "not_found":
-      return { _tag: "NotFound" } as const;
+    case "refused":
+      return { _tag: "Undisclosed" } as const;
     case "approved":
     case "pending":
       return {
@@ -134,17 +171,25 @@ export const reconcile = Effect.fn("ExternalRequests.reconcile")(function* (
         },
       } as const;
     case "broadcast":
-      yield* operations.submitTransactionHashInBackground({
-        transactionId,
-        payload: { hash: TransactionHash.make(status.txHash) },
-      });
-      return { _tag: "Recorded" } as const;
+      return {
+        _tag: "Recorded",
+        receipt: yield* operations
+          .submitTransactionHashInBackground({
+            transactionId,
+            payload: { hash: status.txHash },
+          })
+          .pipe(Effect.timeout(yieldTimeout)),
+      } as const;
     default:
-      yield* operations.reportExternalTransaction({
-        transactionId,
-        externalId,
-        status: outcomeByHostStatus[status.status],
-      });
-      return { _tag: "Recorded" } as const;
+      return {
+        _tag: "Recorded",
+        receipt: yield* operations
+          .reportExternalTransaction({
+            transactionId,
+            externalId,
+            status: outcomeByHostStatus[status.status],
+          })
+          .pipe(Effect.timeout(yieldTimeout)),
+      } as const;
   }
 });

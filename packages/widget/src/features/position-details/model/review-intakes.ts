@@ -13,7 +13,10 @@ import {
   type TokenAmount,
 } from "../../../domain/earn/denomination.ts";
 import type { ValidatorAddress } from "../../../domain/identity/identifiers.ts";
-import { getBalanceValidators } from "../../../domain/portfolio/positions.ts";
+import {
+  getBalanceValidators,
+  getHeldValidators,
+} from "../../../domain/portfolio/positions.ts";
 import type { Token } from "../../../domain/token/token.ts";
 import type { WalletNetwork } from "../../../domain/wallet/network.ts";
 import type { ExitReviewIntake } from "../../../domain/yield-flow/exit-review-intake.ts";
@@ -65,11 +68,14 @@ export const manageReviewIntake = ({
 
 /** The Exit intake of a position's exit, as its Review's search carries it. */
 export const exitReviewIntake = ({
+  balances,
   network,
   receiveToken,
   request,
   unstakeToken,
 }: {
+  /** The position's active balances, whose validators the exit leaves. */
+  readonly balances: ReadonlyArray<EarnBalance>;
   readonly network: WalletNetwork;
   readonly receiveToken: ExitReceiveToken | null;
   readonly request: ActionCommand;
@@ -81,5 +87,6 @@ export const exitReviewIntake = ({
     receiveToken === null
       ? null
       : { address: receiveToken.address, symbol: receiveToken.symbol },
+  validatorAddresses: getHeldValidators(balances).map(({ address }) => address),
   network,
 });

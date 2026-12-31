@@ -24,7 +24,10 @@ import {
 import { formatBorrowProviderName } from "../../borrow-presentation/index.ts";
 import { TransactionTerms } from "../../transaction-flow/views.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
-import { getBorrowFlowHeadline } from "../model/completion.ts";
+import {
+  getBorrowFlowHeadline,
+  getExpectedRepayment,
+} from "../model/completion.ts";
 import type { ConfirmationFailure } from "../model/confirmation.ts";
 import {
   type BorrowTransactionFlowReview,
@@ -103,10 +106,20 @@ export const BorrowReviewPage = <M, R = never>(
     origination: projected.origination,
     t,
   });
+  const expectedRepayment = getExpectedRepayment(summary);
   // The headline shows the amount the action is about; the rows show the
   // rest of what it moves and the position it leaves.
   const facts = [
     { label: t("borrow.review_page.market"), value: summary.marketLabel },
+    ...(expectedRepayment === null
+      ? []
+      : [
+          {
+            label: t("borrow.review_page.expected_repayment"),
+            value: `≈ ${formatNumber(expectedRepayment.amount, locale)} ${expectedRepayment.symbol}`,
+            wrap: true,
+          },
+        ]),
     // A borrow's headline is the loan, so the collateral it supplies is a row.
     ...(projected.borrow !== null && collateral !== null
       ? [getBorrowFlowCollateralAmountRow({ collateral, locale, t })]
@@ -171,6 +184,7 @@ export const BorrowReviewPage = <M, R = never>(
       failure !== null &&
         Notice(h, {
           tone: "danger",
+          role: "alert",
           title: t(`borrow.execution_page.error_titles.${summary.action}`),
           body:
             failure._tag === "Rejected"

@@ -1,5 +1,13 @@
 import type { Config, Connector, CreateConnectorFn } from "@wagmi/core";
-import { Effect, Ref, type Scope, Semaphore, Stream } from "effect";
+import {
+  Array as EArray,
+  Effect,
+  Option,
+  Ref,
+  type Scope,
+  Semaphore,
+  Stream,
+} from "effect";
 
 import { WalletIntegrationError } from "../../wallet-errors.ts";
 import {
@@ -22,9 +30,10 @@ type SolanaConnectorMembershipOptions = {
   readonly actions: Pick<WagmiActions, "disconnect">;
   readonly config: Config;
   readonly core: WagmiCoreObservation;
+  /** None for a wallet the Wallet Policy filters. */
   readonly createConnector: (
     wallet: SolanaWalletDescriptor
-  ) => Effect.Effect<CreateConnectorFn, WalletIntegrationError>;
+  ) => Effect.Effect<Option.Option<CreateConnectorFn>, WalletIntegrationError>;
   readonly runtime: SolanaRuntime;
 };
 
@@ -73,11 +82,12 @@ export const installSolanaConnectorMembership = Effect.fn(
     wallet: SolanaWalletDescriptor
   ) {
     const cached = (yield* Ref.get(connectorCache)).get(wallet.adapter);
-    if (cached) return cached;
+    if (cached) return Option.some(cached);
 
     const factory = yield* createConnector(wallet);
+    if (Option.isNone(factory)) return Option.none();
     const connector = yield* Effect.try({
-      try: () => config._internal.connectors.setup(factory),
+      try: () => config._internal.connectors.setup(factory.value),
       catch: (cause) =>
         new WalletIntegrationError({
           cause,
@@ -96,7 +106,7 @@ export const installSolanaConnectorMembership = Effect.fn(
       next.set(wallet.adapter, connector);
       return next;
     });
-    return connector;
+    return Option.some(connector);
   });
 
   const synchronize = Effect.fn("synchronize")(function* (
@@ -124,16 +134,16 @@ export const installSolanaConnectorMembership = Effect.fn(
           visible.solanaAdapterSource === "fallback" &&
           wallet.source === "standard"
         ) {
-          return visible;
+          return Option.some(visible);
         }
         if (visible.solanaAdapterSource === "standard") {
           yield* actions.disconnect({ connector: visible });
           return yield* setupConnector(wallet);
         }
-        return visible;
+        return Option.some(visible);
       }),
       { concurrency: 1 }
-    );
+    ).pipe(Effect.map(EArray.getSomes));
     const retained = yield* Effect.forEach(
       current,
       Effect.fnUntraced(function* (visible) {

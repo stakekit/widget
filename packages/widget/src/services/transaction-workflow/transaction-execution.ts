@@ -22,9 +22,12 @@ import type {
 type ExecutionFailure =
   | { readonly _tag: "PreparationFailed" }
   | { readonly _tag: "PreparationRejected" }
+  /** The API refused the action, by an error with copy of its own if named. */
+  | { readonly _tag: "PreparationRefused"; readonly refusal: string | null }
   | { readonly _tag: "Unsignable" }
   | { readonly _tag: "EstimateFailed" }
-  | { readonly _tag: "Cancelled" }
+  /** The user declined; once the step `expired`, only a new Review helps. */
+  | { readonly _tag: "Cancelled"; readonly expired: boolean }
   | {
       readonly _tag: "WalletUnavailable";
       readonly detail: Extract<
@@ -33,7 +36,15 @@ type ExecutionFailure =
       >["detail"];
     }
   | { readonly _tag: "WalletFailed"; readonly detail: string | null }
+  /** The wallet may have sent it without saying so: it is never asked again. */
+  | { readonly _tag: "WalletOutcomeUnknown" }
   | { readonly _tag: "NotSent" }
+  /** It was submitted, but nobody could say yet whether it went through. */
+  | { readonly _tag: "OutcomeUnknown" }
+  /** It expired before anybody could say so: checking again tells no more. */
+  | { readonly _tag: "SubmissionExpired" }
+  /** The API ended the transaction, with why when it says. */
+  | { readonly _tag: "SubmissionEnded"; readonly reason: string | null }
   /** The host accepted the request, but Yield has not recorded it yet. */
   | { readonly _tag: "NotRegistered" }
   /** The host ended the request without broadcasting it: the action ended. */

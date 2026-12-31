@@ -43,6 +43,18 @@ export type PositionEnterInput = YieldEntryContext &
       | undefined;
   }>;
 
+/**
+ * Whether the position can be entered further: a yield that needs a validator
+ * takes the position's own, so it must be held through one.
+ */
+export const canEnterPosition = (
+  integration: EarnYieldWithProvider,
+  balances: ReadonlyArray<EarnBalance>
+) =>
+  integration.status.enter &&
+  (!isYieldValidatorSelectionRequired(integration) ||
+    balances.some((balance) => getBalanceValidators(balance).length > 0));
+
 /** A top-up uses the position's validators and defaults to Min until edited. */
 export const positionEnter = ({
   integration,

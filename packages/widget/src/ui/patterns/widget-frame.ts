@@ -208,7 +208,12 @@ const FrameHeight = Mount.makeStream(
         if (next.pageKey !== previous.pageKey || next.restoreScroll === null) {
           clamped = null;
         }
-        if (previous.restoreScroll === null && next.restoreScroll !== null) {
+        // Without motion a page replaces another in one commit, so its
+        // position can follow the last page's with no `null` between them.
+        if (
+          next.restoreScroll !== null &&
+          (previous.restoreScroll === null || next.pageKey !== previous.pageKey)
+        ) {
           restore();
         }
         if (next.revealed) {
@@ -378,6 +383,7 @@ export const WidgetFrame = <
     header,
     poweredByLabel,
     brandName,
+    finalFocusOf,
     page,
   }: Readonly<{
     /**
@@ -417,6 +423,11 @@ export const WidgetFrame = <
     poweredByLabel: string;
     /** The brand the footer names after the label, such as "StakeKit". */
     brandName: string;
+    /**
+     * The `id` of a `Modal` whose close puts focus on the page rather than on
+     * its opener, such as when what it did replaces the opener.
+     */
+    finalFocusOf?: string | undefined;
     /** The page. */
     page: View.Input<M, RP>;
   }>
@@ -456,7 +467,13 @@ export const WidgetFrame = <
                 h.div
                   .pipe(sx([styles.header, columnStyles[width]]))
                   .children(header),
-              h.div.pipe(sx([styles.page, columnStyles[width]])).children(page),
+              h.div
+                .attrs({
+                  "data-final-focus": finalFocusOf,
+                  tabindex: finalFocusOf === undefined ? undefined : "-1",
+                })
+                .pipe(sx([styles.page, columnStyles[width]]))
+                .children(page),
               // Not a `footer`: the host page owns its contentinfo landmark.
               h.div.pipe(sx(styles.footer)).children(
                 Stack(h, {
@@ -529,6 +546,8 @@ const styles = stylex.create({
     display: "flex",
     flexDirection: "column",
     flexGrow: 1,
+    // Focused only to read on from, so it draws no ring around the page.
+    outlineStyle: "none",
     minHeight: 0,
     paddingTop: gutter.size,
   },

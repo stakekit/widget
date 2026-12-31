@@ -6,20 +6,16 @@
  * Imports `src/public-api/types` rather than the package entry: the entry
  * loads the widget, which Node tests of this module cannot run.
  */
-import {
-  EvmChainIds,
-  MiscChainIds,
-  type SKBorrowSignatureResult,
-  type SKBorrowTx,
-  type SKBorrowTxMeta,
-  type SKBorrowTxResult,
-  type SKBorrowWallet,
-  type SKEip712TypedData,
-  type SKTx,
-  type SKTxMeta,
-  type SKZamaPermitMeta,
-  SubstrateChainIds,
-  type SupportedSKChainIds,
+import type {
+  SKBorrowSignatureResult,
+  SKBorrowTx,
+  SKBorrowTxMeta,
+  SKBorrowTxResult,
+  SKBorrowWallet,
+  SKEip712TypedData,
+  SKTx,
+  SKTxMeta,
+  SKZamaPermitMeta,
 } from "../../src/public-api/types.ts";
 
 export type WalletRequest =
@@ -63,8 +59,8 @@ export type WalletBackend = {
 
 export type WalletConnection = {
   readonly address: string;
-  /** `undefined` while the wallet is on a chain the widget does not support. */
-  readonly chainId: SupportedSKChainIds | undefined;
+  /** The wallet's own chain, whether or not the widget supports it. */
+  readonly chainId: number;
 };
 
 /**
@@ -104,16 +100,6 @@ type PlaygroundWalletState = {
   readonly defaultOutcome: WalletOutcome;
   readonly held: ReadonlyArray<WalletRequest["method"]>;
 };
-
-const supportedChainIds = new Set<number>([
-  ...Object.values(EvmChainIds),
-  ...Object.values(MiscChainIds),
-  ...Object.values(SubstrateChainIds),
-]);
-
-export const isSupportedChainId = (
-  chainId: number
-): chainId is SupportedSKChainIds => supportedChainIds.has(chainId);
 
 /** Checks console input; reports unknown outcomes. */
 const areWalletOutcomes = (
@@ -167,7 +153,7 @@ export type WalletControls = {
   readonly reset: () => void;
   readonly setAddress: (address: string) => void;
   readonly disconnect: () => void;
-  /** Reports the chain the wallet is on; an unsupported one leaves it unknown. */
+  /** Reports the chain the wallet is on, whether or not the widget supports it. */
   readonly setChain: (chainId: number) => void;
 };
 
@@ -317,9 +303,7 @@ export const makePlaygroundWallet = ({
           reply._tag === "Failed" ? reply.error : "Chain switch declined"
         );
       }
-      setConnection({
-        chainId: isSupportedChainId(chainId) ? chainId : undefined,
-      });
+      setConnection({ chainId });
     },
   };
 
@@ -351,16 +335,7 @@ export const makePlaygroundWallet = ({
     },
     setAddress: (address) => setConnection({ address }),
     disconnect: () => setConnection({ address: "" }),
-    setChain: (chainId) => {
-      if (!isSupportedChainId(chainId)) {
-        console.warn(
-          `[playground wallet] chain ${chainId} is not supported by the widget`
-        );
-      }
-      setConnection({
-        chainId: isSupportedChainId(chainId) ? chainId : undefined,
-      });
-    },
+    setChain: (chainId) => setConnection({ chainId }),
   };
 
   return {

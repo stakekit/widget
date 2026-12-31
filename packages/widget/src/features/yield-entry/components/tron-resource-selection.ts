@@ -49,6 +49,7 @@ export const TronResourceSelection = <M>(
       onOpenChange,
       onValueChange: onSelect,
       label: t("details.tron_resources.label"),
+      closeLabel: t("shared.close"),
       placeholder,
     }),
     invalid &&

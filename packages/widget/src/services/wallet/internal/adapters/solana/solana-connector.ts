@@ -27,7 +27,7 @@ import {
   makeWagmiConnectorEvents,
 } from "../wagmi-connector-events.ts";
 import { asWidgetConnector } from "../wallet-signer.ts";
-import { asSolanaRejection, makeSolanaSigner } from "./signer.ts";
+import { asSolanaConnectRejection, makeSolanaSigner } from "./signer.ts";
 import {
   type ExtraProps,
   extensionInstallUrls,
@@ -95,7 +95,7 @@ const createSolanaConnector = ({
           if (error instanceof WalletNotReadyError) {
             throw new WalletNotAvailableError({ walletId });
           }
-          throw asSolanaRejection(error);
+          throw asSolanaConnectRejection(error);
         });
 
         const address = solanaWallet.adapter.publicKey?.toBase58();

@@ -8,6 +8,12 @@
  * listener for an `on<event>` function prop. Pass the Host Configuration
  * either whole as `config` or as one prop per field, never both; memoize a
  * `config` object, since each new object is a new configuration.
+ *
+ * Render the element on the client only (in Next.js, `next/dynamic` with
+ * `ssr: false`): React sets no properties on a custom element while hydrating
+ * server-rendered HTML, so the widget would receive no configuration. Where
+ * the server must render it, also assign `config` through a ref in an effect,
+ * then import `@stakekit/widget/define` there.
  */
 import type {
   YieldWidgetElement,

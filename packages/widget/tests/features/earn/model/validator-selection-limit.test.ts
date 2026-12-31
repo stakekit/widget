@@ -13,6 +13,7 @@ import {
 import { toggleValidator } from "../../../../src/features/position-details/model/pending-actions.ts";
 
 const SUBSTRATE_LIMIT = 16;
+const TRON_LIMIT = 5;
 
 const validators = Array.from(
   { length: SUBSTRATE_LIMIT + 1 },
@@ -24,9 +25,10 @@ const validators = Array.from(
 );
 
 describe("Validator selection limit", () => {
-  it("caps Substrate nominations at 16 and leaves other networks unbounded", () => {
+  it("caps Substrate nominations at 16, Tron votes at 5 and leaves other networks unbounded", () => {
     expect(getMaxSelectedValidators("polkadot")).toBe(SUBSTRATE_LIMIT);
     expect(getMaxSelectedValidators("kusama")).toBe(SUBSTRATE_LIMIT);
+    expect(getMaxSelectedValidators("tron")).toBe(TRON_LIMIT);
     expect(getMaxSelectedValidators("cosmos")).toBeNull();
   });
 
@@ -34,6 +36,7 @@ describe("Validator selection limit", () => {
     const atLimit: EarnEntryState = {
       owner: null,
       categoryGrouping: false,
+      sort: "recommended",
       initialized: true,
       seed: null,
       chosen: null,
@@ -59,6 +62,7 @@ describe("Validator selection limit", () => {
       },
       yield: null,
       validators: [],
+      provisional: false,
     };
     const selectedAfter = (validator: EarnValidator) =>
       selectValidator(atLimit, shown, {
@@ -71,6 +75,22 @@ describe("Validator selection limit", () => {
       SUBSTRATE_LIMIT
     );
     expect(selectedAfter(validators[0]!)).toHaveLength(SUBSTRATE_LIMIT - 1);
+  });
+
+  it("does not add a pending-action validator beyond the Tron limit", () => {
+    const next = toggleValidator({
+      network: "tron",
+      selection: {
+        offerId: "VOTE-passthrough",
+        multiSelect: true,
+        excluded: [],
+        chosen: validators
+          .slice(0, TRON_LIMIT)
+          .map(({ key, address }) => ({ key, address })),
+      },
+      validator: validators[TRON_LIMIT]!,
+    });
+    expect(next.chosen).toHaveLength(TRON_LIMIT);
   });
 
   it("does not add a pending-action validator beyond the Substrate limit", () => {

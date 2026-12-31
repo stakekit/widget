@@ -8,14 +8,31 @@ import {
   vi,
 } from "@effect/vitest";
 import type { Connector } from "@wagmi/core";
-import { Effect, Result } from "effect";
+import { getConnection } from "@wagmi/core/actions";
+import { Effect, Fiber, Result, Schema } from "effect";
 
+import { InitParams } from "../../../src/services/config/init-params.ts";
+import { toBech32Address } from "../../../src/services/wallet/internal/adapters/cardano/address.ts";
 import { getCardanoConnectors } from "../../../src/services/wallet/internal/adapters/cardano/cardano-connector.ts";
+import { StellarWalletsKitPlatform } from "../../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts";
+import {
+  WagmiOperations,
+  wagmiOperations,
+} from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
+import { WalletConnectPresentationPlatform } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";
+import { WalletConnectProtocolPlatform } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
+import { makeWagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions.ts";
+import { buildWagmiConfig } from "../../../src/services/wallet/internal/runtime/wagmi-config.ts";
 import { isWalletRejection } from "../../../src/services/wallet/wallet-cancellation.ts";
 import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors.ts";
-import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
+import {
+  WalletNotAvailableError,
+  WalletTestnetError,
+} from "../../../src/services/wallet/wallet-errors.ts";
 import { signWithConnector } from "../../support/connector-signer.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
+import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
+import { stubWalletModal } from "../../support/wallet-modal.ts";
 
 // Mainnet enterprise address: header 0x61 followed by a 28-byte key hash.
 const enterpriseAddressHex = `61${"00".repeat(28)}`;
@@ -32,6 +49,7 @@ type Cip30Provider = {
   readonly icon: string;
   readonly apiVersion: string;
   readonly enable: () => Promise<Cip30Api>;
+  readonly isEnabled: () => Promise<boolean>;
 };
 
 const injected: Record<string, Cip30Provider> = {};
@@ -50,12 +68,16 @@ const inject = (
       signTx: async () => "",
       ...api,
     }),
+    isEnabled: async () => true,
   };
 };
 
 // CIP-30 wallets inject into `window.cardano`; Node has no `window`.
 beforeAll(() => {
-  vi.stubGlobal("window", { cardano: injected });
+  vi.stubGlobal("window", {
+    cardano: injected,
+    location: { origin: "https://dapp.test" },
+  });
 });
 
 afterAll(() => {
@@ -84,15 +106,63 @@ const detect = (wallet: WalletDescriptor) =>
     : Effect.die(`${wallet.id} is not an injected wallet`);
 
 type TestConnector = Connector & {
-  connect: () => Promise<{ accounts: ReadonlyArray<string> }>;
+  connect: (args?: {
+    isReconnecting?: boolean;
+  }) => Promise<{ accounts: ReadonlyArray<string> }>;
   signTransaction: (tx: string) => Effect.Effect<string, Error>;
 };
 
-const makeConnector = (wallet: WalletDescriptor) =>
+type TestStorage = {
+  readonly getItem: (key: string) => Promise<unknown>;
+  readonly setItem: (key: string, value: unknown) => Promise<void>;
+  readonly removeItem: (key: string) => Promise<void>;
+};
+
+/** The page's storage; share one between connectors to model a reload. */
+const makeStorage = (): TestStorage => {
+  const items = new Map<string, unknown>();
+  return {
+    getItem: async (key: string) => items.get(key) ?? null,
+    setItem: async (key: string, value: unknown) => {
+      items.set(key, value);
+    },
+    removeItem: async (key: string) => {
+      items.delete(key);
+    },
+  };
+};
+
+const makeConnector = (
+  wallet: WalletDescriptor,
+  {
+    emit = () => undefined,
+    storage = makeStorage(),
+  }: {
+    readonly emit?: (event: string, data?: unknown) => void;
+    readonly storage?: TestStorage;
+  } = {}
+) =>
   wallet.createConnector({} as never)({
-    emitter: { emit: () => undefined },
-    storage: null,
+    emitter: { emit },
+    storage,
   } as never) as unknown as TestConnector;
+
+/** A page that is still loading, until `complete` is called. */
+const loadingPage = Effect.acquireRelease(
+  Effect.sync(() => {
+    const page = Object.assign(new EventTarget(), {
+      readyState: "loading" as DocumentReadyState,
+    });
+    vi.stubGlobal("document", page);
+    return {
+      complete: () => {
+        page.readyState = "complete";
+        page.dispatchEvent(new Event("readystatechange"));
+      },
+    };
+  }),
+  () => Effect.sync(() => Reflect.deleteProperty(globalThis, "document"))
+);
 
 const connect = (wallet: WalletDescriptor) => makeConnector(wallet).connect();
 
@@ -103,18 +173,6 @@ const connectError = (wallet: WalletDescriptor) =>
       (cause: unknown) => cause
     )
   );
-
-/** The address the wallet reports for its first used address. */
-const connectedAddress = (usedAddress: string) =>
-  Effect.gen(function* () {
-    inject("eternl", "Eternl", {
-      getUsedAddresses: async () => [usedAddress],
-    });
-    const { accounts } = yield* Effect.promise(() =>
-      connect(descriptors().byId("eternl"))
-    );
-    return accounts[0];
-  });
 
 describe("Cardano wallet availability", () => {
   it.effect(
@@ -287,20 +345,28 @@ const cip19Vectors: ReadonlyArray<readonly [string, string]> = [
 ];
 
 describe("Cardano wallet address", () => {
-  it.effect.each(cip19Vectors)(
-    "encodes the used address %s as %s",
-    ([hex, bech32]) =>
-      Effect.gen(function* () {
-        expect(yield* connectedAddress(hex)).toBe(bech32);
-      })
-  );
+  it.each(cip19Vectors)("encodes the used address %s as %s", (hex, bech32) => {
+    expect(toBech32Address(hex)).toEqual(Result.succeed(bech32));
+  });
 
-  it.effect("keeps an address the wallet already returns as bech32", () =>
+  it("keeps an address the wallet already returns as bech32", () => {
+    const address =
+      "addr1vx2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzers66hrl8";
+
+    expect(toBech32Address(address)).toEqual(Result.succeed(address));
+  });
+
+  it.effect.each([
+    `60${paymentKeyHash}`,
+    "addr_test1vz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzerspjrlsz",
+  ])("refuses a wallet on a test network, whose address is %s", (address) =>
     Effect.gen(function* () {
-      const address =
-        "addr1vx2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzers66hrl8";
+      inject("eternl", "Eternl", { getUsedAddresses: async () => [address] });
 
-      expect(yield* connectedAddress(address)).toBe(address);
+      const error = yield* connectError(descriptors().byId("eternl"));
+
+      expect(error).toBeInstanceOf(WalletTestnetError);
+      expect(error).toMatchObject({ walletId: "eternl" });
     })
   );
 });
@@ -487,6 +553,344 @@ describe("Cardano transaction signing", () => {
   );
 });
 
+describe("Cardano account change", () => {
+  const oldAddress =
+    "addr1vyqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqkdl5mw";
+  const newAddress =
+    "addr1vx2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzers66hrl8";
+  const tx = `84${body}a0f5f6`;
+
+  /**
+   * A connected wallet as CIP-30 describes it: once the user switches account,
+   * every API it handed out before answers `AccountChange`.
+   */
+  const connected = Effect.fn("connectedCardanoWallet")(function* () {
+    const wallet = {
+      usedAddress: enterpriseAddressHex,
+      switches: 0,
+      refuses: false,
+      signed: [] as Array<string>,
+    };
+    const switchAccount = (usedAddress: string) => {
+      wallet.usedAddress = usedAddress;
+      wallet.switches += 1;
+    };
+    inject("eternl", "Eternl");
+    injected.eternl = {
+      ...injected.eternl!,
+      enable: async () => {
+        if (wallet.refuses) throw { code: -3, info: "user canceled" };
+        const { switches, usedAddress } = wallet;
+        return {
+          getUsedAddresses: async () => [usedAddress],
+          signTx: async (unsigned) => {
+            if (switches !== wallet.switches)
+              throw { code: -4, info: "account changed" };
+            wallet.signed.push(unsigned);
+            return "";
+          },
+        };
+      },
+    };
+    const emit = vi.fn();
+    const connector = makeConnector(descriptors().byId("eternl"), { emit });
+    yield* Effect.promise(() => connector.connect());
+    emit.mockClear();
+    const sign = (address: string) =>
+      signWithConnector(connector, { address, network: "cardano", tx });
+    return { connector, emit, sign, switchAccount, wallet };
+  });
+
+  it.effect("moves to the new account when signTx reports AccountChange", () =>
+    Effect.gen(function* () {
+      const { connector, emit, sign, switchAccount, wallet } =
+        yield* connected();
+      switchAccount(`61${paymentKeyHash}`);
+
+      expect(yield* Effect.flip(sign(oldAddress))).toMatchObject({
+        _tag: "WalletOwnerMismatchError",
+        reason: "account-changed",
+      });
+      expect(emit.mock.calls).toEqual([["change", { accounts: [newAddress] }]]);
+      expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
+        newAddress,
+      ]);
+      // The old account's transaction was not signed with the new one.
+      expect(wallet.signed).toEqual([]);
+
+      expect(yield* sign(newAddress)).toMatchObject({ signedTx: tx });
+    })
+  );
+
+  it.effect("signs on Retry once the user is back on the account", () =>
+    Effect.gen(function* () {
+      const { sign, switchAccount } = yield* connected();
+      switchAccount(`61${paymentKeyHash}`);
+      switchAccount(enterpriseAddressHex);
+
+      expect((yield* Effect.flip(sign(oldAddress)))._tag).toBe(
+        "WalletSigningError"
+      );
+      expect(yield* sign(oldAddress)).toMatchObject({ signedTx: tx });
+    })
+  );
+
+  it.effect("asks for the new account again after the user declined it", () =>
+    Effect.gen(function* () {
+      const { emit, sign, switchAccount, wallet } = yield* connected();
+      switchAccount(`61${paymentKeyHash}`);
+      wallet.refuses = true;
+
+      expect((yield* Effect.flip(sign(oldAddress)))._tag).toBe(
+        "WalletRequestCancelledError"
+      );
+      expect(emit).not.toHaveBeenCalled();
+
+      wallet.refuses = false;
+      expect((yield* Effect.flip(sign(oldAddress)))._tag).toBe(
+        "WalletOwnerMismatchError"
+      );
+    })
+  );
+});
+
+describe("Cardano wallet restoration", () => {
+  it.effect("does not restore a wallet that no longer allows the site", () =>
+    Effect.gen(function* () {
+      const storage = makeStorage();
+      inject("eternl", "Eternl");
+      const eternl = descriptors().byId("eternl");
+      yield* Effect.promise(() => makeConnector(eternl, { storage }).connect());
+      const authorized = () =>
+        Effect.promise(() => makeConnector(eternl, { storage }).isAuthorized());
+      expect(yield* authorized()).toBe(true);
+
+      injected.eternl = { ...injected.eternl!, isEnabled: async () => false };
+
+      expect(yield* authorized()).toBe(false);
+    })
+  );
+
+  it.effect("restores Lace, whose isEnabled is false on every new page", () =>
+    Effect.gen(function* () {
+      const storage = makeStorage();
+      inject("lace", "Lace");
+      const lace = descriptors().byId("lace");
+      injected.lace = { ...injected.lace!, isEnabled: async () => false };
+      const reloaded = () => makeConnector(lace, { storage });
+      const authorized = () => Effect.promise(() => reloaded().isAuthorized());
+      expect(yield* authorized()).toBe(false);
+      yield* Effect.promise(() => reloaded().connect());
+
+      expect(yield* authorized()).toBe(true);
+      expect(
+        (yield* Effect.promise(() =>
+          reloaded().connect({ isReconnecting: true })
+        )).accounts
+      ).toHaveLength(1);
+
+      // The user removed the site from Lace, and declines what it asks then.
+      injected.lace = {
+        ...injected.lace,
+        enable: () => Promise.reject({ code: -3, info: "user canceled" }),
+      };
+      yield* Effect.promise(() =>
+        expect(reloaded().connect({ isReconnecting: true })).rejects.toThrow()
+      );
+      expect(yield* authorized()).toBe(false);
+    })
+  );
+
+  it.effect("does not restore a wallet the user disconnected", () =>
+    Effect.gen(function* () {
+      const storage = makeStorage();
+      inject("eternl", "Eternl");
+      const connector = makeConnector(descriptors().byId("eternl"), {
+        storage,
+      });
+      yield* Effect.promise(() => connector.connect());
+      yield* Effect.promise(() => connector.disconnect());
+
+      expect(yield* Effect.promise(() => connector.isAuthorized())).toBe(false);
+    })
+  );
+
+  it.effect(
+    "keeps the connected wallet restorable when an abandoned connect is approved later",
+    () =>
+      Effect.gen(function* () {
+        const storage = makeStorage();
+        const approval = Promise.withResolvers<void>();
+        inject("eternl", "Eternl");
+        const { enable } = injected.eternl!;
+        injected.eternl = {
+          ...injected.eternl!,
+          enable: () => approval.promise.then(enable),
+        };
+        inject("lace", "Lace");
+        const { byId } = descriptors();
+        const abandoned = makeConnector(byId("eternl"), { storage }).connect();
+        const lace = makeConnector(byId("lace"), { storage });
+        yield* Effect.promise(() => lace.connect());
+
+        approval.resolve();
+        yield* Effect.promise(() => abandoned);
+
+        expect(yield* Effect.promise(() => lace.isAuthorized())).toBe(true);
+      })
+  );
+
+  it.live(
+    "restores a connection while the page loads before the extension injects",
+    () =>
+      Effect.gen(function* () {
+        const storage = makeStorage();
+        inject("eternl", "Eternl");
+        yield* Effect.promise(() =>
+          makeConnector(descriptors().byId("eternl"), { storage }).connect()
+        );
+        delete injected.eternl;
+        const page = yield* loadingPage;
+
+        const after = makeConnector(descriptors().byId("eternl"), { storage });
+        const authorized = after.isAuthorized();
+        const restored = after.connect({ isReconnecting: true });
+        yield* Effect.sleep("10 millis");
+        inject("eternl", "Eternl");
+        page.complete();
+
+        expect(yield* Effect.promise(() => authorized)).toBe(true);
+        expect((yield* Effect.promise(() => restored)).accounts).toHaveLength(
+          1
+        );
+      }).pipe(Effect.scoped)
+  );
+});
+
+describe("late Cardano wallets", () => {
+  const buildConfig = (denied: ReadonlyArray<string>) =>
+    Effect.gen(function* () {
+      const buildActions = yield* makeWagmiActions;
+      const queryParams = yield* Schema.decodeEffect(InitParams)({
+        accountId: null,
+        balanceId: null,
+        network: null,
+        pendingaction: null,
+        tab: null,
+        token: null,
+        validator: null,
+        yieldId: null,
+      });
+      return yield* buildWagmiConfig(
+        {
+          chainIconMapping: undefined,
+          disableInjectedProviderDiscovery: true,
+          enabledNetworks: new Set(["cardano"]),
+          institutionalWallets: false,
+          isLedgerLive: false,
+          isSafe: false,
+          persistPublicKey: () => Effect.void,
+          queryParams,
+          solana: null,
+          tonConnectManifestUrl: undefined,
+          walletCatalogue: "default",
+          walletPolicy: { deny: denied },
+        },
+        buildActions,
+        StellarWalletsKitPlatform.of({ load: () => Effect.succeed([]) }),
+        WalletConnectPresentationPlatform.of({
+          make: Effect.succeed({
+            connect: () => Effect.die("Unexpected QR dialog"),
+          }),
+        }),
+        WalletConnectProtocolPlatform.of({
+          make: Effect.succeed(unusedWalletConnectProtocol),
+        }),
+        stubWalletModal()
+      );
+    }).pipe(Effect.provide(WagmiOperations.layer));
+
+  /** What an earlier page stored, until the test ends. */
+  const storeForTest = (
+    storage: TestStorage,
+    stored: Readonly<Record<string, unknown>>
+  ) =>
+    Effect.acquireRelease(
+      Effect.promise(async () => {
+        for (const [key, value] of Object.entries(stored))
+          await storage.setItem(key, value);
+      }),
+      () =>
+        Effect.promise(async () => {
+          for (const key of Object.keys(stored)) await storage.removeItem(key);
+        })
+    );
+
+  it.live("lists a wallet injected while the page loads", () =>
+    Effect.gen(function* () {
+      const page = yield* loadingPage;
+      // The page is still loading, and that holds up no wallet listed now.
+      const { wagmiConfig: config } = yield* buildConfig(["hidden"]);
+      const ids = () => config.connectors.map(({ id }) => id);
+      const before = ids();
+      expect(before).toContain("eternl");
+      expect(before).not.toContain("begin");
+
+      inject("eternl", "Eternl");
+      inject("begin", "Begin");
+      inject("hidden", "Hidden");
+      page.complete();
+
+      yield* Effect.promise(() =>
+        vi.waitFor(() => expect(ids()).toEqual([...before, "begin"]))
+      );
+    }).pipe(Effect.scoped)
+  );
+
+  it.live("restores the last wallet when it is listed late", () =>
+    Effect.gen(function* () {
+      const page = yield* loadingPage;
+      // The site may use this wallet too, but it is not the one used last.
+      inject("eternl", "Eternl");
+      const { lateListing, wagmiConfig } = yield* buildConfig([]);
+      yield* storeForTest(wagmiConfig.storage! as never, {
+        recentConnectorId: "begin",
+        "cardano.connected.begin": true,
+        "cardano.connected.eternl": true,
+      });
+      const restoring = yield* wagmiOperations
+        .restore(wagmiConfig, lateListing)
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* Effect.sleep("20 millis");
+      expect(getConnection(wagmiConfig).status).toBe("disconnected");
+
+      inject("begin", "Begin");
+      page.complete();
+
+      yield* Fiber.join(restoring);
+      expect(getConnection(wagmiConfig).connector?.id).toBe("begin");
+    }).pipe(Effect.scoped)
+  );
+
+  it.live("does not wait for a missing last wallet of another family", () =>
+    Effect.gen(function* () {
+      yield* loadingPage;
+      inject("eternl", "Eternl");
+      const { lateListing, wagmiConfig } = yield* buildConfig([]);
+      yield* storeForTest(wagmiConfig.storage! as never, {
+        recentConnectorId: "rabby",
+        "cardano.connected.eternl": true,
+      });
+
+      // The page never finishes loading.
+      yield* wagmiOperations
+        .restore(wagmiConfig, lateListing)
+        .pipe(Effect.timeout("2 seconds"));
+      expect(getConnection(wagmiConfig).connector?.id).toBe("eternl");
+    }).pipe(Effect.scoped)
+  );
+});
+
 describe("Cardano wallet connection", () => {
   it.effect("reports a refused connection as the user's cancellation", () =>
     Effect.gen(function* () {
@@ -495,6 +899,7 @@ describe("Cardano wallet connection", () => {
         icon: "data:image/svg+xml,Eternl",
         apiVersion: "0.1.0",
         enable: () => Promise.reject({ code: -3, info: "user canceled" }),
+        isEnabled: async () => false,
       };
 
       const error = yield* connectError(descriptors().byId("eternl"));

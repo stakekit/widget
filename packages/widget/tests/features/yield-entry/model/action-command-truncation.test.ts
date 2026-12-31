@@ -3,8 +3,8 @@ import { Result, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
-  getPendingActionStateKey,
   preparePendingActionCommand,
+  resolvePendingActionAmount,
 } from "../../../../src/domain/action/action-command.ts";
 import { EarnBalance } from "../../../../src/domain/earn/balance.ts";
 import type { EarnYield } from "../../../../src/domain/earn/yield-schema.ts";
@@ -82,17 +82,11 @@ const prepareClaim = ({
     address,
     integration,
     pendingAction,
-    pendingActionsState: new Map([
-      [
-        getPendingActionStateKey({
-          actionType: pendingAction.type,
-          balanceType: yieldBalance.type,
-          passthrough: pendingAction.passthrough,
-          token: yieldBalance.token,
-        }),
-        new BigNumber(amount),
-      ],
-    ]),
+    amount: resolvePendingActionAmount({
+      balance: yieldBalance,
+      entered: new BigNumber(amount),
+      pendingAction,
+    }).amount,
     selectedValidators: [],
     yieldBalance,
   });
@@ -200,12 +194,17 @@ describe("executable token amount truncation", () => {
         type: "withdrawable",
       })
     );
+    const pendingAction = yieldBalance.pendingActions[0]!;
     const prepared = preparePendingActionCommand({
       additionalAddresses: null,
       address,
+      amount: resolvePendingActionAmount({
+        balance: yieldBalance,
+        entered: undefined,
+        pendingAction,
+      }).amount,
       integration,
-      pendingAction: yieldBalance.pendingActions[0]!,
-      pendingActionsState: new Map(),
+      pendingAction,
       selectedValidators: [],
       yieldBalance,
     });

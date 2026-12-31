@@ -27,7 +27,6 @@ import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
 import {
   ActivityCount,
   ActivityHistory,
-  activityHistoryArgs,
 } from "../../../queries/activity-history/activity-history.ts";
 import { BorrowIntegrations } from "../../../queries/borrow-integrations/borrow-integrations.ts";
 import { BorrowMarkets } from "../../../queries/borrow-markets/borrow-markets.ts";
@@ -54,13 +53,14 @@ import {
   projectActivityActionItem,
   validatorFactKey,
 } from "../model/activity-enrichment.ts";
+import { feedArgs } from "../model/feed-args.ts";
 import {
   type ActivityFeedFilter,
   type ActivityFilter,
   activityFilterCategories,
-  feedStatuses,
+  type ActivityFilterOption,
   getActivityFeedFilter,
-  getActivityFilterSources,
+  mayHoldActivity,
   projectActivityFilterOptions,
 } from "../model/filters.ts";
 import type {
@@ -84,33 +84,17 @@ export type SourceReads = Readonly<{
 export const walletScope = (wallet: WalletShare): WalletScopeKey | null =>
   wallet.ready ? walletScopeFromState(wallet.connection) : null;
 
-/**
- * A feed's args: the Yield and Borrow actions a filter reads, in the
- * statuses the feed shows; one that reads neither, such as Borrow's with
- * Borrow off, holds nothing. None without a wallet.
- */
-export const feedArgs = (
-  scope: WalletScopeKey | null,
-  filter: ActivityFeedFilter,
-  borrowEnabled: boolean,
-  externalProviders?: WidgetConfig["externalProviders"]
-) => {
-  const { includeBorrow, includeYield, yieldTypes } = getActivityFilterSources(
+/** The args of a filter's feed for the connected wallet; none without one. */
+export const walletFeedArgs = (
+  { instance: { configuration }, wallet }: SourceReads["reads"],
+  filter: ActivityFeedFilter
+) =>
+  feedArgs(
+    walletScope(wallet),
     filter,
-    borrowEnabled
+    configuration.borrowEnabled,
+    canTrackExternalRequests(configuration.externalProviders)
   );
-  return scope === null
-    ? undefined
-    : activityHistoryArgs({
-        includeBorrow,
-        includeExternalCancellations:
-          canTrackExternalRequests(externalProviders),
-        includeYield,
-        scope,
-        statuses: feedStatuses,
-        yieldTypes: yieldTypes ?? [],
-      });
-};
 
 type ActivityActionsValue = Readonly<{
   done: boolean;
@@ -142,46 +126,71 @@ export type FeedQueryResults = Readonly<{
   feed: FeedResult;
 }>;
 
-/** The filter chips with their counts. */
-export const filterOptionsOf = (
-  queries: Pick<FeedQueryResults, "allCount" | "categoryCounts">
-): ActivityFilterOptionsResult<unknown> => {
-  const all = queries.allCount;
-  if (!AsyncResult.isSuccess(all)) {
-    return AsyncResult.isFailure(all)
-      ? AsyncResult.failure<never, unknown>(all.cause, {
-          waiting: all.waiting,
-        })
-      : AsyncResult.initial(true);
-  }
-  if (all.value <= 0) return AsyncResult.success([], { waiting: all.waiting });
-  const categories = activityFilterCategories;
-  const counts = queries.categoryCounts;
-  const failed = counts.find(({ result }) => AsyncResult.isFailure(result));
-  if (failed !== undefined && AsyncResult.isFailure(failed.result)) {
-    return AsyncResult.failure<never, unknown>(failed.result.cause, {
-      waiting: failed.result.waiting,
+/**
+ * The chips the counts last loaded give; none until each has loaded. Other is
+ * what the categories leave of All: a category that failed to refresh may
+ * leave actions it holds, so Other then shows only while it is selected.
+ */
+const loadedFilterOptions = (
+  {
+    allCount,
+    categoryCounts,
+  }: Pick<FeedQueryResults, "allCount" | "categoryCounts">,
+  selectedFilter: ActivityFilter
+): Option.Option<ReadonlyArray<ActivityFilterOption>> =>
+  Option.flatMap(AsyncResult.value(allCount), (allCounts) => {
+    if (!mayHoldActivity(allCounts)) return Option.some([]);
+    const loaded = activityFilterCategories.flatMap((filter, index) => {
+      const count = categoryCounts[index];
+      const counts =
+        count === undefined
+          ? null
+          : Option.getOrNull(AsyncResult.value(count.result));
+      return counts === null ? [] : [{ filter, counts }];
     });
+    if (loaded.length < activityFilterCategories.length) return Option.none();
+    const options = projectActivityFilterOptions({
+      allCounts,
+      categoryCounts: loaded,
+    });
+    const showsOther =
+      selectedFilter === "other" ||
+      !categoryCounts.some(({ result }) => AsyncResult.isFailure(result));
+    return Option.some(
+      showsOther ? options : options.filter(({ filter }) => filter !== "other")
+    );
+  });
+
+/**
+ * The filter chips with their counts. A count that fails to refresh fails
+ * them over the chips last loaded.
+ */
+export const filterOptionsOf = (
+  queries: Pick<FeedQueryResults, "allCount" | "categoryCounts">,
+  selectedFilter: ActivityFilter
+): ActivityFilterOptionsResult<unknown> => {
+  const options = loadedFilterOptions(queries, selectedFilter);
+  const counts = [
+    queries.allCount,
+    ...queries.categoryCounts.map(({ result }) => result),
+  ];
+  const waiting = counts.some((count) => count.waiting);
+  const failed = counts.find(AsyncResult.isFailure);
+  if (failed !== undefined) {
+    return AsyncResult.failure<ReadonlyArray<ActivityFilterOption>, unknown>(
+      failed.cause,
+      {
+        previousSuccess: Option.map(options, (value) =>
+          AsyncResult.success(value)
+        ),
+        waiting,
+      }
+    );
   }
-  const values = counts.map(({ result }) =>
-    Option.getOrNull(AsyncResult.value(result))
-  );
-  if (values.length < categories.length || values.some((v) => v === null)) {
-    return AsyncResult.initial(true);
-  }
-  return AsyncResult.success(
-    projectActivityFilterOptions({
-      allCount: all.value,
-      categoryCounts: categories.map((filter, index) => ({
-        filter,
-        count: values[index] ?? 0,
-      })),
-    }),
-    {
-      waiting:
-        all.waiting || counts.some(({ result }) => result.waiting === true),
-    }
-  );
+  return Option.match(options, {
+    onNone: () => AsyncResult.initial(true),
+    onSome: (value) => AsyncResult.success(value, { waiting }),
+  });
 };
 
 /**
@@ -193,27 +202,16 @@ export const feedQueries = {
   allCount: {
     query: ActivityCount,
     dropPrevious: true,
-    args: ({ reads }: SourceReads) =>
-      feedArgs(
-        walletScope(reads.wallet),
-        "all",
-        reads.instance.configuration.borrowEnabled,
-        reads.instance.configuration.externalProviders
-      ),
+    args: ({ reads }: SourceReads) => walletFeedArgs(reads, "all"),
   },
   categoryCounts: {
     queryMany: ActivityCount,
     args: ({ reads, queries }: SourceReads & CountQueries) =>
-      (AsyncResult.isSuccess(queries.allCount) && queries.allCount.value > 0
+      (Option.exists(AsyncResult.value(queries.allCount), mayHoldActivity)
         ? activityFilterCategories
         : []
       ).flatMap((filter) => {
-        const args = feedArgs(
-          walletScope(reads.wallet),
-          filter,
-          reads.instance.configuration.borrowEnabled,
-          reads.instance.configuration.externalProviders
-        );
+        const args = walletFeedArgs(reads, filter);
         return args === undefined ? [] : [args];
       }),
   },
@@ -227,12 +225,7 @@ export const feedQuery = <I extends SourceReads>(
   // The last page is usable during a refresh, not for a different filter or wallet.
   dropPrevious: true,
   args: (input: I) =>
-    feedArgs(
-      walletScope(input.reads.wallet),
-      getActivityFeedFilter(selected(input)),
-      input.reads.instance.configuration.borrowEnabled,
-      input.reads.instance.configuration.externalProviders
-    ),
+    walletFeedArgs(input.reads, getActivityFeedFilter(selected(input))),
 });
 
 /** The two reads that list the wallet's actions. */
@@ -349,13 +342,13 @@ const borrowNetworksOf = (entries: ReadonlyArray<ActivityHistoryEntry>) => [
 /**
  * The facts the rows of `entriesOf` are enriched with. Each fact is
  * optional: one that fails leaves the rows without it. `onChange` hears of
- * a Yield's or a validator's fact arriving.
+ * every fact, as any of them can be the last a row waits for.
  */
 export const enrichmentQueries = <I, M = never>(
   entriesOf: (input: I) => ReadonlyArray<ActivityHistoryEntry>,
   onChange?: () => M
 ) => ({
-  providers: { query: YieldProviders, args: () => ({}) },
+  providers: { query: YieldProviders, args: () => ({}), onChange },
   yields: {
     queryMany: YieldOpportunity,
     args: (input: I) =>
@@ -374,11 +367,13 @@ export const enrichmentQueries = <I, M = never>(
         network,
         scope: "all" as const,
       })),
+    onChange,
   },
   borrowIntegrations: {
     query: BorrowIntegrations,
     args: (input: I) =>
       borrowNetworksOf(entriesOf(input)).length > 0 ? {} : undefined,
+    onChange,
   },
 });
 
@@ -393,16 +388,15 @@ export type EnrichmentResults = Readonly<{
 
 /**
  * A fact is known once its read settled: its value, or none when it
- * failed. A fact still loading for the first time is not known yet.
+ * failed, also while it is read again. A fact still loading for the first
+ * time is not known yet.
  */
 const settled = <A, E>(
   result: AsyncResult.AsyncResult<A, E>
 ): Option.Option<A | null> => {
   const value = AsyncResult.value(result);
   if (Option.isSome(value)) return value;
-  return AsyncResult.isFailure(result) && !result.waiting
-    ? Option.some(null)
-    : Option.none();
+  return AsyncResult.isFailure(result) ? Option.some(null) : Option.none();
 };
 
 /** The known facts, and whether those an entry needs are all known. */
@@ -436,7 +430,7 @@ const enrichmentFacts = (results: EnrichmentResults) => {
   }
   const integrations = settled(results.borrowIntegrations);
   const borrowIntegrationsById = new Map<IntegrationId, Integration>(
-    Option.getOrElse(integrations, () => null)?.map(
+    Option.getOrElse(integrations, () => null)?.items.map(
       (integration) => [integration.id, integration] as const
     ) ?? []
   );
@@ -471,8 +465,9 @@ export const enrichedEntry = (
 /**
  * The feed's pages as rows, page by page: a page shows once the facts its
  * rows need are known, so a new page never shows rows half-enriched and
- * never hides the pages already shown. A failed load of more rows reads as
- * a failed refresh over the rows shown.
+ * never hides the pages already shown. An action newer than the first page
+ * shifts the feed, so a later page can repeat a row: it shows once. A failed
+ * load of more rows reads as a failed refresh over the rows shown.
  */
 export const enrichedFeed = (
   queries: ListedQueries,
@@ -493,13 +488,20 @@ export const enrichedFeed = (
   const { facts, known } = enrichmentFacts(results);
   const discovered = discoveredById(queries);
   const batches: Array<ActivityActionsBatch> = [];
+  const listed = new Set<string>();
   for (const page of pages) {
-    const rows = newestRows(page.actions, discovered);
+    const rows = newestRows(page.actions, discovered).filter((entry) => {
+      const key = `${entry._tag}:${entry.action.id}`;
+      if (listed.has(key)) return false;
+      listed.add(key);
+      return true;
+    });
     if (!rows.every(known)) break;
     batches.push({
       actions: rows.map((entry) =>
         projectActivityActionItem(entry, scope, facts)
       ),
+      borrowUnavailable: page.borrowUnavailable,
       hasNextPage: page.next !== null,
       total: page.total,
     });

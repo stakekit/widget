@@ -1,11 +1,10 @@
 import { Data } from "effect";
 
-type WalletConnectionCommand = "connect" | "disconnect" | "reconnect";
 type WalletSwitchCommand = "account" | "chain";
 type WalletSigningCommand = "message" | "transaction" | "typed-data";
 
 type WalletCapability =
-  | WalletConnectionCommand
+  | "connect"
   | WalletSwitchCommand
   | WalletSigningCommand
   | "decode-transaction"
@@ -16,7 +15,7 @@ export class WalletConnectionError extends Data.TaggedError(
   "WalletConnectionError"
 )<{
   readonly cause: unknown;
-  readonly operation: WalletConnectionCommand;
+  readonly operation: "connect";
 }> {}
 
 export class WalletSwitchError extends Data.TaggedError("WalletSwitchError")<{
@@ -39,6 +38,16 @@ export class WalletBroadcastError extends Data.TaggedError(
 )<{
   readonly cause: unknown;
   readonly customMessage: string | null;
+}> {}
+
+/**
+ * The wallet was asked to send the transaction, may have sent it, and can no
+ * longer say: asking again could send a second one.
+ */
+export class WalletOutcomeUnknownError extends Data.TaggedError(
+  "WalletOutcomeUnknownError"
+)<{
+  readonly cause: unknown;
 }> {}
 
 /** The user declined the request in the wallet; nothing was signed or sent. */
@@ -71,9 +80,15 @@ export type WalletSignFailure =
   | WalletBroadcastError
   | WalletCapabilityUnavailableError
   | WalletDecodeError
+  | WalletOutcomeUnknownError
   | WalletOwnerMismatchError
   | WalletRequestCancelledError
   | WalletSigningError;
+
+/** The wallet connected with an account on a test network; it was refused. */
+export class WalletTestnetError extends Data.TaggedError("WalletTestnetError")<{
+  readonly walletId: string;
+}> {}
 
 export class WalletRuntimeInvariantError extends Data.TaggedError(
   "WalletRuntimeInvariantError"

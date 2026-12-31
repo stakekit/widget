@@ -16,35 +16,28 @@ import type {
   CosmosChainsMap,
 } from "./chains.ts";
 import { getWagmiChain } from "./chains/index.ts";
-import type { CosmosConnectorsOptions } from "./cosmos-wallets.ts";
 
-const loadCosmosConnector = Effect.fn("loadCosmosConnector")(function* (
-  options: CosmosConnectorsOptions
-) {
-  const cosmosWallets = yield* Effect.tryPromise({
-    try: () => import("./cosmos-wallets.ts"),
-    catch: (cause) =>
-      new WalletIntegrationError({
-        cause,
-        message: "Could not import cosmos wallets",
-        operation: "cosmos-wallets-import",
+/** The Cosmos wallets' connectors; none when they cannot be loaded. */
+const loadCosmosWallets = Effect.tryPromise({
+  try: () => import("./cosmos-wallets.ts"),
+  catch: (cause) =>
+    new WalletIntegrationError({
+      cause,
+      message: "Could not import cosmos wallets",
+      operation: "cosmos-wallets-import",
+    }),
+}).pipe(
+  Effect.catch((error) =>
+    Effect.logError("Cosmos wallet connector failed to load").pipe(
+      Effect.annotateLogs({
+        cause: error,
+        event: "cosmos_wallet_connector_failed",
+        operation: error.operation,
       }),
-  }).pipe(
-    Effect.catch((error) =>
-      Effect.logError("Cosmos wallet connector failed to load").pipe(
-        Effect.annotateLogs({
-          cause: error,
-          event: "cosmos_wallet_connector_failed",
-          operation: error.operation,
-        }),
-        Effect.as(null)
-      )
+      Effect.as(null)
     )
-  );
-  if (!cosmosWallets) return null;
-
-  return cosmosWallets.getCosmosConnectors(options);
-});
+  )
+);
 
 const makeCosmosChainEntry = <Key extends WalletCosmosNetwork>(
   network: Key,
@@ -97,15 +90,21 @@ const queryFn = ({
       };
     }
 
-    const registry = yield* Effect.tryPromise({
-      try: () => import("./chains/chain-registry.ts"),
-      catch: (cause) =>
-        new WalletIntegrationError({
-          cause,
-          message: "Could not import cosmos chain registry",
-          operation: "cosmos-chain-registry-import",
+    const [registry, wallets] = yield* Effect.all(
+      [
+        Effect.tryPromise({
+          try: () => import("./chains/chain-registry.ts"),
+          catch: (cause) =>
+            new WalletIntegrationError({
+              cause,
+              message: "Could not import cosmos chain registry",
+              operation: "cosmos-chain-registry-import",
+            }),
         }),
-    });
+        buildConnectors ? loadCosmosWallets : Effect.succeed(null),
+      ],
+      { concurrency: "unbounded" }
+    );
     const chainsToUseSet = new Set(chainsToUse);
 
     const cosmosChainsMap: Partial<CosmosChainsMap> = {};
@@ -123,21 +122,18 @@ const queryFn = ({
       (value) => value.wagmiChain
     );
 
-    if (!buildConnectors) {
-      return { cosmosChainsMap, cosmosWagmiChains, connector: null };
-    }
-
-    const connector = yield* loadCosmosConnector({
-      cosmosChainsMap,
-      persistPublicKey,
-      walletConnectProtocol,
-      runWalletEffect,
-    });
-
     return {
       cosmosChainsMap,
       cosmosWagmiChains,
-      connector: cosmosWagmiChains.length ? connector : null,
+      connector:
+        wallets && cosmosWagmiChains.length > 0
+          ? wallets.getCosmosConnectors({
+              cosmosChainsMap,
+              persistPublicKey,
+              walletConnectProtocol,
+              runWalletEffect,
+            })
+          : null,
     };
   });
 

@@ -1,10 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import { type Connector, createStorage } from "@wagmi/core";
-import { Effect } from "effect";
-import { vi } from "vitest";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+import { afterEach, vi } from "vitest";
 
 import { getTonConnectors } from "../../../src/services/wallet/internal/adapters/ton/ton-connector.ts";
 import { isWalletRejection } from "../../../src/services/wallet/wallet-cancellation.ts";
+import { WalletTestnetError } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { signWithConnector } from "../../support/connector-signer.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
@@ -16,7 +18,14 @@ type ModalState =
       readonly closeReason: "action-cancelled" | "wallet-selected" | null;
     };
 
-type FakeWallet = { readonly account: { readonly address: string } };
+type FakeWallet = {
+  readonly account: { readonly address: string; readonly chain: string };
+};
+
+/** A wallet on TON mainnet, whose network id is -239 (testnet's is -3). */
+const tonWallet = (address: string, chain = "-239"): FakeWallet => ({
+  account: { address, chain },
+});
 
 type SdkStorage = {
   getItem(key: string): Promise<string | null>;
@@ -27,23 +36,48 @@ type SdkStorage = {
 /** Stands in for TonConnect's UI SDK, which renders its own modal. */
 const tonConnect = vi.hoisted(() => {
   const statusListeners = new Set<(wallet: FakeWallet | null) => void>();
+  const errorListeners = new Set<(error: Error) => void>();
   const modalListeners = new Set<(state: ModalState) => void>();
+  const dialogs: {
+    wallets: ModalState;
+    /** Closes the dialog of the request in flight, if one is. */
+    closeRequest: (() => void) | undefined;
+  } = {
+    wallets: { status: "closed", closeReason: null },
+    closeRequest: undefined,
+  };
   const emitModal = (state: ModalState) => {
+    dialogs.wallets = state;
     for (const listener of modalListeners) listener(state);
   };
   return {
+    /** Carries requests to the wallet's app. */
+    bridge: { delivered: Promise.resolve() },
+    dialogs,
     emitModal,
+    /** The wallet refuses to connect. */
+    emitError: (error: Error) => {
+      for (const listener of errorListeners) listener(error);
+    },
+    errorListeners,
     emitStatus: (wallet: FakeWallet | null) => {
       for (const listener of statusListeners) listener(wallet);
     },
     openModal: vi.fn(async () => {
       emitModal({ status: "opened", closeReason: null });
     }),
+    /** Ends the session, which the SDK reports as a status without a wallet. */
+    disconnect: vi.fn(async () => {
+      for (const listener of statusListeners) listener(null);
+    }),
     /** Answers with an empty cell as the signed external message. */
     sendTransaction: vi.fn(async (_request: unknown) => ({
       boc: "te6cckEBAQEAAgAAAEysuc0=",
     })),
     reset: () => {
+      dialogs.wallets = { status: "closed", closeReason: null };
+      dialogs.closeRequest = undefined;
+      errorListeners.clear();
       statusListeners.clear();
       modalListeners.clear();
     },
@@ -51,7 +85,13 @@ const tonConnect = vi.hoisted(() => {
     modalListeners,
     /** The options of each TonConnectUI made. */
     uiOptions: [] as Array<{
-      readonly connector?: { readonly options: { storage: SdkStorage } };
+      readonly connector: {
+        readonly options: { storage: SdkStorage };
+        readonly sendTransaction: (
+          request: unknown,
+          options: { readonly signal: AbortSignal }
+        ) => Promise<unknown>;
+      };
     }>,
   };
 });
@@ -59,23 +99,54 @@ const tonConnect = vi.hoisted(() => {
 vi.mock("@tonconnect/ui", () => ({
   TonConnect: class {
     constructor(readonly options: unknown) {}
+    /** An aborted request no longer reaches the wallet. */
+    async sendTransaction(
+      request: unknown,
+      options?: { readonly signal?: AbortSignal }
+    ) {
+      await tonConnect.bridge.delivered;
+      if (options?.signal?.aborted) throw new Error("Request was aborted");
+      return tonConnect.sendTransaction(request);
+    }
   },
   TonConnectUI: class {
-    constructor(options: (typeof tonConnect.uiOptions)[number]) {
+    constructor(readonly options: (typeof tonConnect.uiOptions)[number]) {
       tonConnect.uiOptions.push(options);
+    }
+    get modalState() {
+      return tonConnect.dialogs.wallets;
     }
     readonly connectionRestored = Promise.resolve(false);
     readonly openModal = tonConnect.openModal;
-    readonly sendTransaction = tonConnect.sendTransaction;
-    onStatusChange(listener: (wallet: FakeWallet | null) => void) {
+    /** As the SDK does, closing its request dialog ends the UI's wait. */
+    sendTransaction(request: unknown) {
+      return new Promise((resolve, reject) => {
+        const abort = new AbortController();
+        tonConnect.dialogs.closeRequest = () => {
+          abort.abort();
+          reject(new Error("Transaction was not sent"));
+        };
+        this.options.connector
+          .sendTransaction(request, { signal: abort.signal })
+          .then(resolve, reject);
+      });
+    }
+    onStatusChange(
+      listener: (wallet: FakeWallet | null) => void,
+      onError?: (error: Error) => void
+    ) {
       tonConnect.statusListeners.add(listener);
-      return () => tonConnect.statusListeners.delete(listener);
+      if (onError) tonConnect.errorListeners.add(onError);
+      return () => {
+        tonConnect.statusListeners.delete(listener);
+        if (onError) tonConnect.errorListeners.delete(onError);
+      };
     }
     onModalStateChange(listener: (state: ModalState) => void) {
       tonConnect.modalListeners.add(listener);
       return () => tonConnect.modalListeners.delete(listener);
     }
-    async disconnect() {}
+    readonly disconnect = tonConnect.disconnect;
   },
   toUserFriendlyAddress: (address: string) => `friendly:${address}`,
 }));
@@ -102,6 +173,7 @@ const makeConnector = Effect.gen(function* () {
   tonConnect.reset();
   tonConnect.openModal.mockClear();
   tonConnect.sendTransaction.mockClear();
+  tonConnect.disconnect.mockClear();
   const walletModal = yield* WalletModal;
   const wallet = getTonConnectors({
     runWalletEffect,
@@ -118,6 +190,20 @@ const makeConnector = Effect.gen(function* () {
 
 const presentationOpen = (walletModal: WalletModal["Service"]) =>
   runWalletEffect(walletModal.presentationOpen.current);
+
+/** A page the user leaves for another tab or app, and returns to. */
+const stubPageVisibility = () => {
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal("document", page);
+  return (hidden: boolean) => {
+    page.hidden = hidden;
+    page.dispatchEvent(new Event("visibilitychange"));
+  };
+};
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("TonConnect connector", () => {
   it.effect(
@@ -148,7 +234,7 @@ describe("TonConnect connector", () => {
           storage,
         } as never);
         const sdkStorage =
-          tonConnect.uiOptions.at(-1)?.connector?.options.storage;
+          tonConnect.uiOptions.at(-1)?.connector.options.storage;
         if (!sdkStorage)
           throw new Error("TonConnect has no storage of its own");
 
@@ -208,7 +294,7 @@ describe("TonConnect connector", () => {
           expect.poll(() => presentationOpen(walletModal)).toBe(true)
         );
 
-        tonConnect.emitStatus({ account: { address: "ton-address" } });
+        tonConnect.emitStatus(tonWallet("ton-address"));
         tonConnect.emitModal({
           status: "closed",
           closeReason: "wallet-selected",
@@ -224,7 +310,7 @@ describe("TonConnect connector", () => {
     () =>
       Effect.gen(function* () {
         const { connector, walletModal } = yield* makeConnector;
-        tonConnect.emitStatus({ account: { address: "ton-address" } });
+        tonConnect.emitStatus(tonWallet("ton-address"));
         yield* Effect.promise(() => connector.connect());
         expect(tonConnect.openModal).not.toHaveBeenCalled();
 
@@ -264,7 +350,7 @@ describe("TonConnect connector", () => {
     () =>
       Effect.gen(function* () {
         const { connector } = yield* makeConnector;
-        tonConnect.emitStatus({ account: { address: "ton-address" } });
+        tonConnect.emitStatus(tonWallet("ton-address"));
 
         const result = yield* sign(connector, tonInternalMessage);
 
@@ -286,11 +372,203 @@ describe("TonConnect connector", () => {
       }).pipe(Effect.provide(WalletModal.layer))
   );
 
+  it.effect("asks for mainnet, the sender and an answer in five minutes", () =>
+    Effect.gen(function* () {
+      const { connector } = yield* makeConnector;
+      tonConnect.emitStatus(tonWallet("ton-address"));
+      yield* TestClock.setTime(1_800_000_000_900);
+
+      yield* sign(connector, tonInternalMessage);
+
+      expect(tonConnect.sendTransaction.mock.calls[0]?.[0]).toMatchObject({
+        from: "ton-address",
+        network: "-239",
+        // Epoch seconds.
+        validUntil: 1_800_000_300,
+      });
+    }).pipe(Effect.provide(WalletModal.layer))
+  );
+
+  it.effect(
+    "keeps a request whose dialog the user closed until the wallet answers",
+    () =>
+      Effect.gen(function* () {
+        const { connector } = yield* makeConnector;
+        tonConnect.emitStatus(tonWallet("ton-address"));
+        const answer = Promise.withResolvers<{ boc: string }>();
+        tonConnect.sendTransaction.mockReturnValueOnce(answer.promise);
+        const delivery = Promise.withResolvers<void>();
+        tonConnect.bridge.delivered = delivery.promise;
+
+        const signing = yield* sign(connector, tonInternalMessage).pipe(
+          Effect.forkScoped({ startImmediately: true })
+        );
+        yield* Effect.promise(() =>
+          vi.waitFor(() =>
+            expect(tonConnect.dialogs.closeRequest).toBeDefined()
+          )
+        );
+        tonConnect.dialogs.closeRequest?.();
+        delivery.resolve();
+        yield* Effect.promise(() =>
+          vi.waitFor(() =>
+            expect(tonConnect.sendTransaction).toHaveBeenCalledOnce()
+          )
+        );
+        answer.resolve({ boc: "te6cckEBAQEAAgAAAEysuc0=" });
+
+        expect(yield* Fiber.join(signing)).toMatchObject({
+          broadcasted: true,
+          signedTx:
+            "96a296d224f285c67bee93c30f8a309157f0daa35dc5b87e410b78630a09cfc7",
+        });
+      }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.effect(
+    "cannot say whether the wallet sent a request it never answered",
+    () =>
+      Effect.gen(function* () {
+        const { connector } = yield* makeConnector;
+        tonConnect.emitStatus(tonWallet("ton-address"));
+        tonConnect.sendTransaction.mockReturnValueOnce(
+          Promise.withResolvers<never>().promise
+        );
+
+        const signing = yield* Effect.flip(
+          sign(connector, tonInternalMessage)
+        ).pipe(Effect.forkScoped({ startImmediately: true }));
+        // The wallet can send for five minutes; its answer then takes a while.
+        yield* TestClock.adjust("5 minutes");
+        yield* TestClock.adjust("29 seconds");
+        expect(signing.pollUnsafe()).toBeUndefined();
+
+        yield* TestClock.adjust("1 second");
+        expect(signing.pollUnsafe()).toBeDefined();
+        expect(yield* Fiber.join(signing)).toMatchObject({
+          _tag: "WalletOutcomeUnknownError",
+          cause: { operation: "ton-send-transaction" },
+        });
+      }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.effect("returns the hash when the page was hidden past the deadline", () =>
+    Effect.gen(function* () {
+      const { connector } = yield* makeConnector;
+      tonConnect.emitStatus(tonWallet("ton-address"));
+      const answer = Promise.withResolvers<{ boc: string }>();
+      tonConnect.sendTransaction.mockReturnValueOnce(answer.promise);
+      const setHidden = stubPageVisibility();
+
+      const signing = yield* sign(connector, tonInternalMessage).pipe(
+        Effect.forkScoped({ startImmediately: true })
+      );
+      yield* TestClock.adjust("1 second");
+      setHidden(true);
+      yield* TestClock.adjust("1 hour");
+      setHidden(false);
+      // A short look at the page ends no wait either.
+      yield* TestClock.adjust("20 seconds");
+      setHidden(true);
+      yield* TestClock.adjust("20 seconds");
+      setHidden(false);
+      yield* TestClock.adjust("20 seconds");
+      expect(signing.pollUnsafe()).toBeUndefined();
+      answer.resolve({ boc: "te6cckEBAQEAAgAAAEysuc0=" });
+
+      expect(yield* Fiber.join(signing)).toMatchObject({ broadcasted: true });
+      expect(tonConnect.sendTransaction).toHaveBeenCalledOnce();
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.effect("cannot say what became of a request answered unreadably", () =>
+    Effect.gen(function* () {
+      const { connector } = yield* makeConnector;
+      tonConnect.emitStatus(tonWallet("ton-address"));
+      tonConnect.sendTransaction.mockResolvedValueOnce({ boc: "unreadable" });
+
+      expect(
+        yield* Effect.flip(sign(connector, tonInternalMessage))
+      ).toMatchObject({
+        _tag: "WalletOutcomeUnknownError",
+        cause: { operation: "ton-transaction-hash" },
+      });
+    }).pipe(Effect.provide(WalletModal.layer))
+  );
+
+  it.live(
+    "ends a connect the wallet's own browser declines without a dialog",
+    () =>
+      Effect.gen(function* () {
+        const { connector } = yield* makeConnector;
+        // Such a wallet is asked at once and may answer before `openModal` does.
+        tonConnect.openModal.mockImplementationOnce(async () => {
+          tonConnect.emitError(
+            Object.assign(new Error("User rejects the action"), {
+              name: "UserRejectsError",
+            })
+          );
+        });
+
+        const settled = connector.connect().then(
+          () => "connected",
+          (error: unknown) =>
+            isWalletRejection(error) ? "cancelled" : "failed"
+        );
+
+        expect(
+          yield* Effect.promise(() => settled).pipe(Effect.timeout("1 second"))
+        ).toBe("cancelled");
+      }).pipe(Effect.provide(WalletModal.layer))
+  );
+
+  it.effect("leaves a refusal TonConnect's dialog shows to the dialog", () =>
+    Effect.gen(function* () {
+      const { connector } = yield* makeConnector;
+      const connecting = connector.connect();
+      yield* Effect.promise(() =>
+        expect.poll(() => tonConnect.openModal.mock.calls.length).toBe(1)
+      );
+
+      tonConnect.emitError(new Error("Wallet refused"));
+      tonConnect.emitStatus(tonWallet("ton-address"));
+
+      const result = yield* Effect.promise(() => connecting);
+      expect(result.accounts).toEqual(["friendly:ton-address"]);
+    }).pipe(Effect.provide(WalletModal.layer))
+  );
+
+  it.effect("refuses a testnet wallet and asks for another one next", () =>
+    Effect.gen(function* () {
+      const { connector } = yield* makeConnector;
+      tonConnect.emitStatus(tonWallet("ton-address", "-3"));
+
+      expect(yield* Effect.promise(() => connector.isAuthorized())).toBe(false);
+      const refused = yield* Effect.promise(() =>
+        connector.connect().then(
+          () => undefined,
+          (cause: unknown) => cause
+        )
+      );
+
+      expect(refused).toBeInstanceOf(WalletTestnetError);
+      expect(tonConnect.disconnect).toHaveBeenCalledOnce();
+
+      const connecting = connector.connect();
+      yield* Effect.promise(() =>
+        expect.poll(() => tonConnect.openModal.mock.calls.length).toBe(1)
+      );
+      tonConnect.emitStatus(tonWallet("mainnet-address"));
+      const result = yield* Effect.promise(() => connecting);
+      expect(result.accounts).toEqual(["friendly:mainnet-address"]);
+    }).pipe(Effect.provide(WalletModal.layer))
+  );
+
   it.effect("sends nothing for an account the wallet left", () =>
     Effect.gen(function* () {
       const { connector } = yield* makeConnector;
-      tonConnect.emitStatus({ account: { address: "ton-address" } });
-      tonConnect.emitStatus({ account: { address: "other-address" } });
+      tonConnect.emitStatus(tonWallet("ton-address"));
+      tonConnect.emitStatus(tonWallet("other-address"));
 
       expect(
         yield* Effect.flip(sign(connector, tonInternalMessage))
@@ -307,7 +585,7 @@ describe("TonConnect connector", () => {
     () =>
       Effect.gen(function* () {
         const { connector } = yield* makeConnector;
-        tonConnect.emitStatus({ account: { address: "ton-address" } });
+        tonConnect.emitStatus(tonWallet("ton-address"));
 
         const failure = yield* Effect.flip(sign(connector, tonExternalMessage));
 

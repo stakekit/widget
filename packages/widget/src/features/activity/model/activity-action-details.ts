@@ -1,10 +1,11 @@
 import type BigNumber from "bignumber.js";
-import { DateTime } from "effect";
+import type { DateTime } from "effect";
 
 import {
+  compareYieldSteps,
   isContinuableYieldAction,
-  isExternallyExecutedYieldAction,
   nextYieldStep,
+  otherReceiver,
 } from "../../../domain/activity/action-capabilities.ts";
 import { getBorrowMarketPairLabel } from "../../../domain/borrow/market.ts";
 import type { BorrowActivityAction } from "../../../domain/borrow/responses.ts";
@@ -16,6 +17,7 @@ import type { Token } from "../../../domain/token/token.ts";
 import { formatDateTime } from "../../../shared/lib/date.ts";
 import { formatAddress } from "../../../shared/lib/general.ts";
 import {
+  formatCompactNumber,
   formatFigureChange,
   formatTokenAmount,
 } from "../../../shared/lib/number-format.ts";
@@ -83,7 +85,8 @@ type ActivityDetailsTransactionFields = Readonly<{
  */
 type ActivityDetailsExternalRequest = Readonly<{
   readonly approved: boolean;
-  readonly approvals: Readonly<{ received: number; required: number }> | null;
+  /** The approvals received and required, formatted. */
+  readonly approvals: Readonly<{ received: string; required: string }> | null;
   /** The host's page for the request, an http(s) URL checked as the host gave it. */
   readonly url: string | null;
 }>;
@@ -126,10 +129,12 @@ export type ActivityActionDetailsProjection = Readonly<{
   readonly canceledAt: string | null;
   readonly completedAt: string | null;
   /**
-   * An External Request ran the action's last step, and its next step's
-   * payload expired since: only a fresh Review continues it.
+   * The action waits for its next step, whose payload expired: only a fresh
+   * Review continues it.
    */
   readonly continuationExpired: boolean;
+  /** The action waits for its next step but pays another address. */
+  readonly continuationPaysOther: boolean;
   readonly continuationUnavailable: boolean;
   readonly createdAt: string;
   /** What the action did, which badges the token heading the receipt. */
@@ -137,6 +142,8 @@ export type ActivityActionDetailsProjection = Readonly<{
   readonly network: Token["network"];
   /** Who runs the yield or market. */
   readonly provider: ActivityDetailsEntity | null;
+  /** The address the action pays, in full, when it isn't its owner's. */
+  readonly receiver: string | null;
   readonly statusLabel: ActivityStatusLabel | null;
   readonly title: ActivityActionTitle;
   /** The token beside the title, whose logo heads the receipt. */
@@ -195,16 +202,6 @@ const projectTransactionStatus = (
   }
 };
 
-// Steps run in `stepIndex` order; the API does not guarantee array order.
-const compareTransactionSteps = (
-  left: ActionTransaction,
-  right: ActionTransaction
-) =>
-  (left.stepIndex ?? Number.MAX_SAFE_INTEGER) -
-    (right.stepIndex ?? Number.MAX_SAFE_INTEGER) ||
-  DateTime.toEpochMillis(left.createdAt) -
-    DateTime.toEpochMillis(right.createdAt);
-
 const summarizeTransactions = (
   transactions: ReadonlyArray<ActivityDetailsTransaction>
 ): ActivityDetailsTransactionsSummary => {
@@ -260,11 +257,10 @@ const projectYieldActivityDetails = ({
     locale,
     presentationTime,
   });
-  const canContinue =
-    item.yieldData !== null &&
-    isContinuableYieldAction(action, presentationTime.now);
-  const continuationWindowOpen = isContinuableYieldAction(
+  const receiver = otherReceiver(action, item.walletScope);
+  const continuable = isContinuableYieldAction(
     action,
+    item.walletScope,
     presentationTime.now
   );
   const statusLabel = listItem.statusLabel;
@@ -273,16 +269,19 @@ const projectYieldActivityDetails = ({
     ? `${listItem.amountSign}${formatTokenAmount(action.amount, locale, "down")}`
     : null;
   const transactions = action.transactions
-    .toSorted(compareTransactionSteps)
+    .toSorted(compareYieldSteps)
     .map((transaction): ActivityDetailsTransaction => {
       const apiStatus = projectTransactionStatus(transaction.status);
       const { external } = transaction;
       const externalOutcome =
-        external?._tag === "Ended" ? external.outcome : null;
+        external?._tag === "Ended" && apiStatus !== "skipped"
+          ? external.outcome
+          : null;
       const requestPending = external?._tag === "Pending";
       const progress = requestPending
         ? (externalProgress.get(transaction.id) ?? null)
         : null;
+      const approvals = progress?.approvals;
       const error = transaction.error ?? null;
       // The host's outcome says why; a chain reason would misstate it.
       const errorReason =
@@ -313,7 +312,12 @@ const projectYieldActivityDetails = ({
         externalRequest: requestPending
           ? {
               approved: progress?.approved ?? false,
-              approvals: progress?.approvals ?? null,
+              approvals: approvals
+                ? {
+                    received: formatCompactNumber(approvals.received, locale),
+                    required: formatCompactNumber(approvals.required, locale),
+                  }
+                : null,
               url: progress?.url ?? null,
             }
           : null,
@@ -328,7 +332,7 @@ const projectYieldActivityDetails = ({
     amount,
     amountFiat: listItem.amountFiat,
     borrow: null,
-    canContinue,
+    canContinue: item.yieldData !== null && continuable,
     canceledAt:
       settlement?._tag === "Cancelled"
         ? formatDate(settlement.at, locale, presentationTime.timeZone)
@@ -342,13 +346,12 @@ const projectYieldActivityDetails = ({
       timeZone: presentationTime.timeZone,
     }),
     continuationExpired:
+      receiver === null &&
       action.status === "WAITING_FOR_NEXT" &&
-      isExternallyExecutedYieldAction(action) &&
       nextYieldStep(action, presentationTime.now)._tag === "Expired",
-    continuationUnavailable:
-      action.status === "WAITING_FOR_NEXT" &&
-      item.yieldData === null &&
-      continuationWindowOpen,
+    continuationPaysOther:
+      receiver !== null && action.status === "WAITING_FOR_NEXT",
+    continuationUnavailable: item.yieldData === null && continuable,
     createdAt: formatDate(action.createdAt, locale, presentationTime.timeZone),
     direction: listItem.direction,
     network: item.yieldData?.token.network ?? item.walletScope.network,
@@ -358,6 +361,7 @@ const projectYieldActivityDetails = ({
           name: item.yieldData.provider.name,
         }
       : null,
+    receiver,
     statusLabel,
     title: listItem.title,
     titleToken: listItem.token,
@@ -475,6 +479,7 @@ const projectBorrowActivityDetails = ({
     canceledAt: null,
     completedAt: null,
     continuationExpired: false,
+    continuationPaysOther: false,
     continuationUnavailable: false,
     createdAt: formatDate(action.createdAt, locale, presentationTime.timeZone),
     direction: listItem.direction,
@@ -485,6 +490,7 @@ const projectBorrowActivityDetails = ({
           name: formatBorrowProviderName(item.integration.name),
         }
       : null,
+    receiver: null,
     statusLabel: listItem.statusLabel,
     title: listItem.title,
     titleToken: listItem.token,

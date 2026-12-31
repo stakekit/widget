@@ -25,10 +25,11 @@ import { configMeta } from "./ledger-live-connector-meta.ts";
 import type { PrepareLedgerLiveTransaction } from "./prepare-ledger-live-transaction.ts";
 
 /** Ledger Live's errors for a refusal on the device and a closed dialog. */
-const asLedgerRejection = asWalletRejection(
+export const asLedgerRejection = asWalletRejection(
   ({ message, name }) =>
     name === "UserRefusedOnDevice" ||
-    message === "Signature interrupted by user"
+    message === "Signature interrupted by user" ||
+    message === "Canceled by user"
 );
 
 /** The account selected in the connector, and the Network it is used on. */

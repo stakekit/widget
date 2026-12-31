@@ -77,6 +77,7 @@ export type BorrowRepayFormView = {
 
 export type BorrowWithdrawFormView = {
   readonly amount: BigNumber;
+  readonly canFillMax: boolean;
   readonly canSubmit: boolean;
   readonly warning: BorrowPositionActionFormWarning | null;
   /** The limit the Risk Gate blocks on; `warning` never repeats it. */
@@ -201,6 +202,12 @@ export const withdrawInput = (
   };
 };
 
+/** Max takes the whole balance, so it needs the current one, not the last read. */
+export const canFillWithdrawMax = (
+  { position }: BorrowWithdrawActionContext,
+  { availableAmount }: BorrowWithdrawTokenOption
+) => position.upToDate && availableAmount.gt(0);
+
 export const resolveBorrowWithdrawFormView = ({
   address,
   context,
@@ -236,6 +243,7 @@ export const resolveBorrowWithdrawFormView = ({
 
   return {
     amount,
+    canFillMax: canFillWithdrawMax(context, selectedToken),
     canSubmit: preparation._tag === "Ready" && riskBlock === null,
     preparation,
     riskBlock,

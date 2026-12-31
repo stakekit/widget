@@ -182,7 +182,10 @@ describe("Compact Earn page", () => {
   it.effect("says so when the token has no yield", () =>
     Effect.gen(function* () {
       const s = yield* loadedScene();
-      s.expect(Locator.text("No yield opportunities for this token")).toExist();
+      s.expect(Locator.text("No yield opportunities for this token"))
+        .toExist()
+        .expect(Locator.text("Amount", { exact: true }))
+        .toExist();
     })
   );
 
@@ -216,7 +219,9 @@ describe("Compact Earn page validators", () => {
     Effect.gen(function* () {
       const s = yield* loadedScene(single);
       s.loaded("preferredValidators", [])
-        .loaded("directoryValidators", [{ items: [], next: null }])
+        .loaded("directoryValidators", [
+          { yieldId: single.id, items: [], next: null },
+        ])
         .expect(Locator.text("Select validator"))
         .toExist()
         .click(HtmlLocator.role("button", { name: "Change" }))
@@ -229,7 +234,9 @@ describe("Compact Earn page validators", () => {
     Effect.gen(function* () {
       const s = yield* loadedScene(several);
       s.loaded("preferredValidators", [validator("0xa", "Validator A")])
-        .loaded("directoryValidators", [{ items: [], next: null }])
+        .loaded("directoryValidators", [
+          { yieldId: several.id, items: [], next: null },
+        ])
         .expect(Locator.text("Earn with"))
         .toExist()
         .expect(Locator.text("Validator A"))
@@ -265,6 +272,16 @@ describe("Compact Earn page logic", () => {
       const s = yield* story(ethStaking);
       s.send(Msg.ChangedAmount({ value: "1.5" }));
       assert.strictEqual(sentEntry(s).entered.stakeAmount, "1.5");
+    })
+  );
+
+  it.effect("takes a category asked for, whatever it has listed", () =>
+    Effect.gen(function* () {
+      const s = yield* story(ethStaking);
+      s.send(Msg.RequestedCategory({ category: "rwa" })).emitted(
+        EarnPageEvents.TookCategory({ category: "rwa" })
+      );
+      assert.strictEqual(sentEntry(s).chosen?.category, "rwa");
     })
   );
 
@@ -310,44 +327,37 @@ describe("Compact Earn page logic", () => {
       s.send(Msg.ChangedSortOpen({ open: true }));
       assert.isTrue(s.model.sortOpen);
       s.send(Msg.ChangedSort({ sort: "risk" }));
-      assert.strictEqual(s.model.sort, "risk");
+      assert.strictEqual(sentEntry(s).sort, "risk");
       assert.isFalse(s.model.sortOpen);
     })
   );
 
-  it.effect("forgets a sheet's search and sort list as it closes", () =>
+  it.effect("closes a sheet's sort list with it", () =>
     Effect.gen(function* () {
       const s = yield* story(ethStaking);
       s.send(Msg.OpenedSheet({ sheet: "token" }))
         .expectExact(TrackEvent)
         .resolve(TrackEvent, Component.noop)
-        .send(Msg.SearchedToken({ value: "eth" }))
         .send(Msg.ChangedSortOpen({ open: true }))
         .send(Msg.ClosedSheet());
       assert.isNull(s.model.sheet);
       assert.isFalse(s.model.sortOpen);
-      // The token search stays for the next time the sheet opens.
-      assert.strictEqual(s.model.tokenSearch, "eth");
     })
   );
 
-  it.effect(
-    "keeps the validator search for the next time its sheet opens",
-    () =>
-      Effect.gen(function* () {
-        const s = yield* story(ethStaking);
-        s.send(Msg.OpenedSheet({ sheet: "validator" }))
-          .expectExact(TrackEvent)
-          .resolve(TrackEvent, Component.noop)
-          .send(Msg.SearchedValidator({ value: "lido" }))
-          .send(Msg.ClosedSheet())
-          .expectExact(TrackEvent)
-          .resolve(TrackEvent, Component.noop);
-        assert.isNull(s.model.sheet);
-        // As the old widget's page-wide search: only "view all" is forgotten.
-        assert.strictEqual(s.model.validatorSearch, "lido");
-        assert.isFalse(s.model.validatorsViewMore);
-      })
+  it.effect("forgets that all validators were asked for as they close", () =>
+    Effect.gen(function* () {
+      const s = yield* story(ethStaking);
+      s.send(Msg.OpenedSheet({ sheet: "validator" }))
+        .resolve(TrackEvent, Component.noop)
+        .send(Msg.PressedViewAllValidators())
+        .resolve(TrackEvent, Component.noop)
+        .send(Msg.ClosedSheet())
+        .expectExact(TrackEvent)
+        .resolve(TrackEvent, Component.noop);
+      assert.isNull(s.model.sheet);
+      assert.isFalse(s.model.validatorsViewMore);
+    })
   );
 
   it.effect("toggles the balance's precision and the risk tip", () =>

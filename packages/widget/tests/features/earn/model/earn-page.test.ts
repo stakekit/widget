@@ -252,6 +252,7 @@ describe("Earn validation key", () => {
       token,
       yield: ethStaking,
       validators: [],
+      provisional: false,
     } as const;
     const lending = yieldApiYieldFixture({ id: "ethereum-eth-lending" });
 

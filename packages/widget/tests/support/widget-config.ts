@@ -7,11 +7,15 @@ import {
 import type { WidgetConfig as WidgetConfiguration } from "../../src/services/config/widget-config-model.ts";
 import { WidgetConfigService } from "../../src/services/config/widget-config.ts";
 
-type ConnectOptions = { readonly isLedgerLive?: boolean };
+type ConnectOptions = {
+  readonly isLedgerLive?: boolean;
+  /** The document URL as the element connected. */
+  readonly href?: string;
+};
 
 const accepted = (host: HostConfiguration, options: ConnectOptions) => {
   const check = checkHostConfiguration(host, undefined, {
-    href: "https://host.test/",
+    href: options.href ?? "https://host.test/",
     isLedgerLive: options.isLedgerLive ?? false,
   });
   if (check._tag !== "Accepted") {

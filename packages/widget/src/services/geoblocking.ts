@@ -8,12 +8,12 @@ import {
   SubscriptionRef,
 } from "effect";
 
-/** Whether the API refused this region, and where the user is. */
+/** Whether the API refused this region, and where the user is, if it said. */
 export const GeoBlockState = Schema.Union([
   Schema.Literal(false),
   Schema.Struct({
-    countryCode: Schema.String,
-    regionCode: Schema.optionalKey(Schema.String),
+    countryCode: Schema.NullOr(Schema.String),
+    regionCode: Schema.NullOr(Schema.String),
     tags: Schema.ReadonlySet(Schema.String),
   }),
 ]);
@@ -59,8 +59,8 @@ export class GeoBlockService extends Context.Service<
           if (status !== 403 || !geoLocationError) return;
 
           yield* SubscriptionRef.set(state, {
-            countryCode: geoLocationError.countryCode ?? "",
-            regionCode: geoLocationError.regionCode ?? "",
+            countryCode: geoLocationError.countryCode ?? null,
+            regionCode: geoLocationError.regionCode ?? null,
             tags: new Set(geoLocationError.tags ?? []),
           });
         }

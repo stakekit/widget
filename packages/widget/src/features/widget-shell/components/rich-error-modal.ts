@@ -9,6 +9,7 @@ import {
 import { Command, Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { hasErrorCopy } from "../../../services/errors/error-copy.ts";
 import { RichErrorService } from "../../../services/errors/rich-error-service.ts";
 import { RichError } from "../../../services/errors/rich-error.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
@@ -64,20 +65,13 @@ const interpolationValues = (
     Object.entries(details ?? {}).filter(([field]) => field !== "reason")
   );
 
-/** Whether the error has its own copy: a title, details and a solution. */
+/** The error's identity, when it has its own copy. */
 const knownMessage = ({ t }: Translator, error: RichError | null) =>
-  error !== null &&
-  error.message !== "" &&
-  (["title", "details", "solution"] as const).every(
-    (field) =>
-      t(`errors.${error.message}.${field}`, { defaultValue: "" }) !== ""
-  )
-    ? error.message
-    : null;
+  error !== null && hasErrorCopy(t, error.message) ? error.message : null;
 
 /**
  * The rich error dialog (spec §4), for a failure no page section shows on its
- * own: the error's copy (title, details as the dialog's message, and a
+ * own: the error's copy (title, details as the dialog's message, and any
  * solution in a notice under it), or "Something went wrong" and what to do
  * next for an error without copy. It ends with "Try again" when the failed
  * work can run again, and always with a way to close it.
@@ -124,6 +118,8 @@ export const RichErrorModalNoDeps = Html.component({
     const { translator } = h.reads.instance;
     const { t } = translator;
     const known = knownMessage(translator, error);
+    const solution =
+      known === null ? "" : t(`errors.${known}.solution`, { defaultValue: "" });
     const dismiss = RichErrorModalMessage.PressedDismiss();
     return Modal(h, {
       props: {
@@ -142,12 +138,12 @@ export const RichErrorModalNoDeps = Html.component({
       onEmit: { RequestedClose: () => dismiss, PressedBack: () => undefined },
       slots: {
         body:
-          known === null
+          solution === ""
             ? undefined
             : Notice(h, {
                 tone: "info",
                 title: t("error_modal.solution"),
-                body: t(`errors.${known}.solution`),
+                body: solution,
               }),
         footer: Stack(h, { gap: 8 }).children(
           canRetry &&

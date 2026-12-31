@@ -2,7 +2,12 @@ import { Schema } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import { WalletScopeKeySchema } from "../domain/wallet/wallet-scope.ts";
+import {
+  sameWalletScopeOwner,
+  type WalletScopeKey,
+  WalletScopeKeySchema,
+} from "../domain/wallet/wallet-scope.ts";
+import { connectDialogId } from "../features/wallet/index.ts";
 import type { InitParams } from "../services/config/init-params.ts";
 import { PageTransition, WidgetFrame } from "../ui/index.ts";
 import { PageIntents, PageSlot, TabIntent } from "./lazy-pages.ts";
@@ -10,7 +15,10 @@ import { scrollMessages, type WindowPosition } from "./return-scroll.ts";
 import { shellOwners } from "./shell-owners.ts";
 
 export const LayoutProps = Schema.Struct({
-  /** The first route of the Widget Instance (the `tab` init param). */
+  /**
+   * The page the Layout starts on: the first of the Widget Instance (the
+   * `tab` init param), or the one shown before this Layout.
+   */
   initialPath: Schema.String,
   /** Whether the frame grows open on mount (the mount animation). */
   revealOnMount: Schema.Boolean,
@@ -24,7 +32,29 @@ export const LayoutProps = Schema.Struct({
    * actions, once Borrow's markets load.
    */
   borrowEnabled: Schema.Boolean,
+  /**
+   * The host wallet tracks External Requests: the Layout warms Activity with
+   * the cancelled ones.
+   */
+  tracksExternalRequests: Schema.Boolean,
 });
+
+/** Manage's positions with an action to take, and the wallet holding them. */
+export const PendingActions = Schema.Struct({
+  scope: WalletScopeKeySchema,
+  count: Schema.Number,
+});
+
+/** The count Manage's tab shows for `scope`: none counted for another wallet. */
+export const pendingActionsCountFor = (
+  pendingActions: typeof PendingActions.Type | null,
+  scope: WalletScopeKey | null
+) =>
+  pendingActions !== null &&
+  scope !== null &&
+  sameWalletScopeOwner(pendingActions.scope, scope)
+    ? pendingActions.count
+    : 0;
 
 export const layoutMessages = {
   ...scrollMessages,
@@ -33,7 +63,7 @@ export const layoutMessages = {
   ExitedPages: {},
   ApproachedTab: TabIntent,
   RetriedPage: { slot: PageSlot },
-  CountedPendingActions: { count: Schema.Number },
+  CountedPendingActions: PendingActions.fields,
   EarnTokensReady: {},
 };
 
@@ -54,6 +84,8 @@ export const layoutFrame = <M, R = never, RH = never>(
     page: string;
     restoreScroll: WindowPosition | null;
     mountAnimation: Readonly<{ finished: boolean; revealReady: boolean }>;
+    /** A wallet is connected (`hasWallet`), so no connect button shows. */
+    walletConnected: boolean;
     /** The init params a deep link names, led to once the mount is done. */
     initParams: InitParams;
     header?: View.Content<M, RH> | undefined;
@@ -91,6 +123,9 @@ export const layoutFrame = <M, R = never, RH = never>(
         poweredByLabel: props.poweredByLabel,
         brandName: props.brandName,
         header: options.header,
+        // Connecting removes the button that opened the picker. Dismissed,
+        // the picker returns to that button.
+        finalFocusOf: options.walletConnected ? connectDialogId : undefined,
         page: PageIntents(h, {
           key: "page-intents",
           props: { layout: options.layout },

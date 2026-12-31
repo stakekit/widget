@@ -103,11 +103,13 @@ const encodeWalletPayloadJson = Schema.encodeEffect(
   Schema.fromJsonString(Schema.Unknown)
 );
 
+/** The payload the wallet signs, as JSON, and the chain it names. */
 export const decodeBorrowTransactionForWallet = (transaction: Transaction) =>
   Schema.decodeUnknownEffect(BorrowWalletEvmTransactionInput)(transaction).pipe(
-    Effect.flatMap(({ signablePayload: payload }) =>
-      encodeWalletPayloadJson({
-        chainId: payload.chainId ?? transaction.chainId,
+    Effect.flatMap(({ signablePayload: payload }) => {
+      const chainId = payload.chainId ?? transaction.chainId;
+      return encodeWalletPayloadJson({
+        chainId,
         data: payload.data,
         from: payload.from,
         gasLimit: payload.gasLimit.toString(),
@@ -120,8 +122,8 @@ export const decodeBorrowTransactionForWallet = (transaction: Transaction) =>
         to: payload.to,
         type: payload.type ?? 0,
         value: (payload.value ?? 0n).toString(),
-      })
-    )
+      }).pipe(Effect.map((tx) => ({ chainId, tx })));
+    })
   );
 
 export const decodeBorrowTypedDataForWallet = (transaction: Transaction) =>

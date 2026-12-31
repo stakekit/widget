@@ -39,8 +39,8 @@ export const YieldCategorySchema = Schema.Literals(
 /** The Yield routes: Earn, positions and activity. */
 export const yieldRoutes = {
   /**
-   * Earn; `category` is the Yield Category a Dashboard category tab chose,
-   * which Earn selects once the navigation is accepted.
+   * Earn; `category` is the Yield Category a Dashboard category tab asks
+   * for. The Dashboard passes it on once and drops it from the route.
    */
   Earn: Route.make("/", {
     search: { category: Schema.optional(YieldCategorySchema) },
@@ -92,7 +92,13 @@ export const yieldRoutes = {
     `${positionPath}/pending-action/complete`,
     { params: position }
   ),
-  Activity: Route.make("/activity"),
+  /**
+   * Activity; `filter` is the filter a link to the wallet's External Requests
+   * asks for. The filter's owner takes it once and drops it from the route.
+   */
+  Activity: Route.make("/activity", {
+    search: { filter: Schema.optional(Schema.Literal("pending")) },
+  }),
   /** An action's details, and the Review of its continuation. */
   ActivityAction: Route.make("/activity/:actionId", {
     params: activityAction,

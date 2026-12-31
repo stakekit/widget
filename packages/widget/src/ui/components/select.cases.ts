@@ -18,8 +18,11 @@ const sorts: ReadonlyArray<SelectOption> = [
   { value: "tvl", label: "Highest TVL" },
 ];
 
+const closeLabel = "Close the list";
+
 /** What a caller passes a Select: its state and the messages it keeps. */
 const controlled = ({ open, value }: PopupCaseState) => ({
+  closeLabel,
   open,
   value: networks.find((network) => network.value === value)?.value ?? null,
   onOpenChange: (next: boolean) => PopupCaseMessage.ChangedOpen({ open: next }),
@@ -88,6 +91,7 @@ export const SelectCases = popupCases("Select", {
         onValueChange: (next) => PopupCaseMessage.Picked({ value: next }),
         options: sorts,
         label: "Sort yields",
+        closeLabel,
         iconTrigger: { icon: "SortIcon", marked: value !== "apy" },
       }),
   },

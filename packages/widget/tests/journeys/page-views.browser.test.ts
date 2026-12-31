@@ -198,9 +198,12 @@ describe.each(layouts)("Page views in the %s Layout", (layout) => {
     );
     await confirm(app);
     await expect
-      .element(app.getByText("Successfully staked 0.1 AVAX"), {
-        timeout: 10_000,
-      })
+      .element(
+        app.getByRole("heading", { name: "Successfully staked 0.1 AVAX" }),
+        {
+          timeout: 10_000,
+        }
+      )
       .toBeInTheDocument();
 
     await expect
@@ -241,9 +244,12 @@ describe.each(layouts)("Page views in the %s Layout", (layout) => {
     await userEvent.click(app.getByRole("button", { name: "Withdraw" }).last());
     await confirm(app);
     await expect
-      .element(app.getByText("Successfully withdrawn 1 USDA"), {
-        timeout: 10_000,
-      })
+      .element(
+        app.getByRole("heading", { name: "Successfully withdrawn 1 USDA" }),
+        {
+          timeout: 10_000,
+        }
+      )
       .toBeInTheDocument();
 
     await expect
@@ -282,7 +288,7 @@ describe.each(layouts)("Page views in the %s Layout", (layout) => {
     await confirm(app);
     await expect
       .element(
-        app.getByText("Successfully claimed rewards", { exact: false }),
+        app.getByRole("heading", { name: /^Successfully claimed rewards/ }),
         {
           timeout: 10_000,
         }

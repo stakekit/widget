@@ -6,6 +6,7 @@ import { VisuallyHidden } from "../primitives/visually-hidden.ts";
 import { sx } from "../sx.ts";
 import { borderWidth } from "../tokens/border.stylex.ts";
 import { color } from "../tokens/color.stylex.ts";
+import { forcedColors } from "../tokens/forced-colors.stylex.ts";
 import { motion } from "../tokens/motion.stylex.ts";
 import { radius } from "../tokens/radius.stylex.ts";
 import { space } from "../tokens/space.stylex.ts";
@@ -157,11 +158,19 @@ const styles = stylex.create({
     lineHeight: lineHeight.label,
   },
   trackFrame: { position: "relative" },
-  // The border role reads on the page and on a card surface alike.
+  // The border role reads on the page and on a card surface alike; under
+  // forced colors an outline bounds the track.
   track: {
     borderRadius: radius.pill,
     overflow: "hidden",
-    backgroundColor: color.borderStrong,
+    backgroundColor: {
+      default: color.borderStrong,
+      [forcedColors.active]: forcedColors.canvas,
+    },
+    forcedColorAdjust: { default: null, [forcedColors.active]: "none" },
+    outlineColor: forcedColors.text,
+    outlineStyle: { default: "none", [forcedColors.active]: "solid" },
+    outlineWidth: borderWidth.thin,
     height: space[8],
   },
   thinTrack: { height: space[4] },
@@ -177,7 +186,11 @@ const styles = stylex.create({
   marker: {
     borderRadius: radius.pill,
     insetBlock: `calc(-1 * ${space[2]})`,
-    backgroundColor: color.text,
+    backgroundColor: {
+      default: color.text,
+      [forcedColors.active]: forcedColors.text,
+    },
+    forcedColorAdjust: { default: null, [forcedColors.active]: "none" },
     position: "absolute",
     transform: "translateX(-50%)",
     width: borderWidth.thick,
@@ -190,12 +203,33 @@ const styles = stylex.create({
   },
 });
 
-// Each tone fills with its text role, the strongest of its hue.
+// Each tone fills with its text role, the strongest of its hue, or with the
+// user's highlight under forced colors.
 const toneStyles = stylex.create({
-  accent: { backgroundColor: color.accentText },
-  success: { backgroundColor: color.success },
-  warning: { backgroundColor: color.warning },
-  danger: { backgroundColor: color.danger },
+  accent: {
+    backgroundColor: {
+      default: color.accentText,
+      [forcedColors.active]: forcedColors.highlight,
+    },
+  },
+  success: {
+    backgroundColor: {
+      default: color.success,
+      [forcedColors.active]: forcedColors.highlight,
+    },
+  },
+  warning: {
+    backgroundColor: {
+      default: color.warning,
+      [forcedColors.active]: forcedColors.highlight,
+    },
+  },
+  danger: {
+    backgroundColor: {
+      default: color.danger,
+      [forcedColors.active]: forcedColors.highlight,
+    },
+  },
 });
 
 // The value reads in its tone's text role; an accent meter's value stays text.

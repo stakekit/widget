@@ -233,8 +233,6 @@ describe("Safe wallet signer", () => {
     })
   );
 
-  // Every confidential flow names its approval alike, so its id alone would
-  // hand one approval's proposal to another.
   it.live("keeps Direct Transactions that share an id apart", () =>
     Effect.gen(function* () {
       const { externalRequest: _, ...direct } = input;
@@ -256,6 +254,27 @@ describe("Safe wallet signer", () => {
       });
       expect(done.send).toHaveBeenCalledTimes(2);
     })
+  );
+
+  it.live(
+    "waits for a Direct Transaction's open proposal when another Flow Session needs it, under an id of its own",
+    () =>
+      Effect.gen(function* () {
+        const { externalRequest: _, ...direct } = input;
+        const safe = makeSafe(pending, pending, pending, pending, executed);
+        yield* Effect.flip(safe.signer.signTransaction(direct));
+
+        expect(
+          yield* safe.signer.signTransaction({
+            ...direct,
+            execution: confirmedAgain.execution,
+            txMeta: {
+              txId: "another session's",
+            } as unknown as YieldTransactionMeta,
+          })
+        ).toEqual(broadcast);
+        expect(safe.send).toHaveBeenCalledOnce();
+      })
   );
 
   it.effect("signs a message as the Safe and reads its decline", () =>
@@ -283,4 +302,24 @@ describe("Safe wallet signer", () => {
       });
     })
   );
+
+  it.effect("does not report an on-chain message proposal as a signature", () =>
+    Effect.gen(function* () {
+      const { signMessage } = makeSafeSigner({
+        // The Safe's provider answers `0x` for a Safe that signs on-chain.
+        getProvider: async () => ({ request: async () => "0x" }),
+        transactions: { getBySafeTxHash: vi.fn(), send: vi.fn() },
+      });
+
+      expect(
+        yield* Effect.flip(
+          signMessage!({ message: "hello", owner: input.owner })
+        )
+      ).toMatchObject({ _tag: "WalletSigningError", operation: "message" });
+    })
+  );
+
+  it("offers no permit signing, as no owner's signature is the Safe's", () => {
+    expect(makeSafe().signer.signPermit).toBeUndefined();
+  });
 });

@@ -71,6 +71,7 @@ const makeActionsResult = ({
     items: [
       {
         actions,
+        borrowUnavailable: false,
         hasNextPage: !done,
         total,
       },
@@ -224,11 +225,13 @@ describe("Activity page projection", () => {
       items: [
         {
           actions: [first],
+          borrowUnavailable: false,
           hasNextPage: true,
           total: 3,
         },
         {
           actions: [second],
+          borrowUnavailable: false,
           hasNextPage: true,
           total: 3,
         },

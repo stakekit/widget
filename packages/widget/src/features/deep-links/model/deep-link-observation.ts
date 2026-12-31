@@ -1,6 +1,9 @@
 import { Result } from "effect";
 
-import { preparePendingActionCommand } from "../../../domain/action/action-command.ts";
+import {
+  preparePendingActionCommand,
+  resolvePendingActionAmount,
+} from "../../../domain/action/action-command.ts";
 import type { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
 import type { EarnBalance } from "../../../domain/earn/balance.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
@@ -52,8 +55,9 @@ export type DeepLinkTarget =
 /**
  * Where a pending-action deep link leads, once its yield and the wallet's
  * balances in it loaded: the action's validator selection on its position
- * when it needs validators chosen, else its Review. None when no balance
- * offers it or its command cannot be prepared.
+ * when it needs validators chosen, else its Review. None while the wallet is
+ * on another network than the yield, when no balance offers it, or when its
+ * command cannot be prepared.
  */
 export const pendingActionTarget = ({
   balances,
@@ -67,7 +71,7 @@ export const pendingActionTarget = ({
   readonly walletScope: WalletScopeKey;
 }): DeepLinkTarget | null => {
   const type = initParams.pendingaction;
-  if (type === null) return null;
+  if (type === null || integration.network !== walletScope.network) return null;
   const found = findPendingActionDeepLinkTarget({
     balanceId: initParams.balanceId,
     balances,
@@ -83,7 +87,11 @@ export const pendingActionTarget = ({
     return { _tag: "ValidatorSelection", position, pendingActionType: type };
   }
   const prepared = preparePendingActionCommand({
-    pendingActionsState: new Map(),
+    amount: resolvePendingActionAmount({
+      balance: found.balance,
+      entered: undefined,
+      pendingAction: found.pendingAction,
+    }).amount,
     address: walletScope.address,
     additionalAddresses: walletScope.additionalAddresses ?? null,
     integration,

@@ -1,4 +1,5 @@
 import * as stylex from "@stylexjs/stylex";
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import { Spot } from "../artwork/spot.ts";
@@ -25,7 +26,7 @@ export type StateMessageOptions<M> = Readonly<{
   /** The heading level the page's outline needs. */
   as?: "h2" | "h3" | "h4";
   /** What happened and what to do about it. */
-  body?: string | undefined;
+  body?: string | ReadonlyArray<View.Content<M> | string> | undefined;
   /** The button that resolves it, such as "Try again" or "Start earning". */
   action?: StateAction<M> | undefined;
   /** A second, quieter way out, under the action. */

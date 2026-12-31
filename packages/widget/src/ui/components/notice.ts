@@ -39,6 +39,7 @@ export const Notice = <M>(
     body,
     actions = [],
     busy = false,
+    role,
     testId,
   }: Readonly<{
     tone?: Tone;
@@ -49,6 +50,11 @@ export const Notice = <M>(
     actions?: ReadonlyArray<View.Input<M>>;
     /** The work the notice describes is in progress, such as a status check. */
     busy?: boolean;
+    /**
+     * Announces the notice, for one that answers what the user did: `alert`
+     * for a failure, `status` for news that can wait its turn.
+     */
+    role?: "status" | "alert" | undefined;
     /** Rendered as `data-testid`. */
     testId?: string | undefined;
   }>
@@ -63,7 +69,11 @@ export const Notice = <M>(
   const untitled = title === undefined || title === "";
   // The body reads in the text color; the tone shows in the title, icon and tint.
   return h.div
-    .attrs({ "data-testid": testId, "aria-busy": busy ? "true" : undefined })
+    .attrs({
+      role,
+      "data-testid": testId,
+      "aria-busy": busy ? "true" : undefined,
+    })
     .pipe(sx([styles.root, toneSoftStyles[tone]]))
     .children(
       untitled

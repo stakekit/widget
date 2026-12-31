@@ -49,4 +49,26 @@ describe("WalletState", () => {
         assert.isTrue(s.model.noEnabledNetworks);
       })
   );
+
+  it.effect(
+    "tells a Widget that goes on without a wallet until one starts",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* Story.make(WalletState, {});
+
+        s.send(WalletStateMessage.StartedWithoutWallet());
+        assert.isTrue(s.model.unavailable);
+        assert.isFalse(s.model.ready);
+
+        s.send(
+          WalletStateMessage.ChangedWallet({
+            state: {
+              connection: connectedWallet(),
+              ledger: disconnectedLedgerConnectorState,
+            },
+          })
+        );
+        assert.isFalse(s.model.unavailable);
+      })
+  );
 });

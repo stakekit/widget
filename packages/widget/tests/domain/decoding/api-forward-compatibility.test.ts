@@ -340,10 +340,10 @@ describe("API responses with values added after client generation", () => {
                 exit: {
                   fields: [
                     {
-                      label: "Input token",
-                      name: "inputToken",
+                      label: "Ledger wallet",
+                      name: "ledgerWalletApiCompatible",
                       required: true,
-                      type: "string",
+                      type: "boolean",
                     },
                   ],
                 },
@@ -353,7 +353,7 @@ describe("API responses with values added after client generation", () => {
         );
 
         expect(failure.message).toContain(
-          "required exit argument inputToken is not supported"
+          "required exit argument ledgerWalletApiCompatible is not supported"
         );
       })
   );

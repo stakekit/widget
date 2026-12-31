@@ -18,6 +18,7 @@ import {
   SwitchChainForHost,
   WalletModalState,
   WalletScope,
+  WalletScopeEvents,
   WalletScopeMessage,
   WalletScopeNoDeps,
   WidgetInstanceMessage,
@@ -91,7 +92,7 @@ describe("WidgetInstance", () => {
         const wallets = (underMaintenance: boolean) =>
           expect.objectContaining({
             _tag: "Child",
-            key: "wallets",
+            key: "wallets:0",
             props: expect.objectContaining({ underMaintenance }),
           });
 
@@ -121,7 +122,7 @@ describe("WidgetInstance", () => {
 
       expect(s.root.children?.[0]).toMatchObject({
         _tag: "Child",
-        key: "wallets",
+        key: "wallets:0",
         props: { layout: "Dashboard", initialPath: "/borrow" },
       });
     })
@@ -166,6 +167,43 @@ describe("WidgetInstance", () => {
     })
   );
 
+  it.effect(
+    "starts the wallets again as maintenance ends, only if they failed",
+    () =>
+      Effect.gen(function* () {
+        const seed = yield* instanceSeed({ apiKey: "key" });
+        const s = yield* HtmlScene.make(WidgetInstanceNoDeps, {
+          seed,
+          translator,
+          switchRequest: null,
+        });
+        const start = (index: number) =>
+          expect.objectContaining({ _tag: "Child", key: `wallets:${index}` });
+
+        s.shared(WidgetInstanceKey, share(seed))
+          .loaded("health", down)
+          .loaded("health", healthy);
+        expect(s.root.children).toContainEqual(start(0));
+
+        s.loaded("health", down)
+          .childEmit(WalletScope, "wallets:0", WalletScopeEvents.FailedStart())
+          .loaded("health", healthy);
+        expect(s.root.children).toContainEqual(start(1));
+        expect(s.root.children).not.toContainEqual(start(0));
+
+        s.childEmit(
+          WalletScope,
+          "wallets:1",
+          WalletScopeEvents.FailedStart()
+        ).childEmit(
+          WalletScope,
+          "wallets:1",
+          WalletScopeEvents.RequestedStart()
+        );
+        expect(s.root.children).toContainEqual(start(2));
+      })
+  );
+
   it.effect("reports the wallets failing to start", () =>
     Effect.gen(function* () {
       const seed = yield* instanceSeed({ apiKey: "key" });
@@ -179,7 +217,7 @@ describe("WidgetInstance", () => {
         .loaded("health", healthy)
         .childEmit(
           WalletScope,
-          "wallets",
+          "wallets:0",
           InstanceEvents.Failed({ message: "The wallets could not start" })
         );
 
@@ -247,8 +285,8 @@ describe("WalletScope", () => {
         .shared(WalletKey, wallet)
         .send(WalletScopeMessage.FailedWallets());
 
-      assert.isTrue(s.model.failed);
-      s.emitted(
+      assert.strictEqual(s.model.failed, "Start");
+      s.emitted(WalletScopeEvents.FailedStart()).emitted(
         InstanceEvents.Failed({ message: "The wallets could not start" })
       );
     })
@@ -266,9 +304,34 @@ describe("WalletScope", () => {
 
       s.shared(WidgetInstanceKey, share(seed))
         .shared(WalletKey, wallet)
-        .given({ failed: true, chainState: null, networkPickerOpen: false })
+        .given({ failed: "Start", chainState: null })
         .expect(Locator.testId("widget-unavailable"))
-        .toHaveText(/Something went wrong/);
+        .toHaveText(/Something went wrong/)
+        .click(Locator.text("Try again", { exact: true }))
+        .emitted(WalletScopeEvents.RequestedStart());
+    })
+  );
+
+  it.effect("reports one failure when the Layout waits for the wallets", () =>
+    Effect.gen(function* () {
+      const seed = yield* instanceSeed({ apiKey: "key" });
+      const s = yield* Story.make(WalletScopeNoDeps, {
+        layout: "Compact",
+        initialPath: "/",
+        switchRequest: null,
+        underMaintenance: false,
+      });
+
+      s.shared(WidgetInstanceKey, share(seed))
+        .shared(WalletKey, wallet)
+        .send(WalletScopeMessage.FailedWallets())
+        .emitted(WalletScopeEvents.FailedStart())
+        .emitted(
+          InstanceEvents.Failed({ message: "The wallets could not start" })
+        )
+        .send(WalletScopeMessage.FailedLayout())
+        .expectNone();
+      assert.strictEqual(s.model.failed, "Start");
     })
   );
 });
@@ -295,7 +358,10 @@ describe("WalletScope and a failing Layout", () => {
             InstanceEvents.Failed({ message: "The widget failed unexpectedly" })
           )
           .expect(Locator.testId("widget-unavailable"))
-          .toHaveText(/Something went wrong/);
+          .toHaveText(/Something went wrong/)
+          // The wallets started: their topology is fixed.
+          .expect(Locator.text("Try again", { exact: true }))
+          .toBeAbsent();
       })
     );
   }

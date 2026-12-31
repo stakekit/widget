@@ -107,6 +107,154 @@ describe("Modal", () => {
   );
 
   it.live(
+    "keeps its embedded page and focus return as the viewport turns",
+    () =>
+      Effect.gen(function* () {
+        yield* step(() => page.viewport(400, 800));
+        const { shadow } = yield* mountOverlayCase(ModalCases.pageClosed);
+        const opener = byTestId(shadow, "opener");
+        yield* openByKeyboard(opener);
+        yield* step(() => expect.poll(() => shows(shadow)).toBe(true));
+        // A sheet ends at the viewport's foot, a dialog a margin above it.
+        const bottom = () =>
+          Math.round(byTestId(shadow, "modal").getBoundingClientRect().bottom);
+        yield* step(() => expect.poll(bottom).toBe(800));
+        const frame = byTestId(shadow, "embedded-page") as HTMLIFrameElement;
+        // The page's own progress, which a reload would lose.
+        const embedded = frame.contentWindow;
+        embedded?.document.body.append("Step 2");
+
+        for (const [viewport, foot] of [
+          [800, 776],
+          [400, 800],
+        ] as const) {
+          yield* step(() => page.viewport(viewport, 800));
+          yield* step(() => expect.poll(bottom).toBe(foot));
+          expect(byTestId(shadow, "embedded-page")).toBe(frame);
+          expect(frame.isConnected).toBe(true);
+          expect(frame.contentWindow).toBe(embedded);
+          expect(embedded?.document.body.textContent).toBe("Step 2");
+        }
+
+        yield* step(() => userEvent.keyboard("{Escape}"));
+        yield* step(() => expect.poll(() => dialog(shadow)).toBeNull());
+        yield* step(() => expect.poll(() => focusedElement()).toBe(opener));
+      })
+  );
+
+  it.live("keeps its place in a long body as the viewport turns", () =>
+    Effect.gen(function* () {
+      const { shadow } = yield* mountOverlayCase(ModalCases.scrolls);
+      yield* step(() => expect.poll(() => shows(shadow)).toBe(true));
+      const body = byTestId(shadow, "modal-body");
+      body.scrollTop = 120;
+
+      yield* step(() => page.viewport(400, 800));
+      yield* step(() =>
+        expect.poll(() => body.getBoundingClientRect().width).toBe(400)
+      );
+      expect(byTestId(shadow, "modal-body")).toBe(body);
+      // WebKit moves it on, to hold the same line where the text wraps anew.
+      expect(body.scrollTop).toBeGreaterThanOrEqual(120);
+    })
+  );
+
+  it.live("is swiped away as a sheet, never as a centered dialog", () =>
+    Effect.gen(function* () {
+      const { shadow } = yield* mountOverlayCase(ModalCases.closed);
+      /** Drags the header past half the dialog's height, and lets go. */
+      const swipeDown = async () => {
+        const title = byTestId(shadow, "modal-title");
+        const { left, top } = title.getBoundingClientRect();
+        const at = (type: string, y: number) =>
+          new PointerEvent(type, {
+            bubbles: true,
+            composed: true,
+            button: 0,
+            buttons: 1,
+            cancelable: true,
+            clientX: left + 4,
+            clientY: top + 4 + y,
+            isPrimary: true,
+            pointerId: 1,
+            pointerType: "mouse",
+          });
+        title.dispatchEvent(at("pointerdown", 0));
+        for (const y of [20, 100, 200, 300]) {
+          title.dispatchEvent(at("pointermove", y));
+        }
+        title.dispatchEvent(at("pointerup", 300));
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      };
+      yield* step(() => userEvent.click(byTestId(shadow, "opener")));
+      yield* step(() => expect.poll(() => shows(shadow)).toBe(true));
+
+      yield* step(swipeDown);
+      expect(shows(shadow)).toBe(true);
+
+      yield* step(() => page.viewport(400, 800));
+      yield* step(() =>
+        expect
+          .poll(() => byTestId(shadow, "modal").getBoundingClientRect().width)
+          .toBe(400)
+      );
+      // The first swipe can come before the Modal knows the viewport turned.
+      yield* step(() =>
+        expect
+          .poll(
+            async () => {
+              if (dialog(shadow) !== null) await swipeDown();
+              return dialog(shadow);
+            },
+            { timeout: 5000 }
+          )
+          .toBeNull()
+      );
+    })
+  );
+
+  it.live("fades its scrim as a sheet is dragged down, and back", () =>
+    Effect.gen(function* () {
+      yield* step(() => page.viewport(400, 800));
+      const { shadow } = yield* mountOverlayCase(ModalCases.open);
+      yield* step(() => expect.poll(() => shows(shadow)).toBe(true));
+      const title = byTestId(shadow, "modal-title");
+      const scrim = () => {
+        const element = shadow.querySelector("[data-drawer-backdrop]");
+        if (element === null) throw new Error("No scrim");
+        return Number(getComputedStyle(element).opacity);
+      };
+      yield* step(() => expect.poll(scrim).toBe(1));
+      const { left, top } = title.getBoundingClientRect();
+      const drag = (type: string, y: number) =>
+        title.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            composed: true,
+            button: 0,
+            buttons: 1,
+            cancelable: true,
+            clientX: left + 4,
+            clientY: top + 4 + y,
+            isPrimary: true,
+            pointerId: 1,
+            pointerType: "mouse",
+          })
+        );
+
+      drag("pointerdown", 0);
+      drag("pointermove", 20);
+      drag("pointermove", 80);
+      yield* step(() => expect.poll(scrim).toBeLessThan(0.9));
+
+      drag("pointermove", 1);
+      drag("pointerup", 1);
+      yield* step(() => expect.poll(scrim).toBe(1));
+      expect(shows(shadow)).toBe(true);
+    })
+  );
+
+  it.live(
     "steps aside for another surface and returns focus to its first opener",
     () =>
       Effect.gen(function* () {

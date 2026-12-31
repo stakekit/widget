@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Route, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -28,7 +28,10 @@ import {
 } from "../../../../services/navigation/routes.ts";
 import type { Translator } from "../../../../services/translation/widget-translation.ts";
 import { walletScopeFromState } from "../../../../services/wallet/wallet-scope-adapter.ts";
-import { toPresentable } from "../../../../shared/effect/async-result.ts";
+import {
+  type Presentable,
+  toPresentable,
+} from "../../../../shared/effect/async-result.ts";
 import {
   EmptyState,
   ErrorState,
@@ -58,6 +61,7 @@ import {
   type BorrowCollateralToggleFormView,
   type BorrowRepayFormView,
   type BorrowWithdrawFormView,
+  canFillWithdrawMax,
   resolveBorrowCollateralToggleFormView,
   resolveBorrowRepayFormView,
   resolveBorrowWithdrawFormView,
@@ -88,6 +92,7 @@ import {
   borrowPositionDetails,
   borrowPositionHeader,
   borrowPositionInfoSkeleton,
+  borrowPositionNotUpToDate,
   borrowPositionRiskAlert,
   borrowPositionSummary,
 } from "./position-info.ts";
@@ -211,9 +216,7 @@ const selectedActionOf = <A extends Omit<BorrowPositionAction, "label">>(
   actions[0];
 
 const tokenBalancesOf = (queries: Results) =>
-  AsyncResult.isSuccess(queries.tokenBalances)
-    ? queries.tokenBalances.value
-    : null;
+  Option.getOrNull(AsyncResult.value(queries.tokenBalances));
 
 const repayFormOf = (
   held: Held,
@@ -331,15 +334,31 @@ export const BorrowPositionPageNoDeps = Html.component({
     withdrawTokensOpen: false,
     detailsOpen: true,
   }),
-  onPropsChange: (props, previous) =>
-    props.actionId !== null && props.actionId !== previous.actionId
-      ? BorrowPositionPageMessage.FollowedLink({ actionId: props.actionId })
-      : undefined,
+  onPropsChange: (props, previous) => {
+    if (props.actionId !== null && props.actionId !== previous.actionId) {
+      return BorrowPositionPageMessage.FollowedLink({
+        actionId: props.actionId,
+      });
+    }
+    // The flow may have closed the position, which kept the page for it.
+    return previous.flow !== null && props.flow === null
+      ? BorrowPositionPageMessage.ChangedPosition()
+      : undefined;
+  },
   update: ($, message: BorrowPositionPageMessage) => {
     const { marketId } = $.props;
     const held = () => heldOf($.reads, $.queries, marketId);
     const leave = (route: typeof PositionPageRoute.Type) =>
       $.run(Router.replace(PositionPageRoute, route).pipe(Command.asNoop));
+    /**
+     * A closed position (e.g. after a full repay) has nothing to manage; a
+     * flow stays, so Complete can show the settled result.
+     */
+    const isClosed = (shown: Presentable<MarketPosition | null, unknown>) =>
+      $.props.flow === null &&
+      shown._tag === "Ready" &&
+      !shown.refreshing &&
+      shown.value === null;
     /** The selected amount action's form, for the change it takes. */
     const selected = () => {
       const current = held();
@@ -388,7 +407,13 @@ export const BorrowPositionPageNoDeps = Html.component({
         form.action.pendingContext,
         intent
       );
-      if (!selectedToken) return $.model;
+      if (
+        !selectedToken ||
+        (amount === null &&
+          !canFillWithdrawMax(form.action.pendingContext, selectedToken))
+      ) {
+        return $.model;
+      }
       // Pin even the implicit first token when the user starts editing.
       return sendIntent(
         changedWithdrawIntent(key, {
@@ -405,6 +430,9 @@ export const BorrowPositionPageNoDeps = Html.component({
           selection: { actionId: message.actionId, focusRequest: 0 },
         });
       case "FollowedLink":
+        if (isClosed(positionOf($.reads, $.queries, marketId))) {
+          return leave(PositionPageRoute.Positions());
+        }
         return $.evolve({
           selection: { actionId: message.actionId, focusRequest: 0 },
         });
@@ -452,15 +480,24 @@ export const BorrowPositionPageNoDeps = Html.component({
       case "ChoseWithdrawToken": {
         const closed = $.evolve({ withdrawTokensOpen: false });
         const form = selected();
-        return form === null || form.action.type !== "withdraw"
+        if (form === null || form.action.pendingContext.type !== "withdraw") {
+          return closed;
+        }
+        const key = formKeyOf(form.current, marketId, form.action);
+        const { selectedToken } = withdrawInput(
+          form.action.pendingContext,
+          withdrawIntentOf($.reads.entry.intent, key)
+        );
+        // Confirming the token shown keeps the amount typed for it.
+        return selectedToken?.action.args.tokenAddress === message.tokenAddress
           ? closed
           : closed.send(
               BorrowPositionEntryKey,
               ChangedBorrowPositionIntent.make({
-                intent: changedWithdrawIntent(
-                  formKeyOf(form.current, marketId, form.action),
-                  { type: "token/select", tokenAddress: message.tokenAddress }
-                ),
+                intent: changedWithdrawIntent(key, {
+                  type: "token/select",
+                  tokenAddress: message.tokenAddress,
+                }),
               })
             );
       }
@@ -507,14 +544,13 @@ export const BorrowPositionPageNoDeps = Html.component({
       }
       case "ChangedPosition": {
         const shown = positionOf($.reads, $.queries, marketId);
-        if (shown._tag !== "Ready" || shown.refreshing) {
+        if (isClosed(shown)) return leave(PositionPageRoute.Positions());
+        if (
+          shown._tag !== "Ready" ||
+          shown.refreshing ||
+          shown.value === null
+        ) {
           return $.model;
-        }
-        // A closed position (e.g. after a full repay) has nothing to manage;
-        // a flow stays, so Complete can show the settled result.
-        if (shown.value === null) {
-          if ($.props.flow !== null) return $.model;
-          return leave(PositionPageRoute.Positions());
         }
         // A collateral switch has no form, so its link lands on the position.
         const linked = getBorrowPositionActionDescriptors(shown.value).find(
@@ -624,6 +660,7 @@ export const BorrowPositionPageNoDeps = Html.component({
             translator,
             held,
             actions,
+            detailsModel,
             model,
             reads: h.reads,
             queries: h.queries,
@@ -672,7 +709,10 @@ export const BorrowPositionPageNoDeps = Html.component({
   },
 });
 
-/** The position's summary, its risk alert and its details. */
+/**
+ * The position's summary, its risk alert and its details, under a notice
+ * while they are as last read.
+ */
 const positionInfo = (
   h: Html.H<BorrowPositionPageMessage>,
   {
@@ -689,6 +729,12 @@ const positionInfo = (
     detailsOpen: boolean;
   }>
 ) => [
+  !held.position.upToDate &&
+    borrowPositionNotUpToDate(
+      h,
+      translator,
+      BorrowPositionPageMessage.PressedRetry()
+    ),
   borrowPositionSummary(h, translator, detailsModel),
   borrowPositionRiskAlert(h, {
     translator,
@@ -722,9 +768,9 @@ const positionInfo = (
 /**
  * A market position's amount actions as tabs, Repay and Withdraw as the
  * position offers them, the selected one's form in their panel; with one
- * action, its form alone. The collateral switches stay with the collateral
- * in the details. The API offers no borrow or supply action on an open
- * position, so there is no Borrow more or Add collateral.
+ * action, its form alone, and with none, why. The collateral switches stay
+ * with the collateral in the details. The API offers no borrow or supply
+ * action on an open position, so there is no Borrow more or Add collateral.
  */
 const actionsPane = (
   h: Html.H<BorrowPositionPageMessage>,
@@ -733,6 +779,7 @@ const actionsPane = (
     translator,
     held,
     actions: positionActions,
+    detailsModel,
     model,
     reads,
     queries,
@@ -742,6 +789,7 @@ const actionsPane = (
     translator: Translator;
     held: Held;
     actions: ReadonlyArray<BorrowPositionAction>;
+    detailsModel: BorrowPositionDetailsModel;
     model: typeof BorrowPositionPageModel.Type;
     reads: Reads;
     queries: Results;
@@ -752,8 +800,13 @@ const actionsPane = (
   const actions = amountActions(positionActions);
   const action = selectedActionOf(actions, model.selection.actionId);
   if (action === undefined) {
+    const reasons = detailsModel.collateralItems.flatMap(
+      ({ withdrawUnavailable }) => withdrawUnavailable ?? []
+    );
     return Text(h, { as: "p", tone: "muted" }).children(
-      t("borrow.position_details.no_actions")
+      reasons.length > 0
+        ? reasons.join(" ")
+        : t("borrow.position_details.no_actions")
     );
   }
   const form = () => {

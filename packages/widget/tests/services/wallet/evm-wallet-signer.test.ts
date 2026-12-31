@@ -1,6 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { zeroAddress } from "viem";
+import {
+  type Address,
+  BaseError,
+  ChainMismatchError,
+  createWalletClient,
+  custom,
+  zeroAddress,
+} from "viem";
+import { mainnet } from "viem/chains";
 
 import {
   decodeBorrowEvmTransaction,
@@ -8,6 +16,7 @@ import {
   makeWagmiSigner,
 } from "../../../src/services/wallet/internal/adapters/evm/signer.ts";
 import { WalletBroadcastError } from "../../../src/services/wallet/wallet-errors.ts";
+import { decodeWalletBroadcastResult } from "../../../src/services/wallet/wallet-transactions.ts";
 import { ownedTransaction } from "../../support/connector-signer.ts";
 
 const transaction = (fees: object) =>
@@ -33,6 +42,48 @@ const borrowTransaction = JSON.stringify({
   type: 0,
   value: "12",
 });
+
+/** What viem rejects with when a wallet's provider answers a send so. */
+const sendRejection = (answer: () => Promise<unknown>) =>
+  Effect.promise(() =>
+    createWalletClient({
+      account: zeroAddress,
+      chain: mainnet,
+      transport: custom({
+        request: ({ method }: { method: string }) =>
+          method === "eth_chainId" ? Promise.resolve("0x1") : answer(),
+      }),
+    })
+      .sendTransaction({ to: zeroAddress, value: 1n })
+      .then(
+        () => new Error("sent"),
+        (cause: unknown) => cause
+      )
+  );
+
+const rejecting = (code: number | null, message: string) =>
+  sendRejection(() =>
+    Promise.reject(
+      Object.assign(new Error(message), code === null ? {} : { code })
+    )
+  );
+
+/** How the signer fails a send wagmi rejected with `cause`. */
+const failureOf = (cause: unknown) =>
+  Effect.flip(
+    makeWagmiSigner({
+      sendEvmTransaction: () =>
+        Effect.fail(new WalletBroadcastError({ cause, customMessage: null })),
+      signMessage: () => Effect.die("unused"),
+      signTypedData: () => Effect.die("unused"),
+    }).signTransaction(
+      ownedTransaction({
+        address: zeroAddress as Address,
+        network: "ethereum",
+        tx: transaction({ gasPrice: "7" }),
+      })
+    )
+  );
 
 describe("EVM wallet signer", () => {
   it.effect(
@@ -107,12 +158,69 @@ describe("EVM wallet signer", () => {
     })
   );
 
-  it.effect("keeps decoding and broadcasting failures distinct", () =>
+  it.effect.each([
+    [
+      "the wallet is on another chain",
+      Effect.succeed(
+        new BaseError("Transaction failed.", {
+          cause: new ChainMismatchError({
+            chain: mainnet,
+            currentChainId: 10,
+          }),
+        })
+      ),
+    ],
+    [
+      "the balance can't pay",
+      rejecting(-32_000, "insufficient funds for gas * price + value"),
+    ],
+    [
+      "the wallet hides that the balance can't pay",
+      rejecting(-32_603, "err: insufficient funds for transfer"),
+    ],
+    ["its parameters are invalid", rejecting(-32_602, "Invalid params")],
+    ["it would revert", rejecting(3, "execution reverted: paused")],
+    ["the account isn't authorized", rejecting(4100, "Unauthorized")],
+    [
+      "the WalletConnect session is gone",
+      rejecting(
+        null,
+        "No matching key. session topic doesn't exist: 0123456789"
+      ),
+    ],
+  ] as const)("may send again when %s", ([, rejected]) =>
     Effect.gen(function* () {
-      const cause = new Error("provider rejected");
+      expect(yield* failureOf(yield* rejected)).toMatchObject({
+        _tag: "WalletBroadcastError",
+      });
+    })
+  );
+
+  it.effect.each([
+    ["the provider timed out", rejecting(null, "Request timed out")],
+    ["the wallet failed inside", rejecting(-32_603, "Internal error")],
+    ["the wallet disconnected", rejecting(4900, "Disconnected")],
+    ["the node already knows it", rejecting(-32_000, "already known")],
+  ] as const)("never asks again after %s", ([, rejected]) =>
+    Effect.gen(function* () {
+      expect(yield* failureOf(yield* rejected)).toMatchObject({
+        _tag: "WalletOutcomeUnknownError",
+      });
+    })
+  );
+
+  it.effect("cannot say what a broadcast without a hash came to", () =>
+    Effect.gen(function* () {
+      expect(yield* Effect.flip(decodeWalletBroadcastResult(""))).toMatchObject(
+        { _tag: "WalletOutcomeUnknownError" }
+      );
+    })
+  );
+
+  it.effect("fails to decode a payload before asking the wallet", () =>
+    Effect.gen(function* () {
       const signer = makeWagmiSigner({
-        sendEvmTransaction: () =>
-          Effect.fail(new WalletBroadcastError({ cause, customMessage: null })),
+        sendEvmTransaction: () => Effect.die("unused"),
         signMessage: () => Effect.die("unused"),
         signTypedData: () => Effect.die("unused"),
       });
@@ -126,20 +234,8 @@ describe("EVM wallet signer", () => {
           })
         )
       );
-      const broadcastFailure = yield* Effect.flip(
-        signer.signTransaction(
-          ownedTransaction({
-            address: zeroAddress,
-            network: "ethereum",
-            tx: transaction({ gasPrice: "7" }),
-          })
-        )
-      );
 
       expect(decodeFailure._tag).toBe("WalletDecodeError");
-      expect(broadcastFailure).toEqual(
-        new WalletBroadcastError({ cause, customMessage: null })
-      );
     })
   );
 });

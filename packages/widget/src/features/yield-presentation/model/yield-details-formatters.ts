@@ -159,8 +159,10 @@ export const formatProviderWebsite = (website: string) => {
   }
 };
 
-export const formatProviderWebsiteHref = (website: string) =>
-  /^https?:\/\//i.test(website) ? website : `https://${website}`;
+export const formatProviderWebsiteHref = (website: string) => {
+  const site = website.trim();
+  return /^https?:\/\//i.test(site) ? site : `https://${site}`;
+};
 
 export const formatRewardTokenLabel = (
   yieldDto: EarnYieldWithProvider,
@@ -190,17 +192,6 @@ export const formatRewardClaiming = (
   yieldDto.mechanics.rewardClaiming === "auto"
     ? t("earn_details.auto_compounding")
     : t("earn_details.manual");
-
-export const formatOptionalDays = (
-  days: number | undefined,
-  t: TFunction
-): string | null => {
-  if (!days || days <= 0) return null;
-
-  return t("earn_details.cooldown_days", {
-    count: days,
-  });
-};
 
 export const formatMeaningfulCompactUsd = (
   value: BigNumber | null | undefined,

@@ -18,7 +18,7 @@ import {
   VersionedTransaction,
 } from "@solana/web3.js";
 import base58 from "bs58";
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import { makeWalletConnectAttempts } from "../platform/wallet-connect-attempts.ts";
 import {
@@ -137,7 +137,7 @@ export class WalletConnectSolanaAdapter extends BaseMessageSignerWalletAdapter {
     return undefined;
   }
 
-  private restoredSession() {
+  private get restoredSession() {
     return this.options.walletConnectProtocol
       .sessions("solana")
       .pipe(
@@ -183,35 +183,37 @@ export class WalletConnectSolanaAdapter extends BaseMessageSignerWalletAdapter {
     const connecting: Promise<void> = this.options
       .runWalletEffect(
         this.attempts.run(
-          this.restoredSession().pipe(
-            Effect.filterOrElse(Predicate.isNotUndefined, () =>
-              protocol.connect({
-                namespace: "solana",
-                chains: this.chains,
-                requiredMethods: [],
-                optionalMethods: solanaMethods,
-                events: ["accountsChanged"],
-              })
-            ),
-            Effect.flatMap((session) => {
-              const account = this.account(session);
-              if (!account) {
-                return Effect.fail(
-                  new WalletConnectionError("No Solana account approved")
-                );
-              }
-              this.release();
-              this.session = session;
-              this.chainId = account.chainId;
-              this.key = account.publicKey;
-              this.unsubscribe = protocol.subscribe(session.topic, {
-                onAccounts: (accounts) => this.moveTo({ ...session, accounts }),
-                onEnded: () => this.moveTo(undefined),
-              });
-              this.emit("connect", account.publicKey);
-              return Effect.void;
+          protocol
+            .connect({
+              namespace: "solana",
+              chains: this.chains,
+              requiredMethods: [],
+              optionalMethods: solanaMethods,
+              events: ["accountsChanged"],
+              reuse: (sessions) =>
+                sessions.find((session) => this.account(session) !== undefined),
             })
-          )
+            .pipe(
+              Effect.flatMap((session) => {
+                const account = this.account(session);
+                if (!account) {
+                  return Effect.fail(
+                    new WalletConnectionError("No Solana account approved")
+                  );
+                }
+                this.release();
+                this.session = session;
+                this.chainId = account.chainId;
+                this.key = account.publicKey;
+                this.unsubscribe = protocol.subscribe(session.topic, {
+                  onAccounts: (accounts) =>
+                    this.moveTo({ ...session, accounts }),
+                  onEnded: () => this.moveTo(undefined),
+                });
+                this.emit("connect", account.publicKey);
+                return Effect.void;
+              })
+            )
         )
       )
       .finally(() => {
@@ -226,7 +228,7 @@ export class WalletConnectSolanaAdapter extends BaseMessageSignerWalletAdapter {
 
   override async autoConnect(): Promise<void> {
     if (this.attempts.isClosed()) throw new WalletNotReadyError();
-    if (await this.options.runWalletEffect(this.restoredSession())) {
+    if (await this.options.runWalletEffect(this.restoredSession)) {
       await this.connect();
     }
   }
@@ -239,6 +241,9 @@ export class WalletConnectSolanaAdapter extends BaseMessageSignerWalletAdapter {
           Effect.andThen(() => {
             const topic = this.session?.topic;
             this.release();
+            // Before the relay answers: by then the adapter can hold a newer
+            // session.
+            this.emit("disconnect");
             return topic
               ? this.options.walletConnectProtocol.disconnect(topic)
               : Effect.void;
@@ -253,8 +258,6 @@ export class WalletConnectSolanaAdapter extends BaseMessageSignerWalletAdapter {
           cause
         )
       );
-    } finally {
-      this.emit("disconnect");
     }
   }
 

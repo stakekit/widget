@@ -8,7 +8,7 @@ import {
 import type { WalletScopeKey } from "../../domain/wallet/wallet-scope.ts";
 import { resourceInvalidationKeys } from "../resource-invalidation.ts";
 import { RevealedBalances } from "./revealed-balances.ts";
-import { ZamaService } from "./zama-service.ts";
+import { isAccountChange, ZamaService } from "./zama-service.ts";
 
 const invalidatePositions = (scope: WalletScopeKey) =>
   Effect.gen(function* () {
@@ -21,7 +21,8 @@ const invalidatePositions = (scope: WalletScopeKey) =>
 
 /**
  * Reveals the owner's still-hidden position balances: one decryption per
- * chain, each handle once.
+ * chain, each handle once. When the wallet changes account meanwhile, it stops
+ * without a failure, as there is nothing left to reveal.
  */
 export const revealConfidentialPositions = Effect.fn(
   "revealConfidentialPositions"
@@ -38,8 +39,10 @@ export const revealConfidentialPositions = Effect.fn(
     ({ chainId, handles }) =>
       zama.revealHandles({ chainId, handles, owner: scope.address }),
     { discard: true }
+  ).pipe(
+    Effect.andThen(invalidatePositions(scope)),
+    Effect.catchIf(isAccountChange, () => Effect.void)
   );
-  yield* invalidatePositions(scope);
 });
 
 /** Hides every revealed position balance again. */

@@ -1,9 +1,11 @@
 import { AsyncResult } from "effect/reactivity";
 
 import type { YieldCategory } from "../../../../domain/earn/contract.ts";
-import type { EarnValidator } from "../../../../domain/earn/validator.ts";
+import type {
+  EligibleValidator,
+  ValidatorPolicy,
+} from "../../../../domain/earn/validator-policy.ts";
 import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
-import type { ValidatorsConfig } from "../../../../domain/earn/yield.ts";
 import type { Network } from "../../../../domain/network/network.ts";
 import type {
   EarnCatalogError,
@@ -36,11 +38,13 @@ export type ValidatorObservation =
   | Readonly<{
       readonly _tag: "enabled";
       readonly complete: boolean;
-      readonly options: ReadonlyArray<EarnValidator>;
+      /** Whether `options` holds every preferred validator, whatever else is missing. */
+      readonly preferredComplete: boolean;
+      readonly options: ReadonlyArray<EligibleValidator>;
       /** Directory lookup for a requested validator missing from `options`; null when not needed. */
-      readonly requested: EarnResourceResult<EarnValidator | null> | null;
-      readonly result: EarnResourceResult<ReadonlyArray<EarnValidator>>;
-      readonly validatorsConfig: ValidatorsConfig;
+      readonly requested: EarnResourceResult<EligibleValidator | null> | null;
+      readonly result: EarnResourceResult<ReadonlyArray<EligibleValidator>>;
+      readonly policy: ValidatorPolicy;
     }>;
 
 /**

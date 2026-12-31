@@ -13,6 +13,7 @@ import { WidgetInstanceKey } from "../../src/features/widget-instance/index.ts";
 import { CompactLayoutNoDeps } from "../../src/layouts/compact/layout.ts";
 import { YieldFlow } from "../../src/layouts/lazy-pages.ts";
 import { standaloneTranslator } from "../../src/services/translation/widget-translation.ts";
+import { walletScopeFromState } from "../../src/services/wallet/wallet-scope-adapter.ts";
 import { childOf } from "../support/child-locator.ts";
 import { instanceSeed } from "../support/instance-seed.ts";
 import { connectedWallet, walletShare } from "../support/wallet.ts";
@@ -26,8 +27,9 @@ const compactAt = (path: string) =>
       revealOnMount: true,
       poweredByLabel: "Powered by",
       brandName: "StakeKit",
-      walletScope: null,
+      walletScope: walletScopeFromState(connectedWallet()),
       borrowEnabled: false,
+      tracksExternalRequests: false,
     });
     return s
       .shared(WidgetInstanceKey, {

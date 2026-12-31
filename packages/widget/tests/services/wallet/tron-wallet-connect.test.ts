@@ -12,6 +12,7 @@ import {
   type FakeSignClient,
   makeFakeSignClient,
   makeTestWalletConnect,
+  makeWalletConnectTestStore,
   walletConnectSession,
 } from "../../support/wallet-connect.ts";
 
@@ -229,6 +230,42 @@ describe("Tron WalletConnect connector", () => {
         });
         expect(signClient.state.proposals).toHaveLength(1);
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("shows no QR when the picker closed while the client loaded", () =>
+    Effect.gen(function* () {
+      const walletModal = yield* WalletModal;
+      const loading = Promise.withResolvers<void>();
+      const loaded = Promise.withResolvers<void>();
+      const signClient = makeFakeSignClient();
+      const { modal, protocol } = yield* makeTestWalletConnect(signClient, {
+        // A session of an earlier visit, so the wallet looks for one first.
+        store: yield* makeWalletConnectTestStore({ earlier: "tron" }),
+        loadClient: Effect.promise(async () => {
+          loading.resolve();
+          await loaded.promise;
+          return signClient.client;
+        }),
+      });
+      const { connector } = yield* makeConnector({ protocol });
+      yield* walletModal.openConnect;
+      const connecting = yield* connect(connector).pipe(
+        Effect.forkScoped({ startImmediately: true })
+      );
+      yield* Effect.promise(() => loading.promise);
+
+      yield* walletModal.connectOpen.set(false);
+      loaded.resolve();
+
+      expect(
+        isWalletRejection(yield* Effect.flip(Fiber.join(connecting)))
+      ).toBe(true);
+      expect(yield* Queue.size(modal.opened)).toBe(0);
+    }).pipe(
+      Effect.timeout("2 seconds"),
+      Effect.scoped,
+      Effect.provide(WalletModal.layer)
+    )
   );
 
   it.live("restores an unexpired Tron session after reload without a QR", () =>

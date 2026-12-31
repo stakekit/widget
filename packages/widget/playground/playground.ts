@@ -273,7 +273,7 @@ const MountDevtoolsRoot = Mount.make(
 
 const WalletState = Schema.Struct({
   address: Schema.String,
-  chainId: Schema.UndefinedOr(Schema.Number),
+  chainId: Schema.Number,
   queue: Schema.Array(Schema.String),
   held: Schema.Array(Schema.String),
   defaultOutcome: Schema.String,
@@ -601,9 +601,9 @@ const walletSection = (h: H, model: PlaygroundModel) => {
           h.p
             .class("pg-status")
             .children(
-              `account ${wallet.address === "" ? "disconnected" : wallet.address} · chain ${String(
-                wallet.chainId ?? "unknown"
-              )} · default ${wallet.defaultOutcome} · queued ${
+              `account ${wallet.address === "" ? "disconnected" : wallet.address} · chain ${
+                wallet.chainId
+              } · default ${wallet.defaultOutcome} · queued ${
                 wallet.queue.join(", ") || "none"
               } · held ${wallet.held.join(", ") || "none"}`
             ),

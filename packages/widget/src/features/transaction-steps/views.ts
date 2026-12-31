@@ -3,6 +3,7 @@ export {
   type TransactionStep,
   TransactionSteps,
   type TransactionStepsDetail,
+  transactionStepsStatus,
   type TransactionStepsWallet,
 } from "./components/transaction-steps.ts";
 export { slowStepSubscription } from "./components/slow-step.ts";

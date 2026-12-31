@@ -10,6 +10,7 @@ import {
   nextYieldStep,
 } from "../../../domain/activity/action-capabilities.ts";
 import type { YieldAction } from "../../../domain/earn/action-models.ts";
+import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import type { ExternalRequestsSnapshot } from "../../../services/external-requests/external-requests.ts";
 
 /** The host's progress on its requests, by Yield transaction id. */
@@ -46,11 +47,12 @@ export const awaitingExternalStage = (
 
 const externalRequestStage = (
   action: YieldAction,
+  owner: WalletScopeOwner,
   progress: ExternalProgressById,
   now: DateTime.Utc
 ): ExternalRequestStage | null =>
   awaitingExternalStage(action, progress, now) ??
-  (isContinuableYieldAction(action, now) ? "ready_to_continue" : null);
+  (isContinuableYieldAction(action, owner, now) ? "ready_to_continue" : null);
 
 /**
  * The actions the Pending filter lists, newest first: those the host holds
@@ -58,11 +60,13 @@ const externalRequestStage = (
  */
 export const pendingExternalActions = (
   snapshot: ExternalRequestsSnapshot,
+  owner: WalletScopeOwner,
   now: DateTime.Utc
 ): ReadonlyArray<YieldAction> =>
   snapshot.actions
     .filter(
-      (action) => externalRequestStage(action, snapshot.progress, now) !== null
+      (action) =>
+        externalRequestStage(action, owner, snapshot.progress, now) !== null
     )
     .toSorted(
       (left, right) =>
@@ -73,12 +77,13 @@ export const pendingExternalActions = (
 /** How many of the wallet's actions wait in the host, and how many can continue. */
 export const countExternalRequests = (
   snapshot: ExternalRequestsSnapshot,
+  owner: WalletScopeOwner,
   now: DateTime.Utc
 ) => {
   let pending = 0;
   let ready = 0;
   for (const action of snapshot.actions) {
-    switch (externalRequestStage(action, snapshot.progress, now)) {
+    switch (externalRequestStage(action, owner, snapshot.progress, now)) {
       case "awaiting_approval":
       case "awaiting_broadcast":
         pending += 1;

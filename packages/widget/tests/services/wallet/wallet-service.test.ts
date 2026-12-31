@@ -48,6 +48,7 @@ import {
   WalletBroadcastError,
   WalletConnectionError,
   WalletSigningError,
+  WalletTestnetError,
 } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../src/services/wallet/wallet-service.ts";
@@ -91,7 +92,10 @@ const observeConfig = (wagmiConfig: Config): WagmiCoreObservation => {
 };
 
 /** A controller for a connected EVM wallet on Ethereum or Optimism. */
-const makeEvmController = (actions: Record<string, unknown>) =>
+const makeEvmController = (
+  actions: Record<string, unknown>,
+  wagmiConfig: Config = makeDefaultConfig()
+) =>
   makeWalletTestController({
     actions,
     evmConfig: {
@@ -102,7 +106,7 @@ const makeEvmController = (actions: Record<string, unknown>) =>
       },
     },
     queryParamsInitChainId: undefined,
-    wagmiConfig: makeDefaultConfig(),
+    wagmiConfig,
   });
 
 const ownerAddress = "0x0000000000000000000000000000000000000001";
@@ -543,9 +547,11 @@ describe("wallet service contract", () => {
       new BaseError("Transaction failed.", {
         cause: new Error("insufficient funds for gas * price + value"),
       }),
+      "WalletBroadcastError",
     ],
-    ["a wallet failure without detail", undefined],
-  ])("keeps %s a failure", ([, cause]) =>
+    // It may have been sent.
+    ["a wallet failure without detail", undefined, "WalletOutcomeUnknownError"],
+  ] as const)("keeps %s a failure", ([, cause, unsent]) =>
     Effect.gen(function* () {
       const core = yield* SubscriptionRef.make<WalletCoreState>({
         connection: connection(),
@@ -559,7 +565,7 @@ describe("wallet service contract", () => {
         )
       ).toMatchObject({
         message: { failure: { _tag: "WalletSigningError" } },
-        transaction: { failure: { _tag: "WalletBroadcastError" } },
+        transaction: { failure: { _tag: unsent } },
         typedData: { failure: { _tag: "WalletSigningError" } },
       });
     })
@@ -880,6 +886,29 @@ describe("WalletService acquisition", () => {
       })
   );
 
+  it.effect("reports a wallet on a test network apart from a failure", () =>
+    Effect.gen(function* () {
+      const layer = makeConnectingLayer(() =>
+        Effect.fail(
+          new WalletConnectionError({
+            operation: "connect",
+            cause: new WalletTestnetError({ walletId: "tonconnect" }),
+          })
+        )
+      );
+      yield* Effect.gen(function* () {
+        const wallet = yield* WalletService;
+        const modal = yield* WalletModal;
+        yield* modal.openConnect;
+        yield* wallet.connect({ connector: anyConnector("tonconnect") });
+        expect(yield* wallet.connectionAttempt).toEqual({
+          _tag: "TestnetWallet",
+        });
+        expect(yield* modal.connectOpen.current).toBe(true);
+      }).pipe(Effect.provide(layer));
+    })
+  );
+
   it.effect.each([
     { network: "a supported", current: connection(), offersSwitch: false },
     {
@@ -1054,6 +1083,7 @@ describe("WalletService acquisition", () => {
             Effect.gen(function* () {
               yield* Deferred.succeed(initializeStarted, undefined);
               yield* Deferred.await(initializeRelease);
+              return Effect.void;
             }),
           observeCore: () => Effect.succeed(observeConfig(wagmiConfig)),
         },
@@ -1095,6 +1125,38 @@ describe("WalletService acquisition", () => {
     })
   );
 
+  it.effect("is up before its prompts, which end with it", () =>
+    Effect.gen(function* () {
+      const asked = yield* Deferred.make<void>();
+      const ended = yield* Deferred.make<void>();
+      const wagmiConfig = makeDefaultConfig();
+      const layer = makeWalletServiceLayer({
+        wagmi: {
+          ...servingWagmi(
+            makeWalletTestController({ actions: {}, wagmiConfig }),
+            observeConfig(wagmiConfig)
+          ),
+          initialize: () =>
+            Effect.succeed(
+              Deferred.succeed(asked, undefined).pipe(
+                Effect.andThen(Effect.never),
+                Effect.onInterrupt(() => Deferred.succeed(ended, undefined))
+              )
+            ),
+        },
+      });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const wallet = yield* WalletService;
+          yield* Deferred.await(asked);
+          expect((yield* wallet.state).connection.status).toBe("disconnected");
+        }).pipe(Effect.provide(layer))
+      );
+      yield* Deferred.await(ended);
+    })
+  );
+
   it.effect(
     "builds and initializes the wallet config once from bootstrap inputs",
     () =>
@@ -1117,6 +1179,7 @@ describe("WalletService acquisition", () => {
             initialize: (input) =>
               Effect.sync(() => {
                 initializations.push(input);
+                return Effect.void;
               }),
             observeCore: () => Effect.succeed(observeConfig(wagmiConfig)),
           },
@@ -1161,7 +1224,7 @@ describe("WalletService acquisition", () => {
               buildInputs.push(input);
               return controller;
             }),
-          initialize: () => Effect.void,
+          initialize: () => Effect.succeed(Effect.void),
           observeCore: () => Effect.succeed(observeConfig(wagmiConfig)),
         },
       });
@@ -1200,7 +1263,7 @@ describe("WalletService acquisition", () => {
                   wagmiConfig,
                 })
               ),
-            initialize: () => Effect.void,
+            initialize: () => Effect.succeed(Effect.void),
             observeCore: () => Effect.succeed(observeConfig(wagmiConfig)),
           },
         });
@@ -1211,6 +1274,36 @@ describe("WalletService acquisition", () => {
       })
   );
 
+  it.effect("loads Solana's wallets beside the other families'", () =>
+    Effect.gen(function* () {
+      const building = yield* Deferred.make<void>();
+      const wagmiConfig = makeDefaultConfig();
+      const layer = makeWalletServiceLayer({
+        enabledNetworks: Effect.succeed(new Set<WalletNetwork>(["solana"])),
+        solana: SolanaPlatform.of({
+          // Never ready if the config waited for it.
+          makeRuntime: Deferred.await(building).pipe(
+            Effect.andThen(emptySolanaPlatform.makeRuntime)
+          ),
+        }),
+        wagmi: {
+          ...servingWagmi(
+            makeWalletTestController({ actions: {}, wagmiConfig }),
+            observeConfig(wagmiConfig)
+          ),
+          buildConfig: ({ solana }) =>
+            Deferred.succeed(building, undefined).pipe(
+              Effect.andThen(solana ?? Effect.die("No Solana wallets")),
+              Effect.orDie,
+              Effect.as(makeWalletTestController({ actions: {}, wagmiConfig }))
+            ),
+        },
+      });
+
+      yield* Effect.scoped(WalletService.pipe(Effect.provide(layer)));
+    })
+  );
+
   it.effect(
     "fails acquisition with the bootstrap stage and never exposes a service",
     () =>
@@ -1219,7 +1312,7 @@ describe("WalletService acquisition", () => {
         const layer = makeWalletServiceLayer({
           wagmi: {
             buildConfig: () => Effect.fail({ cause } as never),
-            initialize: () => Effect.void,
+            initialize: () => Effect.succeed(Effect.void),
             observeCore: () => Effect.die("must not observe"),
           },
         });
@@ -1234,7 +1327,7 @@ describe("WalletService acquisition", () => {
       })
   );
 
-  it.effect("fails acquisition after bounded enabled-network retries", () =>
+  it.effect("fails acquisition when the enabled networks can't be read", () =>
     Effect.gen(function* () {
       const cause = new Error("enabled networks unavailable");
       const layer = makeWalletServiceLayer({
@@ -1243,19 +1336,14 @@ describe("WalletService acquisition", () => {
         ),
         wagmi: {
           buildConfig: () => Effect.die("must not build"),
-          initialize: () => Effect.void,
+          initialize: () => Effect.succeed(Effect.void),
           observeCore: () => Effect.die("must not observe"),
         },
       });
 
-      const failure = yield* Effect.gen(function* () {
-        const fiber = yield* Effect.scoped(
-          WalletService.pipe(Effect.provide(layer), Effect.flip)
-        ).pipe(Effect.forkChild({ startImmediately: true }));
-        yield* Effect.yieldNow;
-        yield* TestClock.adjust("4 seconds");
-        return yield* Fiber.join(fiber);
-      }).pipe(Effect.provide(TestClock.layer()));
+      const failure = yield* Effect.scoped(
+        WalletService.pipe(Effect.provide(layer), Effect.flip)
+      );
 
       expect(failure).toMatchObject({
         _tag: "WalletBootstrapError",
@@ -1275,25 +1363,51 @@ describe("WalletService acquisition", () => {
 const makeLogoutLayer = ({
   cleanup,
   close,
+  config = makeDefaultConfig(),
   disconnect,
 }: {
   readonly cleanup: Effect.Effect<void, WalletStorageCleanupError>;
   readonly close: Effect.Effect<void>;
-  readonly disconnect: Effect.Effect<void, WalletConnectionError>;
+  readonly config?: Config;
+  readonly disconnect: Effect.Effect<void>;
 }) =>
   makeWalletServiceLayer({
     modal: Layer.succeed(WalletModal, stubWalletModal({ closeChain: close })),
     storageCleanup: Layer.succeed(WalletStorageCleanup, {
       clearOwnedStorage: cleanup,
     }),
-    wagmi: servingWagmi(makeEvmController({ disconnect: () => disconnect }), {
-      current: Effect.succeed({
-        connection: connection(),
-        connectors: [connector],
-      }),
-      states: Stream.never,
-    }),
+    wagmi: servingWagmi(
+      makeEvmController({ disconnect: () => disconnect }, config),
+      {
+        current: Effect.succeed({
+          connection: connection(),
+          connectors: [connector],
+        }),
+        states: Stream.never,
+      }
+    ),
   });
+
+const showConnected = (config: Config, connected: Connector) =>
+  config.setState((state) => ({
+    ...state,
+    connections: new Map([
+      [
+        connected.uid,
+        { accounts: [ownerAddress], chainId: mainnet.id, connector: connected },
+      ],
+    ]),
+    current: connected.uid,
+    status: "connected",
+  }));
+
+const showDisconnected = (config: Config) =>
+  config.setState((state) => ({
+    ...state,
+    connections: new Map(),
+    current: null,
+    status: "disconnected",
+  }));
 
 const runLogout = (layer: ReturnType<typeof makeLogoutLayer>) =>
   Effect.scoped(
@@ -1320,33 +1434,119 @@ describe("WalletService logout", () => {
     })
   );
 
-  it.effect("does not clean or close when disconnect fails", () =>
+  it.effect("ends even when the widget's storage cannot be cleared", () =>
     Effect.gen(function* () {
-      const cleanup = vi.fn();
       const close = vi.fn();
-      expect(
-        yield* Effect.flip(
-          runLogout(
-            makeLogoutLayer({
-              cleanup: Effect.sync(cleanup),
-              close: Effect.sync(close),
-              disconnect: Effect.fail(
-                new WalletConnectionError({
-                  cause: new Error("rejected"),
-                  operation: "disconnect",
-                })
-              ),
-            })
-          )
-        )
-      ).toMatchObject({ _tag: "WalletConnectionError" });
+      yield* runLogout(
+        makeLogoutLayer({
+          cleanup: Effect.fail(
+            new WalletStorageCleanupError({ cause: new Error("blocked") })
+          ),
+          close: Effect.sync(close),
+          disconnect: Effect.void,
+        })
+      );
 
-      expect(cleanup).not.toHaveBeenCalled();
-      expect(close).not.toHaveBeenCalled();
+      expect(close).toHaveBeenCalledOnce();
     })
   );
 
-  it.effect("shares concurrent calls and permits a later retry", () =>
+  it.effect("runs to its end when the view that asked for it goes", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const cleanup = vi.fn();
+      const layer = makeLogoutLayer({
+        cleanup: Effect.sync(cleanup),
+        close: Effect.void,
+        disconnect: Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Deferred.await(release))
+        ),
+      });
+      yield* Effect.gen(function* () {
+        const wallet = yield* WalletService;
+        const view = yield* Effect.forkChild(wallet.logout);
+        yield* Deferred.await(started);
+        const gone = yield* Effect.forkChild(Fiber.interrupt(view));
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(gone);
+        expect(cleanup).toHaveBeenCalledOnce();
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    })
+  );
+
+  it.effect.each([
+    {
+      newer: "connected",
+      connect: (config: Config) => showConnected(config, connector),
+    },
+    {
+      newer: "is connecting",
+      connect: (config: Config) =>
+        config.setState((state) => ({ ...state, status: "connecting" })),
+    },
+  ])(
+    "leaves storage and dialogs to a wallet that $newer meanwhile",
+    ({ connect }) =>
+      Effect.gen(function* () {
+        const config = makeDefaultConfig();
+        const cleanup = vi.fn();
+        const close = vi.fn();
+        yield* runLogout(
+          makeLogoutLayer({
+            cleanup: Effect.sync(cleanup),
+            close: Effect.sync(close),
+            config,
+            disconnect: Effect.sync(() => connect(config)),
+          })
+        );
+
+        expect(cleanup).not.toHaveBeenCalled();
+        expect(close).not.toHaveBeenCalled();
+      })
+  );
+
+  it.effect("disconnects a wallet connected during a slow logout", () =>
+    Effect.gen(function* () {
+      const config = makeDefaultConfig();
+      showConnected(config, connector);
+      const started = yield* Deferred.make<void>();
+      const answer = yield* Deferred.make<void>();
+      const disconnected: Array<string | null> = [];
+      const layer = makeLogoutLayer({
+        cleanup: Effect.void,
+        close: Effect.void,
+        config,
+        disconnect: Effect.gen(function* () {
+          yield* Effect.yieldNow;
+          disconnected.push(config.state.current);
+          showDisconnected(config);
+          if (disconnected.length > 1) return;
+          yield* Deferred.succeed(started, undefined);
+          yield* Deferred.await(answer);
+        }),
+      });
+
+      yield* Effect.gen(function* () {
+        const wallet = yield* WalletService;
+        const slow = yield* Effect.forkChild(wallet.logout);
+        yield* Deferred.await(started);
+
+        // The same wallet, connected again, is a new connection.
+        showConnected(config, connector);
+        const next = yield* Effect.forkChild(wallet.logout);
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        expect(disconnected).toEqual([connector.uid, connector.uid]);
+        expect(config.state.current).toBeNull();
+
+        yield* Deferred.succeed(answer, undefined);
+        yield* Fiber.join(slow);
+        yield* Fiber.join(next);
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    })
+  );
+
+  it.effect("shares concurrent calls and permits a later one", () =>
     Effect.gen(function* () {
       const started = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();
@@ -1360,40 +1560,29 @@ describe("WalletService logout", () => {
         )
       );
       const close = vi.fn();
-      const cleanupError = new WalletStorageCleanupError({
-        cause: new Error("blocked"),
-      });
       const layer = makeLogoutLayer({
-        cleanup: Effect.fail(cleanupError),
+        cleanup: Effect.void,
         close: Effect.sync(close),
         disconnect: Effect.suspend(disconnect),
       });
 
-      const failures = yield* Effect.scoped(
-        Effect.gen(function* () {
-          const wallet = yield* WalletService;
-          const first = yield* wallet.logout.pipe(
-            Effect.flip,
-            Effect.forkChild
-          );
-          yield* Deferred.await(started);
-          const second = yield* wallet.logout.pipe(
-            Effect.flip,
-            Effect.forkChild({ startImmediately: true })
-          );
-          yield* Deferred.succeed(release, undefined);
-          const concurrent = yield* Effect.all([
-            Fiber.join(first),
-            Fiber.join(second),
-          ]);
-          const retry = yield* wallet.logout.pipe(Effect.flip);
-          return [...concurrent, retry];
-        }).pipe(Effect.provide(layer))
-      );
+      yield* Effect.gen(function* () {
+        const wallet = yield* WalletService;
+        const first = yield* Effect.forkChild(wallet.logout);
+        yield* Deferred.await(started);
+        const second = yield* wallet.logout.pipe(
+          Effect.forkChild({ startImmediately: true })
+        );
+        yield* Deferred.succeed(release, undefined);
+        yield* Fiber.join(first);
+        yield* Fiber.join(second);
+        expect(disconnect).toHaveBeenCalledOnce();
+
+        yield* wallet.logout;
+      }).pipe(Effect.scoped, Effect.provide(layer));
 
       expect(disconnect).toHaveBeenCalledTimes(2);
       expect(close).toHaveBeenCalledTimes(2);
-      expect(failures).toEqual([cleanupError, cleanupError, cleanupError]);
     })
   );
 });

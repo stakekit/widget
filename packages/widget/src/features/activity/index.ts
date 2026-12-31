@@ -1,1 +1,1 @@
-export { feedStatuses } from "./model/filters.ts";
+export { feedArgs } from "./model/feed-args.ts";

@@ -5,24 +5,36 @@ import {
   disconnect,
   getConnection,
   reconnect,
+  switchChain,
   watchConnection,
 } from "@wagmi/core/actions";
-import { Effect, Option, Stream } from "effect";
+import { Effect, Fiber, Option, Stream } from "effect";
 import { type Chain, createClient } from "viem";
 import { arbitrum, mainnet, polygon } from "viem/chains";
 
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
 import type { SKExternalProviders } from "../../../src/public-api/types.ts";
 import type { ExternalProviderSnapshot } from "../../../src/services/config/external-provider-snapshot.ts";
-import { solana } from "../../../src/services/wallet/internal/adapters/configured-chains.ts";
 import {
+  cardano,
+  solana,
+  ton,
+} from "../../../src/services/wallet/internal/adapters/configured-chains.ts";
+import {
+  areExternalProviderChainsEnabled,
   externalProviderConnector,
   isExternalProviderConnector,
 } from "../../../src/services/wallet/internal/adapters/external-provider/index.ts";
+import { widgetConnectorParts } from "../../../src/services/wallet/internal/adapters/wallet-signer.ts";
 import { normalizeWalletState } from "../../../src/services/wallet/internal/runtime/state-projection.ts";
+import { toWagmiChainId } from "../../../src/services/wallet/internal/wagmi-seam.ts";
 import type { ConnectorWithFilteredChains } from "../../../src/services/wallet/wallet-connectors.ts";
 import { connectorsForWallets } from "../../../src/services/wallet/wallet-descriptors.ts";
 import { disconnectedLedgerConnectorState } from "../../../src/services/wallet/wallet-state.ts";
+import type { YieldTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
+import { decliningHostWallet } from "../../support/host-wallet.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
+import { tonMessageTransaction } from "../../support/ton-message.ts";
 
 const firstAddress = "0x0000000000000000000000000000000000000001";
 const secondAddress = "0x0000000000000000000000000000000000000002";
@@ -279,6 +291,33 @@ describe("external-provider connector", () => {
     }
   );
 
+  it.effect.each([
+    { supportedChainIds: undefined },
+    { supportedChainIds: [mainnet.id, solana.id, cardano.id] },
+  ])(
+    "offers no chain whose transactions it cannot hand the host: $supportedChainIds",
+    ({ supportedChainIds }) => {
+      const cosmosHub: Chain = {
+        ...mainnet,
+        id: toWagmiChainId("cosmoshub-4"),
+        name: "Cosmos Hub",
+      };
+      const { connector } = makeHarness(
+        supportedChainIds === undefined ? {} : { supportedChainIds },
+        [cosmosHub, mainnet, cardano, solana]
+      );
+      return Effect.gen(function* () {
+        expect(yield* latestFilteredChains(connector)).toEqual([
+          mainnet,
+          solana,
+        ]);
+        expect(areExternalProviderChainsEnabled([cosmosHub, cardano], {})).toBe(
+          false
+        );
+      });
+    }
+  );
+
   it.effect(
     "publishes an empty live chain list instead of widening it to all chains",
     () => {
@@ -322,5 +361,122 @@ describe("external-provider connector", () => {
       address: undefined,
     });
     expect(config.state.connections.size).toBe(0);
+  });
+
+  it.effect(
+    "signs a TON transaction after an unreported switch, until the host reports another chain",
+    () => {
+      const sent: Array<string> = [];
+      const { config, connector, variant } = makeHarness(
+        {
+          currentChain: mainnet.id,
+          currentAddress: "ton-address",
+          provider: {
+            ...decliningHostWallet,
+            sendTransaction: async ({ type }) => {
+              sent.push(type);
+              return { type: "success", txHash: "hash" };
+            },
+          },
+        },
+        [mainnet, ton]
+      );
+      const sign = widgetConnectorParts(connector)!.signer!.signTransaction({
+        execution: Symbol("Execution"),
+        family: "yield",
+        ledgerHwAppId: null,
+        network: "ton",
+        owner: { address: WalletAddress.make("ton-address"), network: "ton" },
+        tx: tonMessageTransaction,
+        txMeta: {} as YieldTransactionMeta,
+      });
+      return Effect.gen(function* () {
+        yield* Effect.promise(() => connect(config, { connector }));
+        yield* Effect.promise(() => switchChain(config, { chainId: ton.id }));
+        yield* sign;
+        expect(sent).toEqual(["ton"]);
+
+        // The host reports its chain while the next one is being decoded.
+        const signing = yield* sign.pipe(
+          Effect.flip,
+          Effect.forkChild({ startImmediately: true })
+        );
+        variant.current = { ...variant.current, currentChain: 324 };
+        connector.onHostReported();
+        expect(yield* Fiber.join(signing)).toMatchObject({
+          _tag: "WalletOwnerMismatchError",
+          reason: "network-changed",
+        });
+
+        // From then on only the host's value counts.
+        variant.current = { ...variant.current, currentChain: mainnet.id };
+        connector.onHostReported();
+        yield* Effect.flip(sign);
+        expect(sent).toEqual(["ton"]);
+      }).pipe(Effect.ensuring(Effect.promise(() => disconnect(config))));
+    }
+  );
+
+  it("ends a switch the host reports over, though its last report repeats the first", async () => {
+    const answer = Promise.withResolvers<void>();
+    const { config, connector, variant } = makeHarness({
+      currentChain: 324,
+      provider: { ...decliningHostWallet, switchChain: () => answer.promise },
+    });
+    await connect(config, { connector });
+    try {
+      const switching = switchChain(config, { chainId: mainnet.id });
+      for (const currentChain of [polygon.id, 324]) {
+        variant.current = { ...variant.current, currentChain };
+        connector.onHostReported();
+      }
+      // It ends with the report, before the wallet answers.
+      await switching;
+      answer.resolve();
+      await answer.promise;
+      await expect(connector.getChainId()).resolves.toBe(324);
+    } finally {
+      await disconnect(config);
+    }
+  });
+
+  it("keeps a switch only for the account that made it", async () => {
+    const answer = Promise.withResolvers<void>();
+    const address = "0xAbCdEf0000000000000000000000000000000001";
+    const { config, connector, variant } = makeHarness({
+      currentAddress: address,
+      currentChain: 324,
+      provider: { ...decliningHostWallet, switchChain: () => answer.promise },
+    });
+    const report = (currentAddress: string) => {
+      variant.current = { ...variant.current, currentAddress };
+      connector.onHostReported();
+    };
+    await connect(config, { connector });
+
+    try {
+      // The account changes while the wallet still switches.
+      const switching = switchChain(config, { chainId: mainnet.id });
+      report(secondAddress);
+      answer.resolve();
+      await switching;
+      await expect(connector.getChainId()).resolves.toBe(324);
+      expect(getConnection(config).chainId).toBe(324);
+
+      await switchChain(config, { chainId: mainnet.id });
+      report(address);
+      await expect(connector.getChainId()).resolves.toBe(324);
+
+      // The same EVM account in another casing stays.
+      await switchChain(config, { chainId: mainnet.id });
+      report(address.toLowerCase());
+      await expect(connector.getChainId()).resolves.toBe(mainnet.id);
+
+      report("");
+      report(address);
+      await expect(connector.getChainId()).resolves.toBe(324);
+    } finally {
+      await disconnect(config);
+    }
   });
 });

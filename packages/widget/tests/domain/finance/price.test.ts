@@ -14,12 +14,25 @@ describe("token USD prices", () => {
 
     const amountInUsd = getTokenPriceInUSD({
       amount: new BigNumber("0.0012"),
-      baseToken: null,
-      pricePerShare: null,
       prices,
       token,
     });
 
-    expect(amountInUsd.toFixed()).toBe("1.943064");
+    expect(amountInUsd?.toFixed()).toBe("1.943064");
+  });
+
+  it.each([
+    { name: "no price", response: {} },
+    { name: "an empty price", response: { "ethereum-": {} } },
+    // The API prices tokens it does not support at zero.
+    { name: "a zero price", response: { "ethereum-": { price: 0 } } },
+  ])("values nothing for $name", ({ response }) => {
+    expect(
+      getTokenPriceInUSD({
+        amount: new BigNumber("100"),
+        prices: Schema.decodeSync(PriceResponse)(response),
+        token: { network: "ethereum" },
+      })
+    ).toBeNull();
   });
 });

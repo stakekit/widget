@@ -6,6 +6,7 @@ import { sx } from "../sx.ts";
 import { borderWidth } from "../tokens/border.stylex.ts";
 import { color } from "../tokens/color.stylex.ts";
 import { elevation } from "../tokens/elevation.stylex.ts";
+import { forcedColors } from "../tokens/forced-colors.stylex.ts";
 import { motion } from "../tokens/motion.stylex.ts";
 import { opacity } from "../tokens/opacity.stylex.ts";
 import { presentationMarker } from "../tokens/presentation.stylex.ts";
@@ -168,11 +169,13 @@ const styles = stylex.create({
     transitionTimingFunction: motion.easing,
     whiteSpace: "nowrap",
   },
-  // The chosen segment: raised in the pill track, underlined on a bare one.
+  // The chosen segment: raised in the pill track, underlined on a bare one,
+  // and filled on both under forced colors.
   chosen: {
     backgroundPosition: "bottom",
     backgroundColor: {
       default: color.surfaceRaised,
+      [forcedColors.active]: forcedColors.highlight,
       [stylex.when.ancestor(
         '[data-sk-tabs-indicator="underline"]',
         presentationMarker
@@ -182,6 +185,7 @@ const styles = stylex.create({
     // segment's size holds.
     backgroundImage: {
       default: null,
+      [forcedColors.active]: "none",
       [stylex.when.ancestor(
         '[data-sk-tabs-indicator="underline"]',
         presentationMarker
@@ -196,5 +200,10 @@ const styles = stylex.create({
         presentationMarker
       )]: "none",
     },
+    color: {
+      default: color.text,
+      [forcedColors.active]: forcedColors.onHighlight,
+    },
+    forcedColorAdjust: { default: null, [forcedColors.active]: "none" },
   },
 });

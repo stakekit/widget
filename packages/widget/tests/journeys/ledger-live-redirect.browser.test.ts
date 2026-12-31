@@ -37,9 +37,12 @@ const stakeToComplete = async (app: MountedWidget, account: string) => {
   );
 
   await expect
-    .element(app.getByText("Successfully staked 0.1 AVAX"), {
-      timeout: 10_000,
-    })
+    .element(
+      app.getByRole("heading", { name: "Successfully staked 0.1 AVAX" }),
+      {
+        timeout: 10_000,
+      }
+    )
     .toBeInTheDocument();
 };
 
@@ -77,7 +80,9 @@ describe("Ledger Live completion redirect", () => {
       .toEqual(["ledgerlive://earn"]);
     // The flow does not finish inside the Widget.
     await expect
-      .element(app.getByText("Successfully staked 0.1 AVAX"))
+      .element(
+        app.getByRole("heading", { name: "Successfully staked 0.1 AVAX" })
+      )
       .toBeInTheDocument();
   });
 

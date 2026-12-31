@@ -11,6 +11,9 @@ import {
   settle,
   withoutMountAnimation,
 } from "../../support/mount-yield-widget.ts";
+import { leaveApiUnanswered } from "../../support/unanswered-api.ts";
+
+leaveApiUnanswered();
 
 const widgetRootOf = (element: Element) =>
   element.shadowRoot?.querySelector("[data-sk-root]") ?? null;
@@ -75,8 +78,17 @@ describe("Widget Instance lifecycle", () => {
 
     expect(secondary.element.ownerDocument).toBe(other);
     expect(withoutMountAnimation(secondary.events)).toEqual([]);
-    expect(secondary.frame()).not.toBeNull();
     expect(main.frame()).not.toBeNull();
+    // Created by this document, styled in the other one.
+    const frameRadius = (widget: typeof main) => {
+      const shown = widget.frame();
+      return shown === null
+        ? undefined
+        : shown.ownerDocument.defaultView?.getComputedStyle(shown)
+            .borderTopLeftRadius;
+    };
+    expect(frameRadius(secondary)).toBe("20px");
+    expect(frameRadius(main)).toBe("20px");
   });
 
   it("refuses a widget moved into a document that has one", async () => {

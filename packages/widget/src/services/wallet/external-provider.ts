@@ -7,7 +7,6 @@ import {
 } from "../../domain/identity/identifiers.ts";
 import type {
   SKBorrowTx,
-  SKTransactionStatus,
   SKTx,
   SKWallet,
   SKZamaPermitMeta,
@@ -93,7 +92,10 @@ export class ExternalProvider {
    */
   getTransactionStatus(
     externalId: string
-  ): Effect.Effect<SKTransactionStatus, ExternalProviderError> {
+  ): Effect.Effect<
+    typeof ExternalTransactionStatus.Type,
+    ExternalProviderError
+  > {
     return Effect.suspend(() => {
       const { provider } = this.variantProvider.current;
       if (!hasTransactionStatusLookup(provider)) {
@@ -288,16 +290,17 @@ const RequestUrl = Schema.String.check(
   })
 );
 
+/** Hosts may spell absent approval counts or an absent link as `undefined`. */
 const ExternalTransactionStatus = Schema.Union([
   Schema.Struct({
     status: Schema.Literals(["pending", "approved"]),
-    approvals: Schema.optionalKey(
+    approvals: Schema.optional(
       Schema.Struct({
         received: ApprovalCount,
         required: ApprovalCount.check(Schema.isGreaterThanOrEqualTo(1)),
       })
     ),
-    url: Schema.optionalKey(RequestUrl),
+    url: Schema.optional(RequestUrl),
   }),
   Schema.Struct({
     status: Schema.Literal("broadcast"),
@@ -321,7 +324,10 @@ const ExternalTransactionStatus = Schema.Union([
  */
 const decodeExternalTransactionStatus = (
   input: unknown
-): Effect.Effect<SKTransactionStatus, ExternalProviderError> =>
+): Effect.Effect<
+  typeof ExternalTransactionStatus.Type,
+  ExternalProviderError
+> =>
   Schema.decodeUnknownEffect(ExternalTransactionStatus)(input).pipe(
     Effect.mapError(
       (cause) =>

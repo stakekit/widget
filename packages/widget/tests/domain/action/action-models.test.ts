@@ -35,6 +35,27 @@ const action = yieldApiActionDtoFixture({
 });
 
 describe("action application schemas", () => {
+  it("rejects a request's status without its ID, which would read as signable", () => {
+    const orphaned = { ...transaction, externalStatus: "PENDING" as const };
+
+    expect(() =>
+      Schema.decodeSync(YieldAction)({ ...action, transactions: [orphaned] })
+    ).toThrow(/externalStatus only with externalId/);
+    expect(() =>
+      Schema.decodeSync(ActionTransactionReceipt)({ ...orphaned, hash: null })
+    ).toThrow(/externalStatus only with externalId/);
+  });
+
+  it("reads an external ID as long as the API takes, in code points", () => {
+    const externalId = "𝄞".repeat(255);
+    const [decoded] = Schema.decodeSync(YieldAction)({
+      ...action,
+      transactions: [{ ...transaction, externalId, externalStatus: "PENDING" }],
+    }).transactions;
+
+    expect(decoded?.external).toEqual({ _tag: "Pending", id: externalId });
+  });
+
   it.each(["", "x".repeat(256)])(
     "never resumes a request with an invalid external ID",
     (externalId) => {

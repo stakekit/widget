@@ -80,7 +80,7 @@ export const AmountPanelCases = controlledCases("AmountPanel", Panel, {
   elevated: panel("", () => ({}), "elevated"),
   maxChip: panel("", (_, press) => ({
     balance: { short: "12.5 ETH available" },
-    max: { label: "Max", onPress: press("max") },
+    max: { label: "Max", onPress: press("max", { amount: "12.5" }) },
   })),
   fillMinimum: panel("", (_, press) => ({
     minimum: {

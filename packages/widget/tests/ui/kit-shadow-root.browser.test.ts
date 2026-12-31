@@ -1,18 +1,19 @@
 /**
  * The kit parts that look their own elements up through `document` and so
  * fail inside the Widget's open shadow root (spec §6): Menu, a Combobox with
- * its input in the popup, NumberField's wheel scrubbing and the Tabs
- * indicator. Each check runs in the light DOM, where it passes, and in an
- * open shadow root, where it is expected to fail. When an Effect upgrade
- * fixes a part, its shadow-root check turns red: then drop the workaround
- * (the `effect-ui/no-unsupported-kit-part` lint rule, the measured indicator
- * in `src/ui/components/tabs.ts`) and delete its check here.
+ * its input in the popup, NumberField's wheel scrubbing, the Tabs indicator
+ * and the Drawer backdrop's swipe progress. Each check runs in the light DOM,
+ * where it passes, and in an open shadow root, where it is expected to fail.
+ * When an Effect upgrade fixes a part, its shadow-root check turns red: then
+ * drop the workaround (the `effect-ui/no-unsupported-kit-part` lint rule, the
+ * measured indicator in `src/ui/components/tabs.ts`, `FadeScrim` in
+ * `src/ui/components/modal.ts`) and delete its check here.
  */
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { BrowserHost, Html } from "effect/ui/html";
-import { Combobox, Menu, NumberField, Tabs } from "effect/ui/kit";
+import { Combobox, Drawer, Menu, NumberField, Tabs } from "effect/ui/kit";
 import { userEvent } from "vitest/browser";
 
 import { focusedElement } from "../journeys/support/focus.ts";
@@ -210,6 +211,40 @@ const TabsPage = Html.component({
     }),
 });
 
+const DrawerPage = Html.component({
+  name: "DrawerPage",
+  model: Schema.Struct({ open: Schema.Boolean }),
+  message: UiSchema.TaggedEnum({ Toggled: { open: Schema.Boolean } }),
+}).make({
+  init: () => ({ open: true }),
+  update: { Toggled: (_, { open }) => ({ open }) },
+  view: (h, model) =>
+    Drawer(h, {
+      props: { open: model.open },
+      onEmit: {
+        RequestedOpen: () => ({ _tag: "Toggled", open: true }) as const,
+        RequestedClose: () => ({ _tag: "Toggled", open: false }) as const,
+        Settled: () => undefined,
+        Snapped: () => undefined,
+      },
+      view: (drawer) =>
+        h.div(
+          drawer
+            .portal(h.div)
+            ?.children(
+              drawer.backdrop(h.div.attr("data-testid", "backdrop")),
+              drawer
+                .popup(
+                  h.div
+                    .attr("data-testid", "sheet")
+                    .attr("style", "height: 200px")
+                )
+                .children(drawer.title(h.h2).children("Filters"))
+            )
+        ),
+    }),
+});
+
 function menuOpensByKeyboard(placement: Placement) {
   return Effect.gen(function* () {
     const page = yield* stage(placement);
@@ -269,6 +304,36 @@ function tabsIndicatorMeasures(placement: Placement) {
   });
 }
 
+function drawerSwipeFadesBackdrop(placement: Placement) {
+  return Effect.gen(function* () {
+    const page = yield* stage(placement);
+    yield* BrowserHost.mountEffect(DrawerPage, {}, page.container);
+    const sheet = page.element("sheet");
+    const drag = (type: string, clientY: number) =>
+      sheet.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          button: 0,
+          buttons: 1,
+          cancelable: true,
+          clientY,
+          composed: true,
+          pointerId: 1,
+          pointerType: "mouse",
+        })
+      );
+    yield* step(() => expect.poll(() => sheet.checkVisibility()).toBe(true));
+    drag("pointerdown", 0);
+    drag("pointermove", 100);
+    expect(sheet.style.getPropertyValue("--drawer-swipe-movement-y")).toBe(
+      "100px"
+    );
+    expect(
+      page.element("backdrop").style.getPropertyValue("--drawer-swipe-progress")
+    ).toBe("0.5");
+  });
+}
+
 /**
  * Each check runs in the light DOM, as a control that proves it holds where
  * `document` lookups work, and in an open shadow root as a known kit gap.
@@ -289,6 +354,10 @@ describe.each([
   [
     "Tabs: the indicator gets the selected tab's offset and width",
     tabsIndicatorMeasures,
+  ],
+  [
+    "Drawer: a swipe reports its progress on the backdrop",
+    drawerSwipeFadesBackdrop,
   ],
 ] as const)("%s", (_name, check) => {
   it.live("in the light DOM", () => check("light DOM"));

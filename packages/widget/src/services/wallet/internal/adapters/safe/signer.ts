@@ -190,13 +190,17 @@ export const makeSafeSigner = ({
           )
         )
       ),
-      Effect.flatMap((signature) => decodeWalletSignature(signature, operation))
-    );
-  const signTypedData: NonNullable<
-    WalletSigner["signPermit"] & WalletSigner["signTypedData"]
-  > = ({ owner, typedData }) =>
-    sign("typed-data", owner, (client, account) =>
-      client.signTypedData({ ...typedData, account })
+      // The Safe's provider answers `0x` once it proposed to sign on-chain.
+      Effect.flatMap((signature) =>
+        signature === "0x"
+          ? Effect.fail(
+              new WalletSigningError({
+                cause: "The Safe signs on-chain, not off-chain",
+                operation,
+              })
+            )
+          : decodeWalletSignature(signature, operation)
+      )
     );
 
   return {
@@ -225,13 +229,14 @@ export const makeSafeSigner = ({
         Effect.mapError((cause) => new WalletDecodeError({ cause }))
       );
       const transaction = { data, to, value };
-      // Flows reuse a Direct Transaction's id, so what it does tells it apart.
+      // Each Flow Session names a Direct Transaction anew, so what it does
+      // finds the proposal an earlier one left open.
       const isDirect = input.family === "yield" && !input.externalRequest;
-      const key = [
-        input.family,
-        input.txMeta.txId,
-        ...(isDirect ? [to, data, value] : []),
-      ].join(":");
+      const key = (
+        isDirect
+          ? ["direct", to, data, value]
+          : [input.family, input.txMeta.txId]
+      ).join(":");
 
       return yield* broadcastResult(
         proposalFor(key, execution, transaction).pipe(
@@ -250,7 +255,11 @@ export const makeSafeSigner = ({
       sign("message", owner, (client, account) =>
         client.signMessage({ account, message })
       ),
-    signTypedData,
-    signPermit: signTypedData,
+    // No `signPermit`: Zama takes only the owner's own ECDSA signature, which
+    // no signature of a Safe's owners is.
+    signTypedData: ({ owner, typedData }) =>
+      sign("typed-data", owner, (client, account) =>
+        client.signTypedData({ ...typedData, account })
+      ),
   };
 };

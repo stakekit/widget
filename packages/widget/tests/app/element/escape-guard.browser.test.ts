@@ -5,12 +5,14 @@ import { vi } from "vitest";
 import { escapeGuard } from "../../../src/app/element/yield-widget-element.ts";
 import { makeOverlayStack } from "../../../src/ui/composition.ts";
 
+/** Presses Escape: false once a listener cancelled the browser's own action. */
 const press = (target: Element) =>
   target.dispatchEvent(
     new KeyboardEvent("keydown", {
       key: "Escape",
       bubbles: true,
       composed: true,
+      cancelable: true,
     })
   );
 
@@ -46,7 +48,7 @@ describe("the element's Escape guard", () => {
   it.effect("lets Escape through while no popup is open", () =>
     Effect.gen(function* () {
       const { control, hostListener } = yield* setup;
-      press(control);
+      assert.isTrue(press(control));
       assert.strictEqual(hostListener.mock.calls.length, 1);
     }).pipe(Effect.scoped)
   );
@@ -60,7 +62,8 @@ describe("the element's Escape guard", () => {
       yield* Effect.yieldNow;
       assert.isTrue(overlays.isOpen());
 
-      press(control);
+      // The browser would close a native dialog around the widget.
+      assert.isFalse(press(control));
 
       assert.strictEqual(hostListener.mock.calls.length, 0);
       yield* Fiber.join(escaped);

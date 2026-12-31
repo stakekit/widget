@@ -12,7 +12,11 @@ import type {
   WalletHoldings,
   YieldCatalogRead,
 } from "./types.ts";
-import { isReachableDefaultYield, resolveYieldOptions } from "./yield.ts";
+import {
+  isReachableDefaultYield,
+  listsPreferredYield,
+  resolveYieldOptions,
+} from "./yield.ts";
 
 /**
  * The tokens a default selection may land on, in their listed order: the
@@ -32,19 +36,13 @@ export const defaultTokenCandidates = (
  */
 export const isDefaultTokenChoice = (
   entry: EarnEntry,
-  chosen: EarnChoice | null
-) => {
-  const network = entry.walletScope?.network ?? null;
-  const hostPreferred = network
-    ? entry.preferredTokenYieldsPerNetwork?.[network]
-    : Object.values(entry.preferredTokenYieldsPerNetwork ?? {})[0];
-  return (
-    !chosen?.tokenKey &&
-    !entry.initParams?.token &&
-    !entry.initParams?.yieldId &&
-    !hostPreferred
-  );
-};
+  chosen: EarnChoice | null,
+  tokenOptions: ReadonlyArray<EarnTokenOption>
+) =>
+  !chosen?.tokenKey &&
+  !entry.initParams?.token &&
+  !entry.initParams?.yieldId &&
+  !tokenOptions.some((option) => listsPreferredYield(entry, option));
 
 /**
  * The first default candidate with a yield the user can reach; `yields`
@@ -123,18 +121,19 @@ export const resolveToken = ({
     if (shown) return shown;
   }
 
-  const network = entry.walletScope?.network ?? null;
-  const preferredTokens = network
-    ? entry.preferredTokenYieldsPerNetwork?.[network]
-    : Object.values(entry.preferredTokenYieldsPerNetwork ?? {})[0];
-  if (preferredTokens) {
-    const selected = tokenOptions.find(
-      (option) => !!preferredTokens[hostTokenKey(option.token)]
-    );
-    if (selected) {
-      return selected;
-    }
-  }
+  // Without a wallet several networks can match: the host's order decides.
+  const preferredOptions = tokenOptions.filter((option) =>
+    listsPreferredYield(entry, option)
+  );
+  const preferredNetwork = Object.keys(
+    entry.preferredTokenYieldsPerNetwork ?? {}
+  ).find((network) =>
+    preferredOptions.some((option) => option.token.network === network)
+  );
+  const preferred = preferredOptions.find(
+    (option) => option.token.network === preferredNetwork
+  );
+  if (preferred) return preferred;
 
   // Ranked by the balance's value, so the first funded one is the largest.
   const fundedToken = tokenOptions.find((option) => option.funded);

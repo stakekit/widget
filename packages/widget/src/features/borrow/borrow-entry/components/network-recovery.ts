@@ -45,6 +45,7 @@ export const BorrowNetworkRecovery = makeNetworkRecovery(
           failed &&
             Notice(h, {
               tone: "danger",
+              role: "alert",
               title: t("wallet_modal.confirm_error"),
               body: t("borrow.switch_network_error"),
             }),

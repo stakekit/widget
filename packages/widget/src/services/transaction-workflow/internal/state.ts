@@ -1,3 +1,5 @@
+import type { DateTime } from "effect";
+
 import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import type { Transaction as BorrowTransaction } from "../../../domain/borrow/transaction.ts";
@@ -12,7 +14,10 @@ import type {
   WalletSignature,
 } from "../../../domain/identity/identifiers.ts";
 import type { ExternalProgress } from "../../external-requests/external-requests.ts";
-import type { YieldActionMeta } from "../../wallet/wallet-transactions.ts";
+import type {
+  WalletTransactionResult,
+  YieldActionMeta,
+} from "../../wallet/wallet-transactions.ts";
 import type {
   TransactionAdvanceError,
   TransactionConfirmationError,
@@ -43,6 +48,14 @@ export type TransactionWorkflowSubmission = {
   readonly signedPayload: SignedTransactionPayload | WalletSignature | null;
   readonly source: TransactionWorkflowSource;
 };
+
+/**
+ * What the wallet returned: a broadcast hash, a signed payload, a signature,
+ * or the ID of an External Request the host accepted.
+ */
+export type WalletAnswer =
+  | WalletTransactionResult
+  | { readonly broadcasted: false; readonly signedTx: WalletSignature };
 
 /** How far one transaction got. */
 export type TransactionWorkflowTransactionState =
@@ -80,8 +93,7 @@ export type TransactionWorkflowTransactionState =
     }
   /**
    * It is on its way and nothing is left to submit, only to confirm. The hash
-   * is null when the API that took its payload gave none, and for one created
-   * as BROADCASTED, whose own hash is not read.
+   * is null when the API that took its payload gave none.
    */
   | {
       readonly _tag: "Broadcast";
@@ -131,13 +143,21 @@ export type TransactionWorkflowBatch = {
   readonly transactions: ReadonlyArray<TransactionWorkflowTransaction>;
 };
 
+/** What this device's clock says of the age of a Yield action's payloads. */
+export type PayloadDates = Readonly<{
+  /** When the action was previewed; null when this device did not. */
+  readonly previewedAt: DateTime.Utc | null;
+  /** When Yield last checked the current step's blockhash; null if it never did. */
+  readonly verifiedAt: DateTime.Utc | null;
+}>;
+
 export type TransactionWorkflowDomainContext =
-  | {
+  | (PayloadDates & {
       readonly _tag: "Yield";
       /** Null only while a confidential workflow prepares its action. */
       readonly actionMeta: YieldActionMeta | null;
       readonly yieldId: YieldAction["yieldId"];
-    }
+    })
   | {
       readonly _tag: "Borrow";
       readonly action: BorrowAction;
@@ -223,6 +243,19 @@ export const getCurrentTransactionWorkflowTransaction = (
     : null;
 };
 
+/** Whether nothing can be submitted, or learned of a submission, anymore. */
+export const isSubmissionOver = ({
+  outcome,
+}: TransactionSubmissionError): boolean =>
+  outcome === "Ended" || outcome === "Expired";
+
+/** Whether the wallet may have sent the current transaction without saying. */
+export const isWalletOutcomeUnknown = (
+  state: TransactionWorkflowState
+): boolean =>
+  state._tag === "SignFailed" &&
+  state.error.reason._tag === "WalletOutcomeUnknown";
+
 /**
  * Whether ending the workflow now abandons work already under way: a wallet
  * request or broadcast in flight, or a transaction signed, sent, or done.
@@ -233,17 +266,22 @@ export const getCurrentTransactionWorkflowTransaction = (
 export const isTransactionWorkflowLeaveGuarded = (
   state: TransactionWorkflowState
 ): boolean => {
+  // As for a submission that is over, nothing is left to wait for.
+  if (isWalletOutcomeUnknown(state)) return false;
   switch (state._tag) {
     case "Disabled":
     case "Completed":
     case "AwaitingExternal":
     case "ExternalEnded":
       return false;
+    // Nothing is left to wait for once the transaction ended.
+    case "SubmissionFailed":
+      return !isSubmissionOver(state.error);
+    case "ConfirmationFailed":
+      return state.error.outcome !== "Failed";
     case "Signing":
     case "Submitting":
-    case "SubmissionFailed":
     case "Confirming":
-    case "ConfirmationFailed":
     case "Advancing":
     case "AdvanceFailed":
       return true;

@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 
 import type { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
 import type { TransactionPhaseProgress } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
+import { formatCompactNumber } from "../../../shared/lib/number-format.ts";
 import type { TransactionFailure } from "./transaction-failure.ts";
 
 /** What a step's failure says: its message, and whether the user declined. */
@@ -36,12 +37,14 @@ export const getTransactionStepState = (
     done,
     external = null,
     failure,
+    locale,
     phases,
     slow,
   }: {
     readonly done: boolean;
     readonly external?: TransactionExecution["transactions"][number]["external"];
     readonly failure: TransactionStepFailure | null;
+    readonly locale: string;
     readonly phases: TransactionPhaseProgress;
     readonly slow: boolean;
   }
@@ -56,7 +59,10 @@ export const getTransactionStepState = (
     return failure?.message ? { message: failure.message, state } : { state };
   }
   if (external !== null) {
-    return { message: describeExternalWait(t, external), state: "active" };
+    return {
+      message: describeExternalWait(t, locale, external),
+      state: "active",
+    };
   }
   if (phases.sign === "active") return { state: "signing" };
   const slowMessage = slow ? { message: t("steps.slow") } : {};
@@ -70,6 +76,7 @@ export const getTransactionStepState = (
 
 const describeExternalWait = (
   t: TFunction,
+  locale: string,
   {
     progress,
     registered,
@@ -77,7 +84,11 @@ const describeExternalWait = (
 ) => {
   if (!registered) return t("steps.external.recording");
   if (progress?.approved) return t("steps.external.awaiting_broadcast");
-  return progress?.approvals
-    ? t("steps.external.approvals", progress.approvals)
+  const approvals = progress?.approvals;
+  return approvals
+    ? t("steps.external.approvals", {
+        received: formatCompactNumber(approvals.received, locale),
+        required: formatCompactNumber(approvals.required, locale),
+      })
     : t("steps.external.awaiting_approval");
 };

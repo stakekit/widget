@@ -217,10 +217,7 @@ export const Networks = Schema.Literals([
   "ton",
   "ton-testnet",
   "hyperliquid",
-]).annotate({
-  description: "Network for this address",
-  identifier: "Networks",
-});
+]).annotate({ identifier: "Networks" });
 export type GetBalancesArgumentsDto = {
   readonly cAddressBech?: string;
   readonly pAddressBech?: string;
@@ -228,25 +225,12 @@ export type GetBalancesArgumentsDto = {
   readonly autoSweepTimezone?: string;
 };
 export const GetBalancesArgumentsDto = Schema.Struct({
-  cAddressBech: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Avalanche C-chain address",
-      examples: ["0x123..."],
-    })
-  ),
-  pAddressBech: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Avalanche P-chain address",
-      examples: ["P-avax1..."],
-    })
-  ),
+  cAddressBech: Schema.optionalKey(Schema.String),
+  pAddressBech: Schema.optionalKey(Schema.String),
   autoSweepDayOfMonth: Schema.optionalKey(
-    Schema.Number.annotate({
-      description:
-        "Day of month when auto-sweep window starts (used by Solana auto-sweep balance actions)",
-      examples: [20],
-    })
-      .check(Schema.isFinite().annotate({ expected: "a finite number" }))
+    Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    )
       .check(
         Schema.isGreaterThanOrEqualTo(1).annotate({
           expected: "a value greater than or equal to 1",
@@ -258,13 +242,7 @@ export const GetBalancesArgumentsDto = Schema.Struct({
         })
       )
   ),
-  autoSweepTimezone: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "IANA timezone used to evaluate auto-sweep window day (e.g. Europe/London)",
-      examples: ["Europe/London"],
-    })
-  ),
+  autoSweepTimezone: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "GetBalancesArgumentsDto" });
 export type BalanceType =
   | "active"
@@ -280,7 +258,7 @@ export const BalanceType = Schema.Literals([
   "withdrawable",
   "claimable",
   "locked",
-]).annotate({ description: "Type of balance", identifier: "BalanceType" });
+]).annotate({ identifier: "BalanceType" });
 export type ArgumentFieldDto = {
   readonly name:
     | "amount"
@@ -379,69 +357,18 @@ export const ArgumentFieldDto = Schema.Struct({
     "encryptedLegProof",
     "decryptedAmount",
     "decryptionProof",
-  ]).annotate({ description: "Field name", examples: ["amount"] }),
-  type: Schema.Literals([
-    "string",
-    "number",
-    "address",
-    "enum",
-    "boolean",
-  ]).annotate({ description: "Field type", examples: ["string"] }),
-  label: Schema.String.annotate({
-    description: "Field label",
-    examples: ["Amount to Enter"],
-  }),
-  description: Schema.optionalKey(
-    Schema.String.annotate({ description: "Field description" })
-  ),
-  required: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description: "Whether the field is required",
-      examples: [true],
-    })
-  ),
-  options: Schema.optionalKey(
-    Schema.Array(Schema.String).annotate({
-      description: "Options for enum fields",
-      examples: [["individual", "batched"]],
-    })
-  ),
-  optionsRef: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Reference to API endpoint that provides options dynamically",
-      examples: ["/api/v1/validators?integrationId=eth-lido"],
-    })
-  ),
-  default: Schema.optionalKey(
-    Schema.Json.annotate({
-      expected: "JSON value",
-      description: "Default value for the field",
-    })
-  ),
-  placeholder: Schema.optionalKey(
-    Schema.String.annotate({ description: "Placeholder text for the field" })
-  ),
-  minimum: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description:
-        "Minimum allowed value for number fields (null if no minimum)",
-      examples: ["1.0"],
-    })
-  ),
-  maximum: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description:
-        "Maximum allowed value for number fields (null if no maximum)",
-      examples: ["100.0"],
-    })
-  ),
-  isArray: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description: "Whether the field is an array",
-      examples: [false],
-    })
-  ),
+  ]),
+  type: Schema.Literals(["string", "number", "address", "enum", "boolean"]),
+  label: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+  required: Schema.optionalKey(Schema.Boolean),
+  options: Schema.optionalKey(Schema.Array(Schema.String)),
+  optionsRef: Schema.optionalKey(Schema.String),
+  default: Schema.optionalKey(Schema.Json.annotate({ expected: "JSON value" })),
+  placeholder: Schema.optionalKey(Schema.String),
+  minimum: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+  maximum: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+  isArray: Schema.optionalKey(Schema.Boolean),
 }).annotate({ identifier: "ArgumentFieldDto" });
 export type TokenDto = {
   readonly symbol: string;
@@ -561,18 +488,11 @@ export type TokenDto = {
   readonly coinGeckoId?: string;
 };
 export const TokenDto = Schema.Struct({
-  symbol: Schema.String.annotate({
-    description: "Token symbol",
-    examples: ["ETH"],
-  }),
-  name: Schema.String.annotate({
-    description: "Token name",
-    examples: ["Ethereum"],
-  }),
-  decimals: Schema.Number.annotate({
-    description: "Token decimal places",
-    examples: [18],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+  symbol: Schema.String,
+  name: Schema.String,
+  decimals: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
   network: Schema.Literals([
     "ethereum",
     "ethereum-goerli",
@@ -681,45 +601,23 @@ export const TokenDto = Schema.Struct({
     "ton",
     "ton-testnet",
     "hyperliquid",
-  ]).annotate({ description: "Token network" }),
-  address: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Token address (if applicable)",
-      examples: ["0x..."],
-    })
-  ),
-  logoURI: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Token logo URI",
-      examples: ["https://..."],
-    })
-  ),
-  isPoints: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description: "Token is points",
-      examples: [true],
-    })
-  ),
-  coinGeckoId: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Token CoinGecko ID",
-      examples: ["ethereum"],
-    })
-  ),
+  ]),
+  address: Schema.optionalKey(Schema.String),
+  logoURI: Schema.optionalKey(Schema.String),
+  isPoints: Schema.optionalKey(Schema.Boolean),
+  coinGeckoId: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "TokenDto" });
 export type RevShareDetailsDto = {
   readonly minRevShare: number;
   readonly maxRevShare: number;
 };
 export const RevShareDetailsDto = Schema.Struct({
-  minRevShare: Schema.Number.annotate({
-    description: "Minimum revenue share percentage (0-1)",
-    examples: [0.3],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  maxRevShare: Schema.Number.annotate({
-    description: "Maximum revenue share percentage (0-1)",
-    examples: [0.7],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+  minRevShare: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  maxRevShare: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
 }).annotate({ identifier: "RevShareDetailsDto" });
 export type ValidatorSubnetDto = {
   readonly id: number;
@@ -729,45 +627,21 @@ export type ValidatorSubnetDto = {
   readonly pricePerShare?: string;
 };
 export const ValidatorSubnetDto = Schema.Struct({
-  id: Schema.Number.annotate({ description: "Subnet ID", examples: [1] }).check(
+  id: Schema.Number.check(
     Schema.isFinite().annotate({ expected: "a finite number" })
   ),
-  name: Schema.optionalKey(
-    Schema.String.annotate({ description: "Subnet name", examples: ["Apex"] })
-  ),
-  tokenSymbol: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Subnet token symbol",
-      examples: ["α"],
-    })
-  ),
-  tvl: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "TAO-side reserve of the subnet AMM pool (subnet-level TVL in TAO)",
-      examples: ["1000000"],
-    })
-  ),
-  pricePerShare: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Spot price of the subnet alpha token in TAO",
-      examples: ["1.0"],
-    })
-  ),
+  name: Schema.optionalKey(Schema.String),
+  tokenSymbol: Schema.optionalKey(Schema.String),
+  tvl: Schema.optionalKey(Schema.String),
+  pricePerShare: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "ValidatorSubnetDto" });
 export type YieldErrorDto = {
   readonly yieldId: string;
   readonly error: string;
 };
 export const YieldErrorDto = Schema.Struct({
-  yieldId: Schema.String.annotate({
-    description: "Unique identifier of the yield that failed",
-    examples: ["ethereum-compound-usdc"],
-  }),
-  error: Schema.String.annotate({
-    description: "Error message describing what went wrong",
-    examples: ["Failed to fetch data from blockchain: RPC timeout"],
-  }),
+  yieldId: Schema.String,
+  error: Schema.String,
 }).annotate({ identifier: "YieldErrorDto" });
 export type YieldStatisticsDto = {
   readonly tvlUsd?: string | null;
@@ -778,46 +652,15 @@ export type YieldStatisticsDto = {
   readonly averagePositionSize?: string | null;
 };
 export const YieldStatisticsDto = Schema.Struct({
-  tvlUsd: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description: "Total value locked in USD for this statistics scope",
-      examples: ["1,200,000"],
-    })
-  ),
-  tvl: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description:
-        "Total value locked in primary underlying token for this statistics scope",
-      examples: ["500.25"],
-    })
-  ),
-  tvlRaw: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description:
-        "Raw total value locked in smallest token units for this statistics scope",
-      examples: ["500250000000000000000"],
-    })
-  ),
-  uniqueUsers: Schema.optionalKey(
-    Schema.Union([Schema.Finite, Schema.Null]).annotate({
-      description:
-        "Number of wallets with an active position on the underlying vault share token. Null when the yield is not ERC4626, no precomputed data exists, or indexing has not run yet. Partner-specific stats are not included.",
-      examples: [348],
-    })
-  ),
+  tvlUsd: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+  tvl: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+  tvlRaw: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+  uniqueUsers: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   averagePositionSizeUsd: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description:
-        "Average position size in USD for the underlying vault (TVL USD divided by base-vault unique holders). Not partner-scoped.",
-      examples: ["3,448.27"],
-    })
+    Schema.Union([Schema.String, Schema.Null])
   ),
   averagePositionSize: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description:
-        "Average position size in primary underlying token for the underlying vault (TVL divided by base-vault unique holders). Not partner-scoped.",
-      examples: ["1.44"],
-    })
+    Schema.Union([Schema.String, Schema.Null])
   ),
 }).annotate({ identifier: "YieldStatisticsDto" });
 export type YieldRiskEntryDto = {
@@ -826,33 +669,17 @@ export type YieldRiskEntryDto = {
   readonly score: number | null;
 };
 export const YieldRiskEntryDto = Schema.Struct({
-  rating: Schema.String.annotate({
-    description: "Provider top-level rating value",
-    examples: ["AA"],
-  }),
-  source: Schema.Literals(["credora", "stakingRewards"]).annotate({
-    description: "Provider source label",
-    examples: ["credora"],
-  }),
-  score: Schema.Union([Schema.Finite, Schema.Null]).annotate({
-    description:
-      "Risk score on a 1-5 scale, where 1 is the lowest risk; comparable across sources. Null when the provider's rating has no known score.",
-    examples: [1],
-  }),
+  rating: Schema.String,
+  source: Schema.Literals(["credora", "stakingRewards"]),
+  score: Schema.Union([Schema.Finite, Schema.Null]),
 }).annotate({ identifier: "YieldRiskEntryDto" });
 export type YieldStatusDto = {
   readonly enter: boolean;
   readonly exit: boolean;
 };
 export const YieldStatusDto = Schema.Struct({
-  enter: Schema.Boolean.annotate({
-    description: "Whether the user can currently enter this yield",
-    examples: [true],
-  }),
-  exit: Schema.Boolean.annotate({
-    description: "Whether the user can currently exit this yield",
-    examples: [true],
-  }),
+  enter: Schema.Boolean,
+  exit: Schema.Boolean,
 }).annotate({ identifier: "YieldStatusDto" });
 export type ERCStandards =
   | "ERC20"
@@ -866,10 +693,7 @@ export const ERCStandards = Schema.Literals([
   "ERC721",
   "ERC1155",
   "ERC7984",
-]).annotate({
-  description: "Supported standards for this yield",
-  identifier: "ERCStandards",
-});
+]).annotate({ identifier: "ERCStandards" });
 export type YieldType =
   | "staking"
   | "restaking"
@@ -890,10 +714,7 @@ export const YieldType = Schema.Literals([
   "concentrated_liquidity_pool",
   "liquidity_pool",
   "liquid_staking",
-]).annotate({
-  description: "Type of yield mechanism (staking, restaking, LP, vault, etc.)",
-  identifier: "YieldType",
-});
+]).annotate({ identifier: "YieldType" });
 export type RewardSchedule =
   | "block"
   | "hour"
@@ -912,22 +733,16 @@ export const RewardSchedule = Schema.Literals([
   "era",
   "epoch",
   "campaign",
-]).annotate({
-  description:
-    "How often rewards are distributed (e.g. continuously, epoch-based)",
-  identifier: "RewardSchedule",
-});
+]).annotate({ identifier: "RewardSchedule" });
 export type RewardClaiming = "auto" | "manual";
 export const RewardClaiming = Schema.Literals(["auto", "manual"]).annotate({
-  description: "How rewards are claimed: auto, manual, or mixed",
   identifier: "RewardClaiming",
 });
 export type TimePeriodDto = { readonly seconds: number };
 export const TimePeriodDto = Schema.Struct({
-  seconds: Schema.Number.annotate({
-    description: "Duration in seconds",
-    examples: [86400],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+  seconds: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
 }).annotate({ identifier: "TimePeriodDto" });
 export type YieldFeeDto = {
   readonly deposit?: string;
@@ -936,30 +751,10 @@ export type YieldFeeDto = {
   readonly performance?: string;
 };
 export const YieldFeeDto = Schema.Struct({
-  deposit: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Deposit fee percentage",
-      examples: ["0.00"],
-    })
-  ),
-  withdrawal: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Withdrawal fee percentage",
-      examples: ["0.00"],
-    })
-  ),
-  management: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Management fee percentage (annual)",
-      examples: ["2.00"],
-    })
-  ),
-  performance: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Performance fee percentage",
-      examples: ["20.00"],
-    })
-  ),
+  deposit: Schema.optionalKey(Schema.String),
+  withdrawal: Schema.optionalKey(Schema.String),
+  management: Schema.optionalKey(Schema.String),
+  performance: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "YieldFeeDto" });
 export type YieldEntryLimitsDto = {
   readonly minimum: string | null;
@@ -967,21 +762,9 @@ export type YieldEntryLimitsDto = {
   readonly subsequentMinimum: string | null;
 };
 export const YieldEntryLimitsDto = Schema.Struct({
-  minimum: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description:
-      "Minimum amount required to enter this yield in token units (null if no minimum)",
-    examples: ["0.01"],
-  }),
-  maximum: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description:
-      "Maximum amount allowed to enter this yield in token units (null if no limit)",
-    examples: ["1000.0"],
-  }),
-  subsequentMinimum: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description:
-      "Minimum amount for deposits after the user already holds the asset, in token units (null falls back to minimum)",
-    examples: ["10000"],
-  }),
+  minimum: Schema.Union([Schema.String, Schema.Null]),
+  maximum: Schema.Union([Schema.String, Schema.Null]),
+  subsequentMinimum: Schema.Union([Schema.String, Schema.Null]),
 }).annotate({ identifier: "YieldEntryLimitsDto" });
 export type InvestorEligibilityEntryDto = {
   readonly jurisdiction: string;
@@ -1011,11 +794,7 @@ export type InvestorEligibilityEntryDto = {
   readonly expiresAfterDays?: number;
 };
 export const InvestorEligibilityEntryDto = Schema.Struct({
-  jurisdiction: Schema.String.annotate({
-    description:
-      'ISO-3166-1 alpha-2 country code, "EEA", "GCC", or "*" for any jurisdiction',
-    examples: ["US"],
-  }),
+  jurisdiction: Schema.String,
   tier: Schema.Literals([
     "us_retail",
     "us_accredited",
@@ -1034,30 +813,21 @@ export const InvestorEligibilityEntryDto = Schema.Struct({
     "br_qi",
     "br_pi",
     "ae_professional",
-  ]).annotate({
-    description: "Investor tier required to participate in this jurisdiction",
-    examples: ["us_qualified_purchaser"],
-  }),
+  ]),
   verificationLevel: Schema.Literals([
     "self_attested",
     "verified_documentation",
     "letter",
     "third_party_attestation",
-  ]).annotate({
-    description: "How the user's tier must be verified",
-    examples: ["third_party_attestation"],
-  }),
+  ]),
   expiresAfterDays: Schema.optionalKey(
-    Schema.Number.annotate({
-      description: "Re-verification interval in days, if required",
-      examples: [90],
-    }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+    Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    )
   ),
 }).annotate({ identifier: "InvestorEligibilityEntryDto" });
 export type YieldRoute = "primary" | "secondary";
 export const YieldRoute = Schema.Literals(["primary", "secondary"]).annotate({
-  description:
-    "Routes that require issuer identity verification (KYC/KYB). Absent means every route. Covers identity verification only: eligibility (geo, US person, investor tier) applies to every route",
   identifier: "YieldRoute",
 });
 export type SelfAttestationDocumentDto = {
@@ -1065,13 +835,8 @@ export type SelfAttestationDocumentDto = {
   readonly url: string;
 };
 export const SelfAttestationDocumentDto = Schema.Struct({
-  name: Schema.String.annotate({
-    description: "Human-readable document name",
-    examples: ["Risk Disclosures"],
-  }),
-  url: Schema.String.annotate({
-    description: "URL of the document the user must accept (HTTPS)",
-  }),
+  name: Schema.String,
+  url: Schema.String,
 }).annotate({ identifier: "SelfAttestationDocumentDto" });
 export type PossibleFeeTakingMechanismsDto = {
   readonly depositFee: boolean;
@@ -1080,22 +845,10 @@ export type PossibleFeeTakingMechanismsDto = {
   readonly validatorRebates: boolean;
 };
 export const PossibleFeeTakingMechanismsDto = Schema.Struct({
-  depositFee: Schema.Boolean.annotate({
-    description: "User can take (earn) a deposit fee",
-    examples: [false],
-  }),
-  managementFee: Schema.Boolean.annotate({
-    description: "User can take (earn) a management fee",
-    examples: [false],
-  }),
-  performanceFee: Schema.Boolean.annotate({
-    description: "User can take (earn) a performance fee",
-    examples: [false],
-  }),
-  validatorRebates: Schema.Boolean.annotate({
-    description: "User can take (earn) validator rebates",
-    examples: [false],
-  }),
+  depositFee: Schema.Boolean,
+  managementFee: Schema.Boolean,
+  performanceFee: Schema.Boolean,
+  validatorRebates: Schema.Boolean,
 }).annotate({ identifier: "PossibleFeeTakingMechanismsDto" });
 export type CuratorDto = {
   readonly name?: string | null;
@@ -1103,24 +856,9 @@ export type CuratorDto = {
   readonly logoURI?: string | null;
 };
 export const CuratorDto = Schema.Struct({
-  name: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description: "Curator name",
-      examples: ["Steakhouse Financial"],
-    })
-  ),
-  description: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description: "Curator description",
-      examples: ["Vault curator"],
-    })
-  ),
-  logoURI: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description: "Curator logo URI",
-      examples: ["https://example.com/curator.svg"],
-    })
-  ),
+  name: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+  description: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+  logoURI: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
 }).annotate({ identifier: "CuratorDto" });
 export type CapacityDto = {
   readonly current: string;
@@ -1128,37 +866,17 @@ export type CapacityDto = {
   readonly remaining?: string | null;
 };
 export const CapacityDto = Schema.Struct({
-  current: Schema.String.annotate({
-    description: "Current total assets in the yield",
-  }),
-  max: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description: "Maximum capacity of the yield",
-    })
-  ),
-  remaining: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description: "Remaining capacity available for deposits",
-    })
-  ),
+  current: Schema.String,
+  max: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+  remaining: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
 }).annotate({ identifier: "CapacityDto" });
 export type LiquidityStateDto = {
   readonly liquidity?: string | null;
   readonly utilization?: string | null;
 };
 export const LiquidityStateDto = Schema.Struct({
-  liquidity: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description: "Available liquidity in underlying token units",
-      examples: ["250000.00"],
-    })
-  ),
-  utilization: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description: "Utilization rate as a decimal (e.g., 0.8 = 80%)",
-      examples: ["0.80"],
-    })
-  ),
+  liquidity: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+  utilization: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
 }).annotate({ identifier: "LiquidityStateDto" });
 export type AllocationDto = {
   readonly address: string;
@@ -1284,10 +1002,7 @@ export type AllocationDto = {
   readonly remainingCapacity: string | null;
 };
 export const AllocationDto = Schema.Struct({
-  address: Schema.String.annotate({
-    description: "Contract address of the underlying strategy",
-    examples: ["0x1234567890abcdef1234567890abcdef12345678"],
-  }),
+  address: Schema.String,
   network: Schema.Literals([
     "ethereum",
     "ethereum-goerli",
@@ -1396,70 +1111,28 @@ export const AllocationDto = Schema.Struct({
     "ton",
     "ton-testnet",
     "hyperliquid",
-  ]).annotate({
-    description: "Network the underlying strategy is on",
-    examples: ["base"],
-  }),
-  name: Schema.String.annotate({
-    description: "Display name of the underlying strategy",
-    examples: ["Morpho Moonwell USDC"],
-  }),
-  yieldId: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Yield ID if this strategy is supported as a separate yield opportunity",
-      examples: ["base-usdc-morpho-moonwell-usdc"],
-    })
+  ]),
+  name: Schema.String,
+  yieldId: Schema.optionalKey(Schema.String),
+  providerId: Schema.optionalKey(Schema.String),
+  allocation: Schema.String,
+  allocationUsd: Schema.Union([Schema.String, Schema.Null]),
+  weight: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
   ),
-  providerId: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Provider ID for this strategy (e.g., morpho, aave, lido)",
-      examples: ["morpho"],
-    })
+  targetWeight: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
   ),
-  allocation: Schema.String.annotate({
-    description: "Amount allocated to this strategy in input token units",
-    examples: ["50000.00"],
-  }),
-  allocationUsd: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description: "USD value of the allocation",
-    examples: ["50000.00"],
-  }),
-  weight: Schema.Number.annotate({
-    description: "Current weight of this strategy as a percentage (0-100)",
-    examples: [50.5],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  targetWeight: Schema.Number.annotate({
-    description: "Target weight of this strategy as a percentage (0-100)",
-    examples: [50],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
   rewardRate: Schema.Struct({
-    total: Schema.Number.annotate({
-      description: "Total reward rate",
-      examples: [5.25],
-    }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-    rateType: Schema.String.annotate({
-      description: "Whether this rate is APR or APY",
-      examples: ["APY"],
-    }),
-  }).annotate({ description: "Reward rate of the underlying strategy" }),
-  tvl: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description:
-      "Total value locked in the underlying strategy in input token units",
-    examples: ["500.25"],
+    total: Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    ),
+    rateType: Schema.String,
   }),
-  tvlUsd: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description: "Total value locked in USD for the underlying strategy",
-    examples: ["10000000.00"],
-  }),
-  maxCapacity: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description: "Maximum capacity of the underlying strategy",
-    examples: ["1000000.00"],
-  }),
-  remainingCapacity: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description: "Remaining capacity in the underlying strategy",
-    examples: ["500000.00"],
-  }),
+  tvl: Schema.Union([Schema.String, Schema.Null]),
+  tvlUsd: Schema.Union([Schema.String, Schema.Null]),
+  maxCapacity: Schema.Union([Schema.String, Schema.Null]),
+  remainingCapacity: Schema.Union([Schema.String, Schema.Null]),
 }).annotate({ identifier: "AllocationDto" });
 export type PathLimitsDto = {
   readonly individualPer24h?: string;
@@ -1471,76 +1144,31 @@ export type PathLimitsDto = {
   readonly minimumAmount?: string;
 };
 export const PathLimitsDto = Schema.Struct({
-  individualPer24h: Schema.optionalKey(
-    Schema.String.annotate({ description: "Per-investor cap per rolling 24h" })
-  ),
-  globalPer24h: Schema.optionalKey(
-    Schema.String.annotate({ description: "Protocol-wide cap per rolling 24h" })
-  ),
-  globalRemainingPer24h: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Live remaining protocol-wide capacity in the current rolling 24h window (globalPer24h minus used); computed at request time",
-    })
-  ),
+  individualPer24h: Schema.optionalKey(Schema.String),
+  globalPer24h: Schema.optionalKey(Schema.String),
+  globalRemainingPer24h: Schema.optionalKey(Schema.String),
   maxFractionOfNav: Schema.optionalKey(
-    Schema.Number.annotate({
-      description: "On-demand pool cap as a fraction of NAV (0-1)",
-      examples: [0.05],
-    }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+    Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    )
   ),
-  liquidityBounded: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description:
-        "Path depends on an on-chain liquidity buffer; live depth lives in state.liquidityState",
-    })
-  ),
-  availableLiquidity: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Live liquidity available to this path right now, in the payout token; computed at request time",
-      examples: ["323155"],
-    })
-  ),
-  minimumAmount: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Per-path minimum when it differs from mechanics.entryLimits",
-    })
-  ),
+  liquidityBounded: Schema.optionalKey(Schema.Boolean),
+  availableLiquidity: Schema.optionalKey(Schema.String),
+  minimumAmount: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "PathLimitsDto" });
 export type PathFeeDto = { readonly rate: number };
 export const PathFeeDto = Schema.Struct({
-  rate: Schema.Number.annotate({
-    description:
-      "Fee charged on this path as a decimal fraction of the amount (0.0007 = 0.07%)",
-    examples: [0.0007],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+  rate: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
 }).annotate({ identifier: "PathFeeDto" });
 export type ExecutionContractsDto = {
   readonly enter?: ReadonlyArray<string>;
   readonly exit?: ReadonlyArray<string>;
 };
 export const ExecutionContractsDto = Schema.Struct({
-  enter: Schema.optionalKey(
-    Schema.Array(Schema.String).annotate({
-      description:
-        "Contract addresses that may appear as tx.to for enter transactions",
-      examples: [["0x16D5A408e807db8eF7c578279BEeEe6b228f1c1C"]],
-    })
-  ),
-  exit: Schema.optionalKey(
-    Schema.Array(Schema.String).annotate({
-      description:
-        "Contract addresses that may appear as tx.to for exit transactions",
-      examples: [
-        [
-          "0xae78736Cd615f374D3085123A210448E74Fc6393",
-          "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
-        ],
-      ],
-    })
-  ),
+  enter: Schema.optionalKey(Schema.Array(Schema.String)),
+  exit: Schema.optionalKey(Schema.Array(Schema.String)),
 }).annotate({ identifier: "ExecutionContractsDto" });
 export type YieldRewardTokenDto = {
   readonly symbol: string;
@@ -1656,14 +1284,10 @@ export type YieldRewardTokenDto = {
   readonly address?: string;
 };
 export const YieldRewardTokenDto = Schema.Struct({
-  symbol: Schema.String.annotate({
-    description: "Token symbol",
-    examples: ["USDC"],
-  }),
-  decimals: Schema.Number.annotate({
-    description: "Token decimal places",
-    examples: [6],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+  symbol: Schema.String,
+  decimals: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
   network: Schema.Literals([
     "ethereum",
     "ethereum-goerli",
@@ -1772,41 +1396,24 @@ export const YieldRewardTokenDto = Schema.Struct({
     "ton",
     "ton-testnet",
     "hyperliquid",
-  ]).annotate({ description: "Token network", examples: ["ethereum"] }),
-  address: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Token address",
-      examples: ["0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"],
-    })
-  ),
+  ]),
+  address: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "YieldRewardTokenDto" });
 export type YieldRewardAmountDto = {
   readonly amount: string;
   readonly amountRaw: string;
 };
 export const YieldRewardAmountDto = Schema.Struct({
-  amount: Schema.String.annotate({
-    description: "Signed earnings in this window, as a decimal string",
-    examples: ["0.21"],
-  }),
-  amountRaw: Schema.String.annotate({
-    description: "Signed earnings in this window, in base units",
-    examples: ["210000"],
-  }),
+  amount: Schema.String,
+  amountRaw: Schema.String,
 }).annotate({ identifier: "YieldRewardAmountDto" });
 export type RewardRateSnapshotDto = {
   readonly timestamp: string;
   readonly rewardRate: string;
 };
 export const RewardRateSnapshotDto = Schema.Struct({
-  timestamp: Schema.String.annotate({
-    description: "Timestamp of this snapshot (ISO 8601)",
-    examples: ["2025-07-10T00:00:00.000Z"],
-  }),
-  rewardRate: Schema.String.annotate({
-    description: "Reward rate as a decimal string",
-    examples: ["0.0312"],
-  }),
+  timestamp: Schema.String,
+  rewardRate: Schema.String,
 }).annotate({ identifier: "RewardRateSnapshotDto" });
 export type TvlHistoryResponseDto = {
   readonly total: number;
@@ -1818,34 +1425,19 @@ export type TvlHistoryResponseDto = {
   readonly to: string;
 };
 export const TvlHistoryResponseDto = Schema.Struct({
-  total: Schema.Number.annotate({
-    description: "Total number of items available",
-    examples: [100],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  offset: Schema.Number.annotate({
-    description: "Offset of the current page",
-    examples: [0],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  limit: Schema.Number.annotate({
-    description: "Limit of the current page",
-    examples: [20],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  yieldId: Schema.String.annotate({
-    description: "Unique identifier of the yield",
-    examples: ["ethereum-usdc-aave-v3"],
-  }),
-  interval: Schema.Literals(["day", "week", "month"]).annotate({
-    description: "Sampling interval used for this response",
-    examples: ["day"],
-  }),
-  from: Schema.String.annotate({
-    description: "Start of the returned date range (ISO 8601)",
-    examples: ["2025-06-12T00:00:00.000Z"],
-  }),
-  to: Schema.String.annotate({
-    description: "End of the returned date range (ISO 8601)",
-    examples: ["2025-07-12T00:00:00.000Z"],
-  }),
+  total: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  offset: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  limit: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  yieldId: Schema.String,
+  interval: Schema.Literals(["day", "week", "month"]),
+  from: Schema.String,
+  to: Schema.String,
 }).annotate({ identifier: "TvlHistoryResponseDto" });
 export type CampaignStatus = "draft" | "active" | "paused" | "ended";
 export const CampaignStatus = Schema.Literals([
@@ -1865,20 +1457,9 @@ export type CampaignRewardTotalsDto = {
   readonly unpaid: string;
 };
 export const CampaignRewardTotalsDto = Schema.Struct({
-  earned: Schema.String.annotate({
-    description:
-      "Total earned over the campaign: paid plus unpaid. Unpaid is an estimate.",
-    examples: ["125.5"],
-  }),
-  paid: Schema.String.annotate({
-    description: "Paid out on-chain.",
-    examples: ["100"],
-  }),
-  unpaid: Schema.String.annotate({
-    description:
-      "Earned but not yet paid out on-chain, including payouts awaiting approval or execution. Estimated from the released budget.",
-    examples: ["25.5"],
-  }),
+  earned: Schema.String,
+  paid: Schema.String,
+  unpaid: Schema.String,
 }).annotate({ identifier: "CampaignRewardTotalsDto" });
 export type CampaignQualificationStatus =
   | "qualified"
@@ -1888,11 +1469,7 @@ export const CampaignQualificationStatus = Schema.Literals([
   "qualified",
   "below_threshold",
   "not_eligible",
-]).annotate({
-  description:
-    "qualified: the counted balance meets the minimum. below_threshold: it does not. not_eligible: the wallet is excluded from payouts.",
-  identifier: "CampaignQualificationStatus",
-});
+]).annotate({ identifier: "CampaignQualificationStatus" });
 export type ExternalTransactionStatus =
   | "PENDING"
   | "BROADCASTED"
@@ -1907,21 +1484,13 @@ export const ExternalTransactionStatus = Schema.Literals([
   "REJECTED",
   "FAILED",
   "EXPIRED",
-]).annotate({
-  description:
-    "Outcome of the External Transaction Request, tracked separately from the chain status. PENDING until the host broadcasts (BROADCASTED) or definitively rejects, cancels, expires or fails the request. Present only with externalId.",
-  identifier: "ExternalTransactionStatus",
-});
+]).annotate({ identifier: "ExternalTransactionStatus" });
 export type ReportExternalTransactionDto = {
   readonly externalId: string;
   readonly status: "PENDING" | "CANCELLED" | "REJECTED" | "FAILED" | "EXPIRED";
 };
 export const ReportExternalTransactionDto = Schema.Struct({
-  externalId: Schema.String.annotate({
-    description:
-      "The host wallet's permanent identifier for the request that executes this transaction. Unique within the project.",
-    examples: ["b6c1f0de-5f7a-4f43-9a0e-3c8e2f1d9a42"],
-  }).check(
+  externalId: Schema.String.check(
     Schema.isMaxCodePoints(255).annotate({
       expected: "a string with at most 255 code points",
     })
@@ -1932,11 +1501,7 @@ export const ReportExternalTransactionDto = Schema.Struct({
     "REJECTED",
     "FAILED",
     "EXPIRED",
-  ]).annotate({
-    description:
-      "PENDING registers a request the host accepted. CANCELLED, REJECTED and EXPIRED end the action as CANCELED; FAILED ends it as FAILED. BROADCASTED is not accepted: submit the hash with submit-hash instead.",
-    examples: ["PENDING"],
-  }),
+  ]),
 }).annotate({ identifier: "ReportExternalTransactionDto" });
 export type TransactionDto = {
   readonly id: string;
@@ -2141,14 +1706,8 @@ export type TransactionDto = {
   readonly expiresAt?: string;
 };
 export const TransactionDto = Schema.Struct({
-  id: Schema.String.annotate({
-    description: "Unique transaction identifier",
-    examples: ["tx_123abc"],
-  }),
-  title: Schema.String.annotate({
-    description: "Display title for the transaction",
-    examples: ["Approve USDC"],
-  }),
+  id: Schema.String,
+  title: Schema.String,
   network: Schema.Literals([
     "ethereum",
     "ethereum-goerli",
@@ -2257,10 +1816,7 @@ export const TransactionDto = Schema.Struct({
     "ton",
     "ton-testnet",
     "hyperliquid",
-  ]).annotate({
-    description: "Network this transaction is for",
-    examples: ["ethereum"],
-  }),
+  ]),
   status: Schema.Literals([
     "NOT_FOUND",
     "CREATED",
@@ -2272,10 +1828,7 @@ export const TransactionDto = Schema.Struct({
     "CONFIRMED",
     "FAILED",
     "SKIPPED",
-  ]).annotate({
-    description: "Current status of the transaction",
-    examples: ["PENDING"],
-  }),
+  ]),
   type: Schema.Literals([
     "SWAP",
     "DEPOSIT",
@@ -2336,40 +1889,22 @@ export const TransactionDto = Schema.Struct({
     "BATCH",
     "REDEEM",
     "CANCEL_PENDING",
-  ]).annotate({
-    description: "Type of transaction operation",
-    examples: ["STAKE"],
-  }),
-  hash: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description: "Transaction hash (available after broadcast)",
-    examples: ["0x1234567890abcdef..."],
-  }),
-  createdAt: Schema.String.annotate({
-    description: "When the transaction was created",
-    format: "date-time",
-  }),
-  broadcastedAt: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description: "When the transaction was broadcasted to the network",
-  }),
-  signedTransaction: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description: "Signed transaction data (ready for broadcast)",
-  }),
+  ]),
+  hash: Schema.Union([Schema.String, Schema.Null]),
+  createdAt: Schema.String.annotate({ format: "date-time" }),
+  broadcastedAt: Schema.Union([Schema.String, Schema.Null]),
+  signedTransaction: Schema.Union([Schema.String, Schema.Null]),
   unsignedTransaction: Schema.Union(
     [
-      Schema.String.annotate({ description: "Serialized transaction data" }),
+      Schema.String,
       Schema.Record(
         Schema.String,
         Schema.Json.annotate({ expected: "JSON value" })
-      ).annotate({ description: "Transaction object (for non-EVM chains)" }),
+      ),
       Schema.Null,
     ],
     { mode: "oneOf" }
-  ).annotate({
-    description: "The unsigned transaction data to be signed by the wallet",
-    examples: [
-      "0x02f87082012a022f2f83018000947a250d5630b4cf539739df2c5dacb4c659f2488d880de0b6b3a764000080c080a0ef0de6c7b46fc75dd6cb86dccc3cfd731c2bdf6f3d736557240c3646c6fe01a6a07cd60b58dfe01847249dfdd7950ba0d045dded5bbe410b07a015a0ed34e5e00d",
-    ],
-  }),
+  ),
   annotatedTransaction: Schema.optionalKey(
     Schema.Union([
       Schema.Record(
@@ -2377,13 +1912,7 @@ export const TransactionDto = Schema.Struct({
         Schema.Json.annotate({ expected: "JSON value" })
       ),
       Schema.Null,
-    ]).annotate({
-      description:
-        "Human-readable breakdown of the transaction for display purposes",
-      examples: [
-        { method: "stake", inputs: { amount: "1000000000000000000" } },
-      ],
-    })
+    ])
   ),
   structuredTransaction: Schema.optionalKey(
     Schema.Union([
@@ -2392,70 +1921,26 @@ export const TransactionDto = Schema.Struct({
         Schema.Json.annotate({ expected: "JSON value" })
       ),
       Schema.Null,
-    ]).annotate({
-      description:
-        "Detailed transaction data for client-side validation or simulation",
-    })
+    ])
   ),
   stepIndex: Schema.optionalKey(
-    Schema.Number.annotate({
-      description: "Zero-based index of the step in the action flow",
-      examples: [0],
-    }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+    Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    )
   ),
-  description: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "User-friendly description of what this transaction does",
-      examples: ["Approve USDC for staking"],
-    })
-  ),
-  error: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description: "Error message if the transaction failed",
-    })
-  ),
-  gasEstimate: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Estimated gas cost for the transaction",
-      examples: ["21000"],
-    })
-  ),
-  explorerUrl: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description: "Link to the blockchain explorer for this transaction",
-      examples: ["https://etherscan.io/tx/0x1234..."],
-    })
-  ),
-  isMessage: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description:
-        "Whether this transaction is a message rather than a value transfer",
-      examples: [false],
-    })
-  ),
-  externalId: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "ID of the External Transaction Request the host wallet created for this transaction. Opaque and unique within the project. Present only once registered with PUT /v1/transactions/{transactionId}/external.",
-      examples: ["host-request-42"],
-    })
-  ),
+  description: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+  gasEstimate: Schema.optionalKey(Schema.String),
+  explorerUrl: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+  isMessage: Schema.optionalKey(Schema.Boolean),
+  externalId: Schema.optionalKey(Schema.String),
   externalStatus: Schema.optionalKey(
     Schema.suspend(
       (): Schema.Codec<ExternalTransactionStatus> => ExternalTransactionStatus
-    ).annotate({
-      description:
-        "Outcome of the External Transaction Request, tracked separately from the chain status. PENDING until the host broadcasts (BROADCASTED) or definitively rejects, cancels, expires or fails the request. Present only with externalId.",
-      examples: ["PENDING"],
-    })
+    )
   ),
   expiresAt: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "When unsignedTransaction stops being executable. After it, sign nothing; create a new action instead. Returned only by the action endpoints, for unsent steps of an action with an External Transaction Request, when the payload states a deadline Yield knows or Yield found the payload expired: unsignedTransaction is then null and this is the time of that check.",
-      examples: ["2026-01-01T12:20:00.000Z"],
-      format: "date-time",
-    })
+    Schema.String.annotate({ format: "date-time" })
   ),
 }).annotate({ identifier: "TransactionDto" });
 export type ActionEventDto = {
@@ -2469,28 +1954,15 @@ export type ActionEventDto = {
   readonly occurredAt: string;
 };
 export const ActionEventDto = Schema.Struct({
-  id: Schema.String.annotate({
-    description: "Unique event identifier",
-    examples: ["event_123abc"],
-  }),
+  id: Schema.String,
   type: Schema.Literals([
     "REDEMPTION_SETTLED",
     "REDEMPTION_CANCELLED",
     "DEPOSIT_SETTLED",
     "DEPOSIT_CANCELLED",
-  ]).annotate({
-    description: "Type of protocol-side event associated with the action",
-    examples: ["REDEMPTION_SETTLED"],
-  }),
-  transactionHash: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description:
-      "Hash of the protocol transaction that produced the event (e.g. the redemption settlement transaction)",
-  }),
-  occurredAt: Schema.String.annotate({
-    description:
-      "When the event occurred on-chain, falling back to when it was detected if the block is unavailable",
-    format: "date-time",
-  }),
+  ]),
+  transactionHash: Schema.Union([Schema.String, Schema.Null]),
+  occurredAt: Schema.String.annotate({ format: "date-time" }),
 }).annotate({ identifier: "ActionEventDto" });
 export type ShareTokenDto = {
   readonly address: string;
@@ -2651,21 +2123,11 @@ export const ShareAmountValueDto = Schema.Struct({
 }).annotate({ identifier: "ShareAmountValueDto" });
 export type SubmitHashDto = { readonly hash: string };
 export const SubmitHashDto = Schema.Struct({
-  hash: Schema.String.annotate({
-    description: "Transaction hash from the blockchain",
-    examples: [
-      "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-    ],
-  }),
+  hash: Schema.String,
 }).annotate({ identifier: "SubmitHashDto" });
 export type SubmitTransactionDto = { readonly signedTransaction: string };
 export const SubmitTransactionDto = Schema.Struct({
-  signedTransaction: Schema.String.annotate({
-    description: "Encoded signed transaction to submit to the blockchain",
-    examples: [
-      "0aba010aa0010a232f636f736d6f732e7374616b696e672e763162657461312e4d736744656c656761746512790a2a696e6a316a61366664646e6e33727272677137646d6a757a6b71363279376d68346675346b6e656d37791231696e6a76616c6f7065723167346436646d766e706737773779756779366b706c6e6470376a70666d66336b7274736368701a180a03696e6a121131303030303030303030303030303030301215766961205374616b654b6974204349442d31303039129e010a7e0a740a2d2f696e6a6563746976652e63727970746f2e763162657461312e657468736563703235366b312e5075624b657912430a41042aec99dce37ea3d8f11b44da62bce0e885f0ba5b309382954babec76eb138cb0bb84f4f24b9f63143f2ce66923b2dd3ee55475e680a7b992b9cbc17941f6486312040a0208011802121c0a160a03696e6a120f31383732303030303030303030303010d0b4471a0b696e6a6563746976652d312092c35b",
-    ],
-  }),
+  signedTransaction: Schema.String,
 }).annotate({ identifier: "SubmitTransactionDto" });
 export type KycStatusResponseDto = {
   readonly kycStatus:
@@ -2683,15 +2145,8 @@ export const KycStatusResponseDto = Schema.Struct({
     "pending",
     "approved",
     "rejected",
-  ]).annotate({
-    description: "Normalized KYC status for the address on this yield",
-    examples: ["not_required"],
-  }),
-  authorizeUrl: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Issuer's KYC portal URL, when applicable",
-    })
-  ),
+  ]),
+  authorizeUrl: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "KycStatusResponseDto" });
 export type NetworkDto = {
   readonly id:
@@ -2915,26 +2370,13 @@ export const NetworkDto = Schema.Struct({
     "ton",
     "ton-testnet",
     "hyperliquid",
-  ]).annotate({
-    description: "The network identifier",
-    examples: ["ethereum"],
-  }),
-  name: Schema.String.annotate({
-    description: "Human-readable display name of the network",
-    examples: ["Ethereum"],
-  }),
-  category: Schema.Literals(["evm", "cosmos", "substrate", "misc"]).annotate({
-    description: "The category of the network",
-    examples: ["evm"],
-  }),
-  logoURI: Schema.String.annotate({
-    description: "Logo URI for the network",
-    examples: ["https://assets.stakek.it/networks/ethereum.svg"],
-  }),
+  ]),
+  name: Schema.String,
+  category: Schema.Literals(["evm", "cosmos", "substrate", "misc"]),
+  logoURI: Schema.String,
 }).annotate({ identifier: "NetworkDto" });
 export type HealthStatus = "OK" | "FAIL";
 export const HealthStatus = Schema.Literals(["OK", "FAIL"]).annotate({
-  description: "The health status of the service",
   identifier: "HealthStatus",
 });
 export type ProviderDto = {
@@ -2948,38 +2390,15 @@ export type ProviderDto = {
   readonly references?: ReadonlyArray<string> | null;
 };
 export const ProviderDto = Schema.Struct({
-  name: Schema.String.annotate({
-    description: "Provider name",
-    examples: ["Morpho"],
-  }),
-  id: Schema.String.annotate({
-    description: "Provider ID",
-    examples: ["morpho"],
-  }),
-  logoURI: Schema.String.annotate({
-    description: "Provider logo URI",
-    examples: ["https://morpho.xyz/logo.png"],
-  }),
-  description: Schema.String.annotate({
-    description: "Short description of the provider",
-    examples: ["A peer-to-peer DeFi lending protocol"],
-  }),
-  website: Schema.String.annotate({
-    description: "Provider website",
-    examples: ["https://morpho.xyz"],
-  }),
-  tvlUsd: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description: "Total TVL across the entire provider in USD",
-    examples: ["10,200,000"],
-  }),
-  type: Schema.Literals(["protocol", "validator_provider"]).annotate({
-    description: "Type of provider (protocol or validator provider)",
-    examples: ["protocol"],
-  }),
+  name: Schema.String,
+  id: Schema.String,
+  logoURI: Schema.String,
+  description: Schema.String,
+  website: Schema.String,
+  tvlUsd: Schema.Union([Schema.String, Schema.Null]),
+  type: Schema.Literals(["protocol", "validator_provider"]),
   references: Schema.optionalKey(
-    Schema.Union([Schema.Array(Schema.String), Schema.Null]).annotate({
-      description: "Optional social/media references or audit links",
-    })
+    Schema.Union([Schema.Array(Schema.String), Schema.Null])
   ),
 }).annotate({ identifier: "ProviderDto" });
 export type BalancesQueryDto = {
@@ -2989,25 +2408,13 @@ export type BalancesQueryDto = {
   readonly arguments?: GetBalancesArgumentsDto;
 };
 export const BalancesQueryDto = Schema.Struct({
-  yieldId: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "The unique identifier of the yield. Omit it to query the enabled yields this address has used through yield.xyz on this network",
-      examples: ["ethereum-eth-lido-staking"],
-    })
-  ),
-  address: Schema.String.annotate({
-    description: "User wallet address to check balances for",
-    examples: ["0x742d35Cc6634C0532925a3b844Bc454e4438f44e"],
-  }),
-  network: Schema.suspend((): Schema.Codec<Networks> => Networks).annotate({
-    description: "Network for this address",
-    examples: ["ethereum"],
-  }),
+  yieldId: Schema.optionalKey(Schema.String),
+  address: Schema.String,
+  network: Schema.suspend((): Schema.Codec<Networks> => Networks),
   arguments: Schema.optionalKey(
     Schema.suspend(
       (): Schema.Codec<GetBalancesArgumentsDto> => GetBalancesArgumentsDto
-    ).annotate({ description: "Arguments for balance queries" })
+    )
   ),
 }).annotate({ identifier: "BalancesQueryDto" });
 export type YieldBalancesRequestDto = {
@@ -3015,17 +2422,11 @@ export type YieldBalancesRequestDto = {
   readonly arguments?: GetBalancesArgumentsDto;
 };
 export const YieldBalancesRequestDto = Schema.Struct({
-  address: Schema.String.annotate({
-    description: "User wallet address to check balances for",
-    examples: ["0x742d35Cc6634C0532925a3b844Bc454e4438f44e"],
-  }),
+  address: Schema.String,
   arguments: Schema.optionalKey(
     Schema.suspend(
       (): Schema.Codec<GetBalancesArgumentsDto> => GetBalancesArgumentsDto
-    ).annotate({
-      description:
-        "Optional arguments for advanced or protocol-specific balance queries",
-    })
+    )
   ),
 }).annotate({ identifier: "YieldBalancesRequestDto" });
 export type PendingActionDto = {
@@ -3055,7 +2456,9 @@ export type PendingActionDto = {
     | "VERIFY_WITHDRAW_CREDENTIALS"
     | "DELEGATE"
     | "MERGE"
-    | "CANCEL_PENDING";
+    | "CANCEL_PENDING"
+    | "WRAP"
+    | "UNWRAP";
   readonly passthrough: string;
   readonly arguments?: {
     readonly fields: ReadonlyArray<ArgumentFieldDto>;
@@ -3064,10 +2467,7 @@ export type PendingActionDto = {
   readonly amount?: string | null;
 };
 export const PendingActionDto = Schema.Struct({
-  intent: Schema.Literals(["enter", "manage", "exit"]).annotate({
-    description: "High-level action intent",
-    examples: ["manage"],
-  }),
+  intent: Schema.Literals(["enter", "manage", "exit"]),
   type: Schema.Literals([
     "STAKE",
     "UNSTAKE",
@@ -3094,50 +2494,25 @@ export const PendingActionDto = Schema.Struct({
     "DELEGATE",
     "MERGE",
     "CANCEL_PENDING",
-  ]).annotate({
-    description: "Specific action type",
-    examples: ["CLAIM_REWARDS"],
-  }),
-  passthrough: Schema.String.annotate({
-    description:
-      "Server-generated passthrough that must be included when executing the action",
-    examples: ["eyJhZGRyZXNzZXMiOnsiYWRkcmVzcyI6ImNvc21vczF5ZXk..."],
-  }),
+    "WRAP",
+    "UNWRAP",
+  ]),
+  passthrough: Schema.String,
   arguments: Schema.optionalKey(
     Schema.Struct({
-      fields: Schema.Array(ArgumentFieldDto).annotate({
-        description: "List of argument fields",
-      }),
-      notes: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Notes or instructions for these arguments",
-        })
-      ),
-    }).annotate({
-      description: "Argument schema required to execute this action",
+      fields: Schema.Array(ArgumentFieldDto),
+      notes: Schema.optionalKey(Schema.String),
     })
   ),
-  amount: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description:
-        "Amount involved in the action, in human-readable token units (not the smallest denomination).",
-      examples: ["0.1"],
-    })
-  ),
+  amount: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
 }).annotate({ identifier: "PendingActionDto" });
 export type ArgumentSchemaDto = {
   readonly fields: ReadonlyArray<ArgumentFieldDto>;
   readonly notes?: string;
 };
 export const ArgumentSchemaDto = Schema.Struct({
-  fields: Schema.Array(ArgumentFieldDto).annotate({
-    description: "List of argument fields",
-  }),
-  notes: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Notes or instructions for these arguments",
-    })
-  ),
+  fields: Schema.Array(ArgumentFieldDto),
+  notes: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "ArgumentSchemaDto" });
 export type RewardDto = {
   readonly rate: number;
@@ -3157,17 +2532,11 @@ export type RewardDto = {
   readonly description?: string;
 };
 export const RewardDto = Schema.Struct({
-  rate: Schema.Number.annotate({
-    description: "Reward rate as a decimal (e.g. 0.04 = 4%)",
-    examples: [0.04],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  rateType: Schema.String.annotate({
-    description: "Whether this rate is APR or APY",
-    examples: ["APR"],
-  }),
-  token: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto).annotate({
-    description: "Token received as reward",
-  }),
+  rate: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  rateType: Schema.String,
+  token: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto),
   yieldSource: Schema.Literals([
     "staking",
     "liquid_staking",
@@ -3179,19 +2548,8 @@ export const RewardDto = Schema.Struct({
     "mev",
     "real_world_asset_yield",
     "vault",
-  ]).annotate({
-    description:
-      "Structured source of yield (e.g. staking, protocol incentive)",
-    examples: ["protocol_incentive"],
-  }),
-  description: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Optional human-readable description of this reward",
-      examples: [
-        "LDO distributed to incentivize stETH adoption via Lido Boost",
-      ],
-    })
-  ),
+  ]),
+  description: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "RewardDto" });
 export type PricePerShareStateDto = {
   readonly price: number;
@@ -3199,17 +2557,11 @@ export type PricePerShareStateDto = {
   readonly quoteToken: TokenDto;
 };
 export const PricePerShareStateDto = Schema.Struct({
-  price: Schema.Number.annotate({
-    description:
-      "Price per share for the yield (e.g., LP token price, vault share price)",
-    examples: [1.05],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  shareToken: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto).annotate({
-    description: "Share token (the token you own shares of)",
-  }),
-  quoteToken: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto).annotate({
-    description: "Quote token (the token the price is denominated in)",
-  }),
+  price: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  shareToken: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto),
+  quoteToken: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto),
 }).annotate({ identifier: "PricePerShareStateDto" });
 export type ConcentratedLiquidityPoolStateDto = {
   readonly baseApr: number;
@@ -3225,48 +2577,29 @@ export type ConcentratedLiquidityPoolStateDto = {
   readonly quoteToken: TokenDto;
 };
 export const ConcentratedLiquidityPoolStateDto = Schema.Struct({
-  baseApr: Schema.Number.annotate({
-    description: "Full-range trading APR (24h or rolling)",
-    examples: [0.12],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  price: Schema.Number.annotate({
-    description: "Current mid-price from the AMM (token1 per token0)",
-    examples: [3950.42],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  tickSpacing: Schema.Number.annotate({
-    description: "Tick spacing required so UI can snap ranges",
-    examples: [50],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  minTick: Schema.Number.annotate({
-    description: "Minimum tick bound for the pool",
-    examples: [-887272],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  maxTick: Schema.Number.annotate({
-    description: "Maximum tick bound for the pool",
-    examples: [887272],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  volume24hUsd: Schema.Union([Schema.Finite, Schema.Null]).annotate({
-    description: "24-hour trading volume in USD",
-    examples: [149550871.99],
-  }),
-  fee24hUsd: Schema.Union([Schema.Finite, Schema.Null]).annotate({
-    description: "24-hour fees earned by LPs in USD",
-    examples: [14955.09],
-  }),
-  tvlUsd: Schema.Union([Schema.Finite, Schema.Null]).annotate({
-    description: "Total value locked in USD",
-    examples: [9213550.2],
-  }),
-  feeTier: Schema.Number.annotate({
-    description: "Pool fee tier as a decimal (e.g., 0.0005 for 0.05%)",
-    examples: [0.0005],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  baseToken: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto).annotate({
-    description: "Base token (token0)",
-  }),
-  quoteToken: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto).annotate({
-    description: "Quote token (token1)",
-  }),
+  baseApr: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  price: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  tickSpacing: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  minTick: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  maxTick: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  volume24hUsd: Schema.Union([Schema.Finite, Schema.Null]),
+  fee24hUsd: Schema.Union([Schema.Finite, Schema.Null]),
+  tvlUsd: Schema.Union([Schema.Finite, Schema.Null]),
+  feeTier: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  baseToken: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto),
+  quoteToken: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto),
 }).annotate({ identifier: "ConcentratedLiquidityPoolStateDto" });
 export type ConfirmedOutcomeOutgoingDto = {
   readonly amount: string;
@@ -3295,28 +2628,20 @@ export type RevShareTiersDto = {
 };
 export const RevShareTiersDto = Schema.Struct({
   trial: Schema.optionalKey(
-    Schema.suspend(
-      (): Schema.Codec<RevShareDetailsDto> => RevShareDetailsDto
-    ).annotate({ description: "Trial tier revenue share details" })
+    Schema.suspend((): Schema.Codec<RevShareDetailsDto> => RevShareDetailsDto)
   ),
   standard: Schema.optionalKey(
-    Schema.suspend(
-      (): Schema.Codec<RevShareDetailsDto> => RevShareDetailsDto
-    ).annotate({ description: "Standard tier revenue share details" })
+    Schema.suspend((): Schema.Codec<RevShareDetailsDto> => RevShareDetailsDto)
   ),
   pro: Schema.optionalKey(
-    Schema.suspend(
-      (): Schema.Codec<RevShareDetailsDto> => RevShareDetailsDto
-    ).annotate({ description: "Pro tier revenue share details" })
+    Schema.suspend((): Schema.Codec<RevShareDetailsDto> => RevShareDetailsDto)
   ),
 }).annotate({ identifier: "RevShareTiersDto" });
 export type YieldRiskSummaryDto = {
   readonly ratings: ReadonlyArray<YieldRiskEntryDto>;
 };
 export const YieldRiskSummaryDto = Schema.Struct({
-  ratings: Schema.Array(YieldRiskEntryDto).annotate({
-    description: "Top-level rating entries by provider",
-  }),
+  ratings: Schema.Array(YieldRiskEntryDto),
 }).annotate({ identifier: "YieldRiskSummaryDto" });
 export type YieldMetadataDto = {
   readonly name: string;
@@ -3329,40 +2654,14 @@ export type YieldMetadataDto = {
   readonly supportsCampaigns: boolean;
 };
 export const YieldMetadataDto = Schema.Struct({
-  name: Schema.String.annotate({
-    description: "Display name of the yield opportunity",
-    examples: ["Lido Staking"],
-  }),
-  logoURI: Schema.String.annotate({
-    description: "Yield opportunity logo URI",
-    examples: ["https://lido.fi/logo.png"],
-  }),
-  description: Schema.String.annotate({
-    description:
-      "Markdown-supported short description of this yield opportunity, including where rewards come from.",
-    examples: [
-      "Stake ETH with Lido to earn auto-compounding validator rewards via stETH.",
-    ],
-  }),
-  documentation: Schema.String.annotate({
-    description: "Link to documentation or integration guide",
-    examples: ["https://docs.lido.fi"],
-  }),
-  underMaintenance: Schema.Boolean.annotate({
-    description: "Whether this yield is currently under maintenance",
-    examples: [false],
-  }),
-  deprecated: Schema.Boolean.annotate({
-    description: "Whether this yield is deprecated and will be discontinued",
-    examples: [false],
-  }),
-  supportedStandards: Schema.Array(ERCStandards).annotate({
-    description: "Supported standards for this yield",
-  }),
-  supportsCampaigns: Schema.Boolean.annotate({
-    description: "Whether this yield supports campaign creation",
-    examples: [true],
-  }),
+  name: Schema.String,
+  logoURI: Schema.String,
+  description: Schema.String,
+  documentation: Schema.String,
+  underMaintenance: Schema.Boolean,
+  deprecated: Schema.Boolean,
+  supportedStandards: Schema.Array(ERCStandards),
+  supportsCampaigns: Schema.Boolean,
 }).annotate({ identifier: "YieldMetadataDto" });
 export type SettlementSpecDto = {
   readonly type: "atomic" | "next_business_day" | "cohort" | "cooldown";
@@ -3374,50 +2673,23 @@ export type SettlementSpecDto = {
   readonly deferredDeliveryAt?: string;
 };
 export const SettlementSpecDto = Schema.Struct({
-  type: Schema.Literals([
-    "atomic",
-    "next_business_day",
-    "cohort",
-    "cooldown",
-  ]).annotate({
-    description:
-      "How the order settles: atomic (same tx), next_business_day, cohort (batched off-chain), or cooldown (fixed delay)",
-  }),
+  type: Schema.Literals(["atomic", "next_business_day", "cohort", "cooldown"]),
   marketDays: Schema.optionalKey(
-    Schema.Number.annotate({
-      description: "Settlement horizon in market days (T+N) when applicable",
-      examples: [1],
-    }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+    Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    )
   ),
   estimatedDuration: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<TimePeriodDto> => TimePeriodDto).annotate({
-      description: "Best estimate of full settlement when not atomic",
-    })
+    Schema.suspend((): Schema.Codec<TimePeriodDto> => TimePeriodDto)
   ),
-  estimatedSettlementAt: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Concrete settlement date when known (ISO 8601, cohort/scheduled)",
-    })
-  ),
-  claimRequired: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description:
-        "User must submit a separate on-chain claim to receive settled funds (ERC-7540)",
-    })
-  ),
+  estimatedSettlementAt: Schema.optionalKey(Schema.String),
+  claimRequired: Schema.optionalKey(Schema.Boolean),
   instantPortion: Schema.optionalKey(
-    Schema.Number.annotate({
-      description:
-        "Split delivery: fraction (0-1) delivered instantly; the rest is deferred",
-      examples: [0.93],
-    }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+    Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    )
   ),
-  deferredDeliveryAt: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Concrete date the deferred portion is delivered (ISO 8601)",
-    })
-  ),
+  deferredDeliveryAt: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "SettlementSpecDto" });
 export type AccrualSpecDto = {
   readonly startsAt:
@@ -3434,20 +2706,10 @@ export const AccrualSpecDto = Schema.Struct({
     "next_business_day",
     "on_cycle_start",
     "on_settlement",
-  ]).annotate({
-    description:
-      "When earning starts (subscription) / earn-through boundary (redemption): immediate, next_business_day, on_cycle_start, or on_settlement",
-  }),
-  startsAtDate: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Concrete accrual start date when known (ISO 8601, cron-filled)",
-    })
-  ),
+  ]),
+  startsAtDate: Schema.optionalKey(Schema.String),
   minimumHold: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<TimePeriodDto> => TimePeriodDto).annotate({
-      description: "Minimum hold before redemption is allowed",
-    })
+    Schema.suspend((): Schema.Codec<TimePeriodDto> => TimePeriodDto)
   ),
 }).annotate({ identifier: "AccrualSpecDto" });
 export type KycEligibilityDto = {
@@ -3461,42 +2723,14 @@ export type KycEligibilityDto = {
   readonly subjectTypes: ReadonlyArray<"KYC" | "KYB">;
 };
 export const KycEligibilityDto = Schema.Struct({
-  defaultPolicy: Schema.Literals(["deny", "allow"]).annotate({
-    description:
-      "Policy applied when the user jurisdiction is not explicitly listed",
-    examples: ["deny"],
-  }),
-  countries: Schema.Array(Schema.String).annotate({
-    description:
-      'Jurisdictions where this opportunity is offered (ISO-3166-1 alpha-2, or "EEA"/"GCC"). May be empty.',
-    examples: [["US"]],
-  }),
-  blockedCountries: Schema.Array(Schema.String).annotate({
-    description: "Blocked jurisdictions (ISO-3166-1 alpha-2)",
-    examples: [["US", "CA", "CN"]],
-  }),
-  blockedSubdivisions: Schema.Array(Schema.String).annotate({
-    description: 'Blocked subdivisions (ISO-3166-2, e.g. "UA-43")',
-    examples: [["UA-43", "UA-14"]],
-  }),
-  usPersonAllowed: Schema.Boolean.annotate({
-    description: "Whether US persons are eligible",
-  }),
-  geoBlockingEnforced: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description:
-        'Whether eligibility is IP-enforced at action creation: the blocked lists always, plus the countries allow-list when defaultPolicy is "deny". Absent or false means informational only',
-    })
-  ),
-  investorEligibility: Schema.Array(InvestorEligibilityEntryDto).annotate({
-    description:
-      "Investor-tier requirements per jurisdiction. Empty means no tier requirement.",
-  }),
-  subjectTypes: Schema.Array(Schema.Literals(["KYC", "KYB"])).annotate({
-    description:
-      "Acceptable subject types (individual KYC and/or business KYB)",
-    examples: [["KYC", "KYB"]],
-  }),
+  defaultPolicy: Schema.Literals(["deny", "allow"]),
+  countries: Schema.Array(Schema.String),
+  blockedCountries: Schema.Array(Schema.String),
+  blockedSubdivisions: Schema.Array(Schema.String),
+  usPersonAllowed: Schema.Boolean,
+  geoBlockingEnforced: Schema.optionalKey(Schema.Boolean),
+  investorEligibility: Schema.Array(InvestorEligibilityEntryDto),
+  subjectTypes: Schema.Array(Schema.Literals(["KYC", "KYB"])),
 }).annotate({ identifier: "KycEligibilityDto" });
 export type ActionArgumentsDto = {
   readonly amount?: string;
@@ -3756,70 +2990,20 @@ export type ActionArgumentsDto = {
   readonly tokenId?: string;
 };
 export const ActionArgumentsDto = Schema.Struct({
-  amount: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        'Amount in human-readable token units, not the smallest denomination. For example, "1.500000" for 1.5 USDC (6 decimals) or "0.01" for 0.01 ETH (18 decimals). Precision up to the token\'s decimal places is supported. Mutually exclusive with amountRaw.',
-      examples: ["1.500000"],
-    })
-  ),
-  amountRaw: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        'Amount in the smallest denomination (wei for ETH, satoshi for BTC, etc.). For example, "1500000" for 1.5 USDC (6 decimals) or "10000000000000000" for 0.01 ETH (18 decimals). Mutually exclusive with amount.',
-      examples: ["1000000000000000000"],
-    })
-  ),
-  amounts: Schema.optionalKey(
-    Schema.Array(Schema.String).annotate({
-      description:
-        "Amounts in human-readable token units, not the smallest denomination. Precision up to the token's decimal places is supported.",
-      examples: [["1.500000", "2.000000"]],
-    })
-  ),
-  shareAmount: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Share amount to withdraw",
-      examples: ["1.500000"],
-    })
-  ),
-  shareAmountRaw: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Share amount to withdraw in raw decimals",
-      examples: ["1500000"],
-    })
-  ),
-  validatorAddress: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Validator address for single validator selection",
-      examples: ["cosmosvaloper1..."],
-    })
-  ),
-  validatorAddresses: Schema.optionalKey(
-    Schema.Array(Schema.String).annotate({
-      description: "Multiple validator addresses",
-      examples: [["cosmosvaloper1...", "cosmosvaloper2..."]],
-    })
-  ),
-  providerId: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Provider ID for Ethereum native staking",
-      examples: ["kiln"],
-    })
-  ),
+  amount: Schema.optionalKey(Schema.String),
+  amountRaw: Schema.optionalKey(Schema.String),
+  amounts: Schema.optionalKey(Schema.Array(Schema.String)),
+  shareAmount: Schema.optionalKey(Schema.String),
+  shareAmountRaw: Schema.optionalKey(Schema.String),
+  validatorAddress: Schema.optionalKey(Schema.String),
+  validatorAddresses: Schema.optionalKey(Schema.Array(Schema.String)),
+  providerId: Schema.optionalKey(Schema.String),
   duration: Schema.optionalKey(
-    Schema.Number.annotate({
-      description: "Duration for Avalanche native staking (in seconds)",
-      examples: [1209600],
-    }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+    Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    )
   ),
-  inputToken: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        'Token for deposits. Use "0x" for native token or provide the token address. For cross-chain deposits, also provide inputTokenNetwork.',
-      examples: ["0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"],
-    })
-  ),
+  inputToken: Schema.optionalKey(Schema.String),
   inputTokenNetwork: Schema.optionalKey(
     Schema.Literals([
       "ethereum",
@@ -3929,18 +3113,9 @@ export const ActionArgumentsDto = Schema.Struct({
       "ton",
       "ton-testnet",
       "hyperliquid",
-    ]).annotate({
-      description:
-        "Network for the input token. Required for cross-chain deposits when the token is on a different network than the vault.",
-    })
+    ])
   ),
-  outputToken: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        'Token for withdrawals. Use "0x" for native token or provide the token address. For cross-chain withdrawals, also provide outputTokenNetwork.',
-      examples: ["0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"],
-    })
-  ),
+  outputToken: Schema.optionalKey(Schema.String),
   outputTokenNetwork: Schema.optionalKey(
     Schema.Literals([
       "ethereum",
@@ -4050,192 +3225,48 @@ export const ActionArgumentsDto = Schema.Struct({
       "ton",
       "ton-testnet",
       "hyperliquid",
-    ]).annotate({
-      description:
-        "Network for the output token. Required for cross-chain withdrawals when the destination is on a different network than the vault.",
-    })
+    ])
   ),
   subnetId: Schema.optionalKey(
-    Schema.Number.annotate({
-      description: "Subnet ID for Bittensor staking",
-      examples: [1],
-    }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+    Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    )
   ),
-  tronResource: Schema.optionalKey(
-    Schema.Literals(["BANDWIDTH", "ENERGY"]).annotate({
-      description: "Tron resource type for Tron staking",
-    })
-  ),
-  feeConfigurationId: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Fee configuration ID for custom fee settings",
-      examples: ["custom-fee-config-1"],
-    })
-  ),
-  cosmosPubKey: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Cosmos public key for Cosmos staking",
-      examples: ["cosmospub1..."],
-    })
-  ),
-  tezosPubKey: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Tezos public key for Tezos staking",
-      examples: ["edpk..."],
-    })
-  ),
-  cAddressBech: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Avalanche C-chain address",
-      examples: ["0x123..."],
-    })
-  ),
-  pAddressBech: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Avalanche P-chain address",
-      examples: ["P-avax1..."],
-    })
-  ),
-  executionMode: Schema.optionalKey(
-    Schema.Literals(["individual", "batched"]).annotate({
-      description: "Transaction execution mode",
-      examples: ["individual"],
-    })
-  ),
+  tronResource: Schema.optionalKey(Schema.Literals(["BANDWIDTH", "ENERGY"])),
+  feeConfigurationId: Schema.optionalKey(Schema.String),
+  cosmosPubKey: Schema.optionalKey(Schema.String),
+  tezosPubKey: Schema.optionalKey(Schema.String),
+  cAddressBech: Schema.optionalKey(Schema.String),
+  pAddressBech: Schema.optionalKey(Schema.String),
+  executionMode: Schema.optionalKey(Schema.Literals(["individual", "batched"])),
   route: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<YieldRoute> => YieldRoute).annotate({
-      description:
-        "Execution route: primary (issuer mint/redeem) or secondary (market swap). Only for yields that list it in their arguments schema. Defaults to primary",
-      examples: ["primary"],
-    })
+    Schema.suspend((): Schema.Codec<YieldRoute> => YieldRoute)
   ),
-  ledgerWalletApiCompatible: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description:
-        "Transactions should have Ledger wallet API compatibility for hardware wallet users",
-      examples: [true],
-    })
-  ),
-  useMaxAmount: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description: "Use max amount for ERC4626 withdraw",
-      examples: [true],
-    })
-  ),
-  useInstantExecution: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description: "Use instant execution for exit (faster but may have fees)",
-      examples: [true],
-    })
-  ),
-  useAutoClaim: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description:
-        "Authorize the redeem operator to auto-claim settled async redemptions (one-time per wallet)",
-      examples: [true],
-    })
-  ),
-  skipPrechecks: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description: "Skip pre-flight balance and rent checks",
-      examples: [false],
-    })
-  ),
+  ledgerWalletApiCompatible: Schema.optionalKey(Schema.Boolean),
+  useMaxAmount: Schema.optionalKey(Schema.Boolean),
+  useInstantExecution: Schema.optionalKey(Schema.Boolean),
+  useAutoClaim: Schema.optionalKey(Schema.Boolean),
+  skipPrechecks: Schema.optionalKey(Schema.Boolean),
   slippageBps: Schema.optionalKey(
-    Schema.Number.annotate({
-      description: "Slippage tolerance in basis points (e.g. 50 = 0.50%)",
-      examples: [50],
-    }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+    Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    )
   ),
-  useMaxAllowance: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description:
-        "When true, ERC20 approval transactions use the maximum allowance (uint256.max) instead of the exact deposit amount. Useful to avoid repeated approval transactions on subsequent deposits.",
-      examples: [true],
-    })
-  ),
-  feePayerAddress: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Fee payer address for gas-sponsored wallets (Solana). When provided, this address is used as the payer for account creation instructions and as the transaction-level fee payer.",
-      examples: ["7Qo3awoTH4y5Vui1FQwsncq2arYDzUuivdeWhwgnAvVo"],
-    })
-  ),
-  encryptedAmount: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "ERC-7984 input handle (bytes32) for the transfer amount, encrypted with the Zama SDK for the signing wallet and the token contract. Used by confidential vaults instead of amount.",
-      examples: [
-        "0x5f3a0000000000000000000000000000000000000000000000000000000000c401",
-      ],
-    })
-  ),
-  encryptedAmountProof: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Input proof returned by the Zama SDK alongside encryptedAmount.",
-      examples: ["0x01"],
-    })
-  ),
-  encryptedLegAmounts: Schema.optionalKey(
-    Schema.Array(Schema.String).annotate({
-      description:
-        "One ERC-7984 input handle per router leg, in the order the argument schema lists, encrypted in one bundle for the signing wallet and the router. Unused legs carry an encrypted zero.",
-      examples: [
-        [
-          "0x5f3a0000000000000000000000000000000000000000000000000000000000c401",
-        ],
-      ],
-    })
-  ),
-  encryptedLegProof: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Input proof returned by the Zama SDK for the encryptedLegAmounts bundle.",
-      examples: ["0x01"],
-    })
-  ),
-  decryptedAmount: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Cleartext of a publicly decrypted ERC-7984 handle, in base units. Public on-chain once the handle is marked publicly decryptable.",
-      examples: ["5000000"],
-    })
-  ),
-  decryptionProof: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "KMS decryption proof returned by the Zama SDK alongside decryptedAmount.",
-      examples: ["0x01"],
-    })
-  ),
-  receiverAddress: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Receiver wallet address: ERC4626 vault flows, or on Solana the address for tokens after an optional post-exit swap",
-    })
-  ),
-  rangeMin: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Minimum price bound for concentrated liquidity pools (as decimal string). Must be non-negative (can be 0) and less than rangeMax.",
-      examples: ["0.0"],
-    })
-  ),
-  rangeMax: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Maximum price bound for concentrated liquidity pools (as decimal string). Must be positive and greater than rangeMin.",
-      examples: ["1.0"],
-    })
-  ),
+  useMaxAllowance: Schema.optionalKey(Schema.Boolean),
+  feePayerAddress: Schema.optionalKey(Schema.String),
+  encryptedAmount: Schema.optionalKey(Schema.String),
+  encryptedAmountProof: Schema.optionalKey(Schema.String),
+  encryptedLegAmounts: Schema.optionalKey(Schema.Array(Schema.String)),
+  encryptedLegProof: Schema.optionalKey(Schema.String),
+  decryptedAmount: Schema.optionalKey(Schema.String),
+  decryptionProof: Schema.optionalKey(Schema.String),
+  receiverAddress: Schema.optionalKey(Schema.String),
+  rangeMin: Schema.optionalKey(Schema.String),
+  rangeMax: Schema.optionalKey(Schema.String),
   percentage: Schema.optionalKey(
-    Schema.Number.annotate({
-      description:
-        "Percentage of liquidity to exit (0-100). Required for partial exits from liquidity positions.",
-      examples: [50],
-    })
-      .check(Schema.isFinite().annotate({ expected: "a finite number" }))
+    Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    )
       .check(
         Schema.isGreaterThanOrEqualTo(0).annotate({
           expected: "a value greater than or equal to 0",
@@ -4247,28 +3278,15 @@ export const ActionArgumentsDto = Schema.Struct({
         })
       )
   ),
-  tokenId: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "NFT token ID for concentrated liquidity positions. Required for exiting specific positions.",
-      examples: ["12345"],
-    })
-  ),
+  tokenId: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "ActionArgumentsDto" });
 export type SelfAttestationDto = {
   readonly documents: ReadonlyArray<SelfAttestationDocumentDto>;
   readonly notes?: string;
 };
 export const SelfAttestationDto = Schema.Struct({
-  documents: Schema.Array(SelfAttestationDocumentDto).annotate({
-    description: "Documents the user must accept before entering",
-  }),
-  notes: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Human-readable notes about the self-attestation requirement",
-    })
-  ),
+  documents: Schema.Array(SelfAttestationDocumentDto),
+  notes: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "SelfAttestationDto" });
 export type YieldRewardsSummaryResponseDto = {
   readonly yieldId: string;
@@ -4281,38 +3299,24 @@ export type YieldRewardsSummaryResponseDto = {
   readonly total: YieldRewardAmountDto;
 };
 export const YieldRewardsSummaryResponseDto = Schema.Struct({
-  yieldId: Schema.String.annotate({ examples: ["ethereum-usdc-morpho-vault"] }),
-  address: Schema.String.annotate({
-    examples: ["0x742d35cc6634c0532925a3b844bc454e4438f44e"],
-  }),
+  yieldId: Schema.String,
+  address: Schema.String,
   token: YieldRewardTokenDto,
   last24H: Schema.suspend(
     (): Schema.Codec<YieldRewardAmountDto> => YieldRewardAmountDto
-  ).annotate({
-    description:
-      "24 hourly earnings rows ending at the hour that contains the request, clipped to the last aggregated hour. The hour that started exactly 24 hours earlier is excluded. Zero when the last aggregated hour is older than that window.",
-  }),
+  ),
   last7D: Schema.suspend(
     (): Schema.Codec<YieldRewardAmountDto> => YieldRewardAmountDto
-  ).annotate({
-    description:
-      "Earnings from midnight UTC 7 days before the request through the last aggregated hour. That is seven full UTC days plus the partial day up to the last aggregated hour, not a rolling 168 hours. Zero when the last aggregated hour is older than the window start.",
-  }),
+  ),
   last30D: Schema.suspend(
     (): Schema.Codec<YieldRewardAmountDto> => YieldRewardAmountDto
-  ).annotate({
-    description:
-      "Earnings from midnight UTC 30 days before the request through the last aggregated hour. Same calendar rule as last7D, not a rolling 720 hours.",
-  }),
+  ),
   lastYear: Schema.suspend(
     (): Schema.Codec<YieldRewardAmountDto> => YieldRewardAmountDto
-  ).annotate({
-    description:
-      "Earnings from midnight UTC 365 days before the request through the last aggregated hour. This is a fixed 365 days, not a calendar year, so a leap day is not added.",
-  }),
+  ),
   total: Schema.suspend(
     (): Schema.Codec<YieldRewardAmountDto> => YieldRewardAmountDto
-  ).annotate({ description: "All earnings through the last aggregated hour." }),
+  ),
 }).annotate({ identifier: "YieldRewardsSummaryResponseDto" });
 export type RewardRateHistoryResponseDto = {
   readonly total: number;
@@ -4325,37 +3329,20 @@ export type RewardRateHistoryResponseDto = {
   readonly to: string;
 };
 export const RewardRateHistoryResponseDto = Schema.Struct({
-  total: Schema.Number.annotate({
-    description: "Total number of items available",
-    examples: [100],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  offset: Schema.Number.annotate({
-    description: "Offset of the current page",
-    examples: [0],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  limit: Schema.Number.annotate({
-    description: "Limit of the current page",
-    examples: [20],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  items: Schema.Array(RewardRateSnapshotDto).annotate({
-    description: "Reward rate snapshots for the current page",
-  }),
-  yieldId: Schema.String.annotate({
-    description: "Unique identifier of the yield",
-    examples: ["ethereum-eth-lido-staking"],
-  }),
-  interval: Schema.Literals(["day", "week", "month"]).annotate({
-    description: "Sampling interval used for this response",
-    examples: ["day"],
-  }),
-  from: Schema.String.annotate({
-    description: "Start of the returned date range (ISO 8601)",
-    examples: ["2025-06-01T00:00:00.000Z"],
-  }),
-  to: Schema.String.annotate({
-    description: "End of the returned date range (ISO 8601)",
-    examples: ["2025-07-10T00:00:00.000Z"],
-  }),
+  total: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  offset: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  limit: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  items: Schema.Array(RewardRateSnapshotDto),
+  yieldId: Schema.String,
+  interval: Schema.Literals(["day", "week", "month"]),
+  from: Schema.String,
+  to: Schema.String,
 }).annotate({ identifier: "RewardRateHistoryResponseDto" });
 export type CampaignRewardsDto = {
   readonly campaignId: string;
@@ -4382,33 +3369,16 @@ export const CampaignRewardsDto = Schema.Struct({
   yieldId: Schema.String,
   status: CampaignStatus,
   rewardMode: CampaignRewardMode,
-  rewardToken: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto).annotate({
-    description: "Reward token metadata.",
-  }),
+  rewardToken: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto),
   totals: Schema.suspend(
     (): Schema.Codec<CampaignRewardTotalsDto> => CampaignRewardTotalsDto
-  ).annotate({ description: "Totals in reward-token units." }),
+  ),
   inputTokenTotals: Schema.Struct({
-    earned: Schema.String.annotate({
-      description:
-        "Total earned over the campaign: paid plus unpaid. Unpaid is an estimate.",
-      examples: ["125.5"],
-    }),
-    paid: Schema.String.annotate({
-      description: "Paid out on-chain.",
-      examples: ["100"],
-    }),
-    unpaid: Schema.String.annotate({
-      description:
-        "Earned but not yet paid out on-chain, including payouts awaiting approval or execution. Estimated from the released budget.",
-      examples: ["25.5"],
-    }),
-  }).annotate({
-    description:
-      "Compound mode only: totals valued in the yield's input token at the latest price per share. Null otherwise, or when the price is unavailable.",
+    earned: Schema.String,
+    paid: Schema.String,
+    unpaid: Schema.String,
   }),
   accruedThrough: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description: "Rewards are accrued up to this time.",
     format: "date-time",
   }),
   nextPayoutDueAt: Schema.Union([Schema.String, Schema.Null]).annotate({
@@ -4418,23 +3388,9 @@ export const CampaignRewardsDto = Schema.Struct({
     status: Schema.suspend(
       (): Schema.Codec<CampaignQualificationStatus> =>
         CampaignQualificationStatus
-    ).annotate({
-      description:
-        "qualified: the counted balance meets the minimum. below_threshold: it does not. not_eligible: the wallet is excluded from payouts.",
-    }),
-    qualifyingBalance: Schema.String.annotate({
-      description:
-        "Balance the campaign counts for this wallet, in the yield's input token, as of accruedThrough.",
-      examples: ["105.000000"],
-    }),
-    incentivizedBalance: Schema.String.annotate({
-      description:
-        "Part of qualifyingBalance that earns campaign rewards after the per-wallet cap. Zero unless status is qualified; lower than qualifyingBalance when the wallet is over the cap.",
-      examples: ["100.000000"],
-    }),
-  }).annotate({
-    description:
-      "The wallet's qualification state. Null when the counted balance can't be determined yet.",
+    ),
+    qualifyingBalance: Schema.String,
+    incentivizedBalance: Schema.String,
   }),
 }).annotate({ identifier: "CampaignRewardsDto" });
 export type ConfirmedOutcomeIncomingDto = {
@@ -4470,35 +3426,14 @@ export type HealthStatusDto = {
   readonly timestamp: string;
 };
 export const HealthStatusDto = Schema.Struct({
-  status: Schema.suspend(
-    (): Schema.Codec<HealthStatus> => HealthStatus
-  ).annotate({
-    description: "The health status of the service",
-    examples: ["OK"],
-  }),
-  timestamp: Schema.String.annotate({
-    description: "Timestamp when the health check was performed",
-    examples: ["2024-01-15T10:30:00.000Z"],
-    format: "date-time",
-  }),
+  status: Schema.suspend((): Schema.Codec<HealthStatus> => HealthStatus),
+  timestamp: Schema.String.annotate({ format: "date-time" }),
 }).annotate({ identifier: "HealthStatusDto" });
 export type BalancesRequestDto = {
   readonly queries: ReadonlyArray<BalancesQueryDto>;
 };
 export const BalancesRequestDto = Schema.Struct({
   queries: Schema.Array(BalancesQueryDto)
-    .annotate({
-      description: "Array of balance queries (maximum 25 queries per request)",
-      examples: [
-        [
-          {
-            yieldId: "ethereum-eth-lido-staking",
-            address: "0x742d35Cc6634C0532925a3b844Bc454e4438f44e",
-            network: "ethereum",
-          },
-        ],
-      ],
-    })
     .check(
       Schema.isMinLength(1).annotate({
         expected: "a value with a length of at least 1",
@@ -4519,19 +3454,9 @@ export type YieldMechanicsArgumentsDto = {
 export const YieldMechanicsArgumentsDto = Schema.Struct({
   enter: Schema.optionalKey(ArgumentSchemaDto),
   exit: Schema.optionalKey(ArgumentSchemaDto),
-  manage: Schema.optionalKey(
-    Schema.Record(Schema.String, ArgumentSchemaDto).annotate({
-      description:
-        "Manage action schemas. Each yield supports different ActionTypes (CLAIM_UNSTAKED, CLAIM_REWARDS, etc.). Keys are ActionTypes enum values.",
-    })
-  ),
+  manage: Schema.optionalKey(Schema.Record(Schema.String, ArgumentSchemaDto)),
   balance: Schema.optionalKey(
-    Schema.suspend(
-      (): Schema.Codec<ArgumentSchemaDto> => ArgumentSchemaDto
-    ).annotate({
-      description:
-        "Arguments for the balances endpoint (e.g., alternative addresses, chain-specific fields)",
-    })
+    Schema.suspend((): Schema.Codec<ArgumentSchemaDto> => ArgumentSchemaDto)
   ),
 }).annotate({ identifier: "YieldMechanicsArgumentsDto" });
 export type RewardRateDto = {
@@ -4540,18 +3465,11 @@ export type RewardRateDto = {
   readonly components: ReadonlyArray<RewardDto>;
 };
 export const RewardRateDto = Schema.Struct({
-  total: Schema.Number.annotate({
-    description:
-      "Estimated underlying integration reward rate across all sources. May include an additional campaign component when an active campaign applies to this project.",
-    examples: [6.5],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  rateType: Schema.String.annotate({
-    description: "Whether this reward rate is APR or APY",
-    examples: ["APR"],
-  }),
-  components: Schema.Array(RewardDto).annotate({
-    description: "Breakdown of reward rates by source",
-  }),
+  total: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  rateType: Schema.String,
+  components: Schema.Array(RewardDto),
 }).annotate({ identifier: "RewardRateDto" });
 export type YieldStateDto = {
   readonly pricePerShareState?: PricePerShareStateDto;
@@ -4564,32 +3482,21 @@ export const YieldStateDto = Schema.Struct({
   pricePerShareState: Schema.optionalKey(
     Schema.suspend(
       (): Schema.Codec<PricePerShareStateDto> => PricePerShareStateDto
-    ).annotate({ description: "Price per share state metadata" })
+    )
   ),
   concentratedLiquidityPoolState: Schema.optionalKey(
     Schema.suspend(
       (): Schema.Codec<ConcentratedLiquidityPoolStateDto> =>
         ConcentratedLiquidityPoolStateDto
-    ).annotate({ description: "Concentrated liquidity pool state metadata" })
+    )
   ),
   capacityState: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<CapacityDto> => CapacityDto).annotate({
-      description: "Capacity state metadata",
-    })
+    Schema.suspend((): Schema.Codec<CapacityDto> => CapacityDto)
   ),
   liquidityState: Schema.optionalKey(
-    Schema.suspend(
-      (): Schema.Codec<LiquidityStateDto> => LiquidityStateDto
-    ).annotate({
-      description: "Liquidity state (available liquidity, utilization rate)",
-    })
+    Schema.suspend((): Schema.Codec<LiquidityStateDto> => LiquidityStateDto)
   ),
-  allocations: Schema.optionalKey(
-    Schema.Array(AllocationDto).annotate({
-      description:
-        "Allocations to underlying strategies for vault yields (e.g., OAV, Morpho). Includes allocation, APY, TVL, and capacity per strategy.",
-    })
-  ),
+  allocations: Schema.optionalKey(Schema.Array(AllocationDto)),
 }).annotate({ identifier: "YieldStateDto" });
 export type OutcomeDto = {
   readonly incoming: ShareAmountValueDto;
@@ -4616,69 +3523,29 @@ export type ValidatorProviderDto = {
   readonly updatedAt?: string;
 };
 export const ValidatorProviderDto = Schema.Struct({
-  name: Schema.String.annotate({
-    description: "Provider name",
-    examples: ["Morpho"],
-  }),
-  id: Schema.String.annotate({
-    description: "Provider ID",
-    examples: ["morpho"],
-  }),
-  logoURI: Schema.String.annotate({
-    description: "Provider logo URI",
-    examples: ["https://morpho.xyz/logo.png"],
-  }),
-  description: Schema.String.annotate({
-    description: "Short description of the provider",
-    examples: ["A peer-to-peer DeFi lending protocol"],
-  }),
-  website: Schema.String.annotate({
-    description: "Provider website",
-    examples: ["https://morpho.xyz"],
-  }),
-  tvlUsd: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description: "Total TVL across the entire provider in USD",
-    examples: ["10,200,000"],
-  }),
-  type: Schema.Literals(["protocol", "validator_provider"]).annotate({
-    description: "Type of provider (protocol or validator provider)",
-    examples: ["protocol"],
-  }),
+  name: Schema.String,
+  id: Schema.String,
+  logoURI: Schema.String,
+  description: Schema.String,
+  website: Schema.String,
+  tvlUsd: Schema.Union([Schema.String, Schema.Null]),
+  type: Schema.Literals(["protocol", "validator_provider"]),
   references: Schema.optionalKey(
-    Schema.Union([Schema.Array(Schema.String), Schema.Null]).annotate({
-      description: "Optional social/media references or audit links",
-    })
+    Schema.Union([Schema.Array(Schema.String), Schema.Null])
   ),
-  rank: Schema.Number.annotate({
-    description: "Provider ranking (lower numbers indicate higher preference)",
-    examples: [1],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  preferred: Schema.Boolean.annotate({
-    description: "Whether this provider is marked as preferred",
-    examples: [true],
-  }),
+  rank: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  preferred: Schema.Boolean,
   revshare: Schema.optionalKey(
-    Schema.Union([RevShareTiersDto, Schema.Null], { mode: "oneOf" }).annotate({
-      description: "Revenue sharing details by tier",
-    })
+    Schema.Union([RevShareTiersDto, Schema.Null], { mode: "oneOf" })
   ),
-  uniqueId: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Provider ID (deprecated, use `id` instead)",
-      examples: ["luganodes"],
-    })
-  ),
+  uniqueId: Schema.optionalKey(Schema.String),
   createdAt: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Creation timestamp (deprecated)",
-      format: "date-time",
-    })
+    Schema.String.annotate({ format: "date-time" })
   ),
   updatedAt: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Last update timestamp (deprecated)",
-      format: "date-time",
-    })
+    Schema.String.annotate({ format: "date-time" })
   ),
 }).annotate({ identifier: "ValidatorProviderDto" });
 export type SchedulePathDto = {
@@ -4703,95 +3570,39 @@ export type SchedulePathDto = {
   readonly fee?: PathFeeDto;
 };
 export const SchedulePathDto = Schema.Struct({
-  kind: Schema.Literals(["instant", "standard"]).annotate({
-    description:
-      "instant = atomic same-tx, liquidity/limit-bounded; standard = windowed / off-chain settled",
-  }),
+  kind: Schema.Literals(["instant", "standard"]),
   cadence: Schema.Literals([
     "continuous",
     "daily_cutoff",
     "periodic",
     "scheduled",
-  ]).annotate({ description: "How the path recurs" }),
-  status: Schema.Literals(["open", "closed", "settling"]).annotate({
-    description: "Live status, refreshed by cron / on-chain read",
-  }),
-  businessDaysOnly: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description:
-        "false/omitted = 24/7/365 (instant DeFi paths); true = market days only",
-    })
-  ),
-  cutoffTime: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        'For daily_cutoff: local cutoff time orders must be in by, e.g. "16:00"',
-      examples: ["16:00"],
-    })
-  ),
+  ]),
+  status: Schema.Literals(["open", "closed", "settling"]),
+  businessDaysOnly: Schema.optionalKey(Schema.Boolean),
+  cutoffTime: Schema.optionalKey(Schema.String),
   currentWindow: Schema.optionalKey(
     Schema.Struct({
-      opensAt: Schema.String.annotate({
-        description: "Window open time (ISO 8601)",
-        examples: ["2026-07-21T08:00:00Z"],
-      }),
-      closesAt: Schema.String.annotate({
-        description:
-          "Window close / cutoff time (ISO 8601); orders after this roll to nextWindow",
-        examples: ["2026-07-27T20:00:00Z"],
-      }),
-      source: Schema.optionalKey(
-        Schema.Literals(["onchain", "api", "config"]).annotate({
-          description:
-            "Provenance of this window (on-chain read, issuer API, or hardcoded config)",
-        })
-      ),
-    }).annotate({
-      description:
-        "The window the user is acting into right now (null when continuous)",
+      opensAt: Schema.String,
+      closesAt: Schema.String,
+      source: Schema.optionalKey(Schema.Literals(["onchain", "api", "config"])),
     })
   ),
   nextWindow: Schema.optionalKey(
     Schema.Struct({
-      opensAt: Schema.String.annotate({
-        description: "Window open time (ISO 8601)",
-        examples: ["2026-07-21T08:00:00Z"],
-      }),
-      closesAt: Schema.String.annotate({
-        description:
-          "Window close / cutoff time (ISO 8601); orders after this roll to nextWindow",
-        examples: ["2026-07-27T20:00:00Z"],
-      }),
-      source: Schema.optionalKey(
-        Schema.Literals(["onchain", "api", "config"]).annotate({
-          description:
-            "Provenance of this window (on-chain read, issuer API, or hardcoded config)",
-        })
-      ),
-    }).annotate({
-      description:
-        "The next window after the current one closes; what a UI counts down to",
+      opensAt: Schema.String,
+      closesAt: Schema.String,
+      source: Schema.optionalKey(Schema.Literals(["onchain", "api", "config"])),
     })
   ),
   settlement: Schema.suspend(
     (): Schema.Codec<SettlementSpecDto> => SettlementSpecDto
-  ).annotate({ description: "When the order is actually processed" }),
-  accrual: Schema.suspend(
-    (): Schema.Codec<AccrualSpecDto> => AccrualSpecDto
-  ).annotate({
-    description: "When earning starts/stops relative to the order",
-  }),
+  ),
+  accrual: Schema.suspend((): Schema.Codec<AccrualSpecDto> => AccrualSpecDto),
   limits: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<PathLimitsDto> => PathLimitsDto).annotate({
-      description:
-        "Caps that gate an instant path or an on-demand liquidity pool",
-    })
+    Schema.suspend((): Schema.Codec<PathLimitsDto> => PathLimitsDto)
   ),
   fee: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<PathFeeDto> => PathFeeDto).annotate({
-      description:
-        "Fee this path charges on the amount (e.g. instant redemption fee)",
-    })
+    Schema.suspend((): Schema.Codec<PathFeeDto> => PathFeeDto)
   ),
 }).annotate({ identifier: "SchedulePathDto" });
 export type CreateActionDto = {
@@ -4800,18 +3611,10 @@ export type CreateActionDto = {
   readonly arguments?: ActionArgumentsDto;
 };
 export const CreateActionDto = Schema.Struct({
-  yieldId: Schema.String.annotate({
-    description: "Yield ID to perform the action on",
-    examples: ["ethereum-eth-lido-staking"],
-  }),
-  address: Schema.String.annotate({
-    description: "User wallet address",
-    examples: ["0x1234..."],
-  }),
+  yieldId: Schema.String,
+  address: Schema.String,
   arguments: Schema.optionalKey(
-    Schema.suspend(
-      (): Schema.Codec<ActionArgumentsDto> => ActionArgumentsDto
-    ).annotate({ description: "Arguments for the action" })
+    Schema.suspend((): Schema.Codec<ActionArgumentsDto> => ActionArgumentsDto)
   ),
 }).annotate({ identifier: "CreateActionDto" });
 export type CreateManageActionDto = {
@@ -4843,22 +3646,16 @@ export type CreateManageActionDto = {
     | "VERIFY_WITHDRAW_CREDENTIALS"
     | "DELEGATE"
     | "MERGE"
-    | "CANCEL_PENDING";
+    | "CANCEL_PENDING"
+    | "WRAP"
+    | "UNWRAP";
   readonly passthrough: string;
 };
 export const CreateManageActionDto = Schema.Struct({
-  yieldId: Schema.String.annotate({
-    description: "Yield ID to perform the action on",
-    examples: ["ethereum-eth-lido-staking"],
-  }),
-  address: Schema.String.annotate({
-    description: "User wallet address",
-    examples: ["0x1234..."],
-  }),
+  yieldId: Schema.String,
+  address: Schema.String,
   arguments: Schema.optionalKey(
-    Schema.suspend(
-      (): Schema.Codec<ActionArgumentsDto> => ActionArgumentsDto
-    ).annotate({ description: "Arguments for the action" })
+    Schema.suspend((): Schema.Codec<ActionArgumentsDto> => ActionArgumentsDto)
   ),
   action: Schema.Literals([
     "STAKE",
@@ -4886,15 +3683,10 @@ export const CreateManageActionDto = Schema.Struct({
     "DELEGATE",
     "MERGE",
     "CANCEL_PENDING",
-  ]).annotate({
-    description: "Pending action type (required for manage actions)",
-    examples: ["CLAIM_REWARDS"],
-  }),
-  passthrough: Schema.String.annotate({
-    description:
-      "Server-generated passthrough from the balances endpoint (required for manage actions)",
-    examples: ["eyJhZGRyZXNzZXMiOnsiYWRkcmVzcyI6ImNvc21vczF5ZXk..."],
-  }),
+    "WRAP",
+    "UNWRAP",
+  ]),
+  passthrough: Schema.String,
 }).annotate({ identifier: "CreateManageActionDto" });
 export type KycMetadataDto = {
   readonly kycMode:
@@ -4920,44 +3712,16 @@ export const KycMetadataDto = Schema.Struct({
     "iframe",
     "deeplink",
     "native_sdk",
-  ]).annotate({
-    description: "How the issuer KYC flow is delivered",
-    examples: ["oauth_redirect"],
-  }),
-  iframeAllowed: Schema.Boolean.annotate({
-    description: "Whether the issuer KYC page may be embedded in an iframe",
-  }),
-  authorizeUrl: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "URL of the issuer-hosted KYC page (HTTPS)",
-    })
-  ),
-  notes: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Human-readable notes about the KYC requirement",
-    })
-  ),
+  ]),
+  iframeAllowed: Schema.Boolean,
+  authorizeUrl: Schema.optionalKey(Schema.String),
+  notes: Schema.optionalKey(Schema.String),
   eligibility: KycEligibilityDto,
-  requiredForRoutes: Schema.optionalKey(
-    Schema.Array(YieldRoute).annotate({
-      description:
-        "Routes that require issuer identity verification (KYC/KYB). Absent means every route. Covers identity verification only: eligibility (geo, US person, investor tier) applies to every route",
-      examples: [["primary"]],
-    })
-  ),
+  requiredForRoutes: Schema.optionalKey(Schema.Array(YieldRoute)),
   selfAttestation: Schema.optionalKey(
-    Schema.suspend(
-      (): Schema.Codec<SelfAttestationDto> => SelfAttestationDto
-    ).annotate({
-      description:
-        "Issuer-enforced self-attestation the user must complete before entering",
-    })
+    Schema.suspend((): Schema.Codec<SelfAttestationDto> => SelfAttestationDto)
   ),
-  mandatoryDisclosureUrl: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "URL of a regulator-mandated disclosure document (HTTPS)",
-    })
-  ),
+  mandatoryDisclosureUrl: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "KycMetadataDto" });
 export type CampaignRewardsResponseDto = {
   readonly items: ReadonlyArray<CampaignRewardsDto>;
@@ -4997,57 +3761,22 @@ export type YieldFeeConfigurationDto = {
   readonly statistics?: YieldStatisticsDto;
 };
 export const YieldFeeConfigurationDto = Schema.Struct({
-  id: Schema.String.annotate({
-    description: "Fee configuration identifier",
-    examples: ["66f299cd-aaaa-bbbb-cccc-d1f26e3a02db"],
-  }),
-  default: Schema.Boolean.annotate({
-    description:
-      "Whether this is the default fee configuration for the integration",
-    examples: [true],
-  }),
+  id: Schema.String,
+  default: Schema.Boolean,
   managementFeeBps: Schema.optionalKey(
-    Schema.Union([Schema.Finite, Schema.Null]).annotate({
-      description: "Management fee in basis points",
-      examples: [100],
-    })
+    Schema.Union([Schema.Finite, Schema.Null])
   ),
   performanceFeeBps: Schema.optionalKey(
-    Schema.Union([Schema.Finite, Schema.Null]).annotate({
-      description: "Performance fee in basis points",
-      examples: [1000],
-    })
+    Schema.Union([Schema.Finite, Schema.Null])
   ),
-  depositFeeBps: Schema.optionalKey(
-    Schema.Union([Schema.Finite, Schema.Null]).annotate({
-      description: "Deposit fee in basis points",
-      examples: [0],
-    })
-  ),
+  depositFeeBps: Schema.optionalKey(Schema.Union([Schema.Finite, Schema.Null])),
   allocatorVaultContractAddress: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description: "Partner allocator vault contract address",
-      examples: ["0x80ac24aa929eaf5013f6436cda2a7ba190f5cc0b"],
-    })
+    Schema.Union([Schema.String, Schema.Null])
   ),
-  merklRewardsClaiming: Schema.Boolean.annotate({
-    description:
-      "Whether Yield collects unclaimed Merkl rewards for this allocator vault",
-    examples: [true],
-  }),
-  rewardRate: Schema.suspend(
-    (): Schema.Codec<RewardRateDto> => RewardRateDto
-  ).annotate({
-    description:
-      "Base yield reward rate net of this configuration's performance fee. Same shape and decimal scale as the yield rewardRate, without campaign components.",
-  }),
+  merklRewardsClaiming: Schema.Boolean,
+  rewardRate: Schema.suspend((): Schema.Codec<RewardRateDto> => RewardRateDto),
   statistics: Schema.optionalKey(
-    Schema.suspend(
-      (): Schema.Codec<YieldStatisticsDto> => YieldStatisticsDto
-    ).annotate({
-      description:
-        "Partner-scoped metrics for assets that entered through this fee configuration allocator vault",
-    })
+    Schema.suspend((): Schema.Codec<YieldStatisticsDto> => YieldStatisticsDto)
   ),
 }).annotate({ identifier: "YieldFeeConfigurationDto" });
 export type ValidatorDto = {
@@ -5072,147 +3801,64 @@ export type ValidatorDto = {
   readonly subnet?: ValidatorSubnetDto;
 };
 export const ValidatorDto = Schema.Struct({
-  address: Schema.String.annotate({
-    description: "Validator address or ID",
-    examples: ["cosmosvaloper1abc..."],
-  }),
-  name: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Validator display name",
-      examples: ["Example Validator"],
-    })
-  ),
-  logoURI: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Validator logo URI",
-      examples: ["https://example.com/logo.png"],
-    })
-  ),
-  website: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Link to validator website",
-      examples: ["https://example.com"],
-    })
-  ),
+  address: Schema.String,
+  name: Schema.optionalKey(Schema.String),
+  logoURI: Schema.optionalKey(Schema.String),
+  website: Schema.optionalKey(Schema.String),
   rewardRate: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<RewardRateDto> => RewardRateDto).annotate({
-      description:
-        "Detailed reward rate breakdown by source (emissions, MEV, fees, etc.)",
-    })
+    Schema.suspend((): Schema.Codec<RewardRateDto> => RewardRateDto)
   ),
   provider: Schema.optionalKey(
     Schema.suspend(
       (): Schema.Codec<ValidatorProviderDto> => ValidatorProviderDto
-    ).annotate({ description: "Provider information for this validator" })
+    )
   ),
   commission: Schema.optionalKey(
-    Schema.Number.annotate({
-      description: "Commission rate charged by validator",
-      examples: [0.05],
-    }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+    Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    )
   ),
-  tvlUsd: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Total value locked with this validator in USD",
-      examples: ["18,340,000"],
-    })
-  ),
-  tvl: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Total value locked with this validator in native token",
-      examples: ["8250.45"],
-    })
-  ),
-  tvlRaw: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Raw total value locked with this validator (full precision)",
-      examples: ["8250450000000000000000"],
-    })
-  ),
+  tvlUsd: Schema.optionalKey(Schema.String),
+  tvl: Schema.optionalKey(Schema.String),
+  tvlRaw: Schema.optionalKey(Schema.String),
   votingPower: Schema.optionalKey(
-    Schema.Number.annotate({
-      description: "Validator's voting power share (0–1)",
-      examples: [0.013],
-    }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+    Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    )
   ),
-  preferred: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description: "Whether this validator is flagged as preferred",
-      examples: [true],
-    })
-  ),
-  minimumStake: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Minimum stake allowed in native token",
-      examples: ["1.0"],
-    })
-  ),
-  remainingPossibleStake: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Maximum available stake before hitting cap in native token",
-      examples: ["285,714.28"],
-    })
-  ),
+  preferred: Schema.optionalKey(Schema.Boolean),
+  minimumStake: Schema.optionalKey(Schema.String),
+  remainingPossibleStake: Schema.optionalKey(Schema.String),
   remainingSlots: Schema.optionalKey(
-    Schema.Number.annotate({
-      description:
-        "Number of remaining nominator/delegator slots (for capped chains)",
-      examples: [8],
-    }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+    Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    )
   ),
   nominatorCount: Schema.optionalKey(
-    Schema.Number.annotate({
-      description: "Number of current nominators",
-      examples: [321],
-    }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+    Schema.Number.check(
+      Schema.isFinite().annotate({ expected: "a finite number" })
+    )
   ),
-  status: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Validator status: active, jailed, deactivating, inactive, full or not_found",
-      examples: ["active"],
-    })
-  ),
-  providerId: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "ID of the provider backing this validator",
-      examples: ["provider-1"],
-    })
-  ),
+  status: Schema.optionalKey(Schema.String),
+  providerId: Schema.optionalKey(Schema.String),
   subnet: Schema.optionalKey(
-    Schema.suspend(
-      (): Schema.Codec<ValidatorSubnetDto> => ValidatorSubnetDto
-    ).annotate({
-      description:
-        "Subnet metadata when the validator operates within a subnet (Bittensor)",
-    })
+    Schema.suspend((): Schema.Codec<ValidatorSubnetDto> => ValidatorSubnetDto)
   ),
 }).annotate({ identifier: "ValidatorDto" });
 export type SideScheduleDto = {
   readonly paths: ReadonlyArray<SchedulePathDto>;
 };
 export const SideScheduleDto = Schema.Struct({
-  paths: Schema.Array(SchedulePathDto).annotate({
-    description:
-      "Ways to act on this side (e.g. instant + standard); paths[0] is the default",
-  }),
+  paths: Schema.Array(SchedulePathDto),
 }).annotate({ identifier: "SideScheduleDto" });
 export type YieldRequirementsDto = {
   readonly kycRequired: boolean;
   readonly kyc?: KycMetadataDto;
 };
 export const YieldRequirementsDto = Schema.Struct({
-  kycRequired: Schema.Boolean.annotate({
-    description: "Whether off-chain KYC is required before transacting",
-  }),
+  kycRequired: Schema.Boolean,
   kyc: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<KycMetadataDto> => KycMetadataDto).annotate(
-      {
-        description:
-          "Public KYC criteria for rendering verification UI per opportunity",
-      }
-    )
+    Schema.suspend((): Schema.Codec<KycMetadataDto> => KycMetadataDto)
   ),
 }).annotate({ identifier: "YieldRequirementsDto" });
 export type ActionDto = {
@@ -5243,7 +3889,9 @@ export type ActionDto = {
     | "VERIFY_WITHDRAW_CREDENTIALS"
     | "DELEGATE"
     | "MERGE"
-    | "CANCEL_PENDING";
+    | "CANCEL_PENDING"
+    | "WRAP"
+    | "UNWRAP";
   readonly yieldId: string;
   readonly address: string;
   readonly amount: string | null;
@@ -5525,14 +4173,8 @@ export type ActionDto = {
     | "STALE";
 };
 export const ActionDto = Schema.Struct({
-  id: Schema.String.annotate({
-    description: "Unique action identifier",
-    examples: ["action_123abc"],
-  }),
-  intent: Schema.Literals(["enter", "manage", "exit"]).annotate({
-    description: "High-level action intent",
-    examples: ["manage"],
-  }),
+  id: Schema.String,
+  intent: Schema.Literals(["enter", "manage", "exit"]),
   type: Schema.Literals([
     "STAKE",
     "UNSTAKE",
@@ -5559,143 +4201,38 @@ export const ActionDto = Schema.Struct({
     "DELEGATE",
     "MERGE",
     "CANCEL_PENDING",
-  ]).annotate({
-    description: "Specific action type",
-    examples: ["CLAIM_REWARDS"],
-  }),
-  yieldId: Schema.String.annotate({
-    description: "Yield ID this action belongs to",
-    examples: ["ethereum-eth-lido-staking"],
-  }),
-  address: Schema.String.annotate({
-    description: "User wallet address",
-    examples: ["0x1234..."],
-  }),
-  amount: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description:
-      "Amount involved in the action, in human-readable token units (not the smallest denomination).",
-    examples: ["1.0"],
-  }),
-  amountRaw: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description: "Raw smallest-denomination amount (full precision)",
-    examples: ["1000000000000000000"],
-  }),
-  amountUsd: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description: "USD value of the amount",
-    examples: ["1500.50"],
-  }),
-  isEncrypted: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description:
-        "True when the action amount is encrypted (an encrypted amount or batch position handle): amount, amountRaw and amountUsd are null and encryptedAmount holds the handle.",
-    })
-  ),
-  encryptedAmount: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "ERC-7984 handle of this yield's amount. Enter and batched exit: this vault's handle from encryptedLegAmounts (bound to the router), not the submitted encryptedAmount. Instant exit: the submitted encryptedAmount. Cancel: the batch position handle. Set only when isEncrypted is true.",
-      examples: [
-        "0x5f3a0000000000000000000000000000000000000000000000000000000000c401",
-      ],
-    })
-  ),
-  entryReserveEstimate: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Total SOL side-reserve required for enter validation: account rent plus ~0.005 SOL priority-fee buffer. For max native-SOL deposit use balance minus this value; do not also subtract amount. Only returned on the enter action creation response; omitted for exits, manage actions, and action retrieval.",
-    })
-  ),
-  transactions: Schema.Array(TransactionDto).annotate({
-    description: "Array of transactions for this action",
-  }),
-  events: Schema.optionalKey(
-    Schema.Array(ActionEventDto).annotate({
-      description:
-        "Protocol-side events associated with this action, such as a redemption settlement executed by the protocol after the action completed. Omitted when there are none.",
-    })
-  ),
+    "WRAP",
+    "UNWRAP",
+  ]),
+  yieldId: Schema.String,
+  address: Schema.String,
+  amount: Schema.Union([Schema.String, Schema.Null]),
+  amountRaw: Schema.Union([Schema.String, Schema.Null]),
+  amountUsd: Schema.Union([Schema.String, Schema.Null]),
+  isEncrypted: Schema.optionalKey(Schema.Boolean),
+  encryptedAmount: Schema.optionalKey(Schema.String),
+  entryReserveEstimate: Schema.optionalKey(Schema.String),
+  transactions: Schema.Array(TransactionDto),
+  events: Schema.optionalKey(Schema.Array(ActionEventDto)),
   outcome: Schema.optionalKey(
-    Schema.suspend(
-      (): Schema.Codec<ConfirmedOutcomeDto> => ConfirmedOutcomeDto
-    ).annotate({
-      description:
-        "On-chain amounts from the action's confirmed enter/exit transaction, relative to the user's wallet. Enter: outgoing is the assets amount of the vault's deposit event, in the vault's own asset token (after any fee-wrapper fee, which is taken before the deposit; a fee charged by the vault itself is included and reflected in the shares), incoming the shares minted. Exit: outgoing is the shares burned, incoming the asset the vault released. Incoming carries status confirmed. Protocol source metadata stays internal. Present only after confirmation for supported yields.",
-    })
+    Schema.suspend((): Schema.Codec<ConfirmedOutcomeDto> => ConfirmedOutcomeDto)
   ),
-  executionPattern: Schema.Literals([
-    "synchronous",
-    "asynchronous",
-    "batch",
-  ]).annotate({
-    description:
-      "Transaction execution pattern - synchronous (submit one by one, wait for each), asynchronous (submit all at once), or batch (single transaction with multiple operations)",
-    examples: ["synchronous"],
-  }),
+  executionPattern: Schema.Literals(["synchronous", "asynchronous", "batch"]),
   rawArguments: Schema.Struct({
-    amount: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          'Amount in human-readable token units, not the smallest denomination. For example, "1.500000" for 1.5 USDC (6 decimals) or "0.01" for 0.01 ETH (18 decimals). Precision up to the token\'s decimal places is supported. Mutually exclusive with amountRaw.',
-        examples: ["1.500000"],
-      })
-    ),
-    amountRaw: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          'Amount in the smallest denomination (wei for ETH, satoshi for BTC, etc.). For example, "1500000" for 1.5 USDC (6 decimals) or "10000000000000000" for 0.01 ETH (18 decimals). Mutually exclusive with amount.',
-        examples: ["1000000000000000000"],
-      })
-    ),
-    amounts: Schema.optionalKey(
-      Schema.Array(Schema.String).annotate({
-        description:
-          "Amounts in human-readable token units, not the smallest denomination. Precision up to the token's decimal places is supported.",
-        examples: [["1.500000", "2.000000"]],
-      })
-    ),
-    shareAmount: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "Share amount to withdraw",
-        examples: ["1.500000"],
-      })
-    ),
-    shareAmountRaw: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "Share amount to withdraw in raw decimals",
-        examples: ["1500000"],
-      })
-    ),
-    validatorAddress: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "Validator address for single validator selection",
-        examples: ["cosmosvaloper1..."],
-      })
-    ),
-    validatorAddresses: Schema.optionalKey(
-      Schema.Array(Schema.String).annotate({
-        description: "Multiple validator addresses",
-        examples: [["cosmosvaloper1...", "cosmosvaloper2..."]],
-      })
-    ),
-    providerId: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "Provider ID for Ethereum native staking",
-        examples: ["kiln"],
-      })
-    ),
+    amount: Schema.optionalKey(Schema.String),
+    amountRaw: Schema.optionalKey(Schema.String),
+    amounts: Schema.optionalKey(Schema.Array(Schema.String)),
+    shareAmount: Schema.optionalKey(Schema.String),
+    shareAmountRaw: Schema.optionalKey(Schema.String),
+    validatorAddress: Schema.optionalKey(Schema.String),
+    validatorAddresses: Schema.optionalKey(Schema.Array(Schema.String)),
+    providerId: Schema.optionalKey(Schema.String),
     duration: Schema.optionalKey(
-      Schema.Number.annotate({
-        description: "Duration for Avalanche native staking (in seconds)",
-        examples: [1209600],
-      }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+      Schema.Number.check(
+        Schema.isFinite().annotate({ expected: "a finite number" })
+      )
     ),
-    inputToken: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          'Token for deposits. Use "0x" for native token or provide the token address. For cross-chain deposits, also provide inputTokenNetwork.',
-        examples: ["0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"],
-      })
-    ),
+    inputToken: Schema.optionalKey(Schema.String),
     inputTokenNetwork: Schema.optionalKey(
       Schema.Literals([
         "ethereum",
@@ -5805,18 +4342,9 @@ export const ActionDto = Schema.Struct({
         "ton",
         "ton-testnet",
         "hyperliquid",
-      ]).annotate({
-        description:
-          "Network for the input token. Required for cross-chain deposits when the token is on a different network than the vault.",
-      })
+      ])
     ),
-    outputToken: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          'Token for withdrawals. Use "0x" for native token or provide the token address. For cross-chain withdrawals, also provide outputTokenNetwork.',
-        examples: ["0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"],
-      })
-    ),
+    outputToken: Schema.optionalKey(Schema.String),
     outputTokenNetwork: Schema.optionalKey(
       Schema.Literals([
         "ethereum",
@@ -5926,193 +4454,50 @@ export const ActionDto = Schema.Struct({
         "ton",
         "ton-testnet",
         "hyperliquid",
-      ]).annotate({
-        description:
-          "Network for the output token. Required for cross-chain withdrawals when the destination is on a different network than the vault.",
-      })
+      ])
     ),
     subnetId: Schema.optionalKey(
-      Schema.Number.annotate({
-        description: "Subnet ID for Bittensor staking",
-        examples: [1],
-      }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+      Schema.Number.check(
+        Schema.isFinite().annotate({ expected: "a finite number" })
+      )
     ),
-    tronResource: Schema.optionalKey(
-      Schema.Literals(["BANDWIDTH", "ENERGY"]).annotate({
-        description: "Tron resource type for Tron staking",
-      })
-    ),
-    feeConfigurationId: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "Fee configuration ID for custom fee settings",
-        examples: ["custom-fee-config-1"],
-      })
-    ),
-    cosmosPubKey: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "Cosmos public key for Cosmos staking",
-        examples: ["cosmospub1..."],
-      })
-    ),
-    tezosPubKey: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "Tezos public key for Tezos staking",
-        examples: ["edpk..."],
-      })
-    ),
-    cAddressBech: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "Avalanche C-chain address",
-        examples: ["0x123..."],
-      })
-    ),
-    pAddressBech: Schema.optionalKey(
-      Schema.String.annotate({
-        description: "Avalanche P-chain address",
-        examples: ["P-avax1..."],
-      })
-    ),
+    tronResource: Schema.optionalKey(Schema.Literals(["BANDWIDTH", "ENERGY"])),
+    feeConfigurationId: Schema.optionalKey(Schema.String),
+    cosmosPubKey: Schema.optionalKey(Schema.String),
+    tezosPubKey: Schema.optionalKey(Schema.String),
+    cAddressBech: Schema.optionalKey(Schema.String),
+    pAddressBech: Schema.optionalKey(Schema.String),
     executionMode: Schema.optionalKey(
-      Schema.Literals(["individual", "batched"]).annotate({
-        description: "Transaction execution mode",
-        examples: ["individual"],
-      })
+      Schema.Literals(["individual", "batched"])
     ),
     route: Schema.optionalKey(
-      Schema.suspend((): Schema.Codec<YieldRoute> => YieldRoute).annotate({
-        description:
-          "Execution route: primary (issuer mint/redeem) or secondary (market swap). Only for yields that list it in their arguments schema. Defaults to primary",
-        examples: ["primary"],
-      })
+      Schema.suspend((): Schema.Codec<YieldRoute> => YieldRoute)
     ),
-    ledgerWalletApiCompatible: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "Transactions should have Ledger wallet API compatibility for hardware wallet users",
-        examples: [true],
-      })
-    ),
-    useMaxAmount: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description: "Use max amount for ERC4626 withdraw",
-        examples: [true],
-      })
-    ),
-    useInstantExecution: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "Use instant execution for exit (faster but may have fees)",
-        examples: [true],
-      })
-    ),
-    useAutoClaim: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "Authorize the redeem operator to auto-claim settled async redemptions (one-time per wallet)",
-        examples: [true],
-      })
-    ),
-    skipPrechecks: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description: "Skip pre-flight balance and rent checks",
-        examples: [false],
-      })
-    ),
+    ledgerWalletApiCompatible: Schema.optionalKey(Schema.Boolean),
+    useMaxAmount: Schema.optionalKey(Schema.Boolean),
+    useInstantExecution: Schema.optionalKey(Schema.Boolean),
+    useAutoClaim: Schema.optionalKey(Schema.Boolean),
+    skipPrechecks: Schema.optionalKey(Schema.Boolean),
     slippageBps: Schema.optionalKey(
-      Schema.Number.annotate({
-        description: "Slippage tolerance in basis points (e.g. 50 = 0.50%)",
-        examples: [50],
-      }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+      Schema.Number.check(
+        Schema.isFinite().annotate({ expected: "a finite number" })
+      )
     ),
-    useMaxAllowance: Schema.optionalKey(
-      Schema.Boolean.annotate({
-        description:
-          "When true, ERC20 approval transactions use the maximum allowance (uint256.max) instead of the exact deposit amount. Useful to avoid repeated approval transactions on subsequent deposits.",
-        examples: [true],
-      })
-    ),
-    feePayerAddress: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "Fee payer address for gas-sponsored wallets (Solana). When provided, this address is used as the payer for account creation instructions and as the transaction-level fee payer.",
-        examples: ["7Qo3awoTH4y5Vui1FQwsncq2arYDzUuivdeWhwgnAvVo"],
-      })
-    ),
-    encryptedAmount: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "ERC-7984 input handle (bytes32) for the transfer amount, encrypted with the Zama SDK for the signing wallet and the token contract. Used by confidential vaults instead of amount.",
-        examples: [
-          "0x5f3a0000000000000000000000000000000000000000000000000000000000c401",
-        ],
-      })
-    ),
-    encryptedAmountProof: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "Input proof returned by the Zama SDK alongside encryptedAmount.",
-        examples: ["0x01"],
-      })
-    ),
-    encryptedLegAmounts: Schema.optionalKey(
-      Schema.Array(Schema.String).annotate({
-        description:
-          "One ERC-7984 input handle per router leg, in the order the argument schema lists, encrypted in one bundle for the signing wallet and the router. Unused legs carry an encrypted zero.",
-        examples: [
-          [
-            "0x5f3a0000000000000000000000000000000000000000000000000000000000c401",
-          ],
-        ],
-      })
-    ),
-    encryptedLegProof: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "Input proof returned by the Zama SDK for the encryptedLegAmounts bundle.",
-        examples: ["0x01"],
-      })
-    ),
-    decryptedAmount: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "Cleartext of a publicly decrypted ERC-7984 handle, in base units. Public on-chain once the handle is marked publicly decryptable.",
-        examples: ["5000000"],
-      })
-    ),
-    decryptionProof: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "KMS decryption proof returned by the Zama SDK alongside decryptedAmount.",
-        examples: ["0x01"],
-      })
-    ),
-    receiverAddress: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "Receiver wallet address: ERC4626 vault flows, or on Solana the address for tokens after an optional post-exit swap",
-      })
-    ),
-    rangeMin: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "Minimum price bound for concentrated liquidity pools (as decimal string). Must be non-negative (can be 0) and less than rangeMax.",
-        examples: ["0.0"],
-      })
-    ),
-    rangeMax: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "Maximum price bound for concentrated liquidity pools (as decimal string). Must be positive and greater than rangeMin.",
-        examples: ["1.0"],
-      })
-    ),
+    useMaxAllowance: Schema.optionalKey(Schema.Boolean),
+    feePayerAddress: Schema.optionalKey(Schema.String),
+    encryptedAmount: Schema.optionalKey(Schema.String),
+    encryptedAmountProof: Schema.optionalKey(Schema.String),
+    encryptedLegAmounts: Schema.optionalKey(Schema.Array(Schema.String)),
+    encryptedLegProof: Schema.optionalKey(Schema.String),
+    decryptedAmount: Schema.optionalKey(Schema.String),
+    decryptionProof: Schema.optionalKey(Schema.String),
+    receiverAddress: Schema.optionalKey(Schema.String),
+    rangeMin: Schema.optionalKey(Schema.String),
+    rangeMax: Schema.optionalKey(Schema.String),
     percentage: Schema.optionalKey(
-      Schema.Number.annotate({
-        description:
-          "Percentage of liquidity to exit (0-100). Required for partial exits from liquidity positions.",
-        examples: [50],
-      })
-        .check(Schema.isFinite().annotate({ expected: "a finite number" }))
+      Schema.Number.check(
+        Schema.isFinite().annotate({ expected: "a finite number" })
+      )
         .check(
           Schema.isGreaterThanOrEqualTo(0).annotate({
             expected: "a value greater than or equal to 0",
@@ -6124,24 +4509,10 @@ export const ActionDto = Schema.Struct({
           })
         )
     ),
-    tokenId: Schema.optionalKey(
-      Schema.String.annotate({
-        description:
-          "NFT token ID for concentrated liquidity positions. Required for exiting specific positions.",
-        examples: ["12345"],
-      })
-    ),
-  }).annotate({
-    description:
-      "Validated and normalized arguments used to construct this action",
+    tokenId: Schema.optionalKey(Schema.String),
   }),
-  createdAt: Schema.String.annotate({
-    description: "When the action was created",
-    format: "date-time",
-  }),
-  completedAt: Schema.Union([Schema.String, Schema.Null]).annotate({
-    description: "When the action was completed",
-  }),
+  createdAt: Schema.String.annotate({ format: "date-time" }),
+  completedAt: Schema.Union([Schema.String, Schema.Null]),
   status: Schema.Literals([
     "CANCELED",
     "CREATED",
@@ -6150,7 +4521,7 @@ export const ActionDto = Schema.Struct({
     "FAILED",
     "SUCCESS",
     "STALE",
-  ]).annotate({ description: "Current status of the action" }),
+  ]),
 }).annotate({ identifier: "ActionDto" });
 export type ActionSimulationDto = {
   readonly gas: SimulationGasDto;
@@ -6158,23 +4529,10 @@ export type ActionSimulationDto = {
   readonly outcome?: OutcomeDto;
 };
 export const ActionSimulationDto = Schema.Struct({
-  gas: Schema.suspend(
-    (): Schema.Codec<SimulationGasDto> => SimulationGasDto
-  ).annotate({
-    description:
-      "Estimated gas cost of the action, aggregated and per transaction.",
-  }),
-  entryReserveEstimate: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Total SOL side-reserve required for enter validation: account rent plus ~0.005 SOL priority-fee buffer. For max native-SOL deposit use balance minus this value; do not also subtract the gas amount. Only returned on enter simulations; omitted for exits and when unavailable.",
-    })
-  ),
+  gas: Schema.suspend((): Schema.Codec<SimulationGasDto> => SimulationGasDto),
+  entryReserveEstimate: Schema.optionalKey(Schema.String),
   outcome: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<OutcomeDto> => OutcomeDto).annotate({
-      description:
-        "Proposed incoming/outgoing token outcome for enter simulations when the yield supports quoting.",
-    })
+    Schema.suspend((): Schema.Codec<OutcomeDto> => OutcomeDto)
   ),
 }).annotate({ identifier: "ActionSimulationDto" });
 export type BalanceDto = {
@@ -6221,179 +4579,70 @@ export type BalanceDto = {
   readonly campaignId?: string;
 };
 export const BalanceDto = Schema.Struct({
-  address: Schema.String.annotate({
-    description: "User wallet address that owns this balance",
-    examples: ["0x1234..."],
-  }),
-  type: Schema.suspend((): Schema.Codec<BalanceType> => BalanceType).annotate({
-    description: "Type of balance",
-  }),
-  amount: Schema.String.annotate({
-    description: "Balance amount in underlying token",
-    examples: ["2.625"],
-  }),
-  amountRaw: Schema.String.annotate({
-    description: "Raw balance amount (full precision)",
-    examples: ["2625000000000000000"],
-  }),
+  address: Schema.String,
+  type: Schema.suspend((): Schema.Codec<BalanceType> => BalanceType),
+  amount: Schema.String,
+  amountRaw: Schema.String,
   date: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description: "Date relevant to this balance state",
-      examples: ["2025-04-23T08:00:00Z"],
-      format: "date-time",
-    })
+    Schema.Union([Schema.String, Schema.Null]).annotate({ format: "date-time" })
   ),
-  feeConfigurationId: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Fee configuration ID (if applicable)",
-      examples: ["fee-config-1"],
-    })
-  ),
-  pendingActions: Schema.Array(PendingActionDto).annotate({
-    description: "Pending actions for this balance",
-  }),
-  token: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto).annotate({
-    description: "Token used for balance amounts",
-  }),
+  feeConfigurationId: Schema.optionalKey(Schema.String),
+  pendingActions: Schema.Array(PendingActionDto),
+  token: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto),
   validator: Schema.optionalKey(
     Schema.Struct({
-      address: Schema.String.annotate({
-        description: "Validator address or ID",
-        examples: ["cosmosvaloper1abc..."],
-      }),
-      name: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Validator display name",
-          examples: ["Example Validator"],
-        })
-      ),
-      logoURI: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Validator logo URI",
-          examples: ["https://example.com/logo.png"],
-        })
-      ),
-      website: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Link to validator website",
-          examples: ["https://example.com"],
-        })
-      ),
+      address: Schema.String,
+      name: Schema.optionalKey(Schema.String),
+      logoURI: Schema.optionalKey(Schema.String),
+      website: Schema.optionalKey(Schema.String),
       rewardRate: Schema.optionalKey(
-        Schema.suspend(
-          (): Schema.Codec<RewardRateDto> => RewardRateDto
-        ).annotate({
-          description:
-            "Detailed reward rate breakdown by source (emissions, MEV, fees, etc.)",
-        })
+        Schema.suspend((): Schema.Codec<RewardRateDto> => RewardRateDto)
       ),
       provider: Schema.optionalKey(
         Schema.suspend(
           (): Schema.Codec<ValidatorProviderDto> => ValidatorProviderDto
-        ).annotate({ description: "Provider information for this validator" })
+        )
       ),
       commission: Schema.optionalKey(
-        Schema.Number.annotate({
-          description: "Commission rate charged by validator",
-          examples: [0.05],
-        }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+        Schema.Number.check(
+          Schema.isFinite().annotate({ expected: "a finite number" })
+        )
       ),
-      tvlUsd: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Total value locked with this validator in USD",
-          examples: ["18,340,000"],
-        })
-      ),
-      tvl: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Total value locked with this validator in native token",
-          examples: ["8250.45"],
-        })
-      ),
-      tvlRaw: Schema.optionalKey(
-        Schema.String.annotate({
-          description:
-            "Raw total value locked with this validator (full precision)",
-          examples: ["8250450000000000000000"],
-        })
-      ),
+      tvlUsd: Schema.optionalKey(Schema.String),
+      tvl: Schema.optionalKey(Schema.String),
+      tvlRaw: Schema.optionalKey(Schema.String),
       votingPower: Schema.optionalKey(
-        Schema.Number.annotate({
-          description: "Validator's voting power share (0–1)",
-          examples: [0.013],
-        }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+        Schema.Number.check(
+          Schema.isFinite().annotate({ expected: "a finite number" })
+        )
       ),
-      preferred: Schema.optionalKey(
-        Schema.Boolean.annotate({
-          description: "Whether this validator is flagged as preferred",
-          examples: [true],
-        })
-      ),
-      minimumStake: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Minimum stake allowed in native token",
-          examples: ["1.0"],
-        })
-      ),
-      remainingPossibleStake: Schema.optionalKey(
-        Schema.String.annotate({
-          description:
-            "Maximum available stake before hitting cap in native token",
-          examples: ["285,714.28"],
-        })
-      ),
+      preferred: Schema.optionalKey(Schema.Boolean),
+      minimumStake: Schema.optionalKey(Schema.String),
+      remainingPossibleStake: Schema.optionalKey(Schema.String),
       remainingSlots: Schema.optionalKey(
-        Schema.Number.annotate({
-          description:
-            "Number of remaining nominator/delegator slots (for capped chains)",
-          examples: [8],
-        }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+        Schema.Number.check(
+          Schema.isFinite().annotate({ expected: "a finite number" })
+        )
       ),
       nominatorCount: Schema.optionalKey(
-        Schema.Number.annotate({
-          description: "Number of current nominators",
-          examples: [321],
-        }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+        Schema.Number.check(
+          Schema.isFinite().annotate({ expected: "a finite number" })
+        )
       ),
-      status: Schema.optionalKey(
-        Schema.String.annotate({
-          description:
-            "Validator status: active, jailed, deactivating, inactive, full or not_found",
-          examples: ["active"],
-        })
-      ),
-      providerId: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "ID of the provider backing this validator",
-          examples: ["provider-1"],
-        })
-      ),
+      status: Schema.optionalKey(Schema.String),
+      providerId: Schema.optionalKey(Schema.String),
       subnet: Schema.optionalKey(
         Schema.suspend(
           (): Schema.Codec<ValidatorSubnetDto> => ValidatorSubnetDto
-        ).annotate({
-          description:
-            "Subnet metadata when the validator operates within a subnet (Bittensor)",
-        })
+        )
       ),
-    }).annotate({ description: "Validator information (if applicable)" })
+    })
   ),
   validators: Schema.optionalKey(
-    Schema.Union([Schema.Array(ValidatorDto), Schema.Null]).annotate({
-      description:
-        "Multiple validators information (when balance is distributed across multiple validators)",
-    })
+    Schema.Union([Schema.Array(ValidatorDto), Schema.Null])
   ),
-  amountUsd: Schema.optionalKey(
-    Schema.Union([Schema.String, Schema.Null]).annotate({
-      description: "Value of the balance in USD",
-      examples: ["2,500.00"],
-    })
-  ),
-  isEarning: Schema.Boolean.annotate({
-    description: "Whether this balance is currently earning rewards",
-    examples: [true],
-  }),
+  amountUsd: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+  isEarning: Schema.Boolean,
   priceRange: Schema.optionalKey(
     Schema.StructWithRest(
       Schema.Struct({ min: Schema.String, max: Schema.String }),
@@ -6403,49 +4652,16 @@ export const BalanceDto = Schema.Struct({
           Schema.Json.annotate({ expected: "JSON value" })
         ),
       ]
-    ).annotate({
-      description:
-        "Price range for concentrated liquidity positions in tokens[1]/tokens[0] format",
-    })
+    )
   ),
-  tokenId: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "NFT token ID for liquidity positions (e.g., PancakeSwap V3 position NFT ID)",
-      examples: ["12345"],
-    })
-  ),
-  shareAmount: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Share balance in human-readable format",
-      examples: ["1.5"],
-    })
-  ),
-  shareAmountRaw: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Share balance in full precision (smallest unit)",
-      examples: ["1500000000000000000"],
-    })
-  ),
+  tokenId: Schema.optionalKey(Schema.String),
+  shareAmount: Schema.optionalKey(Schema.String),
+  shareAmountRaw: Schema.optionalKey(Schema.String),
   shareToken: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<TokenDto> => TokenDto).annotate({
-      description:
-        "The share token that shareAmount and shareAmountRaw are denominated in",
-    })
+    Schema.suspend((): Schema.Codec<TokenDto> => TokenDto)
   ),
-  isEncrypted: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description:
-        "True when the position is confidential: amount, amountRaw and shareAmount are empty, amountUsd is null, and shareAmountRaw holds the ERC-7984 ciphertext handle. Decrypt it client-side with the Zama SDK.",
-    })
-  ),
-  campaignId: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Campaign that this locked reward balance belongs to. Use it with /v1/campaigns/{campaignId}/payouts.",
-      format: "uuid",
-    })
-  ),
+  isEncrypted: Schema.optionalKey(Schema.Boolean),
+  campaignId: Schema.optionalKey(Schema.String.annotate({ format: "uuid" })),
 }).annotate({ identifier: "BalanceDto" });
 export type InvestmentScheduleDto = {
   readonly timezone: string;
@@ -6454,22 +4670,14 @@ export type InvestmentScheduleDto = {
   readonly notes?: string;
 };
 export const InvestmentScheduleDto = Schema.Struct({
-  timezone: Schema.String.annotate({
-    description:
-      "Issuer operating timezone (IANA); cutoff times and business days resolve against this",
-    examples: ["America/New_York"],
-  }),
+  timezone: Schema.String,
   subscription: Schema.suspend(
     (): Schema.Codec<SideScheduleDto> => SideScheduleDto
-  ).annotate({ description: "Subscription (enter) side" }),
+  ),
   redemption: Schema.suspend(
     (): Schema.Codec<SideScheduleDto> => SideScheduleDto
-  ).annotate({ description: "Redemption (exit) side" }),
-  notes: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "Free-form footnotes from the issuer",
-    })
   ),
+  notes: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "InvestmentScheduleDto" });
 export type YieldMechanicsDto = {
   readonly type: YieldType;
@@ -6489,88 +4697,49 @@ export type YieldMechanicsDto = {
   readonly possibleFeeTakingMechanisms?: PossibleFeeTakingMechanismsDto;
 };
 export const YieldMechanicsDto = Schema.Struct({
-  type: Schema.suspend((): Schema.Codec<YieldType> => YieldType).annotate({
-    description:
-      "Type of yield mechanism (staking, restaking, LP, vault, etc.)",
-  }),
-  requiresValidatorSelection: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description: "Indicates whether this yield requires validator selection",
-      examples: [true],
-    })
-  ),
+  type: Schema.suspend((): Schema.Codec<YieldType> => YieldType),
+  requiresValidatorSelection: Schema.optionalKey(Schema.Boolean),
   rewardSchedule: Schema.suspend(
     (): Schema.Codec<RewardSchedule> => RewardSchedule
-  ).annotate({
-    description:
-      "How often rewards are distributed (e.g. continuously, epoch-based)",
-  }),
+  ),
   rewardClaiming: Schema.suspend(
     (): Schema.Codec<RewardClaiming> => RewardClaiming
-  ).annotate({
-    description: "How rewards are claimed: auto, manual, or mixed",
-  }),
-  gasFeeToken: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto).annotate({
-    description: "Token used for gas fees (typically native)",
-  }),
+  ),
+  gasFeeToken: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto),
   lockupPeriod: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<TimePeriodDto> => TimePeriodDto).annotate({
-      description: "Lockup period - minimum time before exit can be initiated",
-    })
+    Schema.suspend((): Schema.Codec<TimePeriodDto> => TimePeriodDto)
   ),
   cooldownPeriod: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<TimePeriodDto> => TimePeriodDto).annotate({
-      description: "Cooldown period required before exit is allowed",
-    })
+    Schema.suspend((): Schema.Codec<TimePeriodDto> => TimePeriodDto)
   ),
   warmupPeriod: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<TimePeriodDto> => TimePeriodDto).annotate({
-      description: "Warmup period before rewards start accruing",
-    })
+    Schema.suspend((): Schema.Codec<TimePeriodDto> => TimePeriodDto)
   ),
   fee: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<YieldFeeDto> => YieldFeeDto).annotate({
-      description:
-        "Fees charged to the user for this yield (e.g., deposit, management, performance).",
-    })
+    Schema.suspend((): Schema.Codec<YieldFeeDto> => YieldFeeDto)
   ),
   entryLimits: Schema.optionalKey(
-    Schema.suspend(
-      (): Schema.Codec<YieldEntryLimitsDto> => YieldEntryLimitsDto
-    ).annotate({ description: "Entry amount limits for this yield" })
+    Schema.suspend((): Schema.Codec<YieldEntryLimitsDto> => YieldEntryLimitsDto)
   ),
   requirements: Schema.optionalKey(
     Schema.suspend(
       (): Schema.Codec<YieldRequirementsDto> => YieldRequirementsDto
-    ).annotate({ description: "Access requirements (e.g. KYC) for this yield" })
+    )
   ),
-  supportsLedgerWalletApi: Schema.optionalKey(
-    Schema.Boolean.annotate({
-      description: "Supports Ledger Wallet API (connect via Ledger Live)",
-    })
-  ),
+  supportsLedgerWalletApi: Schema.optionalKey(Schema.Boolean),
   extraTransactionFormatsSupported: Schema.optionalKey(
-    Schema.Array(Schema.Literals(["raw", "default"])).annotate({
-      description:
-        "Additional transaction formats supported (e.g. safe, batch)",
-    })
+    Schema.Array(Schema.Literals(["raw", "default"]))
   ),
   arguments: Schema.optionalKey(
     Schema.suspend(
       (): Schema.Codec<YieldMechanicsArgumentsDto> => YieldMechanicsArgumentsDto
-    ).annotate({
-      description:
-        "Arguments required for each action (enter, exit, manage, etc.)",
-    })
+    )
   ),
   possibleFeeTakingMechanisms: Schema.optionalKey(
     Schema.suspend(
       (): Schema.Codec<PossibleFeeTakingMechanismsDto> =>
         PossibleFeeTakingMechanismsDto
-    ).annotate({
-      description:
-        "Possible fee-taking mechanisms for the user or integrator (i.e., what fees the user/integrator can potentially earn from this yield).",
-    })
+    )
   ),
 }).annotate({ identifier: "YieldMechanicsDto" });
 export type YieldBalancesDto = {
@@ -6626,199 +4795,76 @@ export type YieldBalancesDto = {
   };
 };
 export const YieldBalancesDto = Schema.Struct({
-  yieldId: Schema.String.annotate({
-    description: "Unique identifier of the yield",
-    examples: ["ethereum-eth-lido-staking"],
-  }),
-  balances: Schema.Array(BalanceDto).annotate({
-    description: "List of balances for this yield",
-  }),
+  yieldId: Schema.String,
+  balances: Schema.Array(BalanceDto),
   outputTokenBalance: Schema.optionalKey(
     Schema.Struct({
-      address: Schema.String.annotate({
-        description: "User wallet address that owns this balance",
-        examples: ["0x1234..."],
-      }),
-      type: Schema.suspend(
-        (): Schema.Codec<BalanceType> => BalanceType
-      ).annotate({ description: "Type of balance" }),
-      amount: Schema.String.annotate({
-        description: "Balance amount in underlying token",
-        examples: ["2.625"],
-      }),
-      amountRaw: Schema.String.annotate({
-        description: "Raw balance amount (full precision)",
-        examples: ["2625000000000000000"],
-      }),
+      address: Schema.String,
+      type: Schema.suspend((): Schema.Codec<BalanceType> => BalanceType),
+      amount: Schema.String,
+      amountRaw: Schema.String,
       date: Schema.optionalKey(
         Schema.Union([Schema.String, Schema.Null]).annotate({
-          description: "Date relevant to this balance state",
-          examples: ["2025-04-23T08:00:00Z"],
           format: "date-time",
         })
       ),
-      feeConfigurationId: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Fee configuration ID (if applicable)",
-          examples: ["fee-config-1"],
-        })
-      ),
-      pendingActions: Schema.Array(PendingActionDto).annotate({
-        description: "Pending actions for this balance",
-      }),
-      token: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto).annotate({
-        description: "Token used for balance amounts",
-      }),
+      feeConfigurationId: Schema.optionalKey(Schema.String),
+      pendingActions: Schema.Array(PendingActionDto),
+      token: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto),
       validator: Schema.optionalKey(
         Schema.Struct({
-          address: Schema.String.annotate({
-            description: "Validator address or ID",
-            examples: ["cosmosvaloper1abc..."],
-          }),
-          name: Schema.optionalKey(
-            Schema.String.annotate({
-              description: "Validator display name",
-              examples: ["Example Validator"],
-            })
-          ),
-          logoURI: Schema.optionalKey(
-            Schema.String.annotate({
-              description: "Validator logo URI",
-              examples: ["https://example.com/logo.png"],
-            })
-          ),
-          website: Schema.optionalKey(
-            Schema.String.annotate({
-              description: "Link to validator website",
-              examples: ["https://example.com"],
-            })
-          ),
+          address: Schema.String,
+          name: Schema.optionalKey(Schema.String),
+          logoURI: Schema.optionalKey(Schema.String),
+          website: Schema.optionalKey(Schema.String),
           rewardRate: Schema.optionalKey(
-            Schema.suspend(
-              (): Schema.Codec<RewardRateDto> => RewardRateDto
-            ).annotate({
-              description:
-                "Detailed reward rate breakdown by source (emissions, MEV, fees, etc.)",
-            })
+            Schema.suspend((): Schema.Codec<RewardRateDto> => RewardRateDto)
           ),
           provider: Schema.optionalKey(
             Schema.suspend(
               (): Schema.Codec<ValidatorProviderDto> => ValidatorProviderDto
-            ).annotate({
-              description: "Provider information for this validator",
-            })
+            )
           ),
           commission: Schema.optionalKey(
-            Schema.Number.annotate({
-              description: "Commission rate charged by validator",
-              examples: [0.05],
-            }).check(
+            Schema.Number.check(
               Schema.isFinite().annotate({ expected: "a finite number" })
             )
           ),
-          tvlUsd: Schema.optionalKey(
-            Schema.String.annotate({
-              description: "Total value locked with this validator in USD",
-              examples: ["18,340,000"],
-            })
-          ),
-          tvl: Schema.optionalKey(
-            Schema.String.annotate({
-              description:
-                "Total value locked with this validator in native token",
-              examples: ["8250.45"],
-            })
-          ),
-          tvlRaw: Schema.optionalKey(
-            Schema.String.annotate({
-              description:
-                "Raw total value locked with this validator (full precision)",
-              examples: ["8250450000000000000000"],
-            })
-          ),
+          tvlUsd: Schema.optionalKey(Schema.String),
+          tvl: Schema.optionalKey(Schema.String),
+          tvlRaw: Schema.optionalKey(Schema.String),
           votingPower: Schema.optionalKey(
-            Schema.Number.annotate({
-              description: "Validator's voting power share (0–1)",
-              examples: [0.013],
-            }).check(
+            Schema.Number.check(
               Schema.isFinite().annotate({ expected: "a finite number" })
             )
           ),
-          preferred: Schema.optionalKey(
-            Schema.Boolean.annotate({
-              description: "Whether this validator is flagged as preferred",
-              examples: [true],
-            })
-          ),
-          minimumStake: Schema.optionalKey(
-            Schema.String.annotate({
-              description: "Minimum stake allowed in native token",
-              examples: ["1.0"],
-            })
-          ),
-          remainingPossibleStake: Schema.optionalKey(
-            Schema.String.annotate({
-              description:
-                "Maximum available stake before hitting cap in native token",
-              examples: ["285,714.28"],
-            })
-          ),
+          preferred: Schema.optionalKey(Schema.Boolean),
+          minimumStake: Schema.optionalKey(Schema.String),
+          remainingPossibleStake: Schema.optionalKey(Schema.String),
           remainingSlots: Schema.optionalKey(
-            Schema.Number.annotate({
-              description:
-                "Number of remaining nominator/delegator slots (for capped chains)",
-              examples: [8],
-            }).check(
+            Schema.Number.check(
               Schema.isFinite().annotate({ expected: "a finite number" })
             )
           ),
           nominatorCount: Schema.optionalKey(
-            Schema.Number.annotate({
-              description: "Number of current nominators",
-              examples: [321],
-            }).check(
+            Schema.Number.check(
               Schema.isFinite().annotate({ expected: "a finite number" })
             )
           ),
-          status: Schema.optionalKey(
-            Schema.String.annotate({
-              description:
-                "Validator status: active, jailed, deactivating, inactive, full or not_found",
-              examples: ["active"],
-            })
-          ),
-          providerId: Schema.optionalKey(
-            Schema.String.annotate({
-              description: "ID of the provider backing this validator",
-              examples: ["provider-1"],
-            })
-          ),
+          status: Schema.optionalKey(Schema.String),
+          providerId: Schema.optionalKey(Schema.String),
           subnet: Schema.optionalKey(
             Schema.suspend(
               (): Schema.Codec<ValidatorSubnetDto> => ValidatorSubnetDto
-            ).annotate({
-              description:
-                "Subnet metadata when the validator operates within a subnet (Bittensor)",
-            })
+            )
           ),
-        }).annotate({ description: "Validator information (if applicable)" })
+        })
       ),
       validators: Schema.optionalKey(
-        Schema.Union([Schema.Array(ValidatorDto), Schema.Null]).annotate({
-          description:
-            "Multiple validators information (when balance is distributed across multiple validators)",
-        })
+        Schema.Union([Schema.Array(ValidatorDto), Schema.Null])
       ),
-      amountUsd: Schema.optionalKey(
-        Schema.Union([Schema.String, Schema.Null]).annotate({
-          description: "Value of the balance in USD",
-          examples: ["2,500.00"],
-        })
-      ),
-      isEarning: Schema.Boolean.annotate({
-        description: "Whether this balance is currently earning rewards",
-        examples: [true],
-      }),
+      amountUsd: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+      isEarning: Schema.Boolean,
       priceRange: Schema.optionalKey(
         Schema.StructWithRest(
           Schema.Struct({ min: Schema.String, max: Schema.String }),
@@ -6828,68 +4874,27 @@ export const YieldBalancesDto = Schema.Struct({
               Schema.Json.annotate({ expected: "JSON value" })
             ),
           ]
-        ).annotate({
-          description:
-            "Price range for concentrated liquidity positions in tokens[1]/tokens[0] format",
-        })
+        )
       ),
-      tokenId: Schema.optionalKey(
-        Schema.String.annotate({
-          description:
-            "NFT token ID for liquidity positions (e.g., PancakeSwap V3 position NFT ID)",
-          examples: ["12345"],
-        })
-      ),
-      shareAmount: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Share balance in human-readable format",
-          examples: ["1.5"],
-        })
-      ),
-      shareAmountRaw: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Share balance in full precision (smallest unit)",
-          examples: ["1500000000000000000"],
-        })
-      ),
+      tokenId: Schema.optionalKey(Schema.String),
+      shareAmount: Schema.optionalKey(Schema.String),
+      shareAmountRaw: Schema.optionalKey(Schema.String),
       shareToken: Schema.optionalKey(
-        Schema.suspend((): Schema.Codec<TokenDto> => TokenDto).annotate({
-          description:
-            "The share token that shareAmount and shareAmountRaw are denominated in",
-        })
+        Schema.suspend((): Schema.Codec<TokenDto> => TokenDto)
       ),
-      isEncrypted: Schema.optionalKey(
-        Schema.Boolean.annotate({
-          description:
-            "True when the position is confidential: amount, amountRaw and shareAmount are empty, amountUsd is null, and shareAmountRaw holds the ERC-7984 ciphertext handle. Decrypt it client-side with the Zama SDK.",
-        })
-      ),
+      isEncrypted: Schema.optionalKey(Schema.Boolean),
       campaignId: Schema.optionalKey(
-        Schema.String.annotate({
-          description:
-            "Campaign that this locked reward balance belongs to. Use it with /v1/campaigns/{campaignId}/payouts.",
-          format: "uuid",
-        })
+        Schema.String.annotate({ format: "uuid" })
       ),
-    }).annotate({ description: "Balance for the output token" })
+    })
   ),
   rewardRate: Schema.optionalKey(
     Schema.Struct({
-      total: Schema.Number.annotate({
-        description:
-          "Estimated underlying integration reward rate across all sources. May include an additional campaign component when an active campaign applies to this project.",
-        examples: [6.5],
-      }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-      rateType: Schema.String.annotate({
-        description: "Whether this reward rate is APR or APY",
-        examples: ["APR"],
-      }),
-      components: Schema.Array(RewardDto).annotate({
-        description: "Breakdown of reward rates by source",
-      }),
-    }).annotate({
-      description:
-        "Personalized reward rate breakdown for this balance position",
+      total: Schema.Number.check(
+        Schema.isFinite().annotate({ expected: "a finite number" })
+      ),
+      rateType: Schema.String,
+      components: Schema.Array(RewardDto),
     })
   ),
 }).annotate({ identifier: "YieldBalancesDto" });
@@ -7024,10 +5029,7 @@ export type YieldDto = {
   readonly executionContracts?: ExecutionContractsDto;
 };
 export const YieldDto = Schema.Struct({
-  id: Schema.String.annotate({
-    description: "Unique identifier for this yield opportunity",
-    examples: ["ethereum-eth-lido-staking"],
-  }),
+  id: Schema.String,
   network: Schema.Literals([
     "ethereum",
     "ethereum-goerli",
@@ -7136,111 +5138,47 @@ export const YieldDto = Schema.Struct({
     "ton",
     "ton-testnet",
     "hyperliquid",
-  ]).annotate({ description: "Network this yield opportunity is on" }),
-  chainId: Schema.optionalKey(
-    Schema.String.annotate({
-      description: "EVM chain ID for this network (only for EVM networks)",
-      examples: ["1"],
-    })
-  ),
-  inputTokens: Schema.Array(TokenDto).annotate({
-    description: "Accepted input tokens (auto-converted as needed)",
-  }),
+  ]),
+  chainId: Schema.optionalKey(Schema.String),
+  inputTokens: Schema.Array(TokenDto),
   outputToken: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<TokenDto> => TokenDto).annotate({
-      description: "Token received from the protocol",
-    })
+    Schema.suspend((): Schema.Codec<TokenDto> => TokenDto)
   ),
-  token: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto).annotate({
-    description: "Canonical deposit token - used for balances",
-  }),
-  tokens: Schema.Array(TokenDto).annotate({
-    description: "Canonical deposit tokens - used for balances",
-  }),
-  rewardRate: Schema.suspend(
-    (): Schema.Codec<RewardRateDto> => RewardRateDto
-  ).annotate({
-    description: "Total effective yield broken down by source and token.",
-  }),
-  feeConfigurations: Schema.optionalKey(
-    Schema.Array(YieldFeeConfigurationDto).annotate({
-      description:
-        "Live partner fee configurations for this yield. Allocator-vault statistics are included only when the configuration has an allocator vault. Solana performance-fee configurations are included without that address.",
-    })
-  ),
+  token: Schema.suspend((): Schema.Codec<TokenDto> => TokenDto),
+  tokens: Schema.Array(TokenDto),
+  rewardRate: Schema.suspend((): Schema.Codec<RewardRateDto> => RewardRateDto),
+  feeConfigurations: Schema.optionalKey(Schema.Array(YieldFeeConfigurationDto)),
   statistics: Schema.optionalKey(
-    Schema.suspend(
-      (): Schema.Codec<YieldStatisticsDto> => YieldStatisticsDto
-    ).annotate({
-      description:
-        "Underlying yield opportunity metrics (protocol-level TVL and base-vault holder counts). For partner-scoped metrics, see feeConfigurations.",
-    })
+    Schema.suspend((): Schema.Codec<YieldStatisticsDto> => YieldStatisticsDto)
   ),
   risk: Schema.optionalKey(
-    Schema.suspend(
-      (): Schema.Codec<YieldRiskSummaryDto> => YieldRiskSummaryDto
-    ).annotate({
-      description: "Top-level provider risk ratings for this yield.",
-    })
+    Schema.suspend((): Schema.Codec<YieldRiskSummaryDto> => YieldRiskSummaryDto)
   ),
-  status: Schema.suspend(
-    (): Schema.Codec<YieldStatusDto> => YieldStatusDto
-  ).annotate({
-    description: "Current availability of user actions like enter, exit, claim",
-  }),
+  status: Schema.suspend((): Schema.Codec<YieldStatusDto> => YieldStatusDto),
   metadata: Schema.suspend(
     (): Schema.Codec<YieldMetadataDto> => YieldMetadataDto
-  ).annotate({
-    description:
-      "Descriptive metadata including name, logo, description, and documentation",
-  }),
+  ),
   mechanics: Schema.suspend(
     (): Schema.Codec<YieldMechanicsDto> => YieldMechanicsDto
-  ).annotate({
-    description:
-      "Operational mechanics including constraints, fees, and capabilities",
-  }),
-  providerId: Schema.String.annotate({
-    description: "The provider ID this yield belongs to",
-    examples: ["lido"],
-  }),
-  prime: Schema.Boolean.annotate({
-    description:
-      "Whether this yield meets the Prime quality criteria. Evaluated globally by a scheduled job, so the value is the same for every consumer. Use `?prime=true` to filter the catalog to Prime yields only. Prime is true only when a yield passes every applicable v1 gate: (1) TVL — at least $100M, reduced to $50M for staking, liquid-staking, restaking and real-world-asset yields; (2) Risk — the provider risk grade is no worse than B, enforced only for providers that report a letter grade (missing or numeric-only ratings skip this gate); (3) APY outlier (vault and lending yields only) — the spot rate is between 0% and 40% and within 3x of the yield’s own 30-day trailing average.",
-    examples: [false],
-  }),
+  ),
+  providerId: Schema.String,
+  prime: Schema.Boolean,
   curator: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<CuratorDto> => CuratorDto).annotate({
-      description: "Curator information for the yield (if applicable)",
-    })
+    Schema.suspend((): Schema.Codec<CuratorDto> => CuratorDto)
   ),
-  tags: Schema.optionalKey(
-    Schema.Array(Schema.String).annotate({
-      description: "Optional tags for filtering or categorization",
-      examples: [["restaking", "ETH", "LST"]],
-    })
-  ),
+  tags: Schema.optionalKey(Schema.Array(Schema.String)),
   state: Schema.optionalKey(
-    Schema.suspend((): Schema.Codec<YieldStateDto> => YieldStateDto).annotate({
-      description:
-        "Dynamic, real-time protocol-level state values that affect entering or exiting a yield (e.g., pool price, capacity, price per share, liquidity, queue depth)",
-    })
+    Schema.suspend((): Schema.Codec<YieldStateDto> => YieldStateDto)
   ),
   investmentSchedule: Schema.optionalKey(
     Schema.suspend(
       (): Schema.Codec<InvestmentScheduleDto> => InvestmentScheduleDto
-    ).annotate({
-      description:
-        "Deposit/redemption schedule for fund-style RWAs: subscription and redemption sides, each a list of paths (cadence, window, settlement, accrual, limits). Additive to cooldownPeriod/status. Static rules are merged with cron-hydrated live fields (status, windows, concrete dates).",
-    })
+    )
   ),
   executionContracts: Schema.optionalKey(
     Schema.suspend(
       (): Schema.Codec<ExecutionContractsDto> => ExecutionContractsDto
-    ).annotate({
-      description:
-        "Per-action set of on-chain contract addresses that transactions may target (tx.to). Used by policy-enforced custody providers to whitelist execution destinations.",
-    })
+    )
   ),
 }).annotate({ identifier: "YieldDto" });
 export type BalancesResponseDto = {
@@ -7248,12 +5186,8 @@ export type BalancesResponseDto = {
   readonly errors: ReadonlyArray<YieldErrorDto>;
 };
 export const BalancesResponseDto = Schema.Struct({
-  items: Schema.Array(YieldBalancesDto).annotate({
-    description: "Successful yield balance results",
-  }),
-  errors: Schema.Array(YieldErrorDto).annotate({
-    description: "Errors encountered while fetching balances",
-  }),
+  items: Schema.Array(YieldBalancesDto),
+  errors: Schema.Array(YieldErrorDto),
 }).annotate({ identifier: "BalancesResponseDto" });
 // schemas
 export type YieldsControllerGetYieldsParams = {
@@ -7412,7 +5346,7 @@ export type YieldsControllerGetYieldsParams = {
 };
 export const YieldsControllerGetYieldsParams = Schema.Struct({
   offset: Schema.optionalKey(
-    Schema.Number.annotate({ default: 0, examples: [0] })
+    Schema.Number.annotate({ default: 0 })
       .check(Schema.isFinite().annotate({ expected: "a finite number" }))
       .check(
         Schema.isGreaterThanOrEqualTo(0).annotate({
@@ -7421,7 +5355,7 @@ export const YieldsControllerGetYieldsParams = Schema.Struct({
       )
   ),
   limit: Schema.optionalKey(
-    Schema.Number.annotate({ default: 20, examples: [20] })
+    Schema.Number.annotate({ default: 20 })
       .check(Schema.isFinite().annotate({ expected: "a finite number" }))
       .check(
         Schema.isGreaterThanOrEqualTo(1).annotate({
@@ -7545,25 +5479,21 @@ export const YieldsControllerGetYieldsParams = Schema.Struct({
       "hyperliquid",
     ])
   ),
-  chainId: Schema.optionalKey(Schema.String.annotate({ examples: ["1"] })),
+  chainId: Schema.optionalKey(Schema.String),
   networks: Schema.optionalKey(Schema.String),
   yieldId: Schema.optionalKey(
-    Schema.String.annotate({
-      examples: ["optimism-usdt-aave-v3-lending"],
-    }).check(
+    Schema.String.check(
       Schema.isMaxCodePoints(200).annotate({
         expected: "a string with at most 200 code points",
       })
     )
   ),
   yieldIds: Schema.optionalKey(
-    Schema.Array(Schema.String)
-      .annotate({ examples: [["optimism-usdt-aave-v3-lending"]] })
-      .check(
-        Schema.isMaxLength(100).annotate({
-          expected: "a value with a length of at most 100",
-        })
-      )
+    Schema.Array(Schema.String).check(
+      Schema.isMaxLength(100).annotate({
+        expected: "a value with a length of at most 100",
+      })
+    )
   ),
   type: Schema.optionalKey(
     Schema.Literals([
@@ -7593,20 +5523,16 @@ export const YieldsControllerGetYieldsParams = Schema.Struct({
       ])
     )
   ),
-  hasCooldownPeriod: Schema.optionalKey(
-    Schema.Boolean.annotate({ examples: [true] })
-  ),
-  hasWarmupPeriod: Schema.optionalKey(
-    Schema.Boolean.annotate({ examples: [true] })
-  ),
+  hasCooldownPeriod: Schema.optionalKey(Schema.Boolean),
+  hasWarmupPeriod: Schema.optionalKey(Schema.Boolean),
   token: Schema.optionalKey(Schema.String),
   inputToken: Schema.optionalKey(Schema.String),
   inputTokens: Schema.optionalKey(Schema.Array(Schema.String)),
   provider: Schema.optionalKey(Schema.String),
   providers: Schema.optionalKey(Schema.Array(Schema.String)),
   search: Schema.optionalKey(Schema.String),
-  prime: Schema.optionalKey(Schema.Boolean.annotate({ examples: [true] })),
-  testnet: Schema.optionalKey(Schema.Boolean.annotate({ examples: [true] })),
+  prime: Schema.optionalKey(Schema.Boolean),
+  testnet: Schema.optionalKey(Schema.Boolean),
   sort: Schema.optionalKey(
     Schema.Literals([
       "statusEnterAsc",
@@ -7625,18 +5551,15 @@ export type YieldsControllerGetYields200 = {
   readonly items?: never;
 };
 export const YieldsControllerGetYields200 = Schema.Struct({
-  total: Schema.Number.annotate({
-    description: "Total number of items available",
-    examples: [100],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  offset: Schema.Number.annotate({
-    description: "Offset of the current page",
-    examples: [0],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  limit: Schema.Number.annotate({
-    description: "Limit of the current page",
-    examples: [20],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+  total: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  offset: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  limit: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
   items: Schema.optionalKey(Schema.Never),
 });
 export type YieldsControllerGetYields400 = {
@@ -7645,14 +5568,10 @@ export type YieldsControllerGetYields400 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYields400 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Validation failed"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Bad Request"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7663,14 +5582,10 @@ export type YieldsControllerGetYields401 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYields401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7682,19 +5597,15 @@ export type YieldsControllerGetYields429 = {
   readonly retryAfter?: number;
 };
 export const YieldsControllerGetYields429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7705,14 +5616,10 @@ export type YieldsControllerGetYields500 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYields500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7729,14 +5636,10 @@ export type YieldsControllerGetAggregateBalances400 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetAggregateBalances400 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Validation failed"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Bad Request"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7747,14 +5650,10 @@ export type YieldsControllerGetAggregateBalances401 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetAggregateBalances401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7766,19 +5665,15 @@ export type YieldsControllerGetAggregateBalances429 = {
   readonly retryAfter?: number;
 };
 export const YieldsControllerGetAggregateBalances429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7789,14 +5684,10 @@ export type YieldsControllerGetAggregateBalances500 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetAggregateBalances500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7809,14 +5700,10 @@ export type YieldsControllerGetYield400 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYield400 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Validation failed"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Bad Request"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7827,14 +5714,10 @@ export type YieldsControllerGetYield401 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYield401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7846,19 +5729,15 @@ export type YieldsControllerGetYield429 = {
   readonly retryAfter?: number;
 };
 export const YieldsControllerGetYield429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7869,14 +5748,10 @@ export type YieldsControllerGetYield500 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYield500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7893,14 +5768,10 @@ export type YieldsControllerGetYieldBalances400 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYieldBalances400 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Validation failed"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Bad Request"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7911,14 +5782,10 @@ export type YieldsControllerGetYieldBalances401 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYieldBalances401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7930,19 +5797,15 @@ export type YieldsControllerGetYieldBalances429 = {
   readonly retryAfter?: number;
 };
 export const YieldsControllerGetYieldBalances429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7953,14 +5816,10 @@ export type YieldsControllerGetYieldBalances500 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYieldBalances500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -7970,14 +5829,8 @@ export type YieldsControllerGetYieldRewardsSummaryParams = {
   readonly feeConfigurationId?: string;
 };
 export const YieldsControllerGetYieldRewardsSummaryParams = Schema.Struct({
-  address: Schema.String.annotate({
-    examples: ["0x742d35cc6634c0532925a3b844bc454e4438f44e"],
-  }),
-  feeConfigurationId: Schema.optionalKey(
-    Schema.String.annotate({
-      examples: ["66f299cd-aaaa-bbbb-cccc-d1f26e3a02db"],
-    })
-  ),
+  address: Schema.String,
+  feeConfigurationId: Schema.optionalKey(Schema.String),
 });
 export type YieldsControllerGetYieldRewardsSummary200 =
   YieldRewardsSummaryResponseDto;
@@ -7989,14 +5842,10 @@ export type YieldsControllerGetYieldRewardsSummary401 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYieldRewardsSummary401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8008,19 +5857,15 @@ export type YieldsControllerGetYieldRewardsSummary429 = {
   readonly retryAfter?: number;
 };
 export const YieldsControllerGetYieldRewardsSummary429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8031,14 +5876,10 @@ export type YieldsControllerGetYieldRewardsSummary500 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYieldRewardsSummary500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8053,7 +5894,7 @@ export type YieldsControllerGetYieldRewardRateHistoryParams = {
 };
 export const YieldsControllerGetYieldRewardRateHistoryParams = Schema.Struct({
   offset: Schema.optionalKey(
-    Schema.Number.annotate({ default: 0, examples: [0] })
+    Schema.Number.annotate({ default: 0 })
       .check(Schema.isFinite().annotate({ expected: "a finite number" }))
       .check(
         Schema.isGreaterThanOrEqualTo(0).annotate({
@@ -8061,12 +5902,8 @@ export const YieldsControllerGetYieldRewardRateHistoryParams = Schema.Struct({
         })
       )
   ),
-  from: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["2025-01-01T00:00:00Z"] })
-  ),
-  to: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["2025-07-10T00:00:00Z"] })
-  ),
+  from: Schema.optionalKey(Schema.String),
+  to: Schema.optionalKey(Schema.String),
   period: Schema.optionalKey(
     Schema.Literals(["1d", "7d", "30d", "90d", "1y", "all"])
   ),
@@ -8096,14 +5933,10 @@ export type YieldsControllerGetYieldRewardRateHistory400 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYieldRewardRateHistory400 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Validation failed"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Bad Request"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8114,14 +5947,10 @@ export type YieldsControllerGetYieldRewardRateHistory401 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYieldRewardRateHistory401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8133,19 +5962,15 @@ export type YieldsControllerGetYieldRewardRateHistory429 = {
   readonly retryAfter?: number;
 };
 export const YieldsControllerGetYieldRewardRateHistory429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8156,14 +5981,10 @@ export type YieldsControllerGetYieldRewardRateHistory500 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYieldRewardRateHistory500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8179,7 +6000,7 @@ export type YieldsControllerGetYieldTvlHistoryParams = {
 };
 export const YieldsControllerGetYieldTvlHistoryParams = Schema.Struct({
   offset: Schema.optionalKey(
-    Schema.Number.annotate({ default: 0, examples: [0] })
+    Schema.Number.annotate({ default: 0 })
       .check(Schema.isFinite().annotate({ expected: "a finite number" }))
       .check(
         Schema.isGreaterThanOrEqualTo(0).annotate({
@@ -8187,12 +6008,8 @@ export const YieldsControllerGetYieldTvlHistoryParams = Schema.Struct({
         })
       )
   ),
-  from: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["2025-01-01T00:00:00Z"] })
-  ),
-  to: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["2025-07-10T00:00:00Z"] })
-  ),
+  from: Schema.optionalKey(Schema.String),
+  to: Schema.optionalKey(Schema.String),
   period: Schema.optionalKey(
     Schema.Literals(["1d", "7d", "30d", "90d", "1y", "all"])
   ),
@@ -8211,11 +6028,7 @@ export const YieldsControllerGetYieldTvlHistoryParams = Schema.Struct({
         })
       )
   ),
-  feeConfigurationId: Schema.optionalKey(
-    Schema.String.annotate({
-      examples: ["66f299cd-aaaa-bbbb-cccc-d1f26e3a02db"],
-    })
-  ),
+  feeConfigurationId: Schema.optionalKey(Schema.String),
 });
 export type YieldsControllerGetYieldTvlHistory200 = TvlHistoryResponseDto;
 export const YieldsControllerGetYieldTvlHistory200 = TvlHistoryResponseDto;
@@ -8225,14 +6038,10 @@ export type YieldsControllerGetYieldTvlHistory400 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYieldTvlHistory400 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Validation failed"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Bad Request"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8243,14 +6052,10 @@ export type YieldsControllerGetYieldTvlHistory401 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYieldTvlHistory401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8262,19 +6067,15 @@ export type YieldsControllerGetYieldTvlHistory429 = {
   readonly retryAfter?: number;
 };
 export const YieldsControllerGetYieldTvlHistory429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8285,14 +6086,10 @@ export type YieldsControllerGetYieldTvlHistory500 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYieldTvlHistory500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8309,7 +6106,7 @@ export type YieldsControllerGetYieldValidatorsParams = {
 };
 export const YieldsControllerGetYieldValidatorsParams = Schema.Struct({
   offset: Schema.optionalKey(
-    Schema.Number.annotate({ default: 0, examples: [0] })
+    Schema.Number.annotate({ default: 0 })
       .check(Schema.isFinite().annotate({ expected: "a finite number" }))
       .check(
         Schema.isGreaterThanOrEqualTo(0).annotate({
@@ -8318,7 +6115,7 @@ export const YieldsControllerGetYieldValidatorsParams = Schema.Struct({
       )
   ),
   limit: Schema.optionalKey(
-    Schema.Number.annotate({ default: 20, examples: [20] })
+    Schema.Number.annotate({ default: 20 })
       .check(Schema.isFinite().annotate({ expected: "a finite number" }))
       .check(
         Schema.isGreaterThanOrEqualTo(1).annotate({
@@ -8345,18 +6142,15 @@ export type YieldsControllerGetYieldValidators200 = {
   readonly items?: never;
 };
 export const YieldsControllerGetYieldValidators200 = Schema.Struct({
-  total: Schema.Number.annotate({
-    description: "Total number of items available",
-    examples: [100],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  offset: Schema.Number.annotate({
-    description: "Offset of the current page",
-    examples: [0],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  limit: Schema.Number.annotate({
-    description: "Limit of the current page",
-    examples: [20],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+  total: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  offset: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  limit: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
   items: Schema.optionalKey(Schema.Never),
 });
 export type YieldsControllerGetYieldValidators400 = {
@@ -8365,14 +6159,10 @@ export type YieldsControllerGetYieldValidators400 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYieldValidators400 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Validation failed"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Bad Request"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8383,14 +6173,10 @@ export type YieldsControllerGetYieldValidators401 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYieldValidators401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8402,19 +6188,15 @@ export type YieldsControllerGetYieldValidators429 = {
   readonly retryAfter?: number;
 };
 export const YieldsControllerGetYieldValidators429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8425,14 +6207,10 @@ export type YieldsControllerGetYieldValidators500 = {
   readonly statusCode?: number;
 };
 export const YieldsControllerGetYieldValidators500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8444,7 +6222,7 @@ export type CampaignsControllerGetProjectCampaignsParams = {
 };
 export const CampaignsControllerGetProjectCampaignsParams = Schema.Struct({
   offset: Schema.optionalKey(
-    Schema.Number.annotate({ default: 0, examples: [0] })
+    Schema.Number.annotate({ default: 0 })
       .check(Schema.isFinite().annotate({ expected: "a finite number" }))
       .check(
         Schema.isGreaterThanOrEqualTo(0).annotate({
@@ -8453,7 +6231,7 @@ export const CampaignsControllerGetProjectCampaignsParams = Schema.Struct({
       )
   ),
   limit: Schema.optionalKey(
-    Schema.Number.annotate({ default: 20, examples: [20] })
+    Schema.Number.annotate({ default: 20 })
       .check(Schema.isFinite().annotate({ expected: "a finite number" }))
       .check(
         Schema.isGreaterThanOrEqualTo(1).annotate({
@@ -8477,18 +6255,15 @@ export type CampaignsControllerGetProjectCampaigns200 = {
   readonly items?: never;
 };
 export const CampaignsControllerGetProjectCampaigns200 = Schema.Struct({
-  total: Schema.Number.annotate({
-    description: "Total number of items available",
-    examples: [100],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  offset: Schema.Number.annotate({
-    description: "Offset of the current page",
-    examples: [0],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  limit: Schema.Number.annotate({
-    description: "Limit of the current page",
-    examples: [20],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+  total: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  offset: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  limit: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
   items: Schema.optionalKey(Schema.Never),
 });
 export type CampaignsControllerGetProjectCampaigns400 = {
@@ -8497,14 +6272,10 @@ export type CampaignsControllerGetProjectCampaigns400 = {
   readonly statusCode?: number;
 };
 export const CampaignsControllerGetProjectCampaigns400 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Validation failed"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Bad Request"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8515,14 +6286,10 @@ export type CampaignsControllerGetProjectCampaigns401 = {
   readonly statusCode?: number;
 };
 export const CampaignsControllerGetProjectCampaigns401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8534,19 +6301,15 @@ export type CampaignsControllerGetProjectCampaigns429 = {
   readonly retryAfter?: number;
 };
 export const CampaignsControllerGetProjectCampaigns429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8557,14 +6320,10 @@ export type CampaignsControllerGetProjectCampaigns500 = {
   readonly statusCode?: number;
 };
 export const CampaignsControllerGetProjectCampaigns500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8574,10 +6333,8 @@ export type CampaignsControllerGetCampaignRewardsParams = {
   readonly yieldId?: string;
 };
 export const CampaignsControllerGetCampaignRewardsParams = Schema.Struct({
-  address: Schema.String.annotate({ examples: ["0x1234..."] }),
-  yieldId: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["solana-kamino-usdc-a1usdzqd-vault"] })
-  ),
+  address: Schema.String,
+  yieldId: Schema.optionalKey(Schema.String),
 });
 export type CampaignsControllerGetCampaignRewards200 =
   CampaignRewardsResponseDto;
@@ -8589,14 +6346,10 @@ export type CampaignsControllerGetCampaignRewards400 = {
   readonly statusCode?: number;
 };
 export const CampaignsControllerGetCampaignRewards400 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Validation failed"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Bad Request"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8607,14 +6360,10 @@ export type CampaignsControllerGetCampaignRewards401 = {
   readonly statusCode?: number;
 };
 export const CampaignsControllerGetCampaignRewards401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8626,19 +6375,15 @@ export type CampaignsControllerGetCampaignRewards429 = {
   readonly retryAfter?: number;
 };
 export const CampaignsControllerGetCampaignRewards429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8649,14 +6394,10 @@ export type CampaignsControllerGetCampaignRewards500 = {
   readonly statusCode?: number;
 };
 export const CampaignsControllerGetCampaignRewards500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8668,7 +6409,7 @@ export type CampaignsControllerGetCampaignPayoutsParams = {
 };
 export const CampaignsControllerGetCampaignPayoutsParams = Schema.Struct({
   offset: Schema.optionalKey(
-    Schema.Number.annotate({ default: 0, examples: [0] })
+    Schema.Number.annotate({ default: 0 })
       .check(Schema.isFinite().annotate({ expected: "a finite number" }))
       .check(
         Schema.isGreaterThanOrEqualTo(0).annotate({
@@ -8677,7 +6418,7 @@ export const CampaignsControllerGetCampaignPayoutsParams = Schema.Struct({
       )
   ),
   limit: Schema.optionalKey(
-    Schema.Number.annotate({ default: 20, examples: [20] })
+    Schema.Number.annotate({ default: 20 })
       .check(Schema.isFinite().annotate({ expected: "a finite number" }))
       .check(
         Schema.isGreaterThanOrEqualTo(1).annotate({
@@ -8690,7 +6431,7 @@ export const CampaignsControllerGetCampaignPayoutsParams = Schema.Struct({
         })
       )
   ),
-  address: Schema.String.annotate({ examples: ["0x1234..."] }),
+  address: Schema.String,
 });
 export type CampaignsControllerGetCampaignPayouts200 = {
   readonly total: number;
@@ -8699,18 +6440,15 @@ export type CampaignsControllerGetCampaignPayouts200 = {
   readonly items?: never;
 };
 export const CampaignsControllerGetCampaignPayouts200 = Schema.Struct({
-  total: Schema.Number.annotate({
-    description: "Total number of items available",
-    examples: [100],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  offset: Schema.Number.annotate({
-    description: "Offset of the current page",
-    examples: [0],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  limit: Schema.Number.annotate({
-    description: "Limit of the current page",
-    examples: [20],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+  total: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  offset: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  limit: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
   items: Schema.optionalKey(Schema.Never),
 });
 export type CampaignsControllerGetCampaignPayouts400 = {
@@ -8719,14 +6457,10 @@ export type CampaignsControllerGetCampaignPayouts400 = {
   readonly statusCode?: number;
 };
 export const CampaignsControllerGetCampaignPayouts400 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Validation failed"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Bad Request"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8737,14 +6471,10 @@ export type CampaignsControllerGetCampaignPayouts401 = {
   readonly statusCode?: number;
 };
 export const CampaignsControllerGetCampaignPayouts401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8756,19 +6486,15 @@ export type CampaignsControllerGetCampaignPayouts429 = {
   readonly retryAfter?: number;
 };
 export const CampaignsControllerGetCampaignPayouts429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8779,14 +6505,10 @@ export type CampaignsControllerGetCampaignPayouts500 = {
   readonly statusCode?: number;
 };
 export const CampaignsControllerGetCampaignPayouts500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -8838,7 +6560,9 @@ export type ActionsControllerGetActionsParams = {
     | "VERIFY_WITHDRAW_CREDENTIALS"
     | "DELEGATE"
     | "MERGE"
-    | "CANCEL_PENDING";
+    | "CANCEL_PENDING"
+    | "WRAP"
+    | "UNWRAP";
   readonly yieldId?: string;
   readonly yieldTypes?: ReadonlyArray<
     | "staking"
@@ -8963,7 +6687,7 @@ export type ActionsControllerGetActionsParams = {
 };
 export const ActionsControllerGetActionsParams = Schema.Struct({
   offset: Schema.optionalKey(
-    Schema.Number.annotate({ default: 0, examples: [0] })
+    Schema.Number.annotate({ default: 0 })
       .check(Schema.isFinite().annotate({ expected: "a finite number" }))
       .check(
         Schema.isGreaterThanOrEqualTo(0).annotate({
@@ -8972,7 +6696,7 @@ export const ActionsControllerGetActionsParams = Schema.Struct({
       )
   ),
   limit: Schema.optionalKey(
-    Schema.Number.annotate({ default: 20, examples: [20] })
+    Schema.Number.annotate({ default: 20 })
       .check(Schema.isFinite().annotate({ expected: "a finite number" }))
       .check(
         Schema.isGreaterThanOrEqualTo(1).annotate({
@@ -8985,9 +6709,7 @@ export const ActionsControllerGetActionsParams = Schema.Struct({
         })
       )
   ),
-  address: Schema.String.annotate({
-    examples: ["0x742d35Cc6634C0532925a3b844Bc454e4438f44e"],
-  }),
+  address: Schema.String,
   status: Schema.optionalKey(
     Schema.Literals([
       "CANCELED",
@@ -9040,11 +6762,11 @@ export const ActionsControllerGetActionsParams = Schema.Struct({
       "DELEGATE",
       "MERGE",
       "CANCEL_PENDING",
+      "WRAP",
+      "UNWRAP",
     ])
   ),
-  yieldId: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["ethereum-eth-lido-staking"] })
-  ),
+  yieldId: Schema.optionalKey(Schema.String),
   yieldTypes: Schema.optionalKey(
     Schema.Array(
       Schema.Literals([
@@ -9171,9 +6893,7 @@ export const ActionsControllerGetActionsParams = Schema.Struct({
       "hyperliquid",
     ])
   ),
-  pendingExternal: Schema.optionalKey(
-    Schema.Boolean.annotate({ examples: [true] })
-  ),
+  pendingExternal: Schema.optionalKey(Schema.Boolean),
 });
 export type ActionsControllerGetActions200 = {
   readonly total: number;
@@ -9182,18 +6902,15 @@ export type ActionsControllerGetActions200 = {
   readonly items?: never;
 };
 export const ActionsControllerGetActions200 = Schema.Struct({
-  total: Schema.Number.annotate({
-    description: "Total number of items available",
-    examples: [100],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  offset: Schema.Number.annotate({
-    description: "Offset of the current page",
-    examples: [0],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  limit: Schema.Number.annotate({
-    description: "Limit of the current page",
-    examples: [20],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+  total: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  offset: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  limit: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
   items: Schema.optionalKey(Schema.Never),
 });
 export type ActionsControllerGetActions400 = {
@@ -9211,60 +6928,28 @@ export type ActionsControllerGetActions400 = {
 };
 export const ActionsControllerGetActions400 = Schema.Struct({
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
-  timestamp: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["2026-11-02T10:00:00.000Z"] })
-  ),
-  path: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["/v1/actions/enter"] })
-  ),
-  message: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Exception message: usually the error class name for typed errors, otherwise free text; 'Bad Request Exception' on validation failures (constraints are in validation.message). Not a stable discriminator.",
-      examples: ["MissingArgumentsError"],
-    })
-  ),
+  timestamp: Schema.optionalKey(Schema.String),
+  path: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
   details: Schema.optionalKey(
     Schema.Struct({
-      reason: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Display text; wording may change.",
-          examples: ["Confidential vaults take encrypted amounts only."],
-        })
-      ),
-      arguments: Schema.optionalKey(
-        Schema.String.annotate({
-          examples: ["encryptedAmount, encryptedAmountProof"],
-        })
-      ),
+      reason: Schema.optionalKey(Schema.String),
+      arguments: Schema.optionalKey(Schema.String),
       retryAfter: Schema.optionalKey(
-        Schema.Number.annotate({
-          description: "Seconds to wait before retrying.",
-        }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+        Schema.Number.check(
+          Schema.isFinite().annotate({ expected: "a finite number" })
+        )
       ),
-      error: Schema.optionalKey(
-        Schema.String.annotate({ examples: ["Bad Request"] })
-      ),
-    }).annotate({
-      description:
-        "Allow-listed fields from the error, on any 400 except validation failures.",
+      error: Schema.optionalKey(Schema.String),
     })
   ),
   validation: Schema.optionalKey(
     Schema.Struct({
-      message: Schema.optionalKey(
-        Schema.Array(Schema.String).annotate({
-          examples: [
-            ["encryptedAmount must be a 0x-prefixed 32-byte hex handle"],
-          ],
-        })
-      ),
-    }).annotate({
-      description: "Request validation failures only, instead of details.",
+      message: Schema.optionalKey(Schema.Array(Schema.String)),
     })
   ),
 });
@@ -9274,14 +6959,10 @@ export type ActionsControllerGetActions401 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerGetActions401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9293,19 +6974,15 @@ export type ActionsControllerGetActions429 = {
   readonly retryAfter?: number;
 };
 export const ActionsControllerGetActions429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9316,14 +6993,10 @@ export type ActionsControllerGetActions500 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerGetActions500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9345,60 +7018,28 @@ export type ActionsControllerGetAction400 = {
 };
 export const ActionsControllerGetAction400 = Schema.Struct({
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
-  timestamp: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["2026-11-02T10:00:00.000Z"] })
-  ),
-  path: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["/v1/actions/enter"] })
-  ),
-  message: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Exception message: usually the error class name for typed errors, otherwise free text; 'Bad Request Exception' on validation failures (constraints are in validation.message). Not a stable discriminator.",
-      examples: ["MissingArgumentsError"],
-    })
-  ),
+  timestamp: Schema.optionalKey(Schema.String),
+  path: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
   details: Schema.optionalKey(
     Schema.Struct({
-      reason: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Display text; wording may change.",
-          examples: ["Confidential vaults take encrypted amounts only."],
-        })
-      ),
-      arguments: Schema.optionalKey(
-        Schema.String.annotate({
-          examples: ["encryptedAmount, encryptedAmountProof"],
-        })
-      ),
+      reason: Schema.optionalKey(Schema.String),
+      arguments: Schema.optionalKey(Schema.String),
       retryAfter: Schema.optionalKey(
-        Schema.Number.annotate({
-          description: "Seconds to wait before retrying.",
-        }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+        Schema.Number.check(
+          Schema.isFinite().annotate({ expected: "a finite number" })
+        )
       ),
-      error: Schema.optionalKey(
-        Schema.String.annotate({ examples: ["Bad Request"] })
-      ),
-    }).annotate({
-      description:
-        "Allow-listed fields from the error, on any 400 except validation failures.",
+      error: Schema.optionalKey(Schema.String),
     })
   ),
   validation: Schema.optionalKey(
     Schema.Struct({
-      message: Schema.optionalKey(
-        Schema.Array(Schema.String).annotate({
-          examples: [
-            ["encryptedAmount must be a 0x-prefixed 32-byte hex handle"],
-          ],
-        })
-      ),
-    }).annotate({
-      description: "Request validation failures only, instead of details.",
+      message: Schema.optionalKey(Schema.Array(Schema.String)),
     })
   ),
 });
@@ -9408,14 +7049,10 @@ export type ActionsControllerGetAction401 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerGetAction401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9427,19 +7064,15 @@ export type ActionsControllerGetAction429 = {
   readonly retryAfter?: number;
 };
 export const ActionsControllerGetAction429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9450,14 +7083,10 @@ export type ActionsControllerGetAction500 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerGetAction500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9481,60 +7110,28 @@ export type ActionsControllerEnterYield400 = {
 };
 export const ActionsControllerEnterYield400 = Schema.Struct({
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
-  timestamp: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["2026-11-02T10:00:00.000Z"] })
-  ),
-  path: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["/v1/actions/enter"] })
-  ),
-  message: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Exception message: usually the error class name for typed errors, otherwise free text; 'Bad Request Exception' on validation failures (constraints are in validation.message). Not a stable discriminator.",
-      examples: ["MissingArgumentsError"],
-    })
-  ),
+  timestamp: Schema.optionalKey(Schema.String),
+  path: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
   details: Schema.optionalKey(
     Schema.Struct({
-      reason: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Display text; wording may change.",
-          examples: ["Confidential vaults take encrypted amounts only."],
-        })
-      ),
-      arguments: Schema.optionalKey(
-        Schema.String.annotate({
-          examples: ["encryptedAmount, encryptedAmountProof"],
-        })
-      ),
+      reason: Schema.optionalKey(Schema.String),
+      arguments: Schema.optionalKey(Schema.String),
       retryAfter: Schema.optionalKey(
-        Schema.Number.annotate({
-          description: "Seconds to wait before retrying.",
-        }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+        Schema.Number.check(
+          Schema.isFinite().annotate({ expected: "a finite number" })
+        )
       ),
-      error: Schema.optionalKey(
-        Schema.String.annotate({ examples: ["Bad Request"] })
-      ),
-    }).annotate({
-      description:
-        "Allow-listed fields from the error, on any 400 except validation failures.",
+      error: Schema.optionalKey(Schema.String),
     })
   ),
   validation: Schema.optionalKey(
     Schema.Struct({
-      message: Schema.optionalKey(
-        Schema.Array(Schema.String).annotate({
-          examples: [
-            ["encryptedAmount must be a 0x-prefixed 32-byte hex handle"],
-          ],
-        })
-      ),
-    }).annotate({
-      description: "Request validation failures only, instead of details.",
+      message: Schema.optionalKey(Schema.Array(Schema.String)),
     })
   ),
 });
@@ -9544,14 +7141,10 @@ export type ActionsControllerEnterYield401 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerEnterYield401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9562,14 +7155,10 @@ export type ActionsControllerEnterYield403 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerEnterYield403 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Access denied from US (US-CA)"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Forbidden"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [403] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9581,19 +7170,15 @@ export type ActionsControllerEnterYield429 = {
   readonly retryAfter?: number;
 };
 export const ActionsControllerEnterYield429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9604,14 +7189,10 @@ export type ActionsControllerEnterYield500 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerEnterYield500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9635,60 +7216,28 @@ export type ActionsControllerExitYield400 = {
 };
 export const ActionsControllerExitYield400 = Schema.Struct({
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
-  timestamp: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["2026-11-02T10:00:00.000Z"] })
-  ),
-  path: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["/v1/actions/enter"] })
-  ),
-  message: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Exception message: usually the error class name for typed errors, otherwise free text; 'Bad Request Exception' on validation failures (constraints are in validation.message). Not a stable discriminator.",
-      examples: ["MissingArgumentsError"],
-    })
-  ),
+  timestamp: Schema.optionalKey(Schema.String),
+  path: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
   details: Schema.optionalKey(
     Schema.Struct({
-      reason: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Display text; wording may change.",
-          examples: ["Confidential vaults take encrypted amounts only."],
-        })
-      ),
-      arguments: Schema.optionalKey(
-        Schema.String.annotate({
-          examples: ["encryptedAmount, encryptedAmountProof"],
-        })
-      ),
+      reason: Schema.optionalKey(Schema.String),
+      arguments: Schema.optionalKey(Schema.String),
       retryAfter: Schema.optionalKey(
-        Schema.Number.annotate({
-          description: "Seconds to wait before retrying.",
-        }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+        Schema.Number.check(
+          Schema.isFinite().annotate({ expected: "a finite number" })
+        )
       ),
-      error: Schema.optionalKey(
-        Schema.String.annotate({ examples: ["Bad Request"] })
-      ),
-    }).annotate({
-      description:
-        "Allow-listed fields from the error, on any 400 except validation failures.",
+      error: Schema.optionalKey(Schema.String),
     })
   ),
   validation: Schema.optionalKey(
     Schema.Struct({
-      message: Schema.optionalKey(
-        Schema.Array(Schema.String).annotate({
-          examples: [
-            ["encryptedAmount must be a 0x-prefixed 32-byte hex handle"],
-          ],
-        })
-      ),
-    }).annotate({
-      description: "Request validation failures only, instead of details.",
+      message: Schema.optionalKey(Schema.Array(Schema.String)),
     })
   ),
 });
@@ -9698,14 +7247,10 @@ export type ActionsControllerExitYield401 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerExitYield401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9716,14 +7261,10 @@ export type ActionsControllerExitYield403 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerExitYield403 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Access denied from US (US-CA)"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Forbidden"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [403] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9735,19 +7276,15 @@ export type ActionsControllerExitYield429 = {
   readonly retryAfter?: number;
 };
 export const ActionsControllerExitYield429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9758,14 +7295,10 @@ export type ActionsControllerExitYield500 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerExitYield500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9789,60 +7322,28 @@ export type ActionsControllerSimulateEnter400 = {
 };
 export const ActionsControllerSimulateEnter400 = Schema.Struct({
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
-  timestamp: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["2026-11-02T10:00:00.000Z"] })
-  ),
-  path: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["/v1/actions/enter"] })
-  ),
-  message: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Exception message: usually the error class name for typed errors, otherwise free text; 'Bad Request Exception' on validation failures (constraints are in validation.message). Not a stable discriminator.",
-      examples: ["MissingArgumentsError"],
-    })
-  ),
+  timestamp: Schema.optionalKey(Schema.String),
+  path: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
   details: Schema.optionalKey(
     Schema.Struct({
-      reason: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Display text; wording may change.",
-          examples: ["Confidential vaults take encrypted amounts only."],
-        })
-      ),
-      arguments: Schema.optionalKey(
-        Schema.String.annotate({
-          examples: ["encryptedAmount, encryptedAmountProof"],
-        })
-      ),
+      reason: Schema.optionalKey(Schema.String),
+      arguments: Schema.optionalKey(Schema.String),
       retryAfter: Schema.optionalKey(
-        Schema.Number.annotate({
-          description: "Seconds to wait before retrying.",
-        }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+        Schema.Number.check(
+          Schema.isFinite().annotate({ expected: "a finite number" })
+        )
       ),
-      error: Schema.optionalKey(
-        Schema.String.annotate({ examples: ["Bad Request"] })
-      ),
-    }).annotate({
-      description:
-        "Allow-listed fields from the error, on any 400 except validation failures.",
+      error: Schema.optionalKey(Schema.String),
     })
   ),
   validation: Schema.optionalKey(
     Schema.Struct({
-      message: Schema.optionalKey(
-        Schema.Array(Schema.String).annotate({
-          examples: [
-            ["encryptedAmount must be a 0x-prefixed 32-byte hex handle"],
-          ],
-        })
-      ),
-    }).annotate({
-      description: "Request validation failures only, instead of details.",
+      message: Schema.optionalKey(Schema.Array(Schema.String)),
     })
   ),
 });
@@ -9852,14 +7353,10 @@ export type ActionsControllerSimulateEnter401 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerSimulateEnter401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9870,14 +7367,10 @@ export type ActionsControllerSimulateEnter403 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerSimulateEnter403 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Access denied from US (US-CA)"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Forbidden"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [403] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9889,19 +7382,15 @@ export type ActionsControllerSimulateEnter429 = {
   readonly retryAfter?: number;
 };
 export const ActionsControllerSimulateEnter429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9912,14 +7401,10 @@ export type ActionsControllerSimulateEnter500 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerSimulateEnter500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -9943,60 +7428,28 @@ export type ActionsControllerSimulateExit400 = {
 };
 export const ActionsControllerSimulateExit400 = Schema.Struct({
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
-  timestamp: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["2026-11-02T10:00:00.000Z"] })
-  ),
-  path: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["/v1/actions/enter"] })
-  ),
-  message: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Exception message: usually the error class name for typed errors, otherwise free text; 'Bad Request Exception' on validation failures (constraints are in validation.message). Not a stable discriminator.",
-      examples: ["MissingArgumentsError"],
-    })
-  ),
+  timestamp: Schema.optionalKey(Schema.String),
+  path: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
   details: Schema.optionalKey(
     Schema.Struct({
-      reason: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Display text; wording may change.",
-          examples: ["Confidential vaults take encrypted amounts only."],
-        })
-      ),
-      arguments: Schema.optionalKey(
-        Schema.String.annotate({
-          examples: ["encryptedAmount, encryptedAmountProof"],
-        })
-      ),
+      reason: Schema.optionalKey(Schema.String),
+      arguments: Schema.optionalKey(Schema.String),
       retryAfter: Schema.optionalKey(
-        Schema.Number.annotate({
-          description: "Seconds to wait before retrying.",
-        }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+        Schema.Number.check(
+          Schema.isFinite().annotate({ expected: "a finite number" })
+        )
       ),
-      error: Schema.optionalKey(
-        Schema.String.annotate({ examples: ["Bad Request"] })
-      ),
-    }).annotate({
-      description:
-        "Allow-listed fields from the error, on any 400 except validation failures.",
+      error: Schema.optionalKey(Schema.String),
     })
   ),
   validation: Schema.optionalKey(
     Schema.Struct({
-      message: Schema.optionalKey(
-        Schema.Array(Schema.String).annotate({
-          examples: [
-            ["encryptedAmount must be a 0x-prefixed 32-byte hex handle"],
-          ],
-        })
-      ),
-    }).annotate({
-      description: "Request validation failures only, instead of details.",
+      message: Schema.optionalKey(Schema.Array(Schema.String)),
     })
   ),
 });
@@ -10006,14 +7459,10 @@ export type ActionsControllerSimulateExit401 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerSimulateExit401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10024,14 +7473,10 @@ export type ActionsControllerSimulateExit403 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerSimulateExit403 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Access denied from US (US-CA)"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Forbidden"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [403] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10043,19 +7488,15 @@ export type ActionsControllerSimulateExit429 = {
   readonly retryAfter?: number;
 };
 export const ActionsControllerSimulateExit429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10066,14 +7507,10 @@ export type ActionsControllerSimulateExit500 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerSimulateExit500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10097,60 +7534,28 @@ export type ActionsControllerManageYield400 = {
 };
 export const ActionsControllerManageYield400 = Schema.Struct({
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
-  timestamp: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["2026-11-02T10:00:00.000Z"] })
-  ),
-  path: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["/v1/actions/enter"] })
-  ),
-  message: Schema.optionalKey(
-    Schema.String.annotate({
-      description:
-        "Exception message: usually the error class name for typed errors, otherwise free text; 'Bad Request Exception' on validation failures (constraints are in validation.message). Not a stable discriminator.",
-      examples: ["MissingArgumentsError"],
-    })
-  ),
+  timestamp: Schema.optionalKey(Schema.String),
+  path: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
   details: Schema.optionalKey(
     Schema.Struct({
-      reason: Schema.optionalKey(
-        Schema.String.annotate({
-          description: "Display text; wording may change.",
-          examples: ["Confidential vaults take encrypted amounts only."],
-        })
-      ),
-      arguments: Schema.optionalKey(
-        Schema.String.annotate({
-          examples: ["encryptedAmount, encryptedAmountProof"],
-        })
-      ),
+      reason: Schema.optionalKey(Schema.String),
+      arguments: Schema.optionalKey(Schema.String),
       retryAfter: Schema.optionalKey(
-        Schema.Number.annotate({
-          description: "Seconds to wait before retrying.",
-        }).check(Schema.isFinite().annotate({ expected: "a finite number" }))
+        Schema.Number.check(
+          Schema.isFinite().annotate({ expected: "a finite number" })
+        )
       ),
-      error: Schema.optionalKey(
-        Schema.String.annotate({ examples: ["Bad Request"] })
-      ),
-    }).annotate({
-      description:
-        "Allow-listed fields from the error, on any 400 except validation failures.",
+      error: Schema.optionalKey(Schema.String),
     })
   ),
   validation: Schema.optionalKey(
     Schema.Struct({
-      message: Schema.optionalKey(
-        Schema.Array(Schema.String).annotate({
-          examples: [
-            ["encryptedAmount must be a 0x-prefixed 32-byte hex handle"],
-          ],
-        })
-      ),
-    }).annotate({
-      description: "Request validation failures only, instead of details.",
+      message: Schema.optionalKey(Schema.Array(Schema.String)),
     })
   ),
 });
@@ -10160,14 +7565,10 @@ export type ActionsControllerManageYield401 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerManageYield401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10178,14 +7579,10 @@ export type ActionsControllerManageYield403 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerManageYield403 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Access denied from US (US-CA)"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Forbidden"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [403] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10197,19 +7594,15 @@ export type ActionsControllerManageYield429 = {
   readonly retryAfter?: number;
 };
 export const ActionsControllerManageYield429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10220,14 +7613,10 @@ export type ActionsControllerManageYield500 = {
   readonly statusCode?: number;
 };
 export const ActionsControllerManageYield500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10246,14 +7635,10 @@ export type TransactionsControllerReportExternalTransaction400 = {
 };
 export const TransactionsControllerReportExternalTransaction400 = Schema.Struct(
   {
-    message: Schema.optionalKey(
-      Schema.String.annotate({ examples: ["Validation failed"] })
-    ),
-    error: Schema.optionalKey(
-      Schema.String.annotate({ examples: ["Bad Request"] })
-    ),
+    message: Schema.optionalKey(Schema.String),
+    error: Schema.optionalKey(Schema.String),
     statusCode: Schema.optionalKey(
-      Schema.Number.annotate({ examples: [400] }).check(
+      Schema.Number.check(
         Schema.isFinite().annotate({ expected: "a finite number" })
       )
     ),
@@ -10266,14 +7651,10 @@ export type TransactionsControllerReportExternalTransaction401 = {
 };
 export const TransactionsControllerReportExternalTransaction401 = Schema.Struct(
   {
-    message: Schema.optionalKey(
-      Schema.String.annotate({ examples: ["Invalid API key"] })
-    ),
-    error: Schema.optionalKey(
-      Schema.String.annotate({ examples: ["Unauthorized"] })
-    ),
+    message: Schema.optionalKey(Schema.String),
+    error: Schema.optionalKey(Schema.String),
     statusCode: Schema.optionalKey(
-      Schema.Number.annotate({ examples: [401] }).check(
+      Schema.Number.check(
         Schema.isFinite().annotate({ expected: "a finite number" })
       )
     ),
@@ -10287,19 +7668,15 @@ export type TransactionsControllerReportExternalTransaction429 = {
 };
 export const TransactionsControllerReportExternalTransaction429 = Schema.Struct(
   {
-    message: Schema.optionalKey(
-      Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-    ),
-    error: Schema.optionalKey(
-      Schema.String.annotate({ examples: ["Too Many Requests"] })
-    ),
+    message: Schema.optionalKey(Schema.String),
+    error: Schema.optionalKey(Schema.String),
     statusCode: Schema.optionalKey(
-      Schema.Number.annotate({ examples: [429] }).check(
+      Schema.Number.check(
         Schema.isFinite().annotate({ expected: "a finite number" })
       )
     ),
     retryAfter: Schema.optionalKey(
-      Schema.Number.annotate({ examples: [30] }).check(
+      Schema.Number.check(
         Schema.isFinite().annotate({ expected: "a finite number" })
       )
     ),
@@ -10312,14 +7689,10 @@ export type TransactionsControllerReportExternalTransaction500 = {
 };
 export const TransactionsControllerReportExternalTransaction500 = Schema.Struct(
   {
-    message: Schema.optionalKey(
-      Schema.String.annotate({ examples: ["Internal server error"] })
-    ),
-    error: Schema.optionalKey(
-      Schema.String.annotate({ examples: ["Internal Server Error"] })
-    ),
+    message: Schema.optionalKey(Schema.String),
+    error: Schema.optionalKey(Schema.String),
     statusCode: Schema.optionalKey(
-      Schema.Number.annotate({ examples: [500] }).check(
+      Schema.Number.check(
         Schema.isFinite().annotate({ expected: "a finite number" })
       )
     ),
@@ -10337,14 +7710,10 @@ export type TransactionsControllerSubmitTransactionHash401 = {
   readonly statusCode?: number;
 };
 export const TransactionsControllerSubmitTransactionHash401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10356,19 +7725,15 @@ export type TransactionsControllerSubmitTransactionHash429 = {
   readonly retryAfter?: number;
 };
 export const TransactionsControllerSubmitTransactionHash429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10379,14 +7744,10 @@ export type TransactionsControllerSubmitTransactionHash500 = {
   readonly statusCode?: number;
 };
 export const TransactionsControllerSubmitTransactionHash500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10403,14 +7764,10 @@ export type TransactionsControllerSubmitTransaction401 = {
   readonly statusCode?: number;
 };
 export const TransactionsControllerSubmitTransaction401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10422,19 +7779,15 @@ export type TransactionsControllerSubmitTransaction429 = {
   readonly retryAfter?: number;
 };
 export const TransactionsControllerSubmitTransaction429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10445,14 +7798,10 @@ export type TransactionsControllerSubmitTransaction500 = {
   readonly statusCode?: number;
 };
 export const TransactionsControllerSubmitTransaction500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10465,14 +7814,10 @@ export type TransactionsControllerGetTransaction400 = {
   readonly statusCode?: number;
 };
 export const TransactionsControllerGetTransaction400 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Validation failed"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Bad Request"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10483,14 +7828,10 @@ export type TransactionsControllerGetTransaction401 = {
   readonly statusCode?: number;
 };
 export const TransactionsControllerGetTransaction401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10502,19 +7843,15 @@ export type TransactionsControllerGetTransaction429 = {
   readonly retryAfter?: number;
 };
 export const TransactionsControllerGetTransaction429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10525,14 +7862,10 @@ export type TransactionsControllerGetTransaction500 = {
   readonly statusCode?: number;
 };
 export const TransactionsControllerGetTransaction500 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal Server Error"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10549,14 +7882,10 @@ export type KycControllerGetStatus401 = {
   readonly statusCode?: number;
 };
 export const KycControllerGetStatus401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10568,19 +7897,15 @@ export type KycControllerGetStatus429 = {
   readonly retryAfter?: number;
 };
 export const KycControllerGetStatus429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10593,14 +7918,10 @@ export type NetworksControllerGetNetworks401 = {
   readonly statusCode?: number;
 };
 export const NetworksControllerGetNetworks401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10612,19 +7933,15 @@ export type NetworksControllerGetNetworks429 = {
   readonly retryAfter?: number;
 };
 export const NetworksControllerGetNetworks429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10637,19 +7954,13 @@ export type NetworksControllerGetNetworks500 = {
 };
 export const NetworksControllerGetNetworks500 = Schema.Struct({
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
-  timestamp: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["2026-11-02T10:00:00.000Z"] })
-  ),
-  path: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["/v1/networks"] })
-  ),
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
+  timestamp: Schema.optionalKey(Schema.String),
+  path: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
 });
 export type ProvidersControllerGetProvidersParams = {
   readonly offset?: number;
@@ -10657,7 +7968,7 @@ export type ProvidersControllerGetProvidersParams = {
 };
 export const ProvidersControllerGetProvidersParams = Schema.Struct({
   offset: Schema.optionalKey(
-    Schema.Number.annotate({ default: 0, examples: [0] })
+    Schema.Number.annotate({ default: 0 })
       .check(Schema.isFinite().annotate({ expected: "a finite number" }))
       .check(
         Schema.isGreaterThanOrEqualTo(0).annotate({
@@ -10666,7 +7977,7 @@ export const ProvidersControllerGetProvidersParams = Schema.Struct({
       )
   ),
   limit: Schema.optionalKey(
-    Schema.Number.annotate({ default: 20, examples: [20] })
+    Schema.Number.annotate({ default: 20 })
       .check(Schema.isFinite().annotate({ expected: "a finite number" }))
       .check(
         Schema.isGreaterThanOrEqualTo(1).annotate({
@@ -10687,18 +7998,15 @@ export type ProvidersControllerGetProviders200 = {
   readonly items?: never;
 };
 export const ProvidersControllerGetProviders200 = Schema.Struct({
-  total: Schema.Number.annotate({
-    description: "Total number of items available",
-    examples: [100],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  offset: Schema.Number.annotate({
-    description: "Offset of the current page",
-    examples: [0],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
-  limit: Schema.Number.annotate({
-    description: "Limit of the current page",
-    examples: [20],
-  }).check(Schema.isFinite().annotate({ expected: "a finite number" })),
+  total: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  offset: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
+  limit: Schema.Number.check(
+    Schema.isFinite().annotate({ expected: "a finite number" })
+  ),
   items: Schema.optionalKey(Schema.Never),
 });
 export type ProvidersControllerGetProviders400 = {
@@ -10710,26 +8018,16 @@ export type ProvidersControllerGetProviders400 = {
 };
 export const ProvidersControllerGetProviders400 = Schema.Struct({
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [400] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
-  timestamp: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["2026-11-02T10:00:00.000Z"] })
-  ),
-  path: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["/v1/providers?limit=500"] })
-  ),
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Bad Request Exception"] })
-  ),
+  timestamp: Schema.optionalKey(Schema.String),
+  path: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
   validation: Schema.optionalKey(
     Schema.Struct({
-      message: Schema.optionalKey(
-        Schema.Array(Schema.String).annotate({
-          examples: [["limit must not be greater than 100"]],
-        })
-      ),
+      message: Schema.optionalKey(Schema.Array(Schema.String)),
     })
   ),
 });
@@ -10739,14 +8037,10 @@ export type ProvidersControllerGetProviders401 = {
   readonly statusCode?: number;
 };
 export const ProvidersControllerGetProviders401 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Invalid API key"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Unauthorized"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [401] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10758,19 +8052,15 @@ export type ProvidersControllerGetProviders429 = {
   readonly retryAfter?: number;
 };
 export const ProvidersControllerGetProviders429 = Schema.Struct({
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Rate limit exceeded"] })
-  ),
-  error: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Too Many Requests"] })
-  ),
+  message: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(Schema.String),
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [429] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
   retryAfter: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [30] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
@@ -10783,19 +8073,13 @@ export type ProvidersControllerGetProviders500 = {
 };
 export const ProvidersControllerGetProviders500 = Schema.Struct({
   statusCode: Schema.optionalKey(
-    Schema.Number.annotate({ examples: [500] }).check(
+    Schema.Number.check(
       Schema.isFinite().annotate({ expected: "a finite number" })
     )
   ),
-  timestamp: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["2026-11-02T10:00:00.000Z"] })
-  ),
-  path: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["/v1/providers"] })
-  ),
-  message: Schema.optionalKey(
-    Schema.String.annotate({ examples: ["Internal server error"] })
-  ),
+  timestamp: Schema.optionalKey(Schema.String),
+  path: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
 });
 export type HealthControllerHealth200 = HealthStatusDto;
 export const HealthControllerHealth200 = HealthStatusDto;

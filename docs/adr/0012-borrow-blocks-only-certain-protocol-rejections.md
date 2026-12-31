@@ -32,6 +32,10 @@ projection is then display-priced, is labelled an estimate, and warns at most,
 however far past the limit. The API doesn't see Morpho or Lista collateral
 supplied outside it, so a rejection is never certain.
 
+An account whose integration couldn't be read again is projected as last read,
+and warns at most: a debt repaid elsewhere since would make a block wrong for
+as long as the integration doesn't answer.
+
 A market the API reports as not lending isn't offered. One that stops lending
 while it is chosen keeps its draft: the form says it can't borrow there now,
 and holds only the borrow back until the market lends again.

@@ -1162,7 +1162,9 @@ export type PendingActionDto = {
     | "VERIFY_WITHDRAW_CREDENTIALS"
     | "DELEGATE"
     | "MERGE"
-    | "CANCEL_PENDING";
+    | "CANCEL_PENDING"
+    | "WRAP"
+    | "UNWRAP";
   readonly passthrough: string;
   readonly arguments?: {
     readonly fields: ReadonlyArray<ArgumentFieldDto>;
@@ -1680,7 +1682,9 @@ export type CreateManageActionDto = {
     | "VERIFY_WITHDRAW_CREDENTIALS"
     | "DELEGATE"
     | "MERGE"
-    | "CANCEL_PENDING";
+    | "CANCEL_PENDING"
+    | "WRAP"
+    | "UNWRAP";
   readonly passthrough: string;
 };
 export type KycMetadataDto = {
@@ -1779,7 +1783,9 @@ export type ActionDto = {
     | "VERIFY_WITHDRAW_CREDENTIALS"
     | "DELEGATE"
     | "MERGE"
-    | "CANCEL_PENDING";
+    | "CANCEL_PENDING"
+    | "WRAP"
+    | "UNWRAP";
   readonly yieldId: string;
   readonly address: string;
   readonly amount: string | null;
@@ -2828,7 +2834,9 @@ export type ActionsControllerGetActionsParams = {
     | "VERIFY_WITHDRAW_CREDENTIALS"
     | "DELEGATE"
     | "MERGE"
-    | "CANCEL_PENDING";
+    | "CANCEL_PENDING"
+    | "WRAP"
+    | "UNWRAP";
   readonly yieldId?: string;
   readonly yieldTypes?: ReadonlyArray<
     | "staking"

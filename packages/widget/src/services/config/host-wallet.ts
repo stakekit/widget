@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Equal, Schema } from "effect";
 import { memoize } from "effect/Function";
 
 import type { ConfigurationIssue } from "../../domain/host-events/contract.ts";
@@ -22,19 +22,20 @@ const isBareString = Schema.is(Schema.String);
  * or `signMessage` that resolves to a bare string, the 0.x success shape,
  * fails with an error naming the tagged result to return, and is reported
  * through `report` (`yield-config-error`). Every other call and result goes
- * to the host's wallet as it is. One guarded wallet per host wallet, so an
- * update with the same wallet changes nothing.
+ * to the host's wallet as it is. One guarded wallet per host wallet, compared
+ * by reference, so only an update with another wallet is a change.
  */
 export const hostWalletGuard = (
   report: (issue: ConfigurationIssue) => void
 ): ((configuration: WidgetConfig) => WidgetConfig) => {
-  const handler: ProxyHandler<object> = {
-    get: (target, property) => {
-      const value: unknown = Reflect.get(target, property);
+  const handler = (wallet: object): ProxyHandler<object> => ({
+    has: (_, property) => Reflect.has(wallet, property),
+    get: (_, property) => {
+      const value: unknown = Reflect.get(wallet, property);
       if (typeof value !== "function") return value;
       // On the host's object, whose methods may read its private fields.
       const call = (...args: ReadonlyArray<unknown>): unknown =>
-        Reflect.apply(value, target, args);
+        Reflect.apply(value, wallet, args);
       const tagged =
         typeof property === "string" ? taggedResults[property] : undefined;
       if (tagged === undefined) return call;
@@ -49,9 +50,13 @@ export const hostWalletGuard = (
           throw new Error(`${String(property)} ${issue.message}`);
         });
     },
-  };
+  });
   const guard = <Wallet extends HostWallet>(wallet: Wallet) =>
-    new Proxy<Wallet>(wallet, handler);
+    Equal.byReferenceUnsafe(
+      // Not over the wallet: a proxy must return a frozen target's own methods.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the handler answers every read from `wallet`.
+      new Proxy<Wallet>({} as Wallet, handler(wallet))
+    );
   const guardPlain = memoize(guard);
   const guardBorrow = memoize(guard);
   return (configuration) => {

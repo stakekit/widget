@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import {
+  DateTime,
   Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
   Layer,
   Option,
+  Queue,
   Schema,
   Scope,
   Stream,
@@ -21,6 +24,7 @@ import { TestClock } from "effect/testing";
 import { Action } from "../../../src/domain/borrow/action.ts";
 import { Transaction } from "../../../src/domain/borrow/transaction.ts";
 import type { ActionTransaction } from "../../../src/domain/earn/action-models.ts";
+import { ExternalRequest } from "../../../src/domain/earn/external-request.ts";
 import {
   SignedTransactionPayload,
   TransactionHash,
@@ -38,11 +42,15 @@ import type {
   BorrowOperations,
   YieldOperations,
 } from "../../../src/services/api/operations.ts";
-import { ApiRequestError } from "../../../src/services/api/resource-sources.ts";
+import {
+  ApiRequestError,
+  type YieldResourceSource,
+} from "../../../src/services/api/resource-sources.ts";
 import { projectTransactionExecution } from "../../../src/services/transaction-workflow/internal/execution.ts";
 import type { TransactionWorkflowState } from "../../../src/services/transaction-workflow/internal/state.ts";
 import {
   BorrowTransactionWorkflowInput,
+  makeYieldTransactionWorkflowInput,
   YieldTransactionWorkflowInput,
 } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
@@ -50,16 +58,22 @@ import {
   TransactionWorkflowService,
 } from "../../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import {
+  WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
+  WalletRequestCancelledError,
   WalletSigningError,
 } from "../../../src/services/wallet/wallet-errors.ts";
 import type { WalletState } from "../../../src/services/wallet/wallet-state.ts";
 import type {
   WalletBroadcastResult,
   WalletSignedPayloadResult,
+  WalletTransactionResult,
   YieldActionMeta,
 } from "../../../src/services/wallet/wallet-transactions.ts";
-import { yieldApiTransactionFixture } from "../../fixtures/index.ts";
+import {
+  yieldApiActionFixture,
+  yieldApiTransactionFixture,
+} from "../../fixtures/index.ts";
 import { makeConnectedWalletState } from "../../fixtures/wallet-state.ts";
 import type { TestWalletBehaviorOptions } from "../../support/services/wallet-service.ts";
 import {
@@ -99,6 +113,7 @@ type WorkflowTestCapabilityOverrides = {
   readonly initialWalletState?: WalletState;
   readonly wallet?: TestWalletBehaviorOptions;
   readonly yieldOperations?: Partial<YieldOperations["Service"]>;
+  readonly yieldResources?: Partial<YieldResourceSource["Service"]>;
 };
 
 const yieldTransaction = (
@@ -213,6 +228,9 @@ const makeCapabilities = (
       } as never),
     ...overrides.yieldOperations,
   },
+  ...(overrides.yieldResources
+    ? { yieldResources: overrides.yieldResources }
+    : {}),
 });
 
 const makeWorkflowFromService = ({
@@ -224,7 +242,7 @@ const makeWorkflowFromService = ({
 }) =>
   makeTransactionWorkflowTestKit(capabilities).pipe(
     // Built in the caller's Scope: the service outlives the workflow, as the
-    // Application Runtime Generation does.
+    // Widget Instance does.
     Effect.flatMap((kit) => Layer.build(kit.layer)),
     Effect.flatMap((services) =>
       TransactionWorkflowService.use(({ make }) => make(key)).pipe(
@@ -403,6 +421,7 @@ describe("transaction workflow runtime", () => {
       Effect.gen(function* () {
         let signAttempts = 0;
         let submitAttempts = 0;
+        let reads = 0;
         const capabilities = makeCapabilities({
           wallet: {
             signTransaction: () =>
@@ -422,6 +441,16 @@ describe("transaction workflow runtime", () => {
               }),
           },
           yieldOperations: {
+            // The API never got the first submission.
+            getTransactionStatus: () =>
+              Effect.sync(
+                () =>
+                  ({
+                    explorerUrl: null,
+                    hash: null,
+                    status: ++reads === 1 ? "CREATED" : "CONFIRMED",
+                  }) as never
+              ),
             submitSignedTransaction: () =>
               Effect.suspend(() => {
                 submitAttempts += 1;
@@ -1145,14 +1174,14 @@ describe("transaction workflow runtime", () => {
   );
 
   it.effect(
-    "reports a yield transaction whose status cannot be read as unconfirmed",
+    "reports a yield transaction whose status the API refuses to give as unconfirmed at once",
     () =>
       Effect.gen(function* () {
         const error = yield* yieldConfirmationFailure(() =>
           Effect.fail(
             new ApiRequestError({
               cause: new Error("status failed"),
-              failure: { _tag: "Unreachable" },
+              failure: { _tag: "ErrorStatus", body: null, status: 404 },
               operation: "get-transaction-status",
             })
           )
@@ -1202,6 +1231,56 @@ describe("transaction workflow runtime", () => {
         );
 
         expect(error).toMatchObject({ outcome, reason: null });
+      })
+  );
+
+  it.effect(
+    "keeps checking a borrow transaction whose action went stale while it is broadcast",
+    () =>
+      Effect.gen(function* () {
+        let checks = 0;
+        const machine = yield* makeWorkflowFromService({
+          capabilities: makeCapabilities({
+            borrow: {
+              getAction: () =>
+                Effect.sync(() =>
+                  ++checks < 3
+                    ? borrowAction({
+                        status: "STALE",
+                        transactions: [
+                          borrowTransaction("borrow-1", {
+                            status: "BROADCASTED",
+                          }),
+                        ],
+                      })
+                    : borrowAction({
+                        status: "SUCCESS",
+                        transactions: [
+                          borrowTransaction("borrow-1", {
+                            status: "CONFIRMED",
+                          }),
+                        ],
+                      })
+                ),
+            },
+            initialWalletState: makeConnectedWalletState(borrowWalletScope),
+          }),
+          key: new BorrowTransactionWorkflowInput({
+            action: borrowAction(),
+            walletScope: borrowWalletScope,
+          }),
+        });
+        const settled = yield* waitForState(
+          machine,
+          ({ _tag }) => _tag === "Completed" || _tag === "ConfirmationFailed"
+        );
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        yield* TestClock.adjust("4 seconds");
+
+        expect(Option.getOrThrow(yield* Fiber.join(settled))._tag).toBe(
+          "Completed"
+        );
+        expect(checks).toBe(3);
       })
   );
 
@@ -1316,6 +1395,59 @@ describe("transaction workflow runtime", () => {
             second?.source._tag === "Borrow" && second.source.transaction.status
           ).toBe(remoteStatus);
         }
+      })
+  );
+
+  it.effect.each(["BROADCASTED", "PENDING", "SIGNED"] as const)(
+    "only confirms a batch transaction the first poll reports %s, its payload still there",
+    (status) =>
+      Effect.gen(function* () {
+        const batch = (
+          first: "CONFIRMED" | "WAITING_FOR_SIGNATURE",
+          second: "CONFIRMED" | typeof status | "WAITING_FOR_SIGNATURE"
+        ) => [
+          borrowTransaction("borrow-1", { status: first }),
+          borrowTransaction("borrow-2", { status: second }),
+        ];
+        const polls = [
+          borrowAction({
+            status: "PROCESSING",
+            transactions: batch("CONFIRMED", status),
+          }),
+          borrowAction({
+            status: "SUCCESS",
+            transactions: batch("CONFIRMED", "CONFIRMED"),
+          }),
+        ];
+        const signTransaction = vi.fn(() =>
+          Effect.succeed({
+            broadcasted: false as const,
+            signedTx: signedPayload,
+          })
+        );
+        const { finalState } = yield* runToCompletion(
+          new BorrowTransactionWorkflowInput({
+            action: borrowAction({
+              transactions: batch(
+                "WAITING_FOR_SIGNATURE",
+                "WAITING_FOR_SIGNATURE"
+              ),
+            }),
+            walletScope: borrowWalletScope,
+          }),
+          makeCapabilities({
+            borrow: {
+              getAction: () => Effect.sync(() => polls.shift() ?? null),
+            },
+            initialWalletState: makeConnectedWalletState(borrowWalletScope),
+            wallet: { signTransaction },
+          })
+        );
+
+        expect(signTransaction).toHaveBeenCalledTimes(1);
+        expect(
+          projectTransactionExecution(finalState).transactions[1]
+        ).toMatchObject({ done: true, sent: true });
       })
   );
 
@@ -1587,6 +1719,2191 @@ describe("transaction workflow runtime", () => {
           "borrow-step-2",
         ]);
       })
+  );
+});
+
+describe("confirmation while the API can't be read", () => {
+  /** Reads fail as `unavailable` says, then report the transaction confirmed. */
+  const confirmThrough = Effect.fn("test.confirmThrough")(function* (
+    kind: "Borrow" | "Yield",
+    unavailable: number
+  ) {
+    const foreground: Array<number> = [];
+    let reads = 0;
+    const read = <A>(
+      confirmed: A,
+      options?: { readonly background: boolean }
+    ) =>
+      Effect.suspend(() => {
+        reads += 1;
+        if (options?.background !== true) foreground.push(reads);
+        return reads > unavailable
+          ? Effect.succeed(confirmed)
+          : Effect.fail(
+              new ApiRequestError({
+                cause: new Error("offline"),
+                failure:
+                  reads % 2 === 1
+                    ? { _tag: "Unreachable" }
+                    : { _tag: "ErrorStatus", body: null, status: 503 },
+                operation: "status",
+              })
+            );
+      });
+    const machine = yield* makeWorkflowFromService({
+      capabilities: makeCapabilities({
+        borrow: {
+          getAction: (_, options) =>
+            read(
+              borrowAction({
+                status: "SUCCESS",
+                transactions: [
+                  borrowTransaction("borrow-1", { status: "CONFIRMED" }),
+                ],
+              }),
+              options
+            ),
+        },
+        initialWalletState: makeConnectedWalletState(
+          kind === "Borrow" ? borrowWalletScope : yieldWalletScope
+        ),
+        yieldOperations: {
+          getTransactionStatus: (_, options) =>
+            read(
+              {
+                explorerUrl: null,
+                external: null,
+                hash: transactionHash,
+                status: "CONFIRMED" as const,
+              },
+              options
+            ),
+        },
+      }),
+      key:
+        kind === "Borrow"
+          ? new BorrowTransactionWorkflowInput({
+              action: borrowAction(),
+              walletScope: borrowWalletScope,
+            })
+          : new YieldTransactionWorkflowInput({
+              actionMeta,
+              transactions: [yieldTransaction("unread")],
+              walletScope: yieldWalletScope,
+              yieldId,
+            }),
+    });
+    const seen: Array<string> = [];
+    yield* machine.states.pipe(
+      Stream.runForEach(({ _tag }) => Effect.sync(() => seen.push(_tag))),
+      Effect.forkScoped
+    );
+    yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+    return { foreground, seen } as const;
+  });
+
+  it.effect.each(["Yield", "Borrow"] as const)(
+    "keeps checking a %s transaction, showing no error",
+    (kind) =>
+      Effect.gen(function* () {
+        const { foreground, seen } = yield* confirmThrough(kind, 2);
+        expect(seen.at(-1)).toBe("Confirming");
+        yield* TestClock.adjust("8 seconds");
+
+        expect(seen.at(-1)).toBe("Completed");
+        expect(seen).not.toContain("ConfirmationFailed");
+        expect(foreground).toEqual([]);
+      })
+  );
+
+  it.effect.each(["Yield", "Borrow"] as const)(
+    "gives up on a %s transaction only when the window ends",
+    (kind) =>
+      Effect.gen(function* () {
+        const { foreground, seen } = yield* confirmThrough(kind, Infinity);
+        yield* TestClock.adjust("295 seconds");
+        expect(seen.at(-1)).toBe("Confirming");
+        yield* TestClock.adjust("1 second");
+
+        expect(seen.at(-1)).toBe("ConfirmationFailed");
+        expect(foreground).toEqual([]);
+      })
+  );
+});
+
+describe("a Borrow step outside the workflow's wallet", () => {
+  const evmPayload = (chainId?: number) =>
+    JSON.stringify({
+      ...(chainId === undefined ? {} : { chainId }),
+      data: "0xabcdef",
+      from: address,
+      gasLimit: "21000",
+      to: "0x0000000000000000000000000000000000000002",
+    });
+  const typedData = (chainId: number) => ({
+    signablePayload: JSON.stringify({
+      domain: { chainId, name: "Borrow Authorization" },
+      message: { owner: address },
+      primaryType: "Authorization",
+      types: { Authorization: [{ name: "owner", type: "address" }] },
+    }),
+    signingFormat: "EIP712_TYPED_DATA",
+  });
+
+  /**
+   * Runs `first`, then what the API makes of it: `polled` while the first
+   * transaction confirms, `stepped` as the next step. Returns how it failed
+   * and the transactions the wallet was asked for.
+   */
+  const runToFailure = Effect.fn("test.runToFailure")(function* ({
+    first,
+    polled,
+    stepped,
+  }: {
+    readonly first: Action;
+    readonly polled?: Action;
+    readonly stepped?: Action;
+  }) {
+    const asked: Array<string> = [];
+    const machine = yield* makeWorkflowFromService({
+      capabilities: makeCapabilities({
+        borrow: {
+          getAction: () => Effect.succeed(polled ?? first),
+          stepAction: () =>
+            stepped ? Effect.succeed(stepped) : Effect.die("no next step"),
+        },
+        initialWalletState: makeConnectedWalletState(borrowWalletScope),
+        wallet: {
+          signTransaction: ({ txMeta }) =>
+            Effect.sync(() => {
+              asked.push(txMeta.txId);
+              return { broadcasted: false, signedTx: signedPayload };
+            }),
+          signTypedData: ({ txMeta }) =>
+            Effect.sync(() => {
+              asked.push(txMeta.txId);
+              return messageSignature;
+            }),
+        },
+      }),
+      key: new BorrowTransactionWorkflowInput({
+        action: first,
+        walletScope: borrowWalletScope,
+      }),
+    });
+    const failed = yield* machine.states.pipe(
+      Stream.filter(
+        ({ _tag }) =>
+          _tag === "SignFailed" ||
+          _tag === "AdvanceFailed" ||
+          _tag === "ConfirmationFailed"
+      ),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow)
+    );
+    return { asked, execution: projectTransactionExecution(failed) } as const;
+  });
+
+  const confirmedFirst = borrowTransaction("borrow-1", { status: "CONFIRMED" });
+  const nextStep = (overrides: Record<string, unknown>) =>
+    borrowAction({
+      currentStep: 2,
+      totalSteps: 2,
+      transactions: [borrowTransaction("borrow-2", overrides)],
+    });
+
+  it.effect.each([
+    ["for another owner", nextStep({ address: otherAddress }), "AdvanceFailed"],
+    [
+      "on another network",
+      nextStep({ chainId: "1", network: "ethereum" }),
+      "AdvanceFailed",
+    ],
+    [
+      "of an action of another owner",
+      { ...nextStep({}), address: otherAddress as never },
+      "AdvanceFailed",
+    ],
+    [
+      "whose payload names another chain",
+      nextStep({ signablePayload: evmPayload(1) }),
+      "Unsignable",
+    ],
+    [
+      "listed for another chain than its network's",
+      nextStep({ chainId: "1", signablePayload: evmPayload() }),
+      "Unsignable",
+    ],
+    [
+      "whose typed data names another chain",
+      nextStep(typedData(1)),
+      "Unsignable",
+    ],
+  ] as const)(
+    "never reaches the wallet when the next one is %s",
+    ([, stepped, failure]) =>
+      Effect.gen(function* () {
+        const { asked, execution } = yield* runToFailure({
+          first: borrowAction({ hasNextStep: true, totalSteps: 2 }),
+          polled: borrowAction({
+            hasNextStep: true,
+            totalSteps: 2,
+            transactions: [confirmedFirst],
+          }),
+          stepped,
+        });
+
+        expect(execution.failure).toEqual({ _tag: failure });
+        expect(asked).toEqual(["borrow-1"]);
+      })
+  );
+
+  it.effect.each([
+    [
+      "a later step changed",
+      borrowAction({
+        status: "PROCESSING",
+        transactions: [
+          confirmedFirst,
+          borrowTransaction("borrow-2", { address: otherAddress }),
+        ],
+      }),
+    ],
+    [
+      "the finished action changed",
+      {
+        ...borrowAction({
+          status: "SUCCESS",
+          transactions: [confirmedFirst],
+        }),
+        address: otherAddress as never,
+      },
+    ],
+  ] as const)(
+    "never replaces the workflow's action while it confirms, when %s",
+    ([, polled]) =>
+      Effect.gen(function* () {
+        const { asked, execution } = yield* runToFailure({
+          first: borrowAction({
+            transactions: [
+              borrowTransaction("borrow-1"),
+              borrowTransaction("borrow-2"),
+            ],
+          }),
+          polled,
+        });
+
+        expect(execution.failure).toMatchObject({
+          _tag: "ConfirmationFailed",
+          outcome: "Unconfirmed",
+        });
+        expect(execution.transactions.map(({ done }) => done)).toEqual([
+          false,
+          false,
+        ]);
+        expect(asked).toEqual(["borrow-1"]);
+      })
+  );
+
+  it.effect("never completes a step with an action of another account", () =>
+    Effect.gen(function* () {
+      const { execution } = yield* runToFailure({
+        first: borrowAction({ hasNextStep: true, totalSteps: 2 }),
+        polled: borrowAction({
+          hasNextStep: true,
+          totalSteps: 2,
+          transactions: [confirmedFirst],
+        }),
+        stepped: {
+          ...borrowAction({ currentStep: 2, status: "SUCCESS" }),
+          address: otherAddress as never,
+        },
+      });
+
+      expect(execution.failure).toEqual({ _tag: "AdvanceFailed" });
+    })
+  );
+});
+
+describe("a step after the first", () => {
+  const actionOf = (
+    transactions: ReadonlyArray<ActionTransaction>,
+    status: "PROCESSING" | "WAITING_FOR_NEXT" = "WAITING_FOR_NEXT"
+  ) =>
+    yieldApiActionFixture({
+      address,
+      id: "yield-action-1",
+      status,
+      transactions,
+      yieldId,
+    });
+  const deposit = (overrides: Partial<ActionTransaction> = {}) =>
+    yieldTransaction("deposit", { stepIndex: 1, ...overrides });
+  const approved = yieldTransaction("approval", { status: "CONFIRMED" });
+  const continued = (transactions: ReadonlyArray<ActionTransaction>) =>
+    makeYieldTransactionWorkflowInput({
+      action: actionOf(transactions),
+      inputToken: undefined,
+      previewedAt: null,
+      providersDetails: [],
+      walletScope: yieldWalletScope,
+    });
+
+  it.effect(
+    "is not signed when it was sent elsewhere since Activity listed it",
+    () =>
+      Effect.gen(function* () {
+        const signTransaction = vi.fn(() => Effect.die("asked to sign"));
+        const machine = yield* makeWorkflowFromService({
+          capabilities: makeCapabilities({
+            wallet: { signTransaction },
+            yieldResources: {
+              getActivityAction: () =>
+                Effect.succeed(
+                  Option.some(
+                    actionOf(
+                      [approved, deposit({ status: "BROADCASTED" })],
+                      "PROCESSING"
+                    )
+                  )
+                ),
+            },
+          }),
+          key: continued([approved, deposit()]),
+        });
+        const failed = yield* waitForState(
+          machine,
+          (state) => state._tag === "SignFailed"
+        ).pipe(Effect.flatMap(Fiber.join), Effect.map(Option.getOrThrow));
+
+        expect(projectTransactionExecution(failed)).toMatchObject({
+          failure: { _tag: "NextStepInvalid" },
+          retryable: false,
+        });
+        expect(signTransaction).not.toHaveBeenCalled();
+      })
+  );
+
+  it.effect.each([
+    ["a transaction", {}],
+    ["a message", { isMessage: true }],
+  ] as const)(
+    "is read before the wallet is asked in a running action, for %s",
+    ([, step]) =>
+      Effect.gen(function* () {
+        const calls: Array<string> = [];
+        const answer = <A>(call: string, value: A) =>
+          Effect.sync(() => calls.push(call)).pipe(Effect.as(value));
+        yield* runToCompletion(
+          new YieldTransactionWorkflowInput({
+            actionMeta,
+            transactions: [yieldTransaction("approval"), deposit(step)],
+            walletScope: yieldWalletScope,
+            yieldId,
+          }),
+          makeCapabilities({
+            wallet: {
+              signMessage: () => answer("sign", messageSignature),
+              signTransaction: () =>
+                answer("sign", {
+                  broadcasted: false as const,
+                  signedTx: signedPayload,
+                }),
+            },
+            yieldResources: {
+              getActivityAction: () =>
+                answer(
+                  "read",
+                  Option.some(actionOf([approved, deposit(step)]))
+                ),
+            },
+          })
+        );
+
+        expect(calls).toEqual(["sign", "read", "sign"]);
+      })
+  );
+
+  it.effect(
+    "is not signed once the API says the action pays another address",
+    () =>
+      Effect.gen(function* () {
+        const signTransaction = vi.fn(() => Effect.die("asked to sign"));
+        const machine = yield* makeWorkflowFromService({
+          capabilities: makeCapabilities({
+            wallet: { signTransaction },
+            yieldResources: {
+              getActivityAction: () =>
+                Effect.succeed(
+                  Option.some({
+                    ...actionOf([approved, deposit()]),
+                    rawArguments: { receiverAddress: otherAddress } as never,
+                  })
+                ),
+            },
+          }),
+          key: continued([approved, deposit()]),
+        });
+        const failed = yield* waitForState(
+          machine,
+          (state) => state._tag === "SignFailed"
+        ).pipe(Effect.flatMap(Fiber.join), Effect.map(Option.getOrThrow));
+
+        expect(projectTransactionExecution(failed).failure).toEqual({
+          _tag: "NextStepInvalid",
+        });
+        expect(signTransaction).not.toHaveBeenCalled();
+      })
+  );
+
+  it.effect(
+    "is signed once when another Execution sends it while this one still reads it",
+    () =>
+      Effect.gen(function* () {
+        const late = yield* Deferred.make<void>();
+        let reads = 0;
+        const signTransaction = vi.fn(() =>
+          Effect.succeed({
+            broadcasted: false as const,
+            signedTx: signedPayload,
+          })
+        );
+        let submissions = 0;
+        const kit = yield* makeTransactionWorkflowTestKit(
+          makeCapabilities({
+            wallet: { signTransaction },
+            yieldOperations: {
+              submitSignedTransaction: () =>
+                Effect.sync(() => {
+                  submissions++;
+                  return {
+                    explorerUrl: null,
+                    hash: transactionHash,
+                    status: "BROADCASTED",
+                  } as never;
+                }),
+            },
+            yieldResources: {
+              // Both reads left Yield before the step was sent.
+              getActivityAction: () =>
+                Effect.suspend(() =>
+                  ++reads === 1 ? Deferred.await(late) : Effect.void
+                ).pipe(Effect.as(Option.some(actionOf([approved, deposit()])))),
+            },
+          })
+        );
+        const services = yield* Layer.build(kit.layer);
+        const start = TransactionWorkflowService.use(({ make }) =>
+          make(continued([approved, deposit()]))
+        ).pipe(Effect.provide(services));
+        const completed = (machine: TransactionWorkflowHandle) =>
+          waitForState(machine, ({ _tag }) => _tag === "Completed").pipe(
+            Effect.flatMap(Fiber.join)
+          );
+        const slow = yield* start;
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        yield* completed(yield* start);
+
+        yield* Deferred.succeed(late, undefined);
+        yield* completed(slow);
+        expect(reads).toBe(2);
+        expect(signTransaction).toHaveBeenCalledOnce();
+        expect(submissions).toBe(1);
+      })
+  );
+
+  it.effect("waits for a Retry while the API can't be read", () =>
+    Effect.gen(function* () {
+      let reads = 0;
+      const signTransaction = vi.fn(() =>
+        Effect.succeed({
+          broadcasted: false as const,
+          signedTx: signedPayload,
+        })
+      );
+      const machine = yield* makeWorkflowFromService({
+        capabilities: makeCapabilities({
+          wallet: { signTransaction },
+          yieldResources: {
+            getActivityAction: () =>
+              ++reads === 1
+                ? Effect.fail(
+                    new ApiRequestError({
+                      cause: new Error("offline"),
+                      failure: { _tag: "Unreachable" },
+                      operation: "activity-action",
+                    })
+                  )
+                : Effect.succeed(Option.some(actionOf([approved, deposit()]))),
+          },
+        }),
+        key: continued([approved, deposit()]),
+      });
+      const failed = yield* waitForState(
+        machine,
+        (state) => state._tag === "SignFailed"
+      ).pipe(Effect.flatMap(Fiber.join), Effect.map(Option.getOrThrow));
+      expect(projectTransactionExecution(failed)).toMatchObject({
+        failure: { _tag: "NextStepUnavailable" },
+        retryable: true,
+      });
+      expect(signTransaction).not.toHaveBeenCalled();
+
+      yield* machine.dispatch({ _tag: "Retry" });
+      yield* waitForState(machine, (state) => state._tag === "Completed").pipe(
+        Effect.flatMap(Fiber.join)
+      );
+      expect(signTransaction).toHaveBeenCalledOnce();
+    })
+  );
+});
+
+describe("two Executions of one action", () => {
+  const key = new YieldTransactionWorkflowInput({
+    actionMeta,
+    transactions: [yieldTransaction("shared")],
+    walletScope: yieldWalletScope,
+    yieldId,
+  });
+  type WalletReply = Effect.Effect<
+    WalletTransactionResult,
+    WalletRequestCancelledError | WalletSigningError
+  >;
+  const hashAnswer = {
+    broadcasted: true,
+    signedTx: transactionHash,
+  } as const;
+
+  /**
+   * One Transaction Workflow service over a wallet that answers each request
+   * once the test does, and the hashes submitted, in a flow or after it.
+   */
+  const sharedWallet = Effect.fn("test.sharedWallet")(function* (
+    yieldOperations: Partial<YieldOperations["Service"]> = {},
+    borrow?: Partial<BorrowOperations["Service"]>
+  ) {
+    const executions: Array<symbol> = [];
+    const answers = yield* Queue.unbounded<WalletReply>();
+    const submitted: Array<string> = [];
+    const submitHash =
+      (from: string): YieldOperations["Service"]["submitTransactionHash"] =>
+      () =>
+        Effect.sync(() => {
+          submitted.push(from);
+          return {
+            error: undefined,
+            explorerUrl: null,
+            external: null,
+            hash: transactionHash,
+            status: "BROADCASTED",
+          } as never;
+        });
+    const kit = yield* makeTransactionWorkflowTestKit(
+      makeCapabilities({
+        ...(borrow && {
+          borrow,
+          initialWalletState: makeConnectedWalletState(borrowWalletScope),
+        }),
+        wallet: {
+          signTransaction: ({ execution }) => {
+            executions.push(execution);
+            return Effect.flatten(Queue.take(answers));
+          },
+        },
+        yieldOperations: {
+          submitTransactionHash: submitHash("flow"),
+          submitTransactionHashInBackground: submitHash("background"),
+          ...yieldOperations,
+        },
+      })
+    );
+    const services = yield* Layer.build(kit.layer);
+    const testScope = yield* Scope.Scope;
+    const start = Effect.gen(function* () {
+      const scope = yield* Scope.fork(testScope);
+      const machine = yield* TransactionWorkflowService.use(({ make }) =>
+        make(
+          borrow
+            ? new BorrowTransactionWorkflowInput({
+                action: borrowAction(),
+                walletScope: borrowWalletScope,
+              })
+            : key
+        )
+      ).pipe(Effect.provide(services), Scope.provide(scope));
+      const reach = (tag: TransactionWorkflowState["_tag"]) =>
+        machine.states.pipe(
+          Stream.filter((state) => state._tag === tag),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+          Effect.map(projectTransactionExecution)
+        );
+      yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+      return {
+        leave: Scope.close(scope, Exit.void),
+        reach,
+        retry: machine.dispatch({ _tag: "Retry" }),
+      } as const;
+    });
+    return {
+      answer: (answer: WalletReply) => Queue.offer(answers, answer),
+      events: kit.events.publishedEvents,
+      executions,
+      setWalletState: kit.wallet.setState,
+      start,
+      submitted,
+    } as const;
+  });
+
+  it.effect("ask the wallet once and both confirm its answer", () =>
+    Effect.gen(function* () {
+      const wallet = yield* sharedWallet();
+      const first = yield* wallet.start;
+      const second = yield* wallet.start;
+      yield* wallet.answer(Effect.succeed(hashAnswer));
+
+      for (const execution of [first, second]) {
+        const completed = yield* execution.reach("Completed");
+        expect(completed.transactions[0]?.hash).toBe(transactionHash);
+      }
+      expect(wallet.executions).toHaveLength(1);
+    })
+  );
+
+  it.effect(
+    "hand a request left open to the one that needs it next, not to the background",
+    () =>
+      Effect.gen(function* () {
+        const wallet = yield* sharedWallet();
+        const first = yield* wallet.start;
+        yield* first.leave;
+        const second = yield* wallet.start;
+        yield* wallet.answer(Effect.succeed(hashAnswer));
+        yield* second.reach("Completed");
+
+        expect(wallet.executions).toHaveLength(1);
+        expect(wallet.submitted).toEqual(["flow"]);
+      })
+  );
+
+  it.effect(
+    "both end when the user declines, and only a Retry asks again",
+    () =>
+      Effect.gen(function* () {
+        const wallet = yield* sharedWallet();
+        const first = yield* wallet.start;
+        const second = yield* wallet.start;
+        yield* wallet.answer(
+          Effect.fail(
+            new WalletRequestCancelledError({ operation: "transaction" })
+          )
+        );
+        for (const execution of [first, second]) {
+          expect(yield* execution.reach("SignFailed")).toMatchObject({
+            failure: { _tag: "Cancelled" },
+            retryable: true,
+          });
+        }
+        expect(wallet.executions).toHaveLength(1);
+
+        yield* wallet.answer(Effect.succeed(hashAnswer));
+        yield* second.retry;
+        yield* second.reach("Completed");
+        expect(wallet.executions).toHaveLength(2);
+      })
+  );
+
+  it.effect(
+    "stay one confirmation to the wallet once the second joined the first",
+    () =>
+      Effect.gen(function* () {
+        const wallet = yield* sharedWallet();
+        const first = yield* wallet.start;
+        yield* first.leave;
+        const second = yield* wallet.start;
+        const failed = Effect.fail(
+          new WalletSigningError({ cause: null, operation: "transaction" })
+        );
+        yield* wallet.answer(failed);
+        yield* second.reach("SignFailed");
+        yield* wallet.answer(Effect.succeed(hashAnswer));
+        yield* second.retry;
+        yield* second.reach("Completed");
+
+        const [asked, retried] = wallet.executions;
+        expect(wallet.executions).toHaveLength(2);
+        expect(retried).toBe(asked);
+      })
+  );
+
+  it.effect(
+    "use a hash that is still being registered instead of asking again",
+    () =>
+      Effect.gen(function* () {
+        let reads = 0;
+        const wallet = yield* sharedWallet({
+          getTransactionStatus: () =>
+            Effect.suspend(() =>
+              recordedAs(++reads === 1 ? "CREATED" : "CONFIRMED")
+            ),
+          submitTransactionHashInBackground: () => Effect.never,
+        });
+        const first = yield* wallet.start;
+        yield* first.leave;
+        yield* wallet.answer(Effect.succeed(hashAnswer));
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        const second = yield* wallet.start;
+        yield* second.reach("Completed");
+
+        expect(wallet.executions).toHaveLength(1);
+        expect(wallet.submitted).toEqual(["flow"]);
+      })
+  );
+
+  const settle = Effect.repeat(Effect.yieldNow, { times: 40 });
+  const recordedAs = (status: string, overrides: object = {}) =>
+    Effect.succeed({
+      explorerUrl: null,
+      external: null,
+      hash: null,
+      status,
+      ...overrides,
+    } as never);
+
+  describe.each([
+    ["a payload Yield submits", "Yield", false],
+    ["a hash Yield records", "Yield", true],
+    ["a payload Borrow submits", "Borrow", false],
+  ] as const)("holding %s", (_, kind, broadcasts) => {
+    const answer = Effect.succeed(
+      broadcasts
+        ? hashAnswer
+        : ({ broadcasted: false, signedTx: signedPayload } as const)
+    );
+
+    /** Two Executions whose wallet answered; `respond` ends each submission. */
+    const submitting = Effect.gen(function* () {
+      const responses = yield* Queue.unbounded<"accepted" | "lost">();
+      let submissions = 0;
+      let recorded = false;
+      const submit = () =>
+        Effect.suspend(() => {
+          submissions += 1;
+          return Queue.take(responses);
+        }).pipe(
+          Effect.flatMap((response) =>
+            response === "lost" || recorded
+              ? Effect.fail(
+                  new ApiRequestError({
+                    cause: null,
+                    failure:
+                      response === "lost"
+                        ? { _tag: "Unreachable" }
+                        : { _tag: "ErrorStatus", body: null, status: 400 },
+                    operation: "submit",
+                  })
+                )
+              : Effect.sync(() => {
+                  recorded = true;
+                  return {
+                    explorerUrl: null,
+                    hash: transactionHash,
+                    link: null,
+                    status: "BROADCASTED",
+                    transactionHash,
+                  } as never;
+                })
+          )
+        );
+      const wallet = yield* sharedWallet(
+        {
+          getTransactionStatus: () =>
+            Effect.suspend(() =>
+              recordedAs(recorded ? "CONFIRMED" : "CREATED")
+            ),
+          submitSignedTransaction: submit,
+          submitTransactionHash: submit,
+        },
+        kind === "Borrow"
+          ? {
+              getAction: () =>
+                Effect.sync(() =>
+                  borrowAction({
+                    status: recorded ? "SUCCESS" : "CREATED",
+                  })
+                ),
+              submitTransaction: submit,
+            }
+          : undefined
+      );
+      const first = yield* wallet.start;
+      const second = yield* wallet.start;
+      yield* wallet.answer(answer);
+      yield* settle;
+      return {
+        first,
+        respond: (response: "accepted" | "lost") =>
+          Queue.offer(responses, response).pipe(Effect.andThen(settle)),
+        second,
+        submissions: () => submissions,
+        wallet,
+      } as const;
+    });
+
+    it.effect("submit it once, and both confirm it", () =>
+      Effect.gen(function* () {
+        const { first, respond, second, submissions } = yield* submitting;
+        yield* respond("accepted");
+        yield* respond("accepted");
+
+        for (const execution of [first, second]) {
+          yield* execution.reach("Completed");
+        }
+        expect(submissions()).toBe(1);
+      })
+    );
+
+    it.effect("confirm it though the first left while it was submitted", () =>
+      Effect.gen(function* () {
+        const { first, respond, second, submissions } = yield* submitting;
+        yield* first.leave;
+        yield* respond("accepted");
+        yield* respond("accepted");
+
+        yield* second.reach("Completed");
+        expect(submissions()).toBe(1);
+      })
+    );
+
+    it.effect("both learn that it failed, and share the next attempt", () =>
+      Effect.gen(function* () {
+        const { first, respond, second, submissions, wallet } =
+          yield* submitting;
+        yield* respond("lost");
+        for (const execution of [first, second]) {
+          expect(yield* execution.reach("SubmissionFailed")).toMatchObject({
+            retryable: true,
+          });
+        }
+        expect(submissions()).toBe(1);
+
+        yield* first.retry;
+        yield* second.retry;
+        yield* settle;
+        yield* respond("accepted");
+        yield* respond("accepted");
+        for (const execution of [first, second]) {
+          yield* execution.reach("Completed");
+        }
+        expect(submissions()).toBe(2);
+        expect(wallet.executions).toHaveLength(1);
+      })
+    );
+  });
+
+  it.effect("give their answer to a later one once the API holds it", () =>
+    Effect.gen(function* () {
+      const wallet = yield* sharedWallet();
+      const first = yield* wallet.start;
+      yield* wallet.answer(Effect.succeed(hashAnswer));
+      yield* first.reach("Completed");
+      yield* first.leave;
+      const later = yield* wallet.start;
+      yield* later.reach("Completed");
+      expect(wallet.executions).toHaveLength(1);
+      expect(wallet.submitted).toEqual(["flow"]);
+    })
+  );
+
+  it.effect("give a later one the hash the background registered", () =>
+    Effect.gen(function* () {
+      const wallet = yield* sharedWallet();
+      yield* (yield* wallet.start).leave;
+      yield* wallet.answer(Effect.succeed(hashAnswer));
+      yield* settle;
+      expect(wallet.submitted).toEqual(["background"]);
+      yield* (yield* wallet.start).reach("Completed");
+      expect(wallet.executions).toHaveLength(1);
+      expect(wallet.submitted).toEqual(["background"]);
+    })
+  );
+
+  /** An Execution over an answer left behind, that the background can't register. */
+  const comeBack = Effect.fn("test.comeBack")(function* (
+    answer: WalletTransactionResult,
+    status: ReturnType<typeof recordedAs>
+  ) {
+    const wallet = yield* sharedWallet({
+      getTransactionStatus: () => status,
+      reportExternalTransaction: () => Effect.never,
+      submitTransactionHashInBackground: () => Effect.never,
+    });
+    yield* (yield* wallet.start).leave;
+    yield* wallet.answer(Effect.succeed(answer));
+    yield* settle;
+    return { execution: yield* wallet.start, wallet } as const;
+  });
+
+  it.effect("confirm a hash left behind that the API recorded meanwhile", () =>
+    Effect.gen(function* () {
+      const { execution, wallet } = yield* comeBack(
+        hashAnswer,
+        recordedAs("CONFIRMED", { hash: transactionHash })
+      );
+      yield* execution.reach("Completed");
+      expect(wallet.executions).toHaveLength(1);
+      expect(wallet.submitted).toEqual([]);
+    })
+  );
+
+  it.effect("end with a hash left behind whose transaction the API ended", () =>
+    Effect.gen(function* () {
+      const { execution, wallet } = yield* comeBack(
+        hashAnswer,
+        recordedAs("FAILED", { error: "out of gas" })
+      );
+      expect(yield* execution.reach("SubmissionFailed")).toMatchObject({
+        failure: { _tag: "SubmissionEnded" },
+        retryable: false,
+      });
+      expect(wallet.executions).toHaveLength(1);
+      expect(wallet.submitted).toEqual([]);
+    })
+  );
+
+  it.effect("await a request left behind that Yield already holds", () =>
+    Effect.gen(function* () {
+      const { execution, wallet } = yield* comeBack(
+        { externalId: "host-request" } as never,
+        recordedAs("CREATED", {
+          external: { _tag: "Pending", id: "host-request" },
+        })
+      );
+      const { transactions } = yield* execution.reach("AwaitingExternal");
+      expect(transactions[0]?.external?.registered).toBe(true);
+      expect(wallet.executions).toHaveLength(1);
+    })
+  );
+
+  it.effect(
+    "register a request left behind that the background gave up on, never asking the wallet again",
+    () =>
+      Effect.gen(function* () {
+        let reports = 0;
+        let offline = true;
+        const pending = { _tag: "Pending", id: "host-request" };
+        const wallet = yield* sharedWallet({
+          getTransactionStatus: () => recordedAs("CREATED"),
+          reportExternalTransaction: () =>
+            Effect.suspend(() => {
+              reports += 1;
+              return offline
+                ? Effect.fail(
+                    new ApiRequestError({
+                      cause: null,
+                      failure: { _tag: "Unreachable" },
+                      operation: "report-external",
+                    })
+                  )
+                : recordedAs("CREATED", { external: pending });
+            }),
+        });
+        yield* (yield* wallet.start).leave;
+        yield* wallet.answer(
+          Effect.succeed({ externalId: "host-request" } as never)
+        );
+        yield* settle;
+        yield* TestClock.adjust("1 minute");
+        expect(reports).toBe(5);
+
+        offline = false;
+        const { transactions } = yield* (yield* wallet.start).reach(
+          "AwaitingExternal"
+        );
+        expect(transactions[0]?.external?.registered).toBe(true);
+        expect(reports).toBe(6);
+        expect(wallet.executions).toHaveLength(1);
+      })
+  );
+
+  it.effect("end with a request left behind that its host ended", () =>
+    Effect.gen(function* () {
+      const { execution, wallet } = yield* comeBack(
+        { externalId: "host-request" } as never,
+        recordedAs("CREATED", {
+          external: {
+            _tag: "Ended",
+            id: "host-request",
+            outcome: "REJECTED",
+          },
+        })
+      );
+      expect(yield* execution.reach("ExternalEnded")).toMatchObject({
+        failure: { _tag: "ExternalRequestEnded", outcome: "REJECTED" },
+        leaveGuarded: false,
+        retryable: false,
+      });
+      expect(wallet.executions).toHaveLength(1);
+    })
+  );
+
+  it.effect("refresh Activity once a hash left behind is registered", () =>
+    Effect.gen(function* () {
+      const registering = yield* Deferred.make<void>();
+      const wallet = yield* sharedWallet({
+        submitTransactionHashInBackground: () =>
+          Deferred.await(registering).pipe(
+            Effect.as({ hash: transactionHash } as never)
+          ),
+      });
+      yield* (yield* wallet.start).leave;
+      yield* wallet.answer(Effect.succeed(hashAnswer));
+      yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+      const refreshed = {
+        _tag: "TransactionWorkflowResourcesChanged",
+        owner: walletScopeOwnerKey(yieldWalletScope),
+        workflowKind: "Yield",
+      };
+      expect(yield* wallet.events).not.toContainEqual(refreshed);
+
+      yield* Deferred.succeed(registering, undefined);
+      yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+      expect((yield* wallet.events).at(-1)).toEqual(refreshed);
+    })
+  );
+
+  it.effect("refuse to join for a wallet that is no longer the owner's", () =>
+    Effect.gen(function* () {
+      const wallet = yield* sharedWallet();
+      yield* (yield* wallet.start).leave;
+      yield* wallet.setWalletState(
+        makeConnectedWalletState(
+          new WalletScopeKey({ address: otherAddress, network: "ethereum" })
+        )
+      );
+      const second = yield* wallet.start;
+
+      expect((yield* second.reach("SignFailed")).failure).toEqual({
+        _tag: "WalletUnavailable",
+        detail: "account-changed",
+      });
+      expect(wallet.executions).toHaveLength(1);
+    })
+  );
+
+  it.effect("both await a transaction the host accepted for later", () =>
+    Effect.gen(function* () {
+      const registered: Array<string> = [];
+      const wallet = yield* sharedWallet({
+        reportExternalTransaction: ({ externalId }) =>
+          Effect.sync(() => registered.push(externalId)).pipe(
+            Effect.andThen(Effect.never)
+          ),
+      });
+      const first = yield* wallet.start;
+      const second = yield* wallet.start;
+      yield* wallet.answer(Effect.succeed({ externalId: "host-request" }));
+
+      for (const execution of [first, second]) {
+        expect(
+          (yield* execution.reach("Submitting")).transactions[0]?.external
+        ).toEqual({ progress: null, registered: false });
+      }
+      expect(wallet.executions).toHaveLength(1);
+      expect(new Set(registered)).toEqual(new Set(["host-request"]));
+    })
+  );
+});
+
+describe("Retry after a failed submission", () => {
+  type Kind = "Borrow" | "Yield";
+  /** What the API says of the transaction when it is read; null when it can't be. */
+  type Recorded = ActionTransaction["status"] | null;
+  const lost = new ApiRequestError({
+    cause: new Error("response lost"),
+    failure: { _tag: "Unreachable" },
+    operation: "submit",
+  });
+  const refused = new ApiRequestError({
+    cause: new Error("invalid payload"),
+    failure: { _tag: "ErrorStatus", body: null, status: 400 },
+    operation: "submit",
+  });
+  const unauthorized = new ApiRequestError({
+    cause: new Error("bad key"),
+    failure: { _tag: "ErrorStatus", body: null, status: 401 },
+    operation: "submit",
+  });
+
+  /**
+   * One transaction whose first submission ends in `failure`; every read
+   * answers the next of `recorded`, and what the API accepted confirms.
+   */
+  const failSubmission = Effect.fn("test.failSubmission")(function* ({
+    broadcasts = false,
+    failure,
+    kind,
+    recorded,
+  }: {
+    readonly broadcasts?: boolean;
+    readonly failure: ApiRequestError;
+    readonly kind: Kind;
+    readonly recorded: ReadonlyArray<Recorded>;
+  }) {
+    const submitted: Array<string> = [];
+    const presented: Array<boolean> = [];
+    const reads = [...recorded];
+    let signed = 0;
+    const submit = (value: string | undefined) =>
+      Effect.suspend(() =>
+        submitted.push(String(value)) === 1
+          ? Effect.fail(failure)
+          : Effect.succeed({
+              explorerUrl: null,
+              link: null,
+              hash: null,
+              transactionHash: null,
+              status: "BROADCASTED",
+            } as never)
+      );
+    const read = (options?: { readonly background: boolean }) =>
+      Effect.suspend(() => {
+        const status = reads.length > 0 ? reads.shift() : "CONFIRMED";
+        presented.push(options?.background !== true);
+        return status ? Effect.succeed(status) : Effect.fail(lost);
+      });
+    const machine = yield* makeWorkflowFromService({
+      capabilities: makeCapabilities({
+        borrow: {
+          getAction: (_, options) =>
+            read(options).pipe(
+              Effect.map((status) =>
+                borrowAction({
+                  status: "PROCESSING",
+                  transactions: [borrowTransaction("tx", { status })],
+                })
+              )
+            ),
+          submitTransaction: ({ command }) =>
+            submit(command.signedPayload ?? command.transactionHash),
+        },
+        initialWalletState: makeConnectedWalletState(
+          kind === "Borrow" ? borrowWalletScope : yieldWalletScope
+        ),
+        wallet: {
+          signTransaction: () =>
+            Effect.sync(() => {
+              signed += 1;
+              return broadcasts
+                ? { broadcasted: true, signedTx: transactionHash }
+                : {
+                    broadcasted: false,
+                    signedTx: SignedTransactionPayload.make(`0x0${signed}`),
+                  };
+            }),
+        },
+        yieldOperations: {
+          getTransactionStatus: (_, options) =>
+            read(options).pipe(
+              Effect.map((status) => ({
+                ...(status === "FAILED" ? { error: "out of gas" } : {}),
+                explorerUrl: "https://explorer.test/tx",
+                external: null,
+                hash: status === "BROADCASTED" ? transactionHash : null,
+                status,
+              }))
+            ),
+          submitSignedTransaction: ({ payload }) =>
+            submit(payload.signedTransaction),
+          submitTransactionHash: ({ payload }) => submit(payload.hash),
+        },
+      }),
+      key:
+        kind === "Borrow"
+          ? new BorrowTransactionWorkflowInput({
+              action: borrowAction({ transactions: [borrowTransaction("tx")] }),
+              walletScope: borrowWalletScope,
+            })
+          : new YieldTransactionWorkflowInput({
+              actionMeta,
+              transactions: [yieldTransaction("tx")],
+              walletScope: yieldWalletScope,
+              yieldId,
+            }),
+    });
+    let last: TransactionWorkflowState | null = null;
+    const next = (tag: "Completed" | "SubmissionFailed") =>
+      machine.states.pipe(
+        Stream.filter((state) => state._tag === tag && state !== last),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+        Effect.tap((state) => Effect.sync(() => (last = state))),
+        Effect.map(projectTransactionExecution)
+      );
+    return {
+      failed: next("SubmissionFailed"),
+      completed: next("Completed"),
+      presented,
+      retry: machine.dispatch({ _tag: "Retry" }),
+      signatures: () => signed,
+      submitted,
+    } as const;
+  });
+
+  const kinds = ["Yield", "Borrow"] as const;
+
+  it.effect.each(
+    kinds.flatMap((kind) =>
+      (["BROADCASTED", "CONFIRMED", "SKIPPED"] as const).map(
+        (status) => [kind, status] as const
+      )
+    )
+  )("confirms a %s transaction the API recorded as %s", ([kind, status]) =>
+    Effect.gen(function* () {
+      const flow = yield* failSubmission({
+        failure: lost,
+        kind,
+        recorded: [status],
+      });
+      const failed = yield* flow.failed;
+      expect(failed).toMatchObject({
+        failure: { _tag: "OutcomeUnknown" },
+        retryable: true,
+        // It may be on its way: leaving is no longer cancelling.
+        sent: true,
+      });
+
+      yield* flow.retry;
+      const completed = yield* flow.completed;
+      expect(completed.transactions[0]?.sent).toBe(true);
+      expect(flow.submitted).toEqual(["0x01"]);
+      expect(flow.signatures()).toBe(1);
+    })
+  );
+
+  it.effect.each(kinds)(
+    "submits the same %s payload while the API has not touched it",
+    (kind) =>
+      Effect.gen(function* () {
+        const flow = yield* failSubmission({
+          failure: lost,
+          kind,
+          recorded: ["CREATED"],
+        });
+        yield* flow.failed;
+        yield* flow.retry;
+        yield* flow.completed;
+
+        expect(flow.submitted).toEqual(["0x01", "0x01"]);
+        expect(flow.signatures()).toBe(1);
+      })
+  );
+
+  it.effect.each(kinds)(
+    "asks the wallet to sign again a %s payload the API refused, once it says it can take one",
+    (kind) =>
+      Effect.gen(function* () {
+        const flow = yield* failSubmission({
+          failure: refused,
+          kind,
+          recorded: [null, "CREATED"],
+        });
+        yield* flow.failed;
+        yield* flow.retry;
+        // The API can't be read yet: nothing is signed or sent meanwhile.
+        expect((yield* flow.failed).failure).toEqual({
+          _tag: "OutcomeUnknown",
+        });
+        expect(flow.signatures()).toBe(1);
+
+        yield* flow.retry;
+        yield* flow.completed;
+        expect(flow.submitted).toEqual(["0x01", "0x02"]);
+      })
+  );
+
+  it.effect.each(kinds)(
+    "never signs again a %s transaction the wallet broadcast",
+    (kind) =>
+      Effect.gen(function* () {
+        const flow = yield* failSubmission({
+          broadcasts: true,
+          failure: refused,
+          kind,
+          recorded: ["CREATED"],
+        });
+        expect((yield* flow.failed).failure).toEqual({
+          _tag: "OutcomeUnknown",
+        });
+        yield* flow.retry;
+        yield* flow.completed;
+
+        expect(flow.submitted).toEqual([transactionHash, transactionHash]);
+        expect(flow.signatures()).toBe(1);
+      })
+  );
+
+  it.effect.each(kinds)(
+    "ends a %s transaction that failed for good, without Retry",
+    (kind) =>
+      Effect.gen(function* () {
+        const flow = yield* failSubmission({
+          failure: lost,
+          kind,
+          recorded: ["FAILED"],
+        });
+        yield* flow.failed;
+        yield* flow.retry;
+        expect(yield* flow.failed).toMatchObject({
+          failure: {
+            _tag: "SubmissionEnded",
+            reason: kind === "Yield" ? "out of gas" : null,
+          },
+          leaveGuarded: false,
+          retryable: false,
+          sent: false,
+        });
+
+        yield* flow.retry;
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        expect(flow.submitted).toEqual(["0x01"]);
+        expect(flow.signatures()).toBe(1);
+      })
+  );
+
+  it.effect.each(kinds)(
+    "says the outcome of a %s transaction is unknown until the API can tell",
+    (kind) =>
+      Effect.gen(function* () {
+        const flow = yield* failSubmission({
+          failure: lost,
+          kind,
+          // SIGNED: the API holds the payload, but not yet what became of it.
+          recorded: [null, "SIGNED", "BROADCASTED"],
+        });
+        yield* flow.failed;
+        for (let retries = 0; retries < 2; retries += 1) {
+          yield* flow.retry;
+          expect(yield* flow.failed).toMatchObject({
+            failure: { _tag: "OutcomeUnknown" },
+            leaveGuarded: true,
+            retryable: true,
+            sent: true,
+          });
+        }
+        yield* flow.retry;
+        yield* flow.completed;
+
+        expect(flow.submitted).toEqual(["0x01"]);
+        expect(flow.signatures()).toBe(1);
+        // Steps says so itself: no read opens the error dialog.
+        expect(flow.presented.slice(0, 3)).toEqual([false, false, false]);
+      })
+  );
+
+  it.effect.each(kinds)(
+    "says a %s payload the API never took couldn't be sent",
+    (kind) =>
+      Effect.gen(function* () {
+        const flow = yield* failSubmission({
+          failure: unauthorized,
+          kind,
+          recorded: ["CREATED"],
+        });
+        expect(yield* flow.failed).toMatchObject({
+          failure: { _tag: "NotSent" },
+          sent: false,
+        });
+        yield* flow.retry;
+        yield* flow.completed;
+        expect(flow.submitted).toEqual(["0x01", "0x01"]);
+      })
+  );
+});
+
+describe("a first step that expires during Steps", () => {
+  const expiring = yieldTransaction("expiring", {
+    // The test clock starts at the epoch.
+    expiresAt: DateTime.makeUnsafe(Duration.toMillis("5 minutes")),
+  });
+  const decline = new WalletRequestCancelledError({ operation: "transaction" });
+  const cancelled = Effect.fail(decline);
+  const signedAnswer = Effect.succeed({
+    broadcasted: false as const,
+    signedTx: signedPayload,
+  });
+
+  const startExpiring = Effect.fn("test.startExpiring")(function* (
+    capabilities: WorkflowTestCapabilityOverrides
+  ) {
+    const machine = yield* makeWorkflowFromService({
+      capabilities: makeCapabilities(capabilities),
+      key: new YieldTransactionWorkflowInput({
+        actionMeta,
+        transactions: [expiring],
+        walletScope: yieldWalletScope,
+        yieldId,
+      }),
+    });
+    const failed = (tag: "SignFailed" | "SubmissionFailed", failure: string) =>
+      machine.states.pipe(
+        Stream.filter(({ _tag }) => _tag === tag),
+        Stream.map(projectTransactionExecution),
+        Stream.filter((execution) => execution.failure?._tag === failure),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow)
+      );
+    return { failed, retry: machine.dispatch({ _tag: "Retry" }) } as const;
+  });
+
+  it.effect("is not signed again by Retry", () =>
+    Effect.gen(function* () {
+      const signTransaction = vi.fn(() => cancelled);
+      const flow = yield* startExpiring({ wallet: { signTransaction } });
+      expect((yield* flow.failed("SignFailed", "Cancelled")).retryable).toBe(
+        true
+      );
+
+      yield* TestClock.adjust("5 minutes");
+      yield* flow.retry;
+      const expired = yield* flow.failed("SignFailed", "NextStepExpired");
+      expect(expired.retryable).toBe(false);
+      expect(signTransaction).toHaveBeenCalledOnce();
+    })
+  );
+
+  const walletFailure = new WalletSigningError({
+    cause: null,
+    operation: "transaction",
+  });
+  it.effect.each([
+    ["the wallet fails", walletFailure, { _tag: "NextStepExpired" }],
+    // A decline is never a failure, whatever else happened meanwhile.
+    ["the user declines", decline, { _tag: "Cancelled", expired: true }],
+  ] as const)(
+    "offers no Retry when %s after it expired",
+    ([, reply, failure]) =>
+      Effect.gen(function* () {
+        const answer = yield* Deferred.make<void>();
+        const flow = yield* startExpiring({
+          wallet: {
+            signTransaction: () =>
+              Deferred.await(answer).pipe(
+                Effect.andThen(
+                  Effect.fail<WalletRequestCancelledError | WalletSigningError>(
+                    reply
+                  )
+                )
+              ),
+          },
+        });
+        yield* TestClock.adjust("5 minutes");
+        yield* Deferred.succeed(answer, undefined);
+
+        const expired = yield* flow.failed("SignFailed", failure._tag);
+        expect(expired).toMatchObject({ failure, retryable: false });
+      })
+  );
+
+  it.effect("is not submitted when the wallet signs it too late", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<void>();
+      const submit = vi.fn(() => Effect.die("submitted an expired payload"));
+      const flow = yield* startExpiring({
+        wallet: {
+          signTransaction: () =>
+            Deferred.await(answer).pipe(Effect.andThen(signedAnswer)),
+        },
+        yieldOperations: { submitSignedTransaction: submit },
+      });
+      yield* TestClock.adjust("5 minutes");
+      yield* Deferred.succeed(answer, undefined);
+
+      const expired = yield* flow.failed("SignFailed", "NextStepExpired");
+      expect(expired).toMatchObject({ retryable: false, sent: false });
+      expect(submit).not.toHaveBeenCalled();
+    })
+  );
+
+  it.effect("keeps the hash of a broadcast that answers too late", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<void>();
+      const submitted = yield* Deferred.make<string>();
+      yield* startExpiring({
+        wallet: {
+          signTransaction: () =>
+            Deferred.await(answer).pipe(
+              Effect.as({
+                broadcasted: true as const,
+                signedTx: transactionHash,
+              })
+            ),
+        },
+        yieldOperations: {
+          submitTransactionHash: ({ payload }) =>
+            Deferred.succeed(submitted, payload.hash).pipe(
+              Effect.andThen(Effect.never)
+            ),
+        },
+      });
+      yield* TestClock.adjust("5 minutes");
+      yield* Deferred.succeed(answer, undefined);
+
+      expect(yield* Deferred.await(submitted)).toBe(transactionHash);
+    })
+  );
+
+  it.effect("is not submitted again once the API never got it", () =>
+    Effect.gen(function* () {
+      const submit = vi.fn(() =>
+        Effect.fail(
+          new ApiRequestError({
+            cause: new Error("offline"),
+            failure: { _tag: "Unreachable" },
+            operation: "submit",
+          })
+        )
+      );
+      const flow = yield* startExpiring({
+        wallet: { signTransaction: () => signedAnswer },
+        yieldOperations: {
+          getTransactionStatus: () =>
+            Effect.succeed({
+              explorerUrl: null,
+              external: null,
+              hash: null,
+              status: "CREATED",
+            }),
+          submitSignedTransaction: submit,
+        },
+      });
+      yield* flow.failed("SubmissionFailed", "OutcomeUnknown");
+      yield* TestClock.adjust("5 minutes");
+      yield* flow.retry;
+
+      const expired = yield* flow.failed("SignFailed", "NextStepExpired");
+      expect(expired).toMatchObject({ retryable: false, sent: false });
+      expect(submit).toHaveBeenCalledOnce();
+    })
+  );
+});
+
+describe("a payload the API stored but may never have broadcast", () => {
+  it.effect("is only checked until it expires, then ends without Retry", () =>
+    Effect.gen(function* () {
+      const submit = vi.fn(() =>
+        Effect.fail(
+          new ApiRequestError({
+            cause: new Error("response lost"),
+            failure: { _tag: "Unreachable" },
+            operation: "submit",
+          })
+        )
+      );
+      const signTransaction = vi.fn(() =>
+        Effect.succeed({ broadcasted: false as const, signedTx: signedPayload })
+      );
+      const machine = yield* makeWorkflowFromService({
+        capabilities: makeCapabilities({
+          wallet: { signTransaction },
+          yieldOperations: {
+            getTransactionStatus: () =>
+              Effect.succeed({
+                explorerUrl: null,
+                external: null,
+                hash: null,
+                status: "SIGNED",
+              }),
+            submitSignedTransaction: submit,
+          },
+        }),
+        key: new YieldTransactionWorkflowInput({
+          actionMeta,
+          transactions: [
+            yieldTransaction("stored", {
+              // The test clock starts at the epoch.
+              unsignedTransaction: { raw_data: { expiration: 300_000 } },
+            }),
+          ],
+          walletScope: yieldWalletScope,
+          yieldId,
+        }),
+      });
+      let last: TransactionWorkflowState | null = null;
+      const failed = machine.states.pipe(
+        Stream.filter(
+          (state) => state._tag === "SubmissionFailed" && state !== last
+        ),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+        Effect.tap((state) => Effect.sync(() => (last = state))),
+        Effect.map(projectTransactionExecution)
+      );
+      yield* failed;
+      yield* TestClock.adjust("299 seconds");
+      yield* machine.dispatch({ _tag: "Retry" });
+      expect(yield* failed).toMatchObject({
+        failure: { _tag: "OutcomeUnknown" },
+        retryable: true,
+      });
+
+      yield* TestClock.adjust("1 second");
+      yield* machine.dispatch({ _tag: "Retry" });
+      expect(yield* failed).toMatchObject({
+        failure: { _tag: "SubmissionExpired" },
+        leaveGuarded: false,
+        retryable: false,
+        // It may have gone through before it expired.
+        sent: true,
+      });
+      expect(submit).toHaveBeenCalledOnce();
+      expect(signTransaction).toHaveBeenCalledOnce();
+    })
+  );
+});
+
+describe("a payload dated by the server, on a device whose clock is ten minutes fast", () => {
+  /** Lasts five minutes from its creation, when the device's clock is at ten. */
+  const tron = (id: string, stepIndex: number) =>
+    yieldTransaction(id, {
+      createdAt: DateTime.makeUnsafe(0),
+      stepIndex,
+      unsignedTransaction: { raw_data: { expiration: 300_000 } },
+    });
+  const approval = yieldTransaction("approval", { status: "CONFIRMED" });
+
+  it.effect.each([
+    ["first", [tron("tron", 0)]],
+    ["later", [approval, tron("tron", 1)]],
+  ] as const)(
+    "is signed as a %s step for as long as it lasts",
+    ([, transactions]) =>
+      Effect.gen(function* () {
+        yield* TestClock.adjust("10 minutes");
+        const signTransaction = vi.fn(() =>
+          Effect.fail(
+            new WalletRequestCancelledError({ operation: "transaction" })
+          )
+        );
+        const machine = yield* makeWorkflowFromService({
+          capabilities: makeCapabilities({
+            wallet: { signTransaction },
+            yieldResources: {
+              getActivityAction: () =>
+                Effect.succeed(
+                  Option.some(
+                    yieldApiActionFixture({
+                      address,
+                      id: "yield-action-1",
+                      status: "WAITING_FOR_NEXT",
+                      transactions,
+                      yieldId,
+                    })
+                  )
+                ),
+            },
+          }),
+          key: new YieldTransactionWorkflowInput({
+            actionMeta,
+            previewedAt: yield* DateTime.now,
+            transactions,
+            walletScope: yieldWalletScope,
+            yieldId,
+          }),
+        });
+        let last: TransactionWorkflowState | null = null;
+        const failed = machine.states.pipe(
+          Stream.filter(
+            (state) => state._tag === "SignFailed" && state !== last
+          ),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+          Effect.tap((state) => Effect.sync(() => (last = state))),
+          Effect.map(projectTransactionExecution)
+        );
+        expect((yield* failed).failure).toEqual({
+          _tag: "Cancelled",
+          expired: false,
+        });
+
+        yield* TestClock.adjust("5 minutes");
+        yield* machine.dispatch({ _tag: "Retry" });
+        expect((yield* failed).failure).toEqual({ _tag: "NextStepExpired" });
+        expect(signTransaction).toHaveBeenCalledOnce();
+      })
+  );
+});
+
+describe("a Solana step, whose payload does not date itself", () => {
+  const solanaScope = new WalletScopeKey({ address, network: "solana" });
+  const step = (overrides: Partial<ActionTransaction> = {}) =>
+    yieldTransaction("solana-step", {
+      createdAt: DateTime.makeUnsafe(0),
+      network: "solana",
+      stepIndex: 1,
+      ...overrides,
+    });
+  /** An External Request ran it, so Yield checks the next step on every read. */
+  const sentByHost = yieldTransaction("sent-by-host", {
+    external: ExternalRequest.cases.Broadcast.make({ id: "host-request" }),
+    network: "solana",
+    status: "CONFIRMED",
+  });
+  const waiting = (transactions: ReadonlyArray<ActionTransaction>) =>
+    yieldApiActionFixture({
+      address,
+      id: "yield-action-1",
+      status: "WAITING_FOR_NEXT",
+      transactions,
+      yieldId,
+    });
+  const decline = () =>
+    Effect.fail(new WalletRequestCancelledError({ operation: "transaction" }));
+
+  const start = Effect.fn("test.startSolana")(function* ({
+    status = "CREATED",
+    transactions = [step()],
+    ...capabilities
+  }: WorkflowTestCapabilityOverrides & {
+    readonly status?: "CREATED" | "WAITING_FOR_NEXT";
+    readonly transactions?: ReadonlyArray<ActionTransaction>;
+  }) {
+    const machine = yield* makeWorkflowFromService({
+      capabilities: makeCapabilities({
+        ...capabilities,
+        initialWalletState: makeConnectedWalletState(solanaScope),
+      }),
+      key: makeYieldTransactionWorkflowInput({
+        action: { ...waiting(transactions), status },
+        inputToken: undefined,
+        previewedAt: status === "CREATED" ? DateTime.makeUnsafe(0) : null,
+        providersDetails: [],
+        walletScope: solanaScope,
+      }),
+    });
+    let last: TransactionWorkflowState | null = null;
+    const next = machine.states.pipe(
+      Stream.filter(
+        (state) =>
+          state !== last &&
+          (state._tag === "SignFailed" || state._tag === "SubmissionFailed")
+      ),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+      Effect.tap((state) => Effect.sync(() => (last = state))),
+      Effect.map(projectTransactionExecution)
+    );
+    return { next, retry: machine.dispatch({ _tag: "Retry" }) } as const;
+  });
+
+  it.effect("is signed again only within a minute of its preview", () =>
+    Effect.gen(function* () {
+      const signTransaction = vi.fn(decline);
+      const flow = yield* start({ wallet: { signTransaction } });
+      yield* flow.next;
+      yield* TestClock.adjust("60 seconds");
+      yield* flow.retry;
+      expect(yield* flow.next).toMatchObject({
+        failure: { _tag: "Cancelled", expired: false },
+        retryable: true,
+      });
+
+      yield* TestClock.adjust("1 second");
+      yield* flow.retry;
+      expect(yield* flow.next).toMatchObject({
+        failure: { _tag: "NextStepExpired" },
+        retryable: false,
+      });
+      expect(signTransaction).toHaveBeenCalledTimes(2);
+    })
+  );
+
+  it.effect("is not submitted again once its preview expired", () =>
+    Effect.gen(function* () {
+      const submit = vi.fn(() =>
+        Effect.fail(
+          new ApiRequestError({
+            cause: new Error("offline"),
+            failure: { _tag: "Unreachable" },
+            operation: "submit",
+          })
+        )
+      );
+      const flow = yield* start({
+        yieldOperations: {
+          getTransactionStatus: () =>
+            Effect.succeed({
+              explorerUrl: null,
+              external: null,
+              hash: null,
+              status: "CREATED",
+            }),
+          submitSignedTransaction: submit,
+        },
+      });
+      yield* flow.next;
+      yield* TestClock.adjust("61 seconds");
+      yield* flow.retry;
+
+      expect(yield* flow.next).toMatchObject({
+        failure: { _tag: "NextStepExpired" },
+        retryable: false,
+      });
+      expect(submit).toHaveBeenCalledOnce();
+    })
+  );
+
+  it.effect(
+    "is still checked two minutes after its preview expired, as one signed last may land that late",
+    () =>
+      Effect.gen(function* () {
+        const answer = yield* Deferred.make<void>();
+        const submit = vi.fn(() =>
+          Effect.fail(
+            new ApiRequestError({
+              cause: new Error("response lost"),
+              failure: { _tag: "Unreachable" },
+              operation: "submit",
+            })
+          )
+        );
+        const flow = yield* start({
+          wallet: {
+            signTransaction: () =>
+              Deferred.await(answer).pipe(
+                Effect.as({ broadcasted: false, signedTx: signedPayload })
+              ),
+          },
+          yieldOperations: {
+            getTransactionStatus: () =>
+              Effect.succeed({
+                explorerUrl: null,
+                external: null,
+                hash: null,
+                status: "SIGNED",
+              }),
+            submitSignedTransaction: submit,
+          },
+        });
+        yield* Effect.repeat(Effect.yieldNow, { times: 40 });
+        yield* TestClock.adjust("59 seconds");
+        yield* Deferred.succeed(answer, undefined);
+        yield* flow.next;
+
+        for (const wait of ["2 seconds", "119 seconds"] as const) {
+          yield* TestClock.adjust(wait);
+          yield* flow.retry;
+          expect(yield* flow.next).toMatchObject({
+            failure: { _tag: "OutcomeUnknown" },
+            leaveGuarded: true,
+            retryable: true,
+          });
+        }
+        yield* TestClock.adjust("1 second");
+        yield* flow.retry;
+        expect(yield* flow.next).toMatchObject({
+          failure: { _tag: "SubmissionExpired" },
+          leaveGuarded: false,
+          retryable: false,
+          sent: true,
+        });
+        expect(submit).toHaveBeenCalledOnce();
+      })
+  );
+
+  it.effect("is not signed after a first step that outlasted the preview", () =>
+    Effect.gen(function* () {
+      const first = step({ id: "first" as never, stepIndex: 0 });
+      const signTransaction = vi.fn(() =>
+        Effect.succeed({
+          broadcasted: false as const,
+          signedTx: signedPayload,
+        })
+      );
+      const flow = yield* start({
+        transactions: [first, step()],
+        wallet: { signTransaction },
+        yieldOperations: {
+          getTransactionStatus: () =>
+            Effect.succeed({
+              explorerUrl: null,
+              external: null,
+              hash: transactionHash,
+              status: "CONFIRMED" as const,
+            }).pipe(Effect.delay("61 seconds")),
+        },
+        yieldResources: {
+          getActivityAction: () =>
+            Effect.succeed(
+              Option.some(waiting([{ ...first, status: "CONFIRMED" }, step()]))
+            ),
+        },
+      });
+      yield* Effect.repeat(Effect.yieldNow, { times: 40 });
+      yield* TestClock.adjust("61 seconds");
+
+      expect(yield* flow.next).toMatchObject({
+        failure: { _tag: "NextStepExpired" },
+        retryable: false,
+      });
+      expect(signTransaction).toHaveBeenCalledOnce();
+    })
+  );
+
+  it.effect("is as old as its creation when an ordinary action continues", () =>
+    Effect.gen(function* () {
+      const signTransaction = vi.fn(decline);
+      yield* TestClock.adjust("61 seconds");
+      const flow = yield* start({
+        status: "WAITING_FOR_NEXT",
+        wallet: { signTransaction },
+        yieldResources: {
+          getActivityAction: () =>
+            Effect.succeed(Option.some(waiting([step()]))),
+        },
+      });
+
+      expect(yield* flow.next).toMatchObject({
+        failure: { _tag: "NextStepExpired" },
+        retryable: false,
+      });
+      expect(signTransaction).not.toHaveBeenCalled();
+    })
+  );
+
+  it.effect("is not signed when reading it took longer than it lasts", () =>
+    Effect.gen(function* () {
+      const signTransaction = vi.fn(decline);
+      const flow = yield* start({
+        status: "WAITING_FOR_NEXT",
+        transactions: [sentByHost, step()],
+        wallet: { signTransaction },
+        yieldResources: {
+          getActivityAction: () =>
+            Effect.succeed(Option.some(waiting([sentByHost, step()]))).pipe(
+              Effect.delay("61 seconds")
+            ),
+        },
+      });
+      yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+      yield* TestClock.adjust("61 seconds");
+
+      expect(yield* flow.next).toMatchObject({
+        failure: { _tag: "NextStepExpired" },
+        retryable: false,
+      });
+      expect(signTransaction).not.toHaveBeenCalled();
+    })
+  );
+
+  it.effect("is as fresh as its last read once Yield checks it", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<void>();
+      let asked = 0;
+      const flow = yield* start({
+        status: "WAITING_FOR_NEXT",
+        transactions: [sentByHost, step()],
+        wallet: {
+          signTransaction: () =>
+            ++asked === 1
+              ? decline()
+              : Deferred.await(answer).pipe(Effect.andThen(decline())),
+        },
+        yieldResources: {
+          getActivityAction: () =>
+            Effect.succeed(Option.some(waiting([sentByHost, step()]))),
+        },
+      });
+      yield* flow.next;
+      yield* TestClock.adjust("5 minutes");
+      yield* flow.retry;
+      yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+      expect(asked).toBe(2);
+
+      yield* TestClock.adjust("61 seconds");
+      yield* Deferred.succeed(answer, undefined);
+      expect(yield* flow.next).toMatchObject({
+        failure: { _tag: "Cancelled", expired: true },
+        retryable: false,
+      });
+    })
+  );
+
+  describe("continued again while its prompt is open", () => {
+    const later = new ApiRequestError({
+      cause: new Error("offline"),
+      failure: { _tag: "Unreachable" },
+      operation: "submit",
+    });
+
+    /** The second of two continuations: the first left with the prompt open. */
+    const continueTwice = Effect.fn("test.continueTwice")(function* () {
+      const answers =
+        yield* Queue.unbounded<
+          Effect.Effect<WalletTransactionResult, WalletRequestCancelledError>
+        >();
+      const submit = vi.fn(() => Effect.fail(later));
+      const action = waiting([sentByHost, step()]);
+      const kit = yield* makeTransactionWorkflowTestKit(
+        makeCapabilities({
+          initialWalletState: makeConnectedWalletState(solanaScope),
+          wallet: {
+            signTransaction: () => Effect.flatten(Queue.take(answers)),
+          },
+          yieldOperations: {
+            getTransactionStatus: () =>
+              Effect.succeed({
+                explorerUrl: null,
+                external: null,
+                hash: null,
+                status: "CREATED",
+              }),
+            submitSignedTransaction: submit,
+          },
+          yieldResources: {
+            getActivityAction: () => Effect.succeed(Option.some(action)),
+          },
+        })
+      );
+      const services = yield* Layer.build(kit.layer);
+      const settle = Effect.repeat(Effect.yieldNow, { times: 40 });
+      const open = Effect.gen(function* () {
+        const scope = yield* Scope.make();
+        const machine = yield* TransactionWorkflowService.use(({ make }) =>
+          make(
+            makeYieldTransactionWorkflowInput({
+              action,
+              inputToken: undefined,
+              previewedAt: null,
+              providersDetails: [],
+              walletScope: solanaScope,
+            })
+          )
+        ).pipe(Effect.provide(services), Scope.provide(scope));
+        yield* settle;
+        return { leave: Scope.close(scope, Exit.void), machine } as const;
+      });
+      yield* (yield* open).leave;
+      const { machine } = yield* open;
+      return {
+        answer: (
+          reply: Effect.Effect<
+            WalletTransactionResult,
+            WalletRequestCancelledError
+          >
+        ) => Queue.offer(answers, reply).pipe(Effect.andThen(settle)),
+        reach: (tag: "SignFailed" | "SubmissionFailed") =>
+          machine.states.pipe(
+            Stream.filter(({ _tag }) => _tag === tag),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+            Effect.map(projectTransactionExecution)
+          ),
+        retry: machine.dispatch({ _tag: "Retry" }),
+        submit,
+      } as const;
+    });
+    const signed = Effect.succeed({
+      broadcasted: false as const,
+      signedTx: signedPayload,
+    });
+
+    it.effect.each([
+      ["signs", signed, { _tag: "NextStepExpired" }],
+      ["declines", decline(), { _tag: "Cancelled", expired: true }],
+    ] as const)(
+      "is as old as that prompt when the user %s",
+      ([, reply, failure]) =>
+        Effect.gen(function* () {
+          const flow = yield* continueTwice();
+          yield* TestClock.adjust("61 seconds");
+          yield* flow.answer(reply);
+
+          expect(yield* flow.reach("SignFailed")).toMatchObject({
+            failure,
+            retryable: false,
+          });
+          expect(flow.submit).not.toHaveBeenCalled();
+        })
+    );
+
+    it.effect("is not submitted again once that prompt's preview expired", () =>
+      Effect.gen(function* () {
+        const flow = yield* continueTwice();
+        yield* flow.answer(signed);
+        yield* flow.reach("SubmissionFailed");
+        yield* TestClock.adjust("61 seconds");
+        yield* flow.retry;
+        // It reads the step again and asks for a new signature instead.
+        yield* flow.answer(decline());
+
+        expect(yield* flow.reach("SignFailed")).toMatchObject({
+          failure: { _tag: "Cancelled", expired: false },
+        });
+        expect(flow.submit).toHaveBeenCalledOnce();
+      })
+    );
+  });
+});
+
+describe("a transaction the wallet may have sent without answering", () => {
+  it.effect("is never asked for again, by Retry or another Execution", () =>
+    Effect.gen(function* () {
+      const answer = yield* Deferred.make<void>();
+      const signTransaction = vi.fn(() =>
+        Deferred.await(answer).pipe(
+          Effect.andThen(
+            Effect.fail(new WalletOutcomeUnknownError({ cause: null }))
+          )
+        )
+      );
+      const kit = yield* makeTransactionWorkflowTestKit(
+        makeCapabilities({ wallet: { signTransaction } })
+      );
+      const services = yield* Layer.build(kit.layer);
+      const ended = Effect.gen(function* () {
+        const machine = yield* TransactionWorkflowService.use(({ make }) =>
+          make(
+            new YieldTransactionWorkflowInput({
+              actionMeta,
+              transactions: [
+                yieldTransaction("unanswered", {
+                  // The test clock starts at the epoch.
+                  expiresAt: DateTime.makeUnsafe(60_000),
+                }),
+              ],
+              walletScope: yieldWalletScope,
+              yieldId,
+            })
+          )
+        );
+        const failed = machine.states.pipe(
+          Stream.filter(({ _tag }) => _tag === "SignFailed"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+          Effect.map(projectTransactionExecution)
+        );
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        yield* TestClock.adjust("2 minutes");
+        yield* Deferred.succeed(answer, undefined);
+        const execution = yield* failed;
+        yield* machine.dispatch({ _tag: "Retry" });
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        return execution;
+      }).pipe(Effect.scoped, Effect.provide(services));
+
+      const unknown = {
+        // Its payload expired meanwhile, but not before it was sent.
+        failure: { _tag: "WalletOutcomeUnknown" },
+        leaveGuarded: false,
+        retryable: false,
+        // Back must not reach a Review that would send another.
+        sent: true,
+      };
+      expect(yield* ended).toMatchObject(unknown);
+      expect(yield* ended).toMatchObject(unknown);
+      expect(signTransaction).toHaveBeenCalledOnce();
+    })
   );
 });
 

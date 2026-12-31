@@ -48,7 +48,7 @@ describe("borrow transaction wallet normalization", () => {
     "strictly decodes and serializes an EVM payload for the wallet",
     () =>
       Effect.gen(function* () {
-        const serialized = yield* decodeBorrowTransactionForWallet(
+        const { tx: serialized } = yield* decodeBorrowTransactionForWallet(
           transaction(
             JSON.stringify({
               data: "0xabcdef",
@@ -74,7 +74,7 @@ describe("borrow transaction wallet normalization", () => {
 
   it.effect("drops a quoted nonce so the wallet selects it", () =>
     Effect.gen(function* () {
-      const serialized = yield* decodeBorrowTransactionForWallet(
+      const { tx: serialized } = yield* decodeBorrowTransactionForWallet(
         transaction(
           JSON.stringify({
             data: "0xabcdef",
@@ -139,7 +139,7 @@ describe("borrow transaction wallet normalization", () => {
     "preserves a quoted Base Unit Amount beyond the JavaScript safe integer range",
     () =>
       Effect.gen(function* () {
-        const serialized = yield* decodeBorrowTransactionForWallet(
+        const { tx: serialized } = yield* decodeBorrowTransactionForWallet(
           transaction(
             JSON.stringify({
               data: "0xabcdef",

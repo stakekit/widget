@@ -1,6 +1,8 @@
-import type { Connector, createConfig } from "@wagmi/core";
-import { Effect, Schema } from "effect";
+import type { createConfig } from "@wagmi/core";
+import { Cause, Effect, Schema } from "effect";
+import type { Chain } from "viem";
 
+import { connectorChains } from "../../wallet-connectors.ts";
 import { configMeta as safeConfigMeta } from "../adapters/safe/safe-connector-meta.ts";
 import { WagmiOperations } from "../platform/wagmi-operations.ts";
 
@@ -9,13 +11,16 @@ class WalletInitialConnectionError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("WalletInitialConnectionError", {
   cause: Schema.Defect(),
-  operation: Schema.Literals(["connect", "reconnect", "switch-chain"]),
+  operation: Schema.Literals(["connect", "switch-chain"]),
 }) {}
 
 export type WalletInitialConnectionInput = {
+  readonly evmChains: ReadonlyArray<Chain>;
   readonly hasExternalProvider: boolean;
   readonly isLedgerDappBrowser: boolean;
   readonly isMobileWallet: boolean;
+  /** Ends once every wallet the page injects late is offered. */
+  readonly lateListing: Effect.Effect<void>;
   readonly queryParamsInitChainId: number | undefined;
   readonly wagmiConfig: ReturnType<typeof createConfig>;
 };
@@ -33,62 +38,41 @@ export const makeInitializeWallet = Effect.gen(function* () {
     );
   });
 
+  /**
+   * Restores the wallet, then returns the prompts the start leads to, for
+   * the caller to run once the wallet service is up: a user may leave them
+   * unanswered, and nothing waits for them.
+   */
   return Effect.fn("initializeWallet")(function* ({
+    evmChains,
     hasExternalProvider,
     isLedgerDappBrowser,
     isMobileWallet,
+    lateListing,
     queryParamsInitChainId,
     wagmiConfig,
   }: WalletInitialConnectionInput) {
-    const reconnectedCount = yield* operations.reconnect(wagmiConfig).pipe(
-      Effect.mapError((error) =>
-        WalletInitialConnectionError.make({
-          cause: error.cause,
-          operation: "reconnect",
-        })
-      ),
-      Effect.catch((error) => recover(error).pipe(Effect.as([]))),
-      Effect.map((connections) => connections.length)
+    const { offered, settled } = yield* operations.restore(
+      wagmiConfig,
+      lateListing
     );
 
-    if (
-      !hasExternalProvider &&
-      reconnectedCount === 0 &&
-      !isLedgerDappBrowser &&
-      isMobileWallet
-    ) {
-      const injectedConnector = wagmiConfig.connectors.find(
-        (connector: Connector) =>
-          connector.id === "injected" || connector.id === safeConfigMeta.id
-      );
-      if (injectedConnector) {
-        yield* operations
-          .connect(wagmiConfig, {
-            connector: injectedConnector,
-            ...(queryParamsInitChainId === undefined
-              ? {}
-              : { chainId: queryParamsInitChainId }),
-          })
-          .pipe(
-            Effect.mapError((error) =>
-              WalletInitialConnectionError.make({
-                cause: error.cause,
-                operation: "connect",
-              })
-            ),
-            Effect.catch(recover)
-          );
+    const requestLinkedChain = Effect.gen(function* () {
+      const { chainId, connections, current } = wagmiConfig.state;
+      // wagmi keeps its default chain for a wallet on one it does not know.
+      const connection =
+        current === null ? undefined : connections.get(current);
+      if (
+        !queryParamsInitChainId ||
+        (connection?.chainId ?? chainId) === queryParamsInitChainId
+      )
+        return;
+      if (connection) {
+        const chains = yield* connectorChains(connection.connector, evmChains);
+        if (!chains.some(({ id }) => id === queryParamsInitChainId)) return;
       }
-    }
-
-    if (
-      queryParamsInitChainId &&
-      wagmiConfig.state.chainId !== queryParamsInitChainId
-    ) {
       yield* operations
-        .switchChain(wagmiConfig, {
-          chainId: queryParamsInitChainId,
-        })
+        .switchChain(wagmiConfig, { chainId: queryParamsInitChainId })
         .pipe(
           Effect.mapError((error) =>
             WalletInitialConnectionError.make({
@@ -98,6 +82,42 @@ export const makeInitializeWallet = Effect.gen(function* () {
           ),
           Effect.catch(recover)
         );
-    }
+    });
+
+    return Effect.gen(function* () {
+      // A wallet app's browser or a Safe holds one wallet: the user's.
+      const ownConnector =
+        wagmiConfig.state.current === null &&
+        !hasExternalProvider &&
+        !isLedgerDappBrowser &&
+        isMobileWallet
+          ? offered.find(
+              ({ id }) => id === "injected" || id === safeConfigMeta.id
+            )
+          : undefined;
+      if (ownConnector) {
+        yield* (
+          operations
+            // The linked chain is asked for once the wallet is accepted: this
+            // one can still answer after another connected.
+            .connect(wagmiConfig, { background: true, connector: ownConnector })
+            .pipe(
+              Effect.mapError((error) =>
+                WalletInitialConnectionError.make({
+                  cause: error.cause,
+                  operation: "connect",
+                })
+              ),
+              Effect.catch(recover),
+              // The wallet used last can still answer first, and ends this one.
+              Effect.catchCauseIf(Cause.hasInterruptsOnly, () => Effect.void)
+            )
+        );
+      }
+      const asked = wagmiConfig.state.current !== null;
+      yield* requestLinkedChain;
+      // A wallet that answers after the start is asked too.
+      if (!asked && (yield* settled)) yield* requestLinkedChain;
+    });
   });
 });

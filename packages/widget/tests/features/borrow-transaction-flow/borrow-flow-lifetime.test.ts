@@ -227,11 +227,13 @@ describe("Borrow flow: an Execution's lifetime", () => {
           yield* confirmBorrow(play);
           yield* play
             .expect(
-              Locator.text("The transaction failed. Try again.", {
-                exact: false,
-              })
+              Locator.inside(
+                steps,
+                Locator.text("The transaction failed. Go back and start again.")
+              )
             )
             .toHaveCount(1);
+          yield* play.expect(retry).toBeAbsent();
           // One failure surface: no titled notice repeats it.
           yield* play
             .expect(Locator.text("Borrow failed", { exact: false }))
@@ -266,9 +268,10 @@ describe("Borrow flow: an Execution's lifetime", () => {
           yield* play.expect(supplied).toHaveCount(1);
           yield* play
             .expect(
-              Locator.text("The transaction failed. Try again.", {
-                exact: false,
-              })
+              Locator.inside(
+                steps,
+                Locator.text("The transaction failed. Go back and start again.")
+              )
             )
             .toHaveCount(1);
           yield* play
@@ -304,6 +307,88 @@ describe("Borrow flow: an Execution's lifetime", () => {
             yield* play
               .expect(Locator.text("Borrow failed", { exact: false }))
               .toBeAbsent();
+          })
+      )
+  );
+
+  it.effect(
+    "does not say the borrow failed when only the revoke after it was declined",
+    () => {
+      const revoke = transaction({ id: "tx-revoke", type: "DEAUTHORIZE" });
+      const confirmed = { status: "CONFIRMED" } as const;
+      const sent = Effect.succeed({
+        broadcasted: true as const,
+        signedTx: "0x11" as never,
+      });
+      return scenario(
+        [sent, sent, cancelled],
+        {
+          executeAction: () =>
+            Effect.succeed(action({ transactions: [supply, borrow, revoke] })),
+          progress: [
+            action({
+              status: "WAITING_FOR_NEXT",
+              transactions: [{ ...supply, ...confirmed }, borrow, revoke],
+            }),
+            action({
+              status: "WAITING_FOR_NEXT",
+              transactions: [
+                { ...supply, ...confirmed },
+                { ...borrow, ...confirmed },
+                revoke,
+              ],
+            }),
+          ],
+        },
+        ({ play, requests }) =>
+          Effect.gen(function* () {
+            yield* confirmBorrow(play);
+            yield* play.expect(retry).toHaveCount(1);
+            assert.deepStrictEqual(yield* requests, [
+              "tx-supply",
+              "tx-borrow",
+              "tx-revoke",
+            ]);
+            yield* play.expect(supplied).toBeAbsent();
+          })
+      );
+    }
+  );
+
+  it.effect(
+    "does not say the borrow failed while the borrow's outcome is unknown",
+    () =>
+      scenario(
+        [],
+        {
+          executeAction: () =>
+            Effect.succeed(action({ transactions: [supply, borrow] })),
+          progress: [
+            action({
+              status: "WAITING_FOR_NEXT",
+              transactions: [{ ...supply, status: "CONFIRMED" }, borrow],
+            }),
+            action({
+              status: "PROCESSING",
+              transactions: [
+                { ...supply, status: "CONFIRMED" },
+                { ...borrow, status: "NOT_FOUND" },
+              ],
+            }),
+          ],
+        },
+        ({ play }) =>
+          Effect.gen(function* () {
+            yield* confirmBorrow(play);
+            yield* play
+              .expect(
+                Locator.inside(
+                  steps,
+                  Locator.text("We couldn't confirm the transaction.")
+                )
+              )
+              .toHaveCount(1);
+            yield* play.expect(supplied).toBeAbsent();
           })
       )
   );

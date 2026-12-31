@@ -143,6 +143,70 @@ describe("ThemeRoot", () => {
   );
 });
 
+describe("ThemeRoot under a host's text styles", () => {
+  it.effect("stops the ones its content would inherit", () =>
+    Effect.gen(function* () {
+      const inherited = {
+        direction: "rtl",
+        fontStyle: "italic",
+        fontVariantCaps: "small-caps",
+        fontWeight: "800",
+        hyphens: "auto",
+        letterSpacing: "4px",
+        overflowWrap: "anywhere",
+        textAlign: "center",
+        textIndent: "20px",
+        textShadow: "red 1px 1px 0px",
+        textTransform: "uppercase",
+        whiteSpace: "nowrap",
+        wordBreak: "break-all",
+        wordSpacing: "8px",
+      };
+      Object.assign(document.body.style, inherited);
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => document.body.removeAttribute("style"))
+      );
+
+      const root = yield* mountView((h) =>
+        h.p.attr("data-testid", "text").children("stETH")
+      );
+
+      const style = getComputedStyle(byTestId(root, "text"));
+      expect({
+        direction: style.direction,
+        fontStyle: style.fontStyle,
+        fontVariantCaps: style.fontVariantCaps,
+        fontWeight: style.fontWeight,
+        hyphens: style.hyphens,
+        letterSpacing: style.letterSpacing,
+        overflowWrap: style.overflowWrap,
+        textAlign: style.textAlign,
+        textIndent: style.textIndent,
+        textShadow: style.textShadow,
+        textTransform: style.textTransform,
+        whiteSpace: style.whiteSpace,
+        wordBreak: style.wordBreak,
+        wordSpacing: style.wordSpacing,
+      }).toEqual({
+        direction: "ltr",
+        fontStyle: "normal",
+        fontVariantCaps: "normal",
+        fontWeight: "400",
+        hyphens: "manual",
+        letterSpacing: "normal",
+        overflowWrap: "normal",
+        textAlign: "start",
+        textIndent: "0px",
+        textShadow: "none",
+        textTransform: "none",
+        whiteSpace: "normal",
+        wordBreak: "normal",
+        wordSpacing: "0px",
+      });
+    })
+  );
+});
+
 describe("ThemeRoot's parts", () => {
   const presentation = {
     callToActionSize: "lg",

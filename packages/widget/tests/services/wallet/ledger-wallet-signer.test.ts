@@ -1,12 +1,24 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import { createConfig, http } from "@wagmi/core";
+import { connect, getConnection, switchChain } from "@wagmi/core/actions";
 import { Effect } from "effect";
+import { createClient } from "viem";
+import { avalanche, mainnet, polygon } from "viem/chains";
 
+import { decodeInitParams } from "../../../src/services/config/init-params.ts";
+import { evmChainsMap } from "../../../src/services/wallet/internal/adapters/evm/chains.ts";
+import { ledgerLiveConnector } from "../../../src/services/wallet/internal/adapters/ledger/ledger-connector.ts";
 import {
   type LedgerSelection,
   makeLedgerSigner,
 } from "../../../src/services/wallet/internal/adapters/ledger/signer.ts";
+import { connectorsForWallets } from "../../../src/services/wallet/wallet-descriptors.ts";
 import { evmPayload } from "../../fixtures/payloads.ts";
-import { ownedTransaction } from "../../support/connector-signer.ts";
+import {
+  ownedTransaction,
+  signWithConnector,
+} from "../../support/connector-signer.ts";
+import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 
 const address = "0x1111111111111111111111111111111111111111";
 const input = {
@@ -138,5 +150,189 @@ describe("Ledger wallet signer", () => {
       expect(decodeFailure._tag).toBe("WalletDecodeError");
       expect(broadcastFailure._tag).toBe("WalletBroadcastError");
     })
+  );
+});
+
+const otherAddress = "0xBBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB";
+
+/** Ledger Live's Wallet API over `window`, holding `accounts`. */
+const openLedgerLive = (
+  accounts: ReadonlyArray<{
+    readonly address: string;
+    readonly currency: string;
+  }>
+) => {
+  const listeners = new Set<(event: { readonly data: string }) => void>();
+  const results: Readonly<Record<string, unknown>> = {
+    "currency.list": {
+      currencies: ["ethereum", "polygon", "avalanche_c_chain"].map((id) => ({
+        type: "CryptoCurrency",
+        id,
+        ticker: id,
+        name: id,
+        family: "ethereum",
+        color: "#000000",
+        decimals: 18,
+      })),
+    },
+    "account.list": {
+      rawAccounts: accounts.map((account) => ({
+        ...account,
+        id: `${account.currency}:${account.address}`,
+        name: account.currency,
+        balance: "1",
+        spendableBalance: "1",
+        blockHeight: 1,
+        lastSyncDate: "2026-01-01T00:00:00.000Z",
+      })),
+    },
+    "transaction.signAndBroadcast": { transactionHash: "0xledger-hash" },
+  };
+  vi.stubGlobal("window", {
+    location: { origin: "https://host.test" },
+    addEventListener: (
+      _: string,
+      listener: (event: { readonly data: string }) => void
+    ) => listeners.add(listener),
+    removeEventListener: (
+      _: string,
+      listener: (event: { readonly data: string }) => void
+    ) => listeners.delete(listener),
+    ElectronWebview: {
+      postMessage: (message: string) => {
+        const { id, method } = JSON.parse(message) as {
+          readonly id?: string;
+          readonly method: string;
+        };
+        if (id === undefined) return;
+        const data = JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          result: results[method],
+        });
+        queueMicrotask(() => {
+          for (const listener of listeners) listener({ data });
+        });
+      },
+    },
+  });
+};
+
+/** The widget's Ledger Live connector, opened by a link with `query`. */
+const connectLedgerLive = Effect.fn("connectLedgerLive")(function* (
+  accounts: Parameters<typeof openLedgerLive>[0],
+  query = ""
+) {
+  yield* Effect.acquireRelease(
+    Effect.sync(() => openLedgerLive(accounts)),
+    () => Effect.sync(() => vi.unstubAllGlobals())
+  );
+  const { ethereum, polygon: polygonEntry } = evmChainsMap;
+  const wallets = yield* ledgerLiveConnector({
+    enabledChainsMap: {
+      evm: {
+        ethereum,
+        polygon: polygonEntry,
+        "avalanche-c": evmChainsMap["avalanche-c"],
+      },
+      cosmos: {},
+      misc: {},
+      substrate: {},
+    },
+    isLedgerDappBrowser: true,
+    queryParams: decodeInitParams({
+      externalProviderInitToken: null,
+      href: `https://host.test/?${query}`,
+    }),
+    runWalletEffect,
+  });
+  const config = createConfig({
+    chains: [mainnet, polygon, avalanche],
+    client: ({ chain }) => createClient({ chain, transport: http() }),
+    connectors: connectorsForWallets([wallets], {
+      appName: "Ledger",
+      projectId: "ledger",
+    }),
+    multiInjectedProviderDiscovery: false,
+    storage: null,
+  });
+  const connector = config.connectors[0]!;
+  yield* Effect.promise(() => connect(config, { connector }));
+  return { config, connector };
+});
+
+describe("Ledger Live connector", () => {
+  it.live(
+    "keeps signing after a switch to a network without an account fails",
+    () =>
+      Effect.gen(function* () {
+        const { config, connector } = yield* connectLedgerLive([
+          { address, currency: "ethereum" },
+        ]);
+
+        const refused = yield* Effect.promise(() =>
+          switchChain(config, { chainId: polygon.id }).then(
+            () => null,
+            (cause: unknown) => cause
+          )
+        );
+
+        expect(refused).toMatchObject({ message: "Account not found" });
+        expect(yield* Effect.promise(() => connector.getChainId())).toBe(
+          mainnet.id
+        );
+        expect(yield* Effect.promise(() => connector.getAccounts())).toEqual([
+          address,
+        ]);
+        expect(
+          yield* signWithConnector(connector, {
+            address,
+            network: "ethereum",
+            tx: evmPayload,
+          })
+        ).toEqual({ broadcasted: true, signedTx: "0xledger-hash" });
+      }).pipe(Effect.scoped)
+  );
+
+  it.live("opens a `js:` account link on the link's network", () =>
+    Effect.gen(function* () {
+      const { config } = yield* connectLedgerLive(
+        [
+          { address, currency: "ethereum" },
+          { address: otherAddress, currency: "avalanche_c_chain" },
+          { address: otherAddress, currency: "ethereum" },
+        ],
+        `accountId=js:2:ethereum:${otherAddress.toLowerCase()}:`
+      );
+
+      expect(getConnection(config)).toMatchObject({
+        address: otherAddress,
+        chainId: mainnet.id,
+      });
+    }).pipe(Effect.scoped)
+  );
+
+  it.live(
+    "keeps the address across a switch when it has an account there",
+    () =>
+      Effect.gen(function* () {
+        const { config } = yield* connectLedgerLive(
+          [
+            { address, currency: "ethereum" },
+            { address: otherAddress, currency: "avalanche_c_chain" },
+            { address: otherAddress, currency: "ethereum" },
+          ],
+          `accountId=js:2:avalanche_c_chain:${otherAddress}:`
+        );
+
+        yield* Effect.promise(() =>
+          switchChain(config, { chainId: mainnet.id })
+        );
+
+        expect(getConnection(config)).toMatchObject({
+          address: otherAddress,
+          chainId: mainnet.id,
+        });
+      }).pipe(Effect.scoped)
   );
 });

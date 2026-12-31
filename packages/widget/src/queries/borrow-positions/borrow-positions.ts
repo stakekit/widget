@@ -7,6 +7,7 @@ import {
   type BorrowPositions,
   deriveBorrowPositions,
 } from "../../domain/borrow/borrow-positions.ts";
+import { IntegrationId } from "../../domain/borrow/ids.ts";
 import { Integration } from "../../domain/borrow/integration.ts";
 import {
   type BorrowNetwork,
@@ -21,7 +22,7 @@ import { BorrowResourceSource } from "../../services/api/resource-sources.ts";
 import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
 import { BorrowIntegrations } from "../borrow-integrations/borrow-integrations.ts";
 import { BorrowMarkets } from "../borrow-markets/borrow-markets.ts";
-import { BorrowReadError, borrowRead } from "../borrow-resource-error.ts";
+import { BorrowReadError } from "../borrow-resource-error.ts";
 import { WalletScopeOwnerArgs } from "../conventions.ts";
 
 /** A Wallet Scope Owner on a Borrow network, as Borrow's query args. */
@@ -46,21 +47,50 @@ export const borrowOwnerOf = ({
   return isBorrowNetwork(network) ? { address, network } : undefined;
 };
 
-const IntegrationPosition = Schema.Struct({
-  integration: Schema.toType(Integration),
-  position: Schema.toType(BorrowAccountSnapshot),
+const integration = Schema.toType(Integration);
+const position = Schema.toType(BorrowAccountSnapshot);
+
+/** What is known of an owner's account in one integration. */
+const IntegrationAccount = Schema.TaggedUnion({
+  /** As read now. */
+  Read: { integration, position },
+  /** Its read failed: as last read this session. */
+  Kept: { integration, position },
+  /** Not read, and never was; one listed unreadably has no name. */
+  Unread: {
+    integration: Schema.Struct({
+      id: Schema.toType(IntegrationId),
+      name: Schema.NullOr(Schema.String),
+    }),
+  },
 });
+type IntegrationAccount = typeof IntegrationAccount.Type;
+
+/** Whether the account, as known, holds a supply or a debt. */
+const holdsBalance = (account: IntegrationAccount) =>
+  account._tag !== "Unread" &&
+  (account.position.supplyBalances.length > 0 ||
+    account.position.debtBalances.length > 0);
+
+/** An account that couldn't be read again, `last` being what was known. */
+const afterFailedRead = (last: IntegrationAccount): IntegrationAccount =>
+  last._tag === "Read" ? { ...last, _tag: "Kept" } : last;
 
 /**
  * A Wallet Scope Owner's account in each Borrow integration on its network,
  * read again every minute while shown and whenever its Borrow positions are
  * invalidated. None on a network without Borrow, or when Borrow is off.
+ *
+ * Each integration is read apart: one that fails keeps the account last read
+ * this session, or is `Unread`, and never reads as an empty account. One that
+ * is listed unreadably, or leaves the list with a supply or a debt in it,
+ * counts as failed too.
  */
 export class BorrowPositionData extends Query.Service<BorrowPositionData>()(
   "@stakekit/widget/queries/BorrowPositionData",
   {
     args: WalletScopeOwnerArgs,
-    success: Schema.Array(IntegrationPosition),
+    success: Schema.Array(IntegrationAccount),
     error: BorrowReadError,
     staleTime: "1 minute",
     refetchInterval: "1 minute",
@@ -71,19 +101,92 @@ export class BorrowPositionData extends Query.Service<BorrowPositionData>()(
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const source = yield* BorrowResourceSource;
+      // Per owner, for as long as the Widget Instance: the cache drops an
+      // entry nothing watches after a few minutes.
+      const lastRead = new Map<string, ReadonlyArray<IntegrationAccount>>();
       return ({ address, network }) => {
         if (!isBorrowNetwork(network)) return Effect.succeed([]);
+        const owner = `${network}:${address}`;
+        const lastAccounts = () => lastRead.get(owner) ?? [];
+        /** The accounts read, and those known or listed that weren't. */
+        const withMissing = (
+          accounts: ReadonlyArray<IntegrationAccount>,
+          rejected: ReadonlyArray<IntegrationId>
+        ): ReadonlyArray<IntegrationAccount> => {
+          const read = new Set(
+            accounts.map((account) => account.integration.id)
+          );
+          const missing = lastAccounts().filter(
+            (last) =>
+              !read.has(last.integration.id) &&
+              (rejected.includes(last.integration.id) || holdsBalance(last))
+          );
+          const known = new Set(missing.map((last) => last.integration.id));
+          return [
+            ...accounts,
+            ...missing.map(afterFailedRead),
+            ...rejected
+              .filter((id) => !read.has(id) && !known.has(id))
+              .map((id): IntegrationAccount => ({
+                _tag: "Unread",
+                integration: { id, name: null },
+              })),
+          ];
+        };
+        const readAccount = (integration: Integration) =>
+          source
+            .getPositionData({
+              address,
+              integrationId: integration.id,
+              network,
+            })
+            .pipe(
+              Effect.map((position): IntegrationAccount => ({
+                _tag: "Read",
+                integration,
+                position,
+              })),
+              Effect.catch(() =>
+                Effect.sync((): IntegrationAccount => {
+                  const last = lastAccounts().find(
+                    (known) => known.integration.id === integration.id
+                  );
+                  return last === undefined || last._tag === "Unread"
+                    ? { _tag: "Unread", integration }
+                    : { _tag: "Kept", integration, position: last.position };
+                })
+              )
+            );
         return BorrowIntegrations.get({}).pipe(
-          Effect.flatMap((all) =>
-            source
-              .getPositionData({
-                address,
-                integrations: all.filter((integration) =>
-                  integration.networks.includes(network)
-                ),
-                network,
-              })
-              .pipe(borrowRead([]))
+          Effect.flatMap(({ items, rejected }) =>
+            Effect.forEach(
+              items.filter((integration) =>
+                integration.networks.includes(network)
+              ),
+              readAccount,
+              { concurrency: 5 }
+            ).pipe(
+              Effect.map((accounts) =>
+                withMissing(
+                  accounts,
+                  rejected.flatMap(({ id, networks }) =>
+                    networks == null || networks.includes(network) ? [id] : []
+                  )
+                )
+              )
+            )
+          ),
+          // Without the list, the integrations known so far are unchecked.
+          Effect.catch((error) =>
+            Effect.suspend(() => {
+              const last = lastAccounts();
+              return last.length === 0
+                ? Effect.fail(error)
+                : Effect.succeed(last.map(afterFailedRead));
+            })
+          ),
+          Effect.tap((accounts) =>
+            Effect.sync(() => lastRead.set(owner, accounts))
           )
         );
       };
@@ -148,24 +251,48 @@ export const retryBorrowPositions = (
       ]
     : [];
 
-/** Either read can fail while the other is still loading. */
-export const borrowPositionsFailed = ({
-  positionData,
-  positionMarkets,
-}: BorrowPositionsResults) =>
-  (AsyncResult.isFailure(positionData) && !positionData.waiting) ||
+/** The owner's account in one integration, from the last read of them all. */
+const accountIn = (
+  positionData: BorrowPositionsResults["positionData"],
+  integrationId: IntegrationId
+) =>
+  AsyncResult.getOrElse(positionData, () => []).find(
+    ({ integration }) => integration.id === integrationId
+  );
+
+/**
+ * Whether the reads one integration's positions need failed: its account or
+ * the markets. Either read can fail while the other is still loading.
+ */
+export const borrowPositionsFailed = (
+  { positionData, positionMarkets }: BorrowPositionsResults,
+  integrationId: IntegrationId
+) =>
+  (!positionData.waiting &&
+    (AsyncResult.isFailure(positionData) ||
+      (AsyncResult.isSuccess(positionData) &&
+        accountIn(positionData, integrationId)?._tag !== "Read"))) ||
   (AsyncResult.isFailure(positionMarkets) && !positionMarkets.waiting);
 
 const positionsFrom = (
-  snapshots: Query.Success<typeof BorrowPositionData>,
+  accounts: Query.Success<typeof BorrowPositionData>,
   { items, rejected }: Query.Success<typeof BorrowMarkets>
 ) =>
   deriveBorrowPositions({
-    integrationAccountSnapshots: snapshots.map(({ integration, position }) => ({
-      accountSnapshot: position,
-      integration,
-    })),
+    integrationAccountSnapshots: accounts.flatMap((account) =>
+      account._tag === "Unread"
+        ? []
+        : [
+            {
+              accountSnapshot: account.position,
+              integration: account.integration,
+            },
+          ]
+    ),
     markets: items,
+    uncheckedIntegrations: accounts.flatMap(({ _tag, integration }) =>
+      _tag === "Read" ? [] : [integration]
+    ),
     unreadableMarketIds: rejected,
   });
 
@@ -183,13 +310,14 @@ export const borrowPositionsOf = ({
       positionsFrom(positionData, positionMarkets)
   );
 
-/** Both reads succeeded and none is under way. */
-export const borrowPositionsAreFresh = ({
-  positionData,
-  positionMarkets,
-}: BorrowPositionsResults) =>
+/** The integration's account and the markets were read, with no read under way. */
+export const borrowPositionsAreFresh = (
+  { positionData, positionMarkets }: BorrowPositionsResults,
+  integrationId: IntegrationId
+) =>
   AsyncResult.isSuccess(positionData) &&
   !positionData.waiting &&
+  accountIn(positionData, integrationId)?._tag === "Read" &&
   AsyncResult.isSuccess(positionMarkets) &&
   !positionMarkets.waiting;
 

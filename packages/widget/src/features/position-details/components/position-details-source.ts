@@ -17,7 +17,6 @@ import {
   type EarnBalance,
   getVisibleShares,
 } from "../../../domain/earn/balance.ts";
-import { getYieldCampaignRewards } from "../../../domain/earn/campaign-rewards.ts";
 import { getDisplayedCampaign } from "../../../domain/earn/campaign.ts";
 import { getConfidentialRevealState } from "../../../domain/earn/confidential-vault.ts";
 import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
@@ -351,10 +350,11 @@ export const positionDetailsSources = ({
           balanceRewardRate: balances?.rewardRate ?? null,
           getShownCampaign: () => campaign?.campaign ?? null,
           canEarnCampaign: () => {
+            // An ended campaign's standing says nothing of the shown one's.
             const status = Option.getOrNull(
-              Option.map(AsyncResult.value(queries.campaignRewards), (page) =>
-                getYieldCampaignRewards(page.items ?? [], integration.id)
-              )
+              AsyncResult.value(queries.campaignRewards)
+            )?.items?.find(
+              ({ campaignId }) => campaignId === campaign?.campaign.id
             )?.qualification?.status;
             return status !== "not_eligible" && status !== "below_threshold";
           },

@@ -48,7 +48,7 @@ import {
   evaluateSelection,
   resolveCategories,
 } from "../model/earn-selection/resolution.ts";
-import { pinShownYield } from "../model/earn-selection/transitions.ts";
+import { pinShownSelection } from "../model/earn-selection/transitions.ts";
 import type {
   EarnEntry,
   YieldCatalogRead,
@@ -58,7 +58,11 @@ import {
   makeResolvingWalletView,
 } from "../model/earn-selection/view-model.ts";
 import { earnEntryWallet, reconcileEarnEntry } from "../model/entry-owner.ts";
-import { earnObserved, type EarnQueryResults } from "./earn-reads.ts";
+import {
+  earnObserved,
+  type EarnQueryResults,
+  unansweredYieldIds,
+} from "./earn-reads.ts";
 
 /** The directory the page shows a yield from, for its Wallet Scope Owner. */
 export type ShownDirectory = Readonly<{
@@ -86,7 +90,10 @@ type Current = Readonly<{
 }>;
 
 type ValidatorCurrent = Current & {
-  readonly model: { readonly validatorSearch: string };
+  readonly model: {
+    readonly validatorSearch: string;
+    readonly validatorsViewMore: boolean;
+  };
 };
 
 /** The entry as its owner holds it once it has followed the wallet read here. */
@@ -195,14 +202,15 @@ export const entryState = (current: Current): EarnEntryState =>
 /**
  * The entry the selection on screen belongs to: started over once the Earn
  * Catalog no longer offers the user's choice, without what it doesn't offer of
- * the seed, and with the yield an amount was typed for before it had loaded.
+ * the seed, and with the yield and validators an amount was typed for before
+ * they had loaded.
  */
 export const shownEntryState = (current: Current): EarnEntryState => {
   const { evaluation, state, view } = reconciliation(current);
   if (!evaluation || view.loading.wallet) return state;
   if (view.choiceLeft) return startEarnEntryOver(state);
   return evaluation.seed === state.seed
-    ? pinShownYield(state, view.selection)
+    ? pinShownSelection(state, view.selection)
     : withEarnSeed(state, evaluation.seed);
 };
 
@@ -213,23 +221,55 @@ export const tokensReady = (current: Current) => {
     !view.loading.wallet &&
     !view.loading.categories &&
     !view.loading.tokens &&
-    (view.empty.tokens || view.resources.tokenOptions.items.length > 0)
+    (view.empty.categories ||
+      view.empty.tokens ||
+      view.resources.tokenOptions.items.length > 0)
   );
+};
+
+/** The search for the validator a link names, when no list has it. */
+const requestedValidatorsArgs = (current: Current) => {
+  const { evaluation } = reconciliation(current);
+  const search = evaluation?.requestedValidator;
+  return evaluation?.validators && search
+    ? validatorsArgs({
+        search,
+        status: "active",
+        yieldId: evaluation.validators.yieldId,
+      })
+    : undefined;
 };
 
 export const validatorSheetOf = (current: ValidatorCurrent) => {
   const { view, evaluation } = reconciliation(current);
   const { configuration } = current.reads.instance;
-  return earnValidatorChoices({
-    read: evaluation?.validators,
-    validatorsConfig: configuration.validatorsConfig,
+  const requested = requestedValidatorsArgs(current);
+  const lookup = requested && current.queries.requestedValidators;
+  const choices = earnValidatorChoices({
+    policy: evaluation?.validators,
     condensed: configuration.hostProfile.earnPresentation.condensed,
     search: current.model.validatorSearch,
+    viewMore: current.model.validatorsViewMore,
     directory: current.queries.directoryValidators,
     searched: current.queries.searchedValidators,
+    named: current.queries.namedValidators,
+    requested: requested && {
+      args: requested,
+      result: lookup,
+    },
     items: view.resources.validators.items,
     loading: view.loading.validators,
   });
+  return {
+    ...choices,
+    /** The validator a link names couldn't be looked up; null otherwise. */
+    linkedFailure:
+      lookup &&
+      AsyncResult.isFailure(lookup) &&
+      Option.isNone(AsyncResult.value(lookup))
+        ? { retrying: lookup.waiting }
+        : null,
+  };
 };
 
 /**
@@ -243,22 +283,18 @@ const awaitingWiderDirectory = (
   next: YieldCatalogRead | undefined
 ) => {
   if (!before || !next) return false;
-  const directory = queries.tokenYields;
-  if (!directory) return true;
-  const snapshot = AsyncResult.value(directory).pipe(Option.getOrNull);
-  if (!snapshot) return true;
-  const { items, missingYieldIds } = snapshot;
-  return next.yieldIds.some(
-    (id, index) =>
-      index >= before.yieldIds.length &&
-      !missingYieldIds.includes(id) &&
-      !items.some((item) => item.id === id)
+  const open = unansweredYieldIds(
+    queries.tokenYields,
+    next.yieldIds.slice(before.yieldIds.length)
   );
+  return open === null || open.length > 0;
 };
 
 /** Remember only the directory key, never the read results. */
 export const settle = (current: Current): ShownDirectory | null => {
   const { state, previous, view, evaluation } = reconciliation(current);
+  // The token's own list hasn't shown anything yet.
+  if (view.selection.provisional) return previous;
   if (
     previous &&
     (view.loading.wallet ||
@@ -327,7 +363,7 @@ export const resolveEarnCategories = ({
     ? resolveCategories(
         selectionInputs(queries, null, reads.instance, reads.wallet, state)
       )
-    : { available: [], selected: null };
+    : { available: [], empty: false, selected: null };
 };
 
 export const ownerArgs = ({ reads }: Pick<Current, "reads">) => {
@@ -413,18 +449,8 @@ export const selectionQueries = <Message>(onChange: () => Message) => ({
   ),
   requestedValidators: {
     query: Validators,
-    args: (current: Current) => {
-      const evaluation = reconciliation(current).evaluation;
-      const read = evaluation?.validators;
-      const search = evaluation?.requestedValidator;
-      return read && search
-        ? validatorsArgs({
-            search,
-            status: "active",
-            yieldId: read.yieldId,
-          })
-        : undefined;
-    },
+    dropPrevious: true,
+    args: requestedValidatorsArgs,
     onChange,
   },
 });

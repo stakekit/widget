@@ -41,9 +41,9 @@ remains numeric; broadening it to non-numeric Wallet Routing IDs is a separate
 product-interface change.
 
 External Provider transaction support remains an adapter-owned capability set.
-The compatibility-preserving migration does not narrow the existing public
-`SupportedSKChainIds` properties; doing so is a separate breaking-interface
-decision.
+The chain IDs a host wallet reports are any numbers: one that is no Wallet
+Routing ID is an unsupported network, never a Wallet Network.
+`SupportedSKChainIds` stays the public type of the IDs the Widget itself uses.
 
 Stellar mainnet is the only Wallet Network in the `stellar` protocol family.
 Its Stellar Network Passphrase is its Protocol Chain Identity. Backend schemas

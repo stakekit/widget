@@ -47,6 +47,40 @@ describe("PaneTransition", () => {
     })
   );
 
+  it.live("follows an activation that sends no key, as a screen reader's", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(PaneTransitionCases.navigation);
+      byRole(root, "button", "Continue").click();
+      yield* step(() =>
+        expect
+          .poll(() => root.querySelector("h2:focus")?.textContent)
+          .toBe("Positions")
+      );
+    })
+  );
+
+  it.live(
+    "keeps a keyboard user's place when the page moves on by itself",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* mountCase(PaneTransitionCases.navigation);
+        byRole(root, "button", "Continue").focus();
+        yield* step(() => userEvent.keyboard("{Enter}"));
+        yield* step(() =>
+          expect
+            .poll(() => root.querySelector("h2:focus")?.textContent)
+            .toBe("Positions")
+        );
+        // Pressed by a script, so nothing the user did moves the page.
+        byRole(root, "button", "Next page").click();
+        yield* step(() =>
+          expect
+            .poll(() => root.querySelector("h2:focus")?.textContent)
+            .toBe("Activity")
+        );
+      })
+  );
+
   it.live(
     "leaves focus in a stable pane, even when it moves during the exit",
     () =>

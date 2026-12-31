@@ -1,14 +1,22 @@
 import { Match } from "effect";
 
 import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
+import { compareYieldSteps } from "../../../domain/activity/action-capabilities.ts";
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import type { YieldAction } from "../../../domain/earn/action-models.ts";
 import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
-import { TransactionWorkflowId } from "../../../domain/identity/identifiers.ts";
-import { sameWalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
+import {
+  type TransactionHash,
+  TransactionWorkflowId,
+} from "../../../domain/identity/identifiers.ts";
+import {
+  sameWalletScopeOwner,
+  type WalletScopeOwner,
+} from "../../../domain/wallet/wallet-scope.ts";
 import {
   type DirectTransactionRecord,
   TransactionExternalRequestError,
+  type TransactionSignFailureReason,
   type TransactionWorkflowInput,
   TransactionWorkflowInputError,
   type YieldTransactionWorkflowInput,
@@ -16,6 +24,7 @@ import {
 import {
   getCurrentTransactionWorkflowBatch,
   getCurrentTransactionWorkflowTransaction,
+  isSubmissionOver,
   isTransactionDone,
   type TransactionWorkflowBatch,
   type TransactionWorkflowContext,
@@ -32,17 +41,19 @@ type TransactionWorkflowRemoteStatus =
   YieldAction["transactions"][number]["status"];
 
 /**
- * How far each remote status says a transaction got, `null` when it does not
- * say. Every status is classified, so a new one must be placed here.
+ * How far each remote status says a transaction got, `null` when nothing was
+ * submitted for it. One whose payload the API holds, or whose hash the chain
+ * does not show yet, may still land: it is confirmed, never signed again.
+ * Every status is classified, so a new one must be placed here.
  */
 const remoteProgress = {
-  NOT_FOUND: null,
+  NOT_FOUND: "Broadcast",
   CREATED: null,
   BLOCKED: null,
   WAITING_FOR_SIGNATURE: null,
-  SIGNED: null,
+  SIGNED: "Broadcast",
   BROADCASTED: "Broadcast",
-  PENDING: null,
+  PENDING: "Broadcast",
   CONFIRMED: "Confirmed",
   FAILED: null,
   SKIPPED: "Skipped",
@@ -57,9 +68,33 @@ export const isTransactionWorkflowDoneStatus = (
   remoteProgress[status] === "Confirmed" ||
   remoteProgress[status] === "Skipped";
 
+/**
+ * The status a Borrow action's own status gives all its transactions; `null`
+ * while each has its own. A stale action's may still be on their way.
+ */
+export const borrowActionOutcome = (
+  status: BorrowAction["status"]
+): "CONFIRMED" | "FAILED" | null => {
+  switch (status) {
+    case "SUCCESS":
+      return "CONFIRMED";
+    case "FAILED":
+    case "CANCELED":
+      return "FAILED";
+    default:
+      return null;
+  }
+};
+
 /** The explorer link a Yield transaction was created with. */
 export const createdLink = (source: TransactionWorkflowSource): string | null =>
   source._tag === "Yield" ? (source.transaction.explorerUrl ?? null) : null;
+
+/** The hash Yield already held; a Borrow transaction carries none. */
+const createdHash = (
+  source: TransactionWorkflowSource
+): TransactionHash | null =>
+  source._tag === "Yield" ? source.transaction.hash : null;
 
 type ApiSource = Exclude<
   TransactionWorkflowSource,
@@ -71,9 +106,18 @@ const createdState = (
 ): TransactionWorkflowTransactionState => {
   switch (remoteProgress[source.transaction.status]) {
     case "Broadcast":
-      return { _tag: "Broadcast", hash: null, link: null, submitted: true };
+      return {
+        _tag: "Broadcast",
+        hash: createdHash(source),
+        link: null,
+        submitted: true,
+      };
     case "Confirmed":
-      return { _tag: "Confirmed", hash: null, link: createdLink(source) };
+      return {
+        _tag: "Confirmed",
+        hash: createdHash(source),
+        link: createdLink(source),
+      };
     case "Skipped":
       return { _tag: "Skipped" };
     case null:
@@ -132,8 +176,8 @@ const makeYieldTransactionWorkflowBatch = (
   currentStep: 1,
   id: "yield",
   totalSteps: 1,
-  transactions: [...transactions]
-    .sort((first, second) => (first.stepIndex ?? 0) - (second.stepIndex ?? 0))
+  transactions: transactions
+    .toSorted(compareYieldSteps)
     .map((transaction) => toTransaction({ _tag: "Yield", transaction })),
 });
 
@@ -170,9 +214,15 @@ const toTransactionWorkflowDomain = (
   Match.value(input).pipe(
     Match.tag(
       "Yield",
-      ({ actionMeta, yieldId }): TransactionWorkflowDomainContext => ({
+      ({
+        actionMeta,
+        previewedAt = null,
+        yieldId,
+      }): TransactionWorkflowDomainContext => ({
         _tag: "Yield",
         actionMeta,
+        previewedAt,
+        verifiedAt: null,
         yieldId,
       })
     ),
@@ -181,6 +231,8 @@ const toTransactionWorkflowDomain = (
       ({ yieldId }): TransactionWorkflowDomainContext => ({
         _tag: "Yield",
         actionMeta: null,
+        previewedAt: null,
+        verifiedAt: null,
         yieldId,
       })
     ),
@@ -191,6 +243,38 @@ const toTransactionWorkflowDomain = (
     Match.exhaustive
   );
 
+/** Why an action of `address` on `networks` is not `owner`'s; null when it is. */
+const describeScopeMismatch = (
+  owner: WalletScopeOwner,
+  address: WalletScopeOwner["address"],
+  networks: ReadonlyArray<string>
+): string | null => {
+  if (!sameWalletScopeOwner(owner, { address, network: owner.network })) {
+    return "The transaction workflow action does not belong to its captured wallet scope.";
+  }
+  return networks.every((network) => network === owner.network)
+    ? null
+    : "The transaction workflow contains a transaction outside its captured wallet network.";
+};
+
+/** Why a Borrow action cannot run for `owner`; null when it can. */
+export const describeBorrowActionMismatch = (
+  action: BorrowAction,
+  owner: WalletScopeOwner
+): string | null => {
+  const mismatch = describeScopeMismatch(
+    owner,
+    action.address,
+    action.transactions.map(({ network }) => network)
+  );
+  if (mismatch !== null) return mismatch;
+  return action.transactions.every((transaction) =>
+    sameWalletScopeOwner(owner, transaction)
+  )
+    ? null
+    : "The transaction workflow contains a transaction outside its captured wallet scope.";
+};
+
 export const validateTransactionWorkflowInput = (
   input: TransactionWorkflowInput
 ): TransactionWorkflowInputError | null => {
@@ -199,61 +283,33 @@ export const validateTransactionWorkflowInput = (
   );
   const fail = (message: string) =>
     new TransactionWorkflowInputError({ message, workflowId });
-  const { actionAddress, networks } = Match.value(input).pipe(
-    Match.tag("Yield", ({ actionMeta, transactions }) => ({
-      actionAddress: actionMeta.address,
-      networks: transactions.map(({ network }) => network),
-    })),
-    // Its transactions are validated once it has prepared them.
-    Match.tag("Confidential", ({ preparation }) => ({
-      actionAddress: preparation.command.address,
-      networks: [],
-    })),
-    Match.tag("Borrow", ({ action }) => ({
-      actionAddress: action.address,
-      networks: action.transactions.map(({ network }) => network),
-    })),
-    Match.exhaustive
-  );
+  if (input._tag === "Borrow") {
+    const mismatch = describeBorrowActionMismatch(
+      input.action,
+      input.walletScope
+    );
+    return mismatch === null ? null : fail(mismatch);
+  }
+  // A confidential workflow's transactions are validated once it has prepared
+  // them.
+  const { actionAddress, networks } =
+    input._tag === "Yield"
+      ? {
+          actionAddress: input.actionMeta.address,
+          networks: input.transactions.map(({ network }) => network),
+        }
+      : { actionAddress: input.preparation.command.address, networks: [] };
 
   if (!actionAddress) {
     return fail("The transaction workflow has no action wallet address.");
   }
 
-  if (
-    !sameWalletScopeOwner(input.walletScope, {
-      address: actionAddress,
-      network: input.walletScope.network,
-    })
-  ) {
-    return fail(
-      "The transaction workflow action does not belong to its captured wallet scope."
-    );
-  }
-
-  if (networks.some((network) => network !== input.walletScope.network)) {
-    return fail(
-      "The transaction workflow contains a transaction outside its captured wallet network."
-    );
-  }
-
-  if (input._tag === "Borrow") {
-    const mismatchedOwner = input.action.transactions.find(
-      (transaction) =>
-        !sameWalletScopeOwner(input.walletScope, {
-          address: transaction.address,
-          network: transaction.network,
-        })
-    );
-
-    if (mismatchedOwner) {
-      return fail(
-        "The transaction workflow contains a transaction outside its captured wallet scope."
-      );
-    }
-  }
-
-  return null;
+  const mismatch = describeScopeMismatch(
+    input.walletScope,
+    actionAddress,
+    networks
+  );
+  return mismatch === null ? null : fail(mismatch);
 };
 
 const withCurrentTransaction = (
@@ -454,6 +510,8 @@ export const attachPreparedYieldAction = ({
     domain: {
       _tag: "Yield",
       actionMeta: prepared.actionMeta,
+      previewedAt: prepared.previewedAt ?? null,
+      verifiedAt: null,
       yieldId: prepared.yieldId,
     },
     finalize: finalizing ? { ...finalize, done: true } : finalize,
@@ -541,30 +599,42 @@ const confirmedState = (
     case "HostHeld":
       return {
         _tag: "Confirmed",
-        hash: null,
+        hash: createdHash(source),
         link: explorerUrl ?? createdLink(source),
       };
   }
 };
 
 /**
- * A local state after the API reported `status`: only a finished transaction
- * changes it. One this workflow sent is never skipped.
+ * A local state after the API reported `status`: a finished transaction
+ * changes it, and so does one submitted elsewhere, which this workflow must
+ * not sign. One this workflow sent is never skipped.
  */
 const reconciledState = (
   transaction: TransactionWorkflowTransaction,
   status: TransactionWorkflowRemoteStatus
 ): TransactionWorkflowTransactionState => {
-  if (
-    isTransactionDone(transaction) ||
-    !isTransactionWorkflowDoneStatus(status)
-  ) {
-    return transaction.state;
+  const { source, state } = transaction;
+  if (isTransactionDone(transaction)) return state;
+  switch (remoteProgress[status]) {
+    case null:
+      return state;
+    case "Broadcast":
+      return state._tag === "Unsigned"
+        ? {
+            _tag: "Broadcast",
+            hash: createdHash(source),
+            link: null,
+            submitted: true,
+          }
+        : state;
+    case "Skipped":
+      return state._tag === "Broadcast"
+        ? confirmedState(transaction, null)
+        : { _tag: "Skipped" };
+    case "Confirmed":
+      return confirmedState(transaction, null);
   }
-  return remoteProgress[status] === "Skipped" &&
-    transaction.state._tag !== "Broadcast"
-    ? { _tag: "Skipped" }
-    : confirmedState(transaction, null);
 };
 
 /**
@@ -666,7 +736,10 @@ export const confirmCurrentTransactionWorkflowTransaction = ({
     : selectNextTransactionWorkflowTransaction(confirmed);
 };
 
-/** Runs `transaction` before the current one; it becomes current. */
+/**
+ * Runs `transaction` before the current one; it becomes current. One that ran
+ * before runs again in its own place.
+ */
 export const insertBeforeCurrentTransactionWorkflowTransaction = (
   context: TransactionWorkflowContext,
   transaction: DirectTransaction
@@ -675,16 +748,22 @@ export const insertBeforeCurrentTransactionWorkflowTransaction = (
   if (currentBatchIndex === null || currentTransactionIndex === null) {
     return context;
   }
+  const heldIndex =
+    context.batches[currentBatchIndex]?.transactions.findIndex(
+      ({ source }) => source.transaction.id === transaction.id
+    ) ?? -1;
+  const index = heldIndex === -1 ? currentTransactionIndex : heldIndex;
 
   return {
     ...context,
+    currentTransactionIndex: index,
     batches: context.batches.map((batch, batchIndex) =>
       batchIndex === currentBatchIndex
         ? {
             ...batch,
             transactions: batch.transactions.toSpliced(
-              currentTransactionIndex,
-              0,
+              index,
+              heldIndex === -1 ? 0 : 1,
               toDirectTransaction({
                 recorded: undefined,
                 transaction,
@@ -733,6 +812,11 @@ export type TransactionWorkflowStage =
   | { readonly _tag: "Prepare" }
   | { readonly _tag: "Sign" }
   | { readonly _tag: "Submit" }
+  /**
+   * A retried submission first asks the API what became of the one that
+   * failed, whose payload the API may have `refused`.
+   */
+  | { readonly _tag: "Reconcile"; readonly refused: boolean }
   /** The host broadcasts or ends the registered External Request. */
   | { readonly _tag: "AwaitExternal" }
   | { readonly _tag: "Confirm" }
@@ -747,6 +831,28 @@ export type TransactionWorkflowStep =
   | { readonly _tag: "Continue"; readonly context: TransactionWorkflowContext }
   /** A Retry answers the failed state it was dispatched from. */
   | { readonly _tag: "Retry"; readonly state: TransactionWorkflowState };
+
+/** Whether asking the wallet again may help. */
+const canSignAgain = (reason: TransactionSignFailureReason): boolean => {
+  switch (reason._tag) {
+    case "DecodeFailed":
+    case "MissingBorrowMeta":
+    case "MissingUnsignedPayload":
+    case "NextStepInvalid":
+    case "NextStepExpired":
+    case "OutsideWalletScope":
+    case "UnsupportedBorrowSigningFormat":
+    case "WalletOutcomeUnknown":
+      return false;
+    case "WalletRequestCancelled":
+      return !reason.expired;
+    case "EstimateFailed":
+    case "NextStepUnavailable":
+    case "WalletOperationFailed":
+    case "WalletUnavailable":
+      return true;
+  }
+};
 
 /** The stage `step` leads to, or `null` when the workflow waits. */
 export const getNextTransactionWorkflowStage = (
@@ -782,26 +888,33 @@ export const getNextTransactionWorkflowStage = (
     case "PrepareFailed":
       return retry && state.error.retryable ? { _tag: "Prepare" } : null;
     case "SignFailed":
-      return retry &&
-        state.error.reason._tag !== "NextStepInvalid" &&
-        state.error.reason._tag !== "NextStepExpired"
+      return retry && canSignAgain(state.error.reason)
         ? { _tag: "Sign" }
         : null;
-    case "SubmissionFailed":
-      if (!retry) return null;
+    case "SubmissionFailed": {
+      if (!retry || isSubmissionOver(state.error)) return null;
+      const current = getCurrentTransactionWorkflowTransaction(state.context);
       // Nothing is left to submit once the node refused what was signed.
-      return getCurrentTransactionWorkflowTransaction(state.context)?.state
-        ._tag === "Unsigned"
-        ? { _tag: "Sign" }
-        : { _tag: "Submit" };
+      if (current?.state._tag === "Unsigned") return { _tag: "Sign" };
+      // The node knows a Direct transaction by its hash, and Yield an External
+      // Request it failed to register by its ID, so either is simply sent again.
+      return current?.source._tag === "Direct" ||
+        state.error.outcome === "NotRegistered"
+        ? { _tag: "Submit" }
+        : { _tag: "Reconcile", refused: state.error.refused };
+    }
     case "ConfirmationFailed": {
       if (!retry) return null;
-      // A reverted or dropped Direct transaction left no hash to wait on.
-      const current = getCurrentTransactionWorkflowTransaction(state.context);
-      return current?.source._tag === "Direct" &&
-        current.state._tag === "Unsigned"
-        ? { _tag: "Sign" }
-        : { _tag: "Confirm" };
+      switch (state.error.outcome) {
+        case "Failed":
+          return null;
+        case "Unconfirmed":
+          return { _tag: "Confirm" };
+        case "ApprovedTooLittle":
+        case "Dropped":
+        case "Reverted":
+          return { _tag: "Sign" };
+      }
     }
     case "AdvanceFailed":
       return retry ? { _tag: "Advance", reconcile: true } : null;

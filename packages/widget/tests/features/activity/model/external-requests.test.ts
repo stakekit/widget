@@ -9,7 +9,10 @@ import { describe, expect, it } from "vitest";
 
 import type { ActionTransaction } from "../../../../src/domain/earn/action-models.ts";
 import { ExternalRequest } from "../../../../src/domain/earn/external-request.ts";
-import { TransactionHash } from "../../../../src/domain/identity/identifiers.ts";
+import {
+  TransactionHash,
+  type TransactionId,
+} from "../../../../src/domain/identity/identifiers.ts";
 import { projectActivityActionDetails } from "../../../../src/features/activity/model/activity-action-details.ts";
 import { projectActivityActionListItem } from "../../../../src/features/activity/model/activity-action-list-item.ts";
 import type { YieldActivityItem } from "../../../../src/features/activity/model/activity-action.ts";
@@ -64,7 +67,7 @@ const item = (
 });
 
 const progressOf = (
-  entries: ReadonlyArray<readonly [string, ExternalProgress]>
+  entries: ReadonlyArray<readonly [TransactionId, ExternalProgress]>
 ) => new Map(entries);
 
 const statusOf = (
@@ -125,6 +128,29 @@ describe("External Request status", () => {
     expect(details.canContinue).toBe(false);
   });
 
+  it("keeps a skipped step skipped, whatever its request came to", () => {
+    const { transactions } = projectActivityActionDetails({
+      item: item([
+        broadcastExternally,
+        yieldApiTransactionFixture({
+          ...heldStep,
+          status: "SKIPPED",
+          external: ExternalRequest.cases.Ended.make({
+            id: "workspace:request-2",
+            outcome: "REJECTED",
+          }),
+        }),
+      ]),
+      locale: "en-US",
+      presentationTime,
+    });
+
+    expect(transactions[1]).toMatchObject({
+      externalOutcome: null,
+      status: "skipped",
+    });
+  });
+
   it("shows the approvals and link the host shared for the request it holds", () => {
     const details = projectActivityActionDetails({
       externalProgress: progressOf([
@@ -145,7 +171,7 @@ describe("External Request status", () => {
     expect(details.canContinue).toBe(false);
     expect(details.transactions[1]?.externalRequest).toEqual({
       approved: false,
-      approvals: { received: 1, required: 2 },
+      approvals: { received: "1", required: "2" },
       url: "https://wallet.example/requests/2",
     });
     expect(details.transactions[0]?.externalRequest).toBeNull();
@@ -156,21 +182,46 @@ describe("Pending filter", () => {
   const held = item([broadcastExternally, heldStep]);
   const ready = item([broadcastExternally, nextStep]);
   const ended = item([broadcastExternally, nextStep], "FAILED");
+  const owner = {
+    address: held.actionData.address,
+    network: "ethereum",
+  } as const;
   const snapshot = {
     actions: [held.actionData, ready.actionData, ended.actionData],
     progress: progressOf([]),
   };
 
   it("counts requests the host holds apart from actions ready to continue", () => {
-    expect(countExternalRequests(snapshot, presentationTime.now)).toEqual({
+    expect(
+      countExternalRequests(snapshot, owner, presentationTime.now)
+    ).toEqual({
       pending: 1,
       ready: 1,
       total: 2,
     });
-    expect(pendingExternalActions(snapshot, presentationTime.now)).toEqual([
-      held.actionData,
-      ready.actionData,
-    ]);
+    expect(
+      pendingExternalActions(snapshot, owner, presentationTime.now)
+    ).toEqual([held.actionData, ready.actionData]);
+  });
+
+  it("holds no action paid to another address as ready to continue", () => {
+    const paidElsewhere = {
+      ...ready.actionData,
+      rawArguments: {
+        amount: "1",
+        receiverAddress: "0x00000000000000000000000000000000000000A2",
+      },
+    };
+    const paid = { ...snapshot, actions: [paidElsewhere] };
+
+    expect(countExternalRequests(paid, owner, presentationTime.now)).toEqual({
+      pending: 0,
+      ready: 0,
+      total: 0,
+    });
+    expect(pendingExternalActions(paid, owner, presentationTime.now)).toEqual(
+      []
+    );
   });
 
   it("puts its chip after All, even when no category tells actions apart", () => {

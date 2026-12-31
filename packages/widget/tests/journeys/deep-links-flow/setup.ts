@@ -370,6 +370,14 @@ export const setup = async (
     currentChainId = chainId;
   };
 
+  let switchAnswer = Promise.resolve();
+  /** Leaves network switches unanswered until the returned function runs. */
+  const holdSwitch = () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    switchAnswer = promise;
+    return resolve;
+  };
+
   const requestFn = vitest.fn(
     async ({ method, params }: { method: string; params: unknown }) => {
       await waitForMs(500);
@@ -382,6 +390,7 @@ export const setup = async (
         case "eth_requestAccounts":
           return [account];
         case "wallet_switchEthereumChain": {
+          await switchAnswer;
           const chainParams = params as { chainId: number }[];
           currentChainId = Number(chainParams[0]?.chainId);
 
@@ -427,5 +436,6 @@ export const setup = async (
     requestFn,
     setCurrentChainId,
     getCurrentChainId,
+    holdSwitch,
   };
 };

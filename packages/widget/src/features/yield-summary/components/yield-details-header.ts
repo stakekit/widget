@@ -80,7 +80,7 @@ export const YieldDetailsHeader = <M>(
     }),
     provider: {
       name: providerName,
-      label: t("positions.via", { providerName, count: 1 }),
+      label: t("positions.via", { providerName }),
       ...(providerLogo ? { src: providerLogo } : {}),
     },
     // A position's page reads "via Provider · Network"; its summary card

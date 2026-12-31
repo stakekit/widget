@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { Connector } from "@wagmi/core";
+import { type Config, type Connector, createConfig, http } from "@wagmi/core";
 import {
   Deferred,
   Effect,
@@ -9,7 +9,8 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import type { Chain } from "viem";
+import { TestClock } from "effect/testing";
+import { type Chain, createClient } from "viem";
 import { mainnet, optimism } from "viem/chains";
 
 import { makeWalletStateRuntime } from "../../../src/services/wallet/internal/runtime/state.ts";
@@ -57,7 +58,7 @@ const reconnectingConnection = {
   status: "reconnecting",
 } as const satisfies WalletCoreState["connection"];
 
-const makeController = (wagmiConfig: ReturnType<typeof makeDefaultConfig>) =>
+const makeController = (wagmiConfig: Config) =>
   makeWalletTestController({
     actions: {},
     evmConfig: {
@@ -139,6 +140,104 @@ describe("Wallet State runtime", () => {
     })
   );
 
+  it.effect("starts without a Cosmos wallet that never gives its key", () =>
+    Effect.gen(function* () {
+      const asked = yield* Deferred.make<void>();
+      const requests = yield* Ref.make(0);
+      const connector = {
+        $chainWallet: Stream.succeed({
+          getAccount: Ref.update(requests, (count) => count + 1).pipe(
+            Effect.andThen(Deferred.succeed(asked, undefined)),
+            Effect.andThen(Effect.never)
+          ),
+        }),
+        id: "cosmos",
+        name: "Cosmos",
+        type: "cosmosProvider",
+        uid: "cosmos-uid",
+      } as unknown as Connector;
+      const core = yield* SubscriptionRef.make<WalletCoreState>({
+        connection: connectedConnection(connector),
+        connectors: [connector],
+      });
+      // The test clock stands still: the start waits for no answer.
+      const state = yield* makeWalletStateRuntime({
+        controller: makeController(makeDefaultConfig()),
+        core: {
+          current: SubscriptionRef.get(core),
+          states: SubscriptionRef.changes(core),
+        },
+        readStoredPublicKeys: Effect.succeed({}),
+      });
+      const connection = state.context.pipe(
+        Effect.map((context) => context.state.connection)
+      );
+      expect(yield* connection).toMatchObject({
+        address,
+        status: "connecting",
+      });
+
+      const connected = yield* state.contexts.pipe(
+        Stream.map((context) => context.state.connection),
+        Stream.filter(({ status }) => status === "connected"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+        Effect.forkChild({ startImmediately: true })
+      );
+      yield* Deferred.await(asked);
+      // The limit starts after the request.
+      yield* TestClock.withLive(Effect.sleep("1 millis"));
+      yield* TestClock.adjust("5 seconds");
+      expect(yield* Fiber.join(connected)).toMatchObject({
+        additionalAddresses: null,
+      });
+      expect(yield* Ref.get(requests)).toBe(1);
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect("shows a connector's chains with the icons the host mapped", () =>
+    Effect.gen(function* () {
+      const iconUrl = "https://host.test/eth.svg";
+      const connector = {
+        $filteredChains: Stream.succeed([mainnet, optimism]),
+        id: "ledgerLive",
+        name: "Ledger Live",
+        type: "ledgerLive",
+        uid: "ledger",
+        $accountsOnCurrentChain: Stream.succeed([]),
+        $currentAccountId: Stream.succeed(undefined),
+        $disabledChains: Stream.succeed([mainnet]),
+      } as unknown as Connector;
+      const controller = makeController(
+        createConfig({
+          // As `chainIconMapping` leaves them.
+          chains: [{ ...mainnet, iconUrl } as Chain, optimism],
+          client: ({ chain }) => createClient({ chain, transport: http() }),
+          multiInjectedProviderDiscovery: false,
+          storage: null,
+        })
+      );
+      const core: WalletCoreState = {
+        connection: connectedConnection(connector),
+        connectors: [connector],
+      };
+
+      const { state } = yield* Effect.scoped(
+        makeWalletStateRuntime({
+          controller,
+          core: { current: Effect.succeed(core), states: Stream.never },
+          readStoredPublicKeys: Effect.succeed({}),
+        }).pipe(Effect.flatMap((runtime) => runtime.context))
+      );
+
+      expect(state.connection.connectorChains).toMatchObject([
+        { id: mainnet.id, iconUrl },
+        { id: optimism.id },
+      ]);
+      expect(state.ledger.disabledChains).toMatchObject([{ iconUrl }]);
+    })
+  );
+
   it.effect(
     "removes and restores external chain availability without changing core identity",
     () =>
@@ -209,7 +308,7 @@ describe("Wallet State runtime", () => {
           address,
           chain: mainnet,
           connector,
-          connectorChains: [mainnet],
+          connectorChains: [controller.wagmiConfig.chains[0]],
           network: "ethereum",
           status: "connected",
         });

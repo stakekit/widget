@@ -18,10 +18,12 @@ import {
 } from "../../../shared/lib/number-format.ts";
 import {
   Badge,
+  Button,
   Card,
   Divider,
   ExternalLink,
   IconButton,
+  Notice,
   PickerTrigger,
   SelectSheet,
   Stack,
@@ -380,20 +382,40 @@ export const entryProviders = (
         ...chosen.map((validator) => validatorCard(validator, selected))
       );
     })();
+    const sheet = choices();
     return Stack(h, { gap: 0 }).children(
-      trigger,
-      validatorSheet(selected, chosen, multiSelect)
+      Stack(h, { gap: 8 }).children(trigger, linkedFailureNotice(sheet)),
+      validatorSheet(sheet, selected, chosen, multiSelect)
     );
   };
 
+  /** Why the validator a link names isn't chosen, when it couldn't be read. */
+  const linkedFailureNotice = ({
+    linkedFailure,
+  }: ReturnType<typeof validatorSheetOf>) =>
+    linkedFailure &&
+    Notice(h, {
+      tone: "warning",
+      testId: "linked-validator-failed",
+      body: t("details.linked_validator_failed"),
+      actions: [
+        Button(h, {
+          size: "sm",
+          label: t("shared.retry"),
+          loading: linkedFailure.retrying,
+          onPress: Msg.PressedRetryValidators(),
+        }),
+      ],
+    });
+
   /** The validators to choose from, once opened. */
   const validatorSheet = (
+    sheet: ReturnType<typeof validatorSheetOf>,
     selected: EarnYieldWithProvider,
     chosen: ReadonlyArray<EarnValidator>,
     multiSelect: boolean
-  ) => {
-    const sheet = choices();
-    return SelectValidator(h, {
+  ) =>
+    SelectValidator(h, {
       key: "validator-sheet",
       open: model.sheet === "validator",
       onClose: Msg.ClosedSheet(),
@@ -403,6 +425,7 @@ export const entryProviders = (
       viewMore: model.validatorsViewMore,
       onViewMore: Msg.PressedViewAllValidators(),
       onLoadMore: Msg.ReachedValidatorsEnd(),
+      onRetry: sheet.failed ? Msg.PressedRetryValidators() : undefined,
       hasMore: sheet.hasMore,
       loadingMore: sheet.loadingMore,
       validators: sheet.items,
@@ -414,7 +437,6 @@ export const entryProviders = (
       },
       translator,
     });
-  };
 
   /**
    * Split, the details' provider and validators, with what changes them:
@@ -437,6 +459,7 @@ export const entryProviders = (
       "enter",
       "validatorAddresses"
     );
+    const sheet = validators && choices();
     return Stack(h, { gap: 8 }).children(
       options.items.length > 0 &&
         providerCard(h, {
@@ -465,7 +488,10 @@ export const entryProviders = (
           onRemove: (validator) => Msg.RemovedValidator({ id: validator.key }),
           translator,
         }),
-      validators !== null && validatorSheet(selected, validators, multiSelect)
+      sheet && linkedFailureNotice(sheet),
+      validators !== null &&
+        sheet &&
+        validatorSheet(sheet, selected, validators, multiSelect)
     );
   };
   return { providerSummary, validatorSection, detailsProviders };

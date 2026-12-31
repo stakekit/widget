@@ -23,6 +23,7 @@ export const WalletStateMessage = UiSchema.TaggedEnum({
   ChangedWallet: { state: WalletServiceStateSchema },
   ChangedExternalProviderChains: { enabled: Schema.Boolean },
   ReadEnabledNetworks: { none: Schema.Boolean },
+  StartedWithoutWallet: {},
 });
 
 /**
@@ -44,6 +45,7 @@ export const WalletState = Component.define({
 }).make({
   init: () => ({
     ready: false,
+    unavailable: false,
     connection: disconnectedNormalizedWalletState,
     choices: walletChoices({
       connection: disconnectedNormalizedWalletState,
@@ -56,11 +58,13 @@ export const WalletState = Component.define({
     ChangedWallet: ($, { state }) =>
       $.evolve({
         ready: true,
+        unavailable: false,
         connection: state.connection,
         choices: walletChoices(state),
       }),
     ChangedExternalProviderChains: ($, { enabled }) =>
       $.evolve({ externalProviderChainsEnabled: enabled }),
+    StartedWithoutWallet: ($) => $.evolve({ unavailable: !$.model.ready }),
     ReadEnabledNetworks: ($, { none }) => $.evolve({ noEnabledNetworks: none }),
   },
   subscriptions: () => [
@@ -79,6 +83,18 @@ export const WalletState = Component.define({
       ).pipe(
         Stream.map((enabled) =>
           WalletStateMessage.ChangedExternalProviderChains({ enabled })
+        )
+      )
+    ),
+    // Without a network either the API refused the region, and no wallet state
+    // follows, or the project enables none, and one does.
+    Subscription.make(
+      "without-wallet",
+      Stream.unwrap(
+        WalletService.useSync((wallet) =>
+          wallet.enabledNetworks.size === 0
+            ? Stream.make(WalletStateMessage.StartedWithoutWallet())
+            : Stream.empty
         )
       )
     ),

@@ -5,10 +5,10 @@
  */
 import { describe, expect, it } from "@effect/vitest";
 import { mock } from "@wagmi/connectors";
+import type { Config } from "@wagmi/core";
 import { getConnectors } from "@wagmi/core/actions";
 import { Effect, Exit, Scope } from "effect";
 import { mainnet } from "viem/chains";
-import { vi } from "vitest";
 import { cdp } from "vitest/browser";
 
 import { acquireWagmiConfig } from "../../src/services/wallet/internal/platform/scoped-wagmi-config.ts";
@@ -20,21 +20,22 @@ import {
 
 const account = "0x1111111111111111111111111111111111111111";
 
-/** The listeners an instance's setup added to `provider` beyond `before`. */
-const listenersAfterSetup = (
+/** Connects over WalletConnect; the listeners that adds beyond `before`. */
+const listenersAfterConnect = (
+  config: Config,
   provider: FakeEvmProvider,
   before: ReadonlyArray<unknown>
 ) =>
-  Effect.promise(() =>
-    vi.waitFor(() => {
-      const added = provider
-        .listeners()
-        .filter((listener) => !before.includes(listener));
-      // wagmi's setup listens for `connect` and `session_delete`.
-      expect(added).toHaveLength(2);
-      return added;
-    })
-  );
+  Effect.gen(function* () {
+    const walletConnect = config.connectors.find(
+      ({ id }) => id === "walletConnect"
+    );
+    if (!walletConnect) return yield* Effect.die("No WalletConnect wallet");
+    yield* Effect.promise(() => walletConnect.connect());
+    return provider
+      .listeners()
+      .filter((listener) => !before.includes(listener));
+  });
 
 /**
  * Collects twice, each in its own task: a `WeakRef` keeps its target alive
@@ -63,16 +64,22 @@ describe("wallet SDK lifetime", () => {
         const owner = yield* Effect.scope;
         const first = yield* Scope.fork(owner);
         const second = yield* Scope.fork(owner);
-        yield* mountEvmWallets(evmProvider, [mainnet]).pipe(
-          Scope.provide(first)
+        const firstListeners = yield* mountEvmWallets(evmProvider, [
+          mainnet,
+        ]).pipe(
+          Scope.provide(first),
+          Effect.flatMap((config) =>
+            listenersAfterConnect(config, provider, [])
+          )
         );
-        const firstListeners = yield* listenersAfterSetup(provider, []);
-        yield* mountEvmWallets(evmProvider, [mainnet]).pipe(
-          Scope.provide(second)
-        );
-        const secondListeners = yield* listenersAfterSetup(
-          provider,
-          firstListeners
+        expect(firstListeners).not.toEqual([]);
+        const secondListeners = yield* mountEvmWallets(evmProvider, [
+          mainnet,
+        ]).pipe(
+          Scope.provide(second),
+          Effect.flatMap((config) =>
+            listenersAfterConnect(config, provider, firstListeners)
+          )
         );
 
         yield* Scope.close(first, Exit.void);

@@ -4,11 +4,15 @@ import {
   Transaction,
   VersionedTransaction,
 } from "@solana/web3.js";
-import { Effect } from "effect";
+import base58 from "bs58";
+import { Effect, Option, Schema } from "effect";
 
 import {
   WalletBroadcastError,
   WalletDecodeError,
+  WalletIntegrationError,
+  WalletOutcomeUnknownError,
+  WalletOwnerMismatchError,
   type WalletSignFailure,
 } from "../../../wallet-errors.ts";
 import {
@@ -52,8 +56,74 @@ export const deserializeSolanaTransaction = (
   }
 };
 
-/** Many wallets send EIP-1193's wording without its code. */
-export const asSolanaRejection = asWalletRejection(isWordedDecline);
+/**
+ * Many wallets send EIP-1193's wording without its code. The Mobile Wallet
+ * Adapter protocol has a code of its own for each kind of request.
+ */
+const rejectionWithMobileCode = (declined: number) =>
+  asWalletRejection(
+    (error) =>
+      isWordedDecline(error) ||
+      (error.name === "SolanaMobileWalletAdapterProtocolError" &&
+        error.code === declined)
+  );
+/** ERROR_NOT_SIGNED */
+const asSolanaRejection = rejectionWithMobileCode(-3);
+/** ERROR_AUTHORIZATION_FAILED */
+export const asSolanaConnectRejection = rejectionWithMobileCode(-1);
+
+const signatureLength = 64;
+const decodeBase64 = Schema.decodeUnknownOption(Schema.Uint8ArrayFromBase64);
+
+/**
+ * The base58 signature a wallet answered for a transaction it sent. The Mobile
+ * Wallet Adapter answers in base64, which no RPC finds a transaction by.
+ */
+const toSignature = (answer: string): Option.Option<string> =>
+  base58.decodeUnsafe(answer)?.length === signatureLength
+    ? Option.some(answer)
+    : decodeBase64(answer).pipe(
+        Option.filter(({ length }) => length === signatureLength),
+        Option.map((bytes) => base58.encode(bytes))
+      );
+
+const broadcastSignature = (answer: string) =>
+  Option.match(toSignature(answer), {
+    onNone: () =>
+      Effect.fail(
+        new WalletOutcomeUnknownError({
+          cause: new WalletIntegrationError({
+            message: "The wallet answered without a transaction signature",
+            operation: "solana-send-transaction",
+          }),
+        })
+      ),
+    onSome: decodeWalletBroadcastResult,
+  });
+
+/**
+ * Fails once the Mobile Wallet Adapter's wallet refuses the authorization of
+ * a request, which is before it signs; the SDK leaves such a request pending.
+ * Only then is an adapter disconnected while it still has its account.
+ */
+const authorizationRefused = (adapter: Adapter) =>
+  Effect.callback<never, WalletOwnerMismatchError>((resume) => {
+    const onDisconnect = () => {
+      if (adapter.connected || !adapter.publicKey) return;
+      resume(
+        Effect.fail(
+          new WalletOwnerMismatchError({
+            operation: "transaction",
+            reason: "disconnected",
+          })
+        )
+      );
+    };
+    adapter.on("disconnect", onDisconnect);
+    return Effect.sync(() => {
+      adapter.off("disconnect", onDisconnect);
+    });
+  });
 
 /**
  * Sends through the adapter. A wallet that broadcasts itself answers with the
@@ -94,7 +164,11 @@ export const makeSolanaSigner = ({
       catch: (cause) => new WalletDecodeError({ cause }),
     }).pipe(
       Effect.tap(() =>
-        requireOwnerAccount("transaction", owner, adapter.publicKey?.toBase58())
+        requireOwnerAccount(
+          "transaction",
+          owner,
+          adapter.connected ? adapter.publicKey?.toBase58() : null
+        )
       ),
       Effect.flatMap((transaction) =>
         requestWallet(
@@ -102,20 +176,23 @@ export const makeSolanaSigner = ({
           () => signOrSend(adapter, connection, transaction),
           asSolanaRejection
         ).pipe(
-          Effect.mapError(
-            signFailure(
-              "transaction",
-              (cause) =>
-                new WalletBroadcastError({ cause, customMessage: null })
-            )
-          )
+          Effect.mapError((failure) =>
+            failure.cause instanceof WalletOutcomeUnknownError
+              ? failure.cause
+              : signFailure(
+                  "transaction",
+                  (cause) =>
+                    new WalletBroadcastError({ cause, customMessage: null })
+                )(failure)
+          ),
+          Effect.raceFirst(authorizationRefused(adapter))
         )
       ),
       Effect.flatMap(
         (answer): Effect.Effect<WalletTransactionResult, WalletSignFailure> =>
           "signedTx" in answer
             ? decodeWalletSignedPayloadResult(answer.signedTx)
-            : decodeWalletBroadcastResult(answer.hash)
+            : broadcastSignature(answer.hash)
       )
     ),
 });

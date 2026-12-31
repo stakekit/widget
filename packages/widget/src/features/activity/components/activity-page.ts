@@ -6,7 +6,6 @@
 import {
   DateTime,
   Effect,
-  Equal,
   Option,
   Schedule,
   Schema,
@@ -48,11 +47,13 @@ import { yieldRoutes } from "../../../services/navigation/routes.ts";
 import { resourceInvalidationKeys } from "../../../services/resource-invalidation.ts";
 import { held } from "../../../shared/effect/held-schema.ts";
 import {
+  Button,
   ChipGroup,
   EmptyState,
   ErrorState,
   ListSkeleton,
   LoadingRegion,
+  Notice,
   Stack,
   Text,
   VirtualList,
@@ -79,6 +80,7 @@ import {
   type ActivityFilter,
   type ActivityFilterOption,
   getActivityFeedFilter,
+  totalActivity,
   withPendingFilterOption,
 } from "../model/filters.ts";
 import {
@@ -107,13 +109,13 @@ import {
   type EnrichmentResults,
   enrichmentQueries,
   type FeedQueryResults,
-  feedArgs,
   feedEntries,
   feedQueries,
   feedQuery,
   filterOptionsOf,
   type ListedQueries,
   type SourceReads,
+  walletFeedArgs,
   walletScope,
 } from "./activity-source.ts";
 import {
@@ -219,7 +221,7 @@ const settlementInterval = "1 minute";
 
 const changedFeed = () => Msg.ChangedFeed();
 
-export const ActivityPageNoDeps = Html.component({
+const activityPage = Html.component({
   name: "ActivityPage",
   props: Schema.Struct({
     /** The action a route names, shown selected. */
@@ -245,6 +247,7 @@ export const ActivityPageNoDeps = Html.component({
   },
   queries: {
     ...feedQueries,
+    allCount: { ...feedQueries.allCount, onChange: changedFeed },
     external: {
       ...pendingExternalQuery(({ reads }: SourceReads) =>
         walletScope(reads.wallet)
@@ -266,7 +269,7 @@ export const ActivityPageNoDeps = Html.component({
             queries: Pick<FeedQueryResults, "allCount" | "categoryCounts">;
           }>) =>
           resolveActivityPageFilter({
-            filterOptionsResult: filterOptionsOf(queries),
+            filterOptionsResult: filterOptionsOf(queries, reads.filter),
             selectedFilter: reads.filter,
           })
       ),
@@ -276,12 +279,14 @@ export const ActivityPageNoDeps = Html.component({
       ({
         model,
         queries,
-      }: Readonly<{
-        model: PageState;
-        queries: ListedQueries;
-      }>) => [
+        reads,
+      }: SourceReads &
+        Readonly<{
+          model: PageState;
+          queries: ListedQueries;
+        }>) => [
         ...feedEntries(queries),
-        ...pendingOf({ queries }, model).map((action) => ({
+        ...pendingOf({ queries, reads }, model).map((action) => ({
           _tag: "yield" as const,
           action,
         })),
@@ -289,20 +294,53 @@ export const ActivityPageNoDeps = Html.component({
       changedFeed
     ),
   },
-}).make({
+});
+
+/**
+ * Lists the first row after any input of the list changed. Other finds its
+ * actions in the All feed, which the API can't filter for them, so it reads
+ * the feed's next page until it found them all.
+ */
+const listFirstRow = activityPage.update(($) => {
+  const page = pageProjection($, $.model);
+  // Where it selects its newest action, its parent shows its details.
+  const listed = (() => {
+    if (!$.props.selectsNewest) return $;
+    const view = pageView($, page);
+    const held =
+      $.model.heldList === page.listKey &&
+      view.status !== "failed" &&
+      view.status !== "connect-wallet";
+    const next =
+      held || $.model.heldList === null ? $ : $.evolve({ heldList: null });
+    return next.emit(
+      ActivityPageEvents.Listed({ newest: held ? null : newestOf(view) })
+    );
+  })();
+  return needsNextOtherPage(page) ? listed.loadMore("feed") : listed;
+});
+
+/** Reads the feeds of the filter chips the counts give. */
+const prefetchChipFeeds = activityPage.update(($) => {
+  const options = AsyncResult.getOrElse(
+    filterOptionsOf($.queries, $.reads.filter),
+    () => []
+  );
+  const feeds = options.flatMap(({ filter }) => {
+    const args = walletFeedArgs($.reads, getActivityFeedFilter(filter));
+    return args === undefined ? [] : [args];
+  });
+  return feeds.length === 0
+    ? $.model
+    : $.run(PrefetchFeeds.make({ feeds }).pipe(Command.asNoop));
+});
+
+export const ActivityPageNoDeps = activityPage.make({
   init: () => ({ now: null, heldList: null }),
   update: {
-    // A pending request's payload can expire with the clock alone.
-    Ticked: ($, { now }) => {
-      const next = $.evolve({ now });
-      if (!$.props.selectsNewest) return next;
-      const newestAt = (state: ListState) =>
-        selectable($, state, pageProjection($, state)).newest;
-      const newest = newestAt({ ...$.model, now });
-      return Equal.equals(newest, newestAt($.model))
-        ? next
-        : next.emit(ActivityPageEvents.Listed({ newest }));
-    },
+    // Time makes actions pending and expires them.
+    Ticked: ($, { now }) =>
+      $.combine((step) => step.evolve({ now }), listFirstRow),
     SelectedFilter: ($, { filter }) =>
       $.send(ActivityFilterKey, SelectedActivityFilter.make({ filter })),
     ChangedListHold: ($, { key, holding }) => {
@@ -317,49 +355,8 @@ export const ActivityPageNoDeps = Html.component({
             })
           );
     },
-    // Other finds its actions in the All feed, which the API can't filter
-    // for them, so it reads the feed's next page until it found them all.
-    ChangedFeed: ($) => {
-      const page = pageProjection($, $.model);
-      // Where it selects its newest action, its parent shows its details.
-      const listed = (() => {
-        if (!$.props.selectsNewest) return $;
-        const { held, newest } = selectable($, $.model, page);
-        const next =
-          held || $.model.heldList === null ? $ : $.evolve({ heldList: null });
-        return next.emit(ActivityPageEvents.Listed({ newest }));
-      })();
-      return needsNextOtherPage(page) ? listed.loadMore("feed") : listed;
-    },
-    ChangedCounts: ($) => {
-      const scope = walletScope($.reads.wallet);
-      const { borrowEnabled, externalProviders } =
-        $.reads.instance.configuration;
-      const options = AsyncResult.getOrElse(
-        filterOptionsOf($.queries),
-        () => []
-      );
-      const feeds = options.flatMap(({ filter }) => {
-        const args = feedArgs(
-          scope,
-          getActivityFeedFilter(filter),
-          borrowEnabled,
-          externalProviders
-        );
-        return args === undefined ? [] : [args];
-      });
-      // Counts can end the chosen filter, which then lists All.
-      const next = $.props.selectsNewest
-        ? $.emit(
-            ActivityPageEvents.Listed({
-              newest: selectable($, $.model, pageProjection($, $.model)).newest,
-            })
-          )
-        : $;
-      return feeds.length === 0
-        ? next
-        : next.run(PrefetchFeeds.make({ feeds }).pipe(Command.asNoop));
-    },
+    ChangedFeed: listFirstRow,
+    ChangedCounts: ($) => $.combine(listFirstRow, prefetchChipFeeds),
     PressedYieldAction: ($, { actionId }) =>
       $.run(
         navigation.ActivityAction.push({ params: { actionId } }).pipe(
@@ -516,14 +513,16 @@ type PageState = Readonly<{ now: DateTime.Utc | null }>;
 
 /** The actions the Pending filter lists. */
 const pendingOf = (
-  { queries }: Readonly<{ queries: ListedQueries }>,
+  { queries, reads }: SourceReads & Readonly<{ queries: ListedQueries }>,
   { now }: PageState
 ) => {
   const external = pendingExternalOf(queries.external);
-  return external === null || now === null
+  const owner = walletScope(reads.wallet);
+  return external === null || owner === null || now === null
     ? []
     : pendingExternalActions(
         { ...external, actions: discoveredActions(queries) },
+        owner,
         now
       );
 };
@@ -542,13 +541,13 @@ const pageProjection = (input: PageInput, state: PageState): PageProjection => {
   const scope = walletScope(reads.wallet);
   const pending = pendingOf(input, state);
   const filterOptionsResult = AsyncResult.map(
-    filterOptionsOf(queries),
+    filterOptionsOf(queries, reads.filter),
     (options) =>
       withPendingFilterOption({
-        allCount: Option.getOrElse(
-          AsyncResult.value(queries.allCount),
-          () => 0
-        ),
+        allCount: Option.match(AsyncResult.value(queries.allCount), {
+          onNone: () => 0,
+          onSome: totalActivity,
+        }),
         options,
         pendingCount: pending.length,
       })
@@ -609,25 +608,6 @@ const pageView = (
   });
 };
 
-type ListState = PageState & Readonly<{ heldList: string | null }>;
-
-/**
- * The newest action the list lets its parent select: null while it shows
- * none, or while the list is held back and its receipt must wait for it.
- */
-const selectable = (
-  input: PageInput,
-  state: ListState,
-  page: PageProjection
-) => {
-  const view = pageView(input, page);
-  const held =
-    state.heldList === page.listKey &&
-    view.status !== "failed" &&
-    view.status !== "connect-wallet";
-  return { held, newest: held ? null : newestOf(view) };
-};
-
 /** Reloads the wallet's Activity; null without a wallet. */
 const reloadOf = (wallet: WalletShare) => {
   const scope = walletScope(wallet);
@@ -667,7 +647,7 @@ const awaitsSettlement = (queries: ListedQueries & EnrichmentResults) => {
 };
 
 type Presentation = Readonly<{
-  /** The action shown selected. */
+  /** The action whose details show beside the list; null without them. */
   highlight: ActivityTarget | null;
   configuration: WidgetConfig;
   externalProgress: ExternalProgressById;
@@ -694,7 +674,7 @@ const FilterChips = (
     options: options.map(({ filter, count }) => ({
       value: filter,
       label: t(`activity.filters.${filter}`),
-      count: String(count),
+      count: count === null ? undefined : String(count),
     })),
     value: [selectedFilter],
     // Choosing a chip switches to it.
@@ -703,6 +683,21 @@ const FilterChips = (
         filter:
           next.find((filter) => filter !== selectedFilter) ?? selectedFilter,
       }),
+  });
+
+/** Borrow's actions failed to load; what loaded stays listed under it. */
+const borrowUnavailableNotice = (h: Html.H<typeof Msg.Type>, t: TFunction) =>
+  Notice(h, {
+    tone: "warning",
+    testId: "activity-borrow-unavailable",
+    body: t("activity.borrow_unavailable"),
+    actions: [
+      Button(h, {
+        size: "sm",
+        label: t("shared.retry"),
+        onPress: Msg.PressedRetry(),
+      }),
+    ],
   });
 
 /**
@@ -729,9 +724,10 @@ const readyList = (
       locale,
       presentationTime,
       selected:
-        highlight !== null &&
-        highlight._tag === target._tag &&
-        highlight.actionId === target.actionId,
+        highlight === null
+          ? undefined
+          : highlight._tag === target._tag &&
+            highlight.actionId === target.actionId,
       t,
       onPress:
         target._tag === "yield"
@@ -781,8 +777,11 @@ const readyList = (
           })),
           stickyHeaders: true,
         });
+  const notice = view.borrowUnavailable && borrowUnavailableNotice(h, t);
+  if (view.actions.length === 0 && notice) return notice;
   return view.actions.length > 0
     ? Stack(h, { grow: true, gap: 8 }).children(
+        notice,
         showsCount &&
           Stack(h, { direction: "row", justify: "end" }).children(
             Text(h, { variant: "caption", tone: "muted" }).children(

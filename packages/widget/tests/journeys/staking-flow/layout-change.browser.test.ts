@@ -84,6 +84,29 @@ describe("A layout the host changes with no transaction running", () => {
 
     expect(stop()).toEqual([compact, dashboard, compact]);
   });
+
+  it("keeps the page and the way back from it", async ({ worker }) => {
+    const { customConnectors, account } = await setup(worker);
+    const app = await mountWidget({}, { wallets: customConnectors });
+    await expect
+      .element(app.getByText(formatAddress(account)))
+      .toBeInTheDocument();
+    await userEvent.click(app.getByTestId("number-input"));
+    await userEvent.keyboard("0.1");
+    await userEvent.click(app.getByRole("button", { name: "Stake" }).last());
+    const confirm = app.getByRole("button", { exact: true, name: "Confirm" });
+    await expect.element(confirm).toBeInTheDocument();
+
+    await app.update({ layout: "dashboard" });
+    await expect.poll(() => shown(app)).toEqual(dashboard);
+    await expect.element(confirm).toBeInTheDocument();
+
+    await app.update({ layout: "compact" });
+    await expect.poll(() => shown(app)).toEqual(compact);
+    await expect.element(confirm).toBeInTheDocument();
+    await userEvent.click(app.getByRole("button", { name: "Back" }));
+    await expect.element(app.getByTestId("number-input")).toBeInTheDocument();
+  });
 });
 
 describe("A layout the host changes while the wallet is signing", () => {
@@ -142,7 +165,7 @@ describe("A layout the host changes while the wallet is signing", () => {
     sign();
 
     await expect
-      .element(app.getByText(/Successfully staked/))
+      .element(app.getByRole("heading", { name: /Successfully staked/ }))
       .toBeInTheDocument();
     expect(shown(app)).toEqual(compact);
   });

@@ -155,7 +155,6 @@ export const glyphs = {
     {
       path: "M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94L14.7 6.3Z",
     },
-    { path: "M18 6 6 18M6 6l12 12" },
   ],
   XIcon: [{ path: "M18 6 6 18M6 6l12 12" }],
 } as const satisfies Record<`${string}Icon`, ReadonlyArray<GlyphShape>>;

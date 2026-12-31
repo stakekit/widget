@@ -23,6 +23,7 @@ import {
   isTransactionWorkflowLeaveGuarded,
   type TransactionWorkflowState,
 } from "./internal/state.ts";
+import { makeWalletRequests } from "./internal/wallet-requests.ts";
 import type {
   TransactionWorkflowInput,
   TransactionWorkflowInputError,
@@ -40,7 +41,8 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
   {
     make: Effect.gen(function* () {
       const heldHashes = yield* makeHeldHashRegistration;
-      const process = yield* makeTransactionWorkflowProcessor(heldHashes);
+      const walletRequests = yield* makeWalletRequests(heldHashes);
+      const process = yield* makeTransactionWorkflowProcessor(walletRequests);
       const events = yield* WidgetDomainEvents;
       // The live workflows, and whether each is leave-guarded now.
       const live = yield* SubscriptionRef.make<ReadonlyMap<object, boolean>>(
@@ -96,11 +98,10 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
         const workflowKind = input._tag === "Borrow" ? "Borrow" : "Yield";
 
         // Registered before the processor forks, so it runs after the processor
-        // is interrupted and reads the state the workflow was left in.
-        yield* Effect.addFinalizer(() =>
-          SubscriptionRef.get(stateRef).pipe(
-            Effect.flatMap(heldHashes.registerHeldState)
-          )
+        // is interrupted and asks for nothing more.
+        const execution = yield* Effect.acquireRelease(
+          Ref.make(Symbol("TransactionWorkflow execution")),
+          walletRequests.release
         );
 
         yield* SubscriptionRef.changes(stateRef).pipe(
@@ -111,6 +112,7 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
         );
 
         yield* process({
+          execution,
           input,
           queue,
           resourcesChanged: events.publish({

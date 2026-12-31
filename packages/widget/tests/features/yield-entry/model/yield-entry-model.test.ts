@@ -97,6 +97,32 @@ const yieldWithEnterLimits = ({
   });
 };
 
+describe("a yield that takes the whole balance", () => {
+  const formFor = (availableAmount: BigNumber | null) =>
+    projectYieldEntry({
+      ...entryInput({
+        amount: "",
+        availableAmount,
+        yieldDto: yieldWithEnterLimits({ maximum: "-1", minimum: "-1" }),
+      }),
+      queries: { entryPrices: AsyncResult.success(ethPrices) },
+    }).form;
+
+  it("stands for the balance and its value", () => {
+    const form = formFor(new BigNumber(2));
+    expect(form.amountValue).toBe("2");
+    expect(form.priceUsd?.toFixed()).toBe("4000");
+    expect(form.amountEntered).toBe(true);
+  });
+
+  it("states no amount or value while the balance is unknown", () => {
+    const form = formFor(null);
+    expect(form.amountValue).toBe("");
+    expect(form.priceUsd).toBeNull();
+    expect(form.amountEntered).toBe(false);
+  });
+});
+
 describe("network fee estimate", () => {
   const feeFor = (
     result: AsyncResult.AsyncResult<ActionSimulation, ApiInputReadError>,
@@ -748,13 +774,50 @@ describe("Yield Entry call to action", () => {
     });
 
     it("names the minimum of a hidden confidential balance", () => {
-      expect(ctaOf("1", { availableAmount: null })).toEqual(
-        submit("BelowMinimum")
-      );
+      const base = confidentialYieldFixture();
+      const vault = {
+        ...base,
+        mechanics: {
+          ...base.mechanics,
+          arguments: {
+            ...base.mechanics.arguments,
+            enter: {
+              fields: {
+                ...base.mechanics.arguments?.enter?.fields,
+                ...limitedYield.mechanics.arguments?.enter?.fields,
+              },
+            },
+          },
+        },
+      };
+      const { cta } = projectYieldEntry({
+        ...entryInput({
+          amount: "1",
+          availableAmount: null,
+          token: vault.inputTokens[0]!,
+          yieldDto: vault,
+        }),
+        wallet: walletShare({
+          ...connectedWallet(),
+          network: "ethereum-sepolia",
+        }),
+      }).form;
+      expect(cta).toEqual(submit("BelowMinimum"));
     });
 
-    it("names a yield closed to deposits, whatever the amount", () => {
+    it("names a balance that can't be read, whatever the amount", () => {
+      for (const amount of ["0", "1", "3", "8"]) {
+        expect(ctaOf(amount, { availableAmount: null })).toEqual(
+          submit("BalanceUnavailable")
+        );
+      }
+    });
+
+    it("names a yield closed to deposits, whatever the amount or the balance", () => {
       const closed = { ...limitedYield, status: { enter: false, exit: true } };
+      expect(ctaOf("3", { availableAmount: null, yieldDto: closed })).toEqual(
+        submit("YieldClosed")
+      );
       for (const amount of ["0", "3", "8"]) {
         expect(ctaOf(amount, { yieldDto: closed })).toEqual(
           submit("YieldClosed")

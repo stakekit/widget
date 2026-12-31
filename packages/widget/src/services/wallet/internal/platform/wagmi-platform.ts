@@ -54,13 +54,16 @@ export type WagmiPlatformService = {
   readonly buildConfig: (
     options: WagmiBuildConfigOptions
   ) => Effect.Effect<WalletController, WagmiPlatformError, Scope.Scope>;
+  /** Restores the wallet; returns the prompts to run once the service is up. */
   readonly initialize: (input: {
+    readonly evmChains: WalletController["evmConfig"]["evmChains"];
     readonly hasExternalProvider: boolean;
     readonly isLedgerDappBrowser: boolean;
     readonly isMobileWallet: boolean;
+    readonly lateListing: Effect.Effect<void>;
     readonly queryParamsInitChainId: number | undefined;
     readonly wagmiConfig: WalletController["wagmiConfig"];
-  }) => Effect.Effect<void>;
+  }) => Effect.Effect<Effect.Effect<void>, never, Scope.Scope>;
   readonly observeCore: (
     controller: WalletController
   ) => Effect.Effect<WagmiCoreObservation, WagmiPlatformError, Scope.Scope>;

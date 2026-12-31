@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import { Context, Effect, Layer, Option, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema, Stream } from "effect";
 import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -28,6 +28,7 @@ import {
 } from "../../../src/services/api/resource-sources.ts";
 import {
   confidentialFixture,
+  yieldApiActionDtoFixture,
   yieldApiProviderFixture,
   yieldBalanceFixture,
 } from "../../fixtures/index.ts";
@@ -128,7 +129,9 @@ describe("application API services", () => {
                 ),
             },
           } as never,
-          { present } as never
+          { present } as never,
+          { translators: Stream.empty },
+          { observeResponse: () => Effect.void, states: Stream.empty }
         );
         const command = {
           payload: { hash: TransactionHash.make("0xhash") },
@@ -141,6 +144,42 @@ describe("application API services", () => {
         expect(present).not.toHaveBeenCalled();
 
         yield* Effect.flip(operations.submitTransactionHash(command));
+        expect(present).toHaveBeenCalledTimes(1);
+      })
+  );
+
+  it.effect(
+    "presents a failed Borrow action read only when it is not in the background",
+    () =>
+      Effect.gen(function* () {
+        const present = vi.fn(() => Effect.void);
+        const operations = makeBorrowOperations(
+          {
+            read: {
+              ActionsControllerGetActionV1: () =>
+                Effect.fail(
+                  BorrowApiError(
+                    "500",
+                    undefined,
+                    HttpClientResponse.fromWeb(
+                      HttpClientRequest.get("https://api.test/v1/actions/1"),
+                      new Response(null, { status: 500 })
+                    )
+                  )
+                ),
+            },
+            write: {},
+          } as never,
+          true,
+          { present } as never
+        );
+
+        yield* Effect.flip(
+          operations.getAction(borrowActionId, { background: true })
+        );
+        expect(present).not.toHaveBeenCalled();
+
+        yield* Effect.flip(operations.getAction(borrowActionId));
         expect(present).toHaveBeenCalledTimes(1);
       })
   );
@@ -237,6 +276,75 @@ describe("application API services", () => {
         });
         expect(page.items.map((provider) => provider.id)).toEqual(["lido"]);
         expect(page).toMatchObject({ limit: 100, offset: 100, total: 102 });
+      })
+  );
+
+  it.effect("lists an action of a type the widget does not know", () =>
+    Effect.gen(function* () {
+      const source = makeYieldResourceSource({
+        ActionsControllerGetActions: () =>
+          Effect.succeed({
+            items: ["WRAP", "ADDED_LATER"].map((type) => ({
+              ...yieldApiActionDtoFixture(),
+              intent: "manage",
+              type,
+            })),
+            limit: 20,
+            offset: 0,
+            total: 2,
+          }),
+      } as never);
+
+      const page = yield* source.listActivity({ address });
+
+      expect(page.items?.map(({ type }) => type)).toEqual(["WRAP", "unknown"]);
+    })
+  );
+
+  it.effect(
+    "reads the tokens of an action the legacy API recorded as their addresses",
+    () =>
+      Effect.gen(function* () {
+        const native = {
+          decimals: 18,
+          name: "Ethereum",
+          network: "ethereum",
+          symbol: "ETH",
+        };
+        const inputToken = {
+          address: "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+          decimals: 18,
+          name: "Dai",
+          network: "ethereum",
+          symbol: "DAI",
+        };
+        const recorded = {
+          ...yieldApiActionDtoFixture(),
+          rawArguments: { amount: "1", inputToken, outputToken: native },
+        };
+        const source = makeYieldResourceSource({
+          ActionsControllerGetAction: () => Effect.succeed(recorded),
+          ActionsControllerGetActions: () =>
+            Effect.succeed({
+              items: [recorded],
+              limit: 20,
+              offset: 0,
+              total: 1,
+            }),
+        } as never);
+        const rawArguments = {
+          amount: "1",
+          inputToken: inputToken.address,
+          outputToken: "0x",
+        };
+
+        const page = yield* source.listActivity({ address });
+        const action = yield* source.getActivityAction(
+          yield* Schema.decodeEffect(ActionId)("legacy-action")
+        );
+
+        expect(page.items).toMatchObject([{ rawArguments }]);
+        expect(Option.getOrThrow(action)).toMatchObject({ rawArguments });
       })
   );
 

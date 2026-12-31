@@ -28,12 +28,12 @@ describe("Activity filter options", () => {
   it("adds Other with what the categories leave of All, so the counts add up", () => {
     expect(
       projectActivityFilterOptions({
-        allCount: 71,
+        allCounts: { yield: 71, borrow: 0 },
         categoryCounts: [
-          { count: 61, filter: "stake" },
-          { count: 7, filter: "defi" },
-          { count: 0, filter: "rwa" },
-          { count: 0, filter: "borrow" },
+          { counts: { yield: 61, borrow: 0 }, filter: "stake" },
+          { counts: { yield: 7, borrow: 0 }, filter: "defi" },
+          { counts: { yield: 0, borrow: 0 }, filter: "rwa" },
+          { counts: { yield: 0, borrow: 0 }, filter: "borrow" },
         ],
       })
     ).toEqual([
@@ -47,10 +47,10 @@ describe("Activity filter options", () => {
   it("adds no Other when the categories count every action", () => {
     expect(
       projectActivityFilterOptions({
-        allCount: 5,
+        allCounts: { yield: 3, borrow: 2 },
         categoryCounts: [
-          { count: 3, filter: "stake" },
-          { count: 2, filter: "borrow" },
+          { counts: { yield: 3, borrow: 0 }, filter: "stake" },
+          { counts: { yield: 0, borrow: 2 }, filter: "borrow" },
         ],
       })
     ).toEqual([
@@ -63,16 +63,34 @@ describe("Activity filter options", () => {
   it("offers no chips with nothing to tell apart", () => {
     expect(
       projectActivityFilterOptions({
-        allCount: 3,
-        categoryCounts: [{ count: 0, filter: "stake" }],
+        allCounts: { yield: 3, borrow: 0 },
+        categoryCounts: [{ counts: { yield: 0, borrow: 0 }, filter: "stake" }],
       })
     ).toEqual([]);
     expect(
       projectActivityFilterOptions({
-        allCount: 0,
-        categoryCounts: [{ count: 2, filter: "stake" }],
+        allCounts: { yield: 0, borrow: 0 },
+        categoryCounts: [{ counts: { yield: 2, borrow: 0 }, filter: "stake" }],
       })
     ).toEqual([]);
+  });
+
+  it("keeps the chips whose Borrow count failed, without a number", () => {
+    expect(
+      projectActivityFilterOptions({
+        allCounts: { yield: 4, borrow: null },
+        categoryCounts: [
+          { counts: { yield: 3, borrow: 0 }, filter: "stake" },
+          // Counted while All's own Borrow count failed: Other stays right.
+          { counts: { yield: 0, borrow: 2 }, filter: "borrow" },
+        ],
+      })
+    ).toEqual([
+      { count: null, filter: "all" },
+      { count: 3, filter: "stake" },
+      { count: 2, filter: "borrow" },
+      { count: 1, filter: "other" },
+    ]);
   });
 
   it("reads Other from the All feed", () => {

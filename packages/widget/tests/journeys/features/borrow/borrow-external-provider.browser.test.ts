@@ -335,7 +335,11 @@ describe("Borrow with an external provider", () => {
 
     // The failure shows once, on its step, with the host's reason.
     await expect
-      .element(app.getByText("Blocked by host policy", { exact: false }))
+      .element(
+        app
+          .getByTestId("borrow-steps")
+          .getByText("Blocked by host policy", { exact: false })
+      )
       .toBeInTheDocument();
     await expect
       .element(app.getByRole("button", { name: "Cancel" }))
@@ -344,9 +348,12 @@ describe("Borrow with an external provider", () => {
     await app.getByRole("button", { name: "Try again" }).click();
     await expect
       .element(
-        app.getByText("The transaction couldn't be sent. Try again.", {
-          exact: false,
-        })
+        app
+          .getByTestId("borrow-steps")
+          .getByText(
+            "We don't know yet whether the transaction went through.",
+            { exact: false }
+          )
       )
       .toBeInTheDocument();
     expect(api.submitted.has(withdrawTransaction.id)).toBe(false);
@@ -385,7 +392,11 @@ describe("Borrow with an external provider", () => {
     await confirmWithdraw(app);
 
     await expect
-      .element(app.getByText("Nothing was sent. Try again when you're ready."))
+      .element(
+        app
+          .getByTestId("borrow-steps")
+          .getByText("Nothing was sent. Try again when you're ready.")
+      )
       .toBeInTheDocument();
     await expect
       .element(app.getByText("Withdrawal failed"))

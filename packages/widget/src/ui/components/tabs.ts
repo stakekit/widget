@@ -12,6 +12,7 @@ import { borderWidth } from "../tokens/border.stylex.ts";
 import { color } from "../tokens/color.stylex.ts";
 import { container } from "../tokens/container.stylex.ts";
 import { elevation } from "../tokens/elevation.stylex.ts";
+import { forcedColors } from "../tokens/forced-colors.stylex.ts";
 import { motion } from "../tokens/motion.stylex.ts";
 import { opacity } from "../tokens/opacity.stylex.ts";
 import { pointer } from "../tokens/pointer.stylex.ts";
@@ -242,6 +243,7 @@ export const Tabs = <M, const T extends string, R = never>(
                       hitAreaStyles.coarse,
                       focusRingStyles.visible,
                       focusRingStyles.inset,
+                      tab.value === value && styles.selected,
                     ])
                   )
                   .children(
@@ -599,7 +601,6 @@ const styles = stylex.create({
     color: {
       default: color.textMuted,
       ":hover:not([data-disabled])": color.text,
-      ":is([data-active])": color.text,
     },
     cursor: { default: "pointer", ":is([data-disabled])": "not-allowed" },
     display: "inline-flex",
@@ -632,6 +633,23 @@ const styles = stylex.create({
     transitionTimingFunction: motion.easing,
     whiteSpace: "nowrap",
   },
+  // Forced colors hide the indicator's own colors, so there the selected tab
+  // fills itself, whatever the indicator.
+  selected: {
+    backgroundColor: {
+      default: "transparent",
+      [forcedColors.active]: forcedColors.highlight,
+    },
+    color: {
+      default: color.text,
+      [forcedColors.active]: forcedColors.onHighlight,
+    },
+    forcedColorAdjust: { default: null, [forcedColors.active]: "none" },
+    outlineColor: {
+      default: color.focusRing,
+      [forcedColors.active]: forcedColors.onHighlight,
+    },
+  },
   grow: { flexGrow: 1 },
   fill: { display: "flex", flexDirection: "column", flexGrow: 1 },
   panel: { borderRadius: radius.badge, minWidth: 0 },
@@ -649,6 +667,8 @@ const styles = stylex.create({
     display: "inline-block",
     fontSize: fontSize.caption,
     fontWeight: fontWeight.semibold,
+    // Its own fill parts it from a selected tab's.
+    forcedColorAdjust: "auto",
     lineHeight: lineHeight.caption,
   },
 });

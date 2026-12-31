@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { EarnBalance } from "../../../../src/domain/earn/balance.ts";
+import { ValidatorAddress } from "../../../../src/domain/identity/identifiers.ts";
 import { BalanceDataKey } from "../../../../src/domain/portfolio/positions.ts";
 import { findPendingActionDeepLinkTarget } from "../../../../src/features/deep-links/model/pending-action-deep-link.ts";
 import {
@@ -81,4 +82,32 @@ describe("findPendingActionDeepLinkTarget", () => {
       })?.pendingAction.passthrough
     ).toBe("claim-a");
   });
+
+  it.each(["validator", "validators"] as const)(
+    "finds an EVM validator in the balance's %s whatever the link's casing",
+    (field) => {
+      const validator = yieldApiValidatorFixture({
+        address: "0xa6e768fEf2D1aF36c0cfdb276422E7881a83e951",
+      });
+      const balance = Schema.decodeSync(EarnBalance)(
+        yieldBalanceFixture({
+          pendingActions: [claimAction("claim-evm")],
+          type: "claimable",
+          ...(field === "validator"
+            ? { validator }
+            : { validators: [validator] }),
+        })
+      );
+      expect(
+        findPendingActionDeepLinkTarget({
+          balanceId: null,
+          balances: [balance],
+          pendingActionType: "CLAIM_REWARDS",
+          validator: ValidatorAddress.make(
+            "0xA6E768FEF2D1AF36C0CFDB276422E7881A83E951"
+          ),
+        })?.pendingAction.passthrough
+      ).toBe("claim-evm");
+    }
+  );
 });

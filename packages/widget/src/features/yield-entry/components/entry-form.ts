@@ -82,6 +82,15 @@ const amountMessage = (
       symbol,
     });
   };
+  // No amount helps, so nothing about the amount shows.
+  if (entry.walletLimit) {
+    return {
+      warning: t(
+        `details.wallet_unsupported.${entry.walletLimit.reason}` as const,
+        { wallet: entry.walletLimit.wallet }
+      ),
+    };
+  }
   if (warnBeforeTyping && entry.amountValue === "")
     return { warning: warning() };
   if (errors.stakeAmountGreaterThanAvailableAmount)
@@ -89,7 +98,7 @@ const amountMessage = (
   if (errors.stakeAmountGreaterThanMax && entry.stakeMaxAmount) {
     return {
       error: t("details.amount_error.above_maximum", {
-        amount: formatTokenAmount(entry.stakeMaxAmount, locale, "down"),
+        amount: formatNumber(entry.stakeMaxAmount, locale),
         symbol,
       }),
     };
@@ -157,7 +166,7 @@ export const EntryAmountPanel = <M>(
     entry;
   const message = amountMessage(entry, translator, warnBeforeTyping);
   const max =
-    entry.maxAmount === null
+    entry.maxAmount === null || !entry.canChangeAmount
       ? undefined
       : {
           label: t("shared.max"),
@@ -167,6 +176,7 @@ export const EntryAmountPanel = <M>(
   return AmountPanel(h, {
     ...panel,
     value: entry.amountValue,
+    disabled: !entry.canChangeAmount,
     separators: amountSeparators(locale),
     pasteError: t("shared.amount_paste_error"),
     ...message,
@@ -211,7 +221,7 @@ export const EntryAmountPanel = <M>(
     limits:
       stakeMaxAmount === null
         ? undefined
-        : `${t("shared.max")} ${formatTokenAmount(stakeMaxAmount, locale, "down")} ${symbol}`,
+        : `${t("shared.max")} ${formatNumber(stakeMaxAmount, locale)} ${symbol}`,
     max,
     notes: getNetworkFeeNotes({
       fee: entry.networkFee,
