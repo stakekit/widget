@@ -57,8 +57,8 @@ const basePalette: PresetPalette = { colors: {}, theme: null };
 // radii, lighter headings and a humanist sans. Porto is tight and flat: small
 // radii, pill controls cornered as its controls, a lighter weight scale, a
 // geometric sans over monospace figures, and every raised part edged in a
-// line instead of a shadow. Utila is crisp and compact: 8px radii on cards,
-// controls, pill controls and overlays, shorter controls, and raised parts
+// line instead of a shadow. Utila is crisp and compact: small radii, pill
+// controls cornered as its controls, shorter controls, and raised parts
 // edged in its border over a faint shadow. The fonts are system stacks; a
 // host's `font` replaces them (see `appearanceProperties`).
 const fineryRadius = stylex.createTheme(radius, {

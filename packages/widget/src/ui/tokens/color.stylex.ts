@@ -49,8 +49,8 @@ export type ColorRoles = Readonly<Record<ColorRole, string>>;
 
 /**
  * The Color Roles every Design System part reads. StyleX names each custom
- * property `--sk` followed directly by a hash, a namespace apart from the
- * legacy `--sk-*` theme variables. The names are not a host contract.
+ * property `--sk` followed directly by a hash; the names are not a host
+ * contract.
  */
 export const color = stylex.defineVars(lightColorRoles);
 

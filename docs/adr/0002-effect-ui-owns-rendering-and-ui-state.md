@@ -1,12 +1,10 @@
 # Effect UI owns rendering and UI state; services own external systems
 
-Supersedes: 0002 "Effect and Effect Atom own application logic outside React".
-
 Plain TypeScript owns deterministic rules. Effect services own side effects,
 external systems and the multi-step operations that combine them. Effect UI
 owns rendering and the state only the tree uses: a component's Model, changed
 only by its pure `update`, plus the queries it shows and the Commands and
-Subscriptions it runs. There is no React and no Atom registry.
+Subscriptions it runs.
 
 Each value has one owner. State an external system defines (Widget
 Configuration, the wallet, translation, color scheme, navigation, the
@@ -20,7 +18,8 @@ as a Command argument. Pure state changes are messages; I/O is a
 another, and a shared multi-step operation is a service method each Command
 calls.
 
-This trades Atom's ambient, read-anywhere graph for explicit owners and
-messages: every change is a logged message from a known instance, components
-test as pure `update`/`view` with shared values supplied, and lifetimes follow
-the tree.
+This gives up an ambient, read-anywhere state graph, such as an Atom registry,
+for explicit owners and messages: every change is a logged message from a
+known instance, components test as pure `update`/`view` with shared values
+supplied, and lifetimes follow the tree. The cost is declaring and passing
+what an ambient graph would let any code read.

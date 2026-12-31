@@ -1,11 +1,11 @@
 # Domain documentation
 
-Read `GLOSSARY.md` before naming or changing domain concepts. Read only the ADRs
-in `docs/adr/` that constrain the area being changed.
+Read the [glossary](../../GLOSSARY.md) before naming or changing domain
+concepts. Use its terms in code, tests, issues and proposals. Update a
+definition when its meaning changes; leave algorithms, thresholds and UI
+behavior to code and tests.
 
-`GLOSSARY.md` is the vocabulary source of truth. Use its terms in code, tests,
-issues, and proposals; update an existing definition when the owned concept
-changes.
+Read only the [ADRs](../adr/) that constrain the area being changed.
 
 ADRs are a living set of current, durable decisions—not a timeline. Update a
 decision in place when its rationale still matters, or remove it when it no

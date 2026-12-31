@@ -2,10 +2,9 @@
 
 Hosts embed the Widget as `<yield-widget>`, a custom element the Widget
 defines itself (`YieldWidgetElement`) over Effect UI's `BrowserHost`, rendering
-into an open shadow root. The Widget no longer depends on
-or exports a UI framework, so React, Angular, Vue and plain HTML hosts embed it
-the same way and the Widget's React version can no longer conflict with the
-host's.
+into an open shadow root. React, Angular, Vue and plain HTML hosts embed it
+the same way. The Widget neither bundles nor requires React at runtime.
+The opt-in `/react` entry supplies JSX declarations only.
 
 The element is the whole host contract:
 
@@ -42,9 +41,6 @@ contents are still not a contract. The package root has no side effects;
 
 ## Consequences
 
-Callbacks such as `tracking` and `onMountAnimationComplete`, `children`,
-`HelpModal`, `chainModal`, `portalContainer`, `SKApp` and `renderSKWidget` are
-removed in the same major. Server-rendered hosts emit an empty element that
-renders once defined in the browser. The public types add
-`YieldWidgetElement`, `YieldWidgetEventMap` and an `HTMLElementTagNameMap`
-entry, and `check:host-bundlers` covers `/define` and the CDN module.
+Server-rendered hosts emit an empty element that renders once defined in the
+browser. A framework that sets no element properties while hydrating must set
+the configuration in the browser.

@@ -1,5 +1,5 @@
 /**
- * `perf:compare`'s numbers: medians, the spec §8 gates against absolute
+ * `perf:compare`'s numbers: medians, the gates against absolute
  * budgets, the pass-to-pass difference, and `PERF.md`. Pure, so the gates are
  * tested without a browser.
  */
@@ -102,7 +102,7 @@ const figure = (measure: MeasureId, samples: Samples): number | undefined => {
     : median(samples.values);
 };
 
-/** The spec §8 gates, each over the measures it holds to their budgets in every pass. */
+/** Each gate holds its measures to their budgets in every pass. */
 const gates = {
   earnReady: { title: "Earn ready", measures: ["earnReady"] },
   amountTyping: { title: "Amount typing", measures: ["amountTyping"] },
@@ -362,7 +362,7 @@ const signOffsHeading = "## Sign-offs";
 const signOffsIntro = [
   signOffsHeading,
   "",
-  "A gate is loosened only with the developer's sign-off, recorded here (spec §8).",
+  "Record the developer's sign-off here before loosening a gate.",
   "",
 ].join("\n");
 
