@@ -12,6 +12,7 @@ import { Effect, Option, Schema } from "effect";
 import { Command, Component, Route, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { BorrowConstraintWarning } from "../../../domain/borrow-flow/review-intake.ts";
 import { ActionCommand } from "../../../domain/borrow/action-command.ts";
 import {
   Action,
@@ -208,6 +209,8 @@ const BorrowFlowProps = Schema.Struct({
   route: BorrowFlowRoute,
   /** The connected wallet's scope; a flow it does not own leaves. */
   owner: Schema.NullOr(WalletScopeKeySchema),
+  /** What the page knows against the reviewed action, beyond its intake. */
+  warnings: Schema.optionalKey(Schema.Array(BorrowConstraintWarning)),
 });
 type BorrowFlowProps = typeof BorrowFlowProps.Type;
 
@@ -338,6 +341,7 @@ export const BorrowFlowNoDeps = flow.component(
                   header,
                   confirming: model.confirming || model.handoff !== null,
                   failure: model.failure,
+                  warnings: h.props.warnings ?? [],
                   gasTipOpen: model.gasTipOpen,
                   onGasTip: (open) => BorrowFlowMessage.ToggledGasTip({ open }),
                   onConfirm: BorrowFlowMessage.PressedConfirm(),

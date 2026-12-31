@@ -1,44 +1,23 @@
 import type { UnmanagedBalance } from "../borrow/borrow-positions.ts";
-import type { TokenBalance } from "../finance/models.ts";
-import {
-  addressIdentity,
-  type WalletAddress,
-} from "../identity/identifiers.ts";
+import type { WalletAddress } from "../identity/identifiers.ts";
 import type { BorrowReview } from "./review-intake.ts";
-
-/** Whether the wallet is known to hold less than all of a debt. */
-const exceedsWallet = (
-  { balance, network }: UnmanagedBalance,
-  tokenBalances: ReadonlyArray<TokenBalance> | null
-) =>
-  tokenBalances !== null &&
-  !tokenBalances.some(
-    ({ amount, token }) =>
-      token.network === network &&
-      token.address !== undefined &&
-      addressIdentity(token.address) ===
-        addressIdentity(balance.tokenAddress) &&
-      amount.gte(balance.balance)
-  );
 
 /**
  * The way out of a closed market: repaying the whole debt, or withdrawing the
  * whole supply once it backs no debt. Null where there is none: the API offers
- * no such action, or the balance is as last read. Without the market there is
- * no risk to project; neither action can add any.
+ * no such action, or the amount to withdraw is as last read, while a full
+ * repayment names no amount. Without the market there is no risk to project;
+ * neither action can add any.
  */
 export const prepareClosedMarketExit = ({
   address,
-  tokenBalances,
   unmanaged,
 }: {
   readonly address: WalletAddress;
-  /** Null while unknown. */
-  readonly tokenBalances: ReadonlyArray<TokenBalance> | null;
   readonly unmanaged: UnmanagedBalance;
 }): BorrowReview | null => {
   const { balance, integration, market, network, upToDate } = unmanaged;
-  if (market !== "closed" || !upToDate || !balance.balance.gt(0)) return null;
+  if (market !== "closed" || !balance.balance.gt(0)) return null;
 
   const amount = balance.balance.toString(10);
   const amountUsd = balance.balanceUsd.toString(10);
@@ -51,6 +30,7 @@ export const prepareClosedMarketExit = ({
     network,
     providerName: integration.name,
     riskStatus: "unavailable",
+    warnings: [],
   } as const;
 
   if (unmanaged.side === "debt") {
@@ -72,9 +52,6 @@ export const prepareClosedMarketExit = ({
         existingDebtUsd: amountUsd,
         loanTokenSymbol: balance.tokenSymbol,
         projectedDebtUsd: "0",
-        warnings: exceedsWallet(unmanaged, tokenBalances)
-          ? ["AmountExceedsWalletBalance"]
-          : [],
       },
     };
   }
@@ -82,7 +59,7 @@ export const prepareClosedMarketExit = ({
   const withdraw = balance.pendingActions.find(
     ({ type }) => type === "withdraw"
   );
-  if (withdraw === undefined || unmanaged.backsDebt) return null;
+  if (withdraw === undefined || !upToDate || unmanaged.backsDebt) return null;
   const { marketId, tokenAddress } = withdraw.args;
   return {
     command: {
@@ -100,7 +77,6 @@ export const prepareClosedMarketExit = ({
       // A pool's other collateral isn't known here.
       projectedCollateralUsd: null,
       suppliedBalance: change,
-      warnings: [],
     },
   };
 };

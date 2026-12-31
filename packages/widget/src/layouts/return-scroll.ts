@@ -115,17 +115,18 @@ const reviewsForm = (form: DashboardRoute, review: DashboardRoute) => {
   }
 };
 
+/** A position's page, or the Review of leaving a closed Borrow market. */
+const opensFromPositions = ({ _tag }: DashboardRoute) =>
+  _tag === "PositionDetails" ||
+  _tag === "BorrowPosition" ||
+  _tag === "BorrowPositionReview";
+
 /** Only whole-page departures move the window. A split keeps both panes in place. */
 export const scrollDeparture = (
   from: DashboardRoute,
   to: DashboardRoute
 ): ScrollSurface | null => {
-  if (
-    from._tag === "Positions" &&
-    (to._tag === "PositionDetails" || to._tag === "BorrowPosition")
-  ) {
-    return "positions";
-  }
+  if (from._tag === "Positions" && opensFromPositions(to)) return "positions";
   return reviewsForm(from, to) ? "form" : null;
 };
 
@@ -138,9 +139,7 @@ export const scrollOnRoute = (
   if (reviewsForm(to, from)) return saved;
   if (
     widgetSectionOf(to._tag) !== "manage" ||
-    (to._tag === "Positions" &&
-      from._tag !== "PositionDetails" &&
-      from._tag !== "BorrowPosition")
+    (to._tag === "Positions" && !opensFromPositions(from))
   ) {
     return emptyScroll(saved.owner);
   }

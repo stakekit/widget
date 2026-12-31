@@ -4,6 +4,8 @@ import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
+import type { BorrowReview } from "../../../../../src/domain/borrow-flow/review-intake.ts";
+import { ActionCommand } from "../../../../../src/domain/borrow/action-command.ts";
 import { TokenAddress } from "../../../../../src/domain/borrow/ids.ts";
 import { BorrowPositionActionKey } from "../../../../../src/domain/borrow/position-action-key.ts";
 import {
@@ -12,7 +14,10 @@ import {
 } from "../../../../../src/domain/finance/exact.ts";
 import { TokenBalancesResponse } from "../../../../../src/domain/finance/models.ts";
 import { WalletAddress } from "../../../../../src/domain/identity/identifiers.ts";
-import { BorrowFlowRoute } from "../../../../../src/features/borrow-transaction-flow/views.ts";
+import {
+  BorrowFlow,
+  BorrowFlowRoute,
+} from "../../../../../src/features/borrow-transaction-flow/views.ts";
 import { ChangedBorrowPositionIntent } from "../../../../../src/features/borrow/market-position/components/position-entry-key.ts";
 import { BorrowPositionEntryKey } from "../../../../../src/features/borrow/market-position/components/position-entry-key.ts";
 import {
@@ -37,6 +42,7 @@ import {
   emptyBorrowAccount,
   makeBorrowIntegration,
 } from "../../../../fixtures/borrow.ts";
+import { childOf } from "../../../../support/child-locator.ts";
 import { instanceShare } from "../../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../../support/wallet.ts";
 
@@ -528,6 +534,44 @@ describe("BorrowPositionPage", () => {
     })
   );
 
+  it.effect(
+    "leaves a closed market's Review when another wallet takes over",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* Story.make(BorrowPositionPageNoDeps, {
+          marketId: market.id,
+          actionId: null,
+          flow: BorrowFlowRoute.BorrowPositionReview({
+            params: { marketId: market.id },
+            search: {},
+          }),
+        });
+        s.shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+          .shared(WalletKey, walletShare(connectedWallet()))
+          .shared(BorrowPositionEntryKey, { intent: null })
+          .loaded("positionMarkets", borrowMarkets())
+          .loaded("tokenBalances", balances)
+          .loaded("positionData", [readBorrowAccount(account)])
+          .expectNone()
+          .shared(
+            WalletKey,
+            walletShare(
+              connectedWallet({
+                address: "0x0000000000000000000000000000000000000002",
+              })
+            )
+          )
+          .expectExact(
+            Router.Replace.make({
+              route: { _tag: "Positions", params: {}, search: {} },
+            } as never)
+          )
+          .resolve(Router.Replace, "navigated")
+          .keepPending("positionData")
+          .keepPending("tokenBalances");
+      })
+  );
+
   it.effect("leaves the position when another wallet takes over", () =>
     Effect.gen(function* () {
       const s = yield* page();
@@ -725,25 +769,57 @@ describe("BorrowPositionPage view", () => {
           },
         },
       ]);
-    const tooLittle = Locator.text(
-      "The amount exceeds the current wallet balance.",
-      { exact: false }
-    );
-    /** The page of a flow repaying the closed market's 400 USDC. */
-    const closedPage = (page: "Review" | "Steps") =>
+    const common = {
+      amountUsd: "400",
+      marketLabel: "USDC",
+      network: "ethereum",
+      providerName: "Aave V3",
+      riskStatus: "unavailable",
+      warnings: [],
+    } as const;
+    const command = (action: "repay" | "withdraw") =>
+      Schema.decodeSync(ActionCommand)({
+        action,
+        address: owner.address,
+        args: { marketId: market.id, tokenAddress: usdcTokenAddress },
+        integrationId: market.integrationId,
+      });
+    const repayReview: BorrowReview = {
+      command: command("repay"),
+      riskVerdict: { _tag: "Allow" },
+      summary: {
+        ...common,
+        action: "repay",
+        borrowAmount: "400",
+        debtBalance: { before: "400", after: "0" },
+        existingDebtUsd: "400",
+        loanTokenSymbol: "USDC",
+        projectedDebtUsd: "0",
+      },
+    };
+    const withdrawReview: BorrowReview = {
+      command: command("withdraw"),
+      riskVerdict: { _tag: "Allow" },
+      summary: {
+        ...common,
+        action: "withdraw",
+        collateralAmount: "400",
+        collateralTokenSymbol: "USDC",
+        existingCollateralUsd: "400",
+        projectedCollateralUsd: null,
+        suppliedBalance: { before: "400", after: "0" },
+      },
+    };
+    /** The page of a flow at Review, the market closed with 400 USDC owed. */
+    const closedPage = (intake: BorrowReview) =>
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(BorrowPositionPageNoDeps, {
           marketId: market.id,
           actionId: null,
-          flow:
-            page === "Review"
-              ? BorrowFlowRoute.BorrowPositionReview({
-                  params: { marketId: market.id },
-                  search: {},
-                })
-              : BorrowFlowRoute.BorrowPositionSteps({
-                  params: { marketId: market.id },
-                }),
+          flow: BorrowFlowRoute.BorrowPositionReview({
+            params: { marketId: market.id },
+            search: { intake },
+          }),
         });
         return s
           .shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
@@ -755,14 +831,12 @@ describe("BorrowPositionPage view", () => {
 
     it.effect("shows what the flow repays, and says once it is gone", () =>
       Effect.gen(function* () {
-        const s = yield* closedPage("Review");
+        const s = yield* closedPage(repayReview);
         s.loaded("tokenBalances", usdc("400"))
           .expect(Locator.text("400 USDC"))
           .toExist()
           .expect(Locator.text("This market is closed"))
           .toExist()
-          .expect(tooLittle)
-          .toBeAbsent()
           .expect(Locator.text("No open position in this market."))
           .toBeAbsent()
           .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
@@ -771,19 +845,31 @@ describe("BorrowPositionPage view", () => {
       })
     );
 
-    it.effect("warns on Review when the wallet holds less than the debt", () =>
+    it.effect("warns Review only of a debt above the wallet's balance", () =>
       Effect.gen(function* () {
-        const review = yield* closedPage("Review");
-        review
-          .keepPending("tokenBalances")
-          .expect(tooLittle)
-          .toBeAbsent()
-          .loaded("tokenBalances", usdc("399.99"))
-          .expect(tooLittle)
-          .toExist();
-        // Once it is sent, the wallet holds less because of it.
-        const steps = yield* closedPage("Steps");
-        steps.loaded("tokenBalances", usdc("0")).expect(tooLittle).toBeAbsent();
+        const s = yield* closedPage(repayReview);
+        const warnings = () =>
+          (
+            s.get(childOf(BorrowFlow, "flow:MarketPosition")) as unknown as {
+              props: { warnings: ReadonlyArray<string> };
+            }
+          ).props.warnings;
+        s.keepPending("tokenBalances");
+        assert.deepStrictEqual(warnings(), []);
+        s.loaded("tokenBalances", usdc("400"));
+        assert.deepStrictEqual(warnings(), []);
+        s.loaded("tokenBalances", usdc("399.99"));
+        assert.deepStrictEqual(warnings(), ["AmountExceedsWalletBalance"]);
+        s.loaded("tokenBalances", balances);
+        assert.deepStrictEqual(warnings(), ["AmountExceedsWalletBalance"]);
+
+        // The debt beside a withdrawal is not what it is about.
+        const withdrawal = yield* closedPage(withdrawReview);
+        withdrawal.loaded("tokenBalances", balances);
+        const flow = withdrawal.get(
+          childOf(BorrowFlow, "flow:MarketPosition")
+        ) as unknown as { props: { warnings: ReadonlyArray<string> } };
+        assert.deepStrictEqual(flow.props.warnings, []);
       })
     );
   });

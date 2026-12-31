@@ -65,7 +65,7 @@ describe("Leaving a closed Borrow market", () => {
       markets: [market],
       ...options,
     }).unmanagedBalances.map((unmanaged) =>
-      prepareClosedMarketExit({ address, tokenBalances: null, unmanaged })
+      prepareClosedMarketExit({ address, unmanaged })
     );
 
   it("repays the whole debt", () => {
@@ -189,9 +189,15 @@ describe("Leaving a closed Borrow market", () => {
     ).toEqual([null, null]);
   });
 
-  it("offers nothing from balances as last read", () => {
-    expect(
-      exits({ debtBalances: [debt] }, { uncheckedIntegrations: [integration] })
-    ).toEqual([null]);
+  it("repays a debt as last read, but withdraws no amount that may be stale", () => {
+    const [repayment, withdrawal] = exits(
+      {
+        debtBalances: [debt],
+        supplyBalances: [{ ...supply, isCollateral: false }],
+      },
+      { uncheckedIntegrations: [integration] }
+    );
+    expect(repayment?.command.args).toMatchObject({ repayAll: true });
+    expect(withdrawal).toBeNull();
   });
 });

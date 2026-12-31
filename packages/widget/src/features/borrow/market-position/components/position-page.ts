@@ -3,8 +3,6 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Route, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { prepareClosedMarketExit } from "../../../../domain/borrow-flow/closed-market-exit.ts";
-import type { UnmanagedBalance } from "../../../../domain/borrow/borrow-positions.ts";
 import { MarketId, TokenAddress } from "../../../../domain/borrow/ids.ts";
 import type { MarketPosition } from "../../../../domain/borrow/market-position.ts";
 import { BorrowPositionActionKey } from "../../../../domain/borrow/position-action-key.ts";
@@ -38,7 +36,6 @@ import {
   EmptyState,
   ErrorState,
   LoadingRegion,
-  Notice,
   PaneTransition,
   SplitView,
   Stack,
@@ -58,6 +55,7 @@ import { trackPage } from "../../../tracking/views.ts";
 import type { WalletShare } from "../../../wallet/index.ts";
 import { WalletKey } from "../../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../../widget-instance/index.ts";
+import { closedMarketWarnings } from "../../action-preparation/index.ts";
 import {
   borrowPositionOf,
   currentBorrowPositions,
@@ -316,9 +314,8 @@ const BorrowPositionPageModel = Schema.Struct({
  * it whenever the link changes. A flow's Review, Steps or Complete runs in
  * the left column while the right keeps the position. A closed market has no
  * position: only a flow leaving it shows here, beside what is still there.
- * The header with the
- * actions, and the position's column, load in a Loading Region each, per
- * market and wallet owner.
+ * The header with the actions, and the position's column, load in a Loading
+ * Region each, per market and wallet owner.
  */
 export const BorrowPositionPageNoDeps = Html.component({
   name: "BorrowPositionPage",
@@ -568,13 +565,14 @@ export const BorrowPositionPageNoDeps = Html.component({
       case "ChangedPosition": {
         const shown = positionOf($.reads, $.queries, marketId);
         if (isClosed(shown)) return leave(PositionPageRoute.Positions());
-        if (
-          shown._tag !== "Ready" ||
-          shown.refreshing ||
-          shown.value === null
-        ) {
-          return $.model;
-        }
+        if (shown._tag !== "Ready" || shown.refreshing) return $.model;
+        const owner = ownerOf($.reads);
+        const opened =
+          $.model.owner === null && owner !== undefined
+            ? $.evolve({ owner })
+            : $.model;
+        // Only a flow shows here without a position.
+        if (shown.value === null) return opened;
         // A collateral switch has no form, so its link lands on the position.
         const linked = getBorrowPositionActionDescriptors(shown.value).find(
           (action) => action.id === $.props.actionId
@@ -587,10 +585,7 @@ export const BorrowPositionPageNoDeps = Html.component({
             PositionPageRoute.BorrowPosition({ params: { marketId } })
           );
         }
-        const owner = ownerOf($.reads);
-        return $.model.owner === null && owner !== undefined
-          ? $.evolve({ owner })
-          : $.model;
+        return opened;
       }
       case "ChangedWallet": {
         const { configuration } = $.reads.instance;
@@ -662,15 +657,16 @@ export const BorrowPositionPageNoDeps = Html.component({
         return {
           actions: null,
           info:
-            closed.length > 0 && scope !== null
-              ? closedMarketInfo(h, {
-                  address: scope.address,
-                  closed,
-                  configuration,
-                  onReview: flow?._tag === "BorrowPositionReview",
-                  tokenBalances: tokenBalancesOf(h.queries),
-                  translator,
-                })
+            closed.length > 0
+              ? Stack(h, {}).children(
+                  closed.map((unmanaged) =>
+                    UnmanagedBalanceListItem(
+                      h,
+                      { t, locale: translator.language, configuration },
+                      unmanaged
+                    )
+                  )
+                )
               : EmptyState(h, { title: t("borrow.position_details.empty") }),
         };
       }
@@ -730,7 +726,19 @@ export const BorrowPositionPageNoDeps = Html.component({
               )
             : BorrowFlow(h, {
                 key: "flow:MarketPosition",
-                props: { route: flow, owner: scope },
+                props: {
+                  route: flow,
+                  owner: scope,
+                  warnings:
+                    held === null &&
+                    flow._tag === "BorrowPositionReview" &&
+                    flow.search.intake !== undefined
+                      ? closedMarketWarnings(
+                          flow.search.intake,
+                          tokenBalancesOf(h.queries)
+                        )
+                      : [],
+                },
               }),
       }),
       secondary: LoadingRegion(h, {
@@ -742,43 +750,6 @@ export const BorrowPositionPageNoDeps = Html.component({
     });
   },
 });
-
-/**
- * What is still in a closed market. Review came without the wallet's
- * balances, so its warning about them shows here.
- */
-const closedMarketInfo = (
-  h: Html.H<BorrowPositionPageMessage>,
-  {
-    address,
-    closed,
-    configuration,
-    onReview,
-    tokenBalances,
-    translator: { t, language: locale },
-  }: Readonly<{
-    address: WalletScopeKey["address"];
-    closed: ReadonlyArray<UnmanagedBalance>;
-    configuration: WidgetConfig;
-    onReview: boolean;
-    tokenBalances: ReturnType<typeof tokenBalancesOf>;
-    translator: Translator;
-  }>
-) =>
-  closed.flatMap((unmanaged) => [
-    UnmanagedBalanceListItem(h, { t, locale, configuration }, unmanaged),
-    ...(onReview
-      ? (prepareClosedMarketExit({ address, tokenBalances, unmanaged })?.summary
-          .warnings ?? [])
-      : []
-    ).map((warning) =>
-      Notice(h, {
-        tone: "warning",
-        title: t("borrow.review_page.warning_title"),
-        body: t(`borrow.review_page.warnings.${warning}`),
-      })
-    ),
-  ]);
 
 /**
  * The position's summary, its risk alert and its details, under a notice

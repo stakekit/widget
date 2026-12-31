@@ -12,6 +12,7 @@ import { Locator } from "effect/ui/testing";
 
 import type { BorrowReview } from "../../../src/domain/borrow-flow/review-intake.ts";
 import { BorrowReviewPage } from "../../../src/features/borrow-transaction-flow/components/review-page.ts";
+import type { BorrowConstraintWarning } from "../../../src/features/borrow-transaction-flow/index.ts";
 import type { ConfirmationFailure } from "../../../src/features/borrow-transaction-flow/model/confirmation.ts";
 import { standaloneTranslator } from "../../../src/services/translation/widget-translation.ts";
 import { borrowReview, withdrawReview } from "./fixtures.ts";
@@ -22,7 +23,8 @@ const ReviewMessage = Schema.Literals(["Confirm", "Terms", "Tip"]);
 /** Review of `review`, with `failure` from the last confirmation. */
 const reviewScene = (
   review: BorrowReview,
-  failure: ConfirmationFailure | null = null
+  failure: ConfirmationFailure | null = null,
+  warnings: ReadonlyArray<BorrowConstraintWarning> = []
 ) =>
   HtmlScene.make(
     Html.component({
@@ -40,6 +42,7 @@ const reviewScene = (
           header: null,
           confirming: false,
           failure,
+          warnings,
           gasTipOpen: false,
           onGasTip: () => "Tip",
           onConfirm: "Confirm",
@@ -66,6 +69,26 @@ describe("Borrow Review", () => {
           Locator.text(borrowReview.command.args.marketId, { exact: false })
         )
         .toBeAbsent();
+    })
+  );
+
+  it.effect("lists what its page warns of beside its own warnings", () =>
+    Effect.gen(function* () {
+      const s = yield* reviewScene(
+        {
+          ...borrowReview,
+          summary: {
+            ...borrowReview.summary,
+            warnings: ["AmountExceedsAvailableLiquidity"],
+          },
+        },
+        null,
+        ["AmountExceedsWalletBalance"]
+      );
+      s.expect(Locator.text("available market liquidity", { exact: false }))
+        .toExist()
+        .expect(Locator.text("current wallet balance", { exact: false }))
+        .toExist();
     })
   );
 

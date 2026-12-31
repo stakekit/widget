@@ -1,7 +1,11 @@
 import type BigNumber from "bignumber.js";
 
 import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
-import { decodeTokenId, type TokenId } from "../../../../domain/borrow/ids.ts";
+import {
+  decodeTokenId,
+  type TokenAddress,
+  type TokenId,
+} from "../../../../domain/borrow/ids.ts";
 import type { Market } from "../../../../domain/borrow/market.ts";
 import type { BorrowNetwork } from "../../../../domain/borrow/network.ts";
 import type { BorrowToken } from "../../../../domain/borrow/token.ts";
@@ -33,6 +37,16 @@ export type BorrowMarketWalletBalances = {
   readonly selectedCollateralToken: BorrowCollateralWalletBalance | null;
 };
 
+/** Whether a balance is of the token at an address. */
+export const isBalanceAt = (
+  { token }: TokenBalance,
+  network: BorrowNetwork,
+  address: TokenAddress
+) =>
+  token.network === network &&
+  token.address !== undefined &&
+  addressIdentity(token.address) === addressIdentity(address);
+
 /**
  * The Borrow API and the token balance scan label some contracts differently
  * (`WETH`/`wETH`, `USDT0`/`USDT`), so addressed tokens match on network and
@@ -51,10 +65,7 @@ const isBorrowTokenBalanceMatch = ({
   if (token.address === undefined || balance.token.address === undefined) {
     return equalTokens({ ...token, network }, balance.token);
   }
-  return (
-    balance.token.network === network &&
-    addressIdentity(token.address) === addressIdentity(balance.token.address)
-  );
+  return isBalanceAt(balance, network, token.address);
 };
 
 export const deriveBorrowTokenWalletBalance = ({
