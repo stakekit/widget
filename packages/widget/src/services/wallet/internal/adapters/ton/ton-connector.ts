@@ -22,6 +22,7 @@ import {
 } from "effect";
 import { type Chain, UserRejectedRequestError } from "viem";
 
+import { someWalletError } from "../../../wallet-cancellation.ts";
 import type {
   WalletDetailsParams,
   WalletList,
@@ -39,6 +40,7 @@ import type { SdkDialogOptions } from "../sdk-dialogs.ts";
 import {
   broadcastResult,
   requireOwnerAccount,
+  sendFailure,
 } from "../transaction-signing.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import {
@@ -84,6 +86,34 @@ const answerDelivery = Duration.seconds(30);
 const asTonRejection = asWalletRejection(
   ({ name }) => name === "UserRejectsError"
 );
+
+/**
+ * TonConnect's errors for a request its SDK or the wallet refused as such. Its
+ * `UnknownError` is not among them: Tonkeeper answers with it when the answer
+ * to a broadcast was lost. Nor is `WalletTransportError`, for a wallet that
+ * answered with something else than TonConnect's answers.
+ */
+const notSentErrors: ReadonlySet<string> = new Set([
+  "BadRequestError",
+  "MethodNotSupportedError",
+  "UnknownAppError",
+  "WalletNotConnectedError",
+  "WalletNotSupportFeatureError",
+  "WalletWrongNetworkError",
+]);
+
+/** How the SDK words what it refuses with its plain `TonConnectError`. */
+const notSentMessage =
+  /SendTransactionRequest validation failed|Trying to send bridge request without session/;
+
+/** Whether the wallet surely sent nothing. */
+const wasNotSent = (cause: unknown) =>
+  someWalletError(
+    cause,
+    ({ message, name }) =>
+      (name !== undefined && notSentErrors.has(name)) ||
+      (message !== undefined && notSentMessage.test(message))
+  );
 
 type SendOptions = Readonly<{
   onRequestSent?: () => void;
@@ -160,6 +190,9 @@ const createTonConnector = (
       // TON Connect UI 6 lists Gram Wallet among the other wallets by default;
       // keep its own mobile button.
       uiPreferences: { withSecondaryButton: true },
+      // The UI's own restore deletes `ton-connect-ui_wallet-info` when it finds
+      // no session. The page has one such record, which can be a host's.
+      restoreConnection: false,
     });
 
     let deferred: {
@@ -191,6 +224,8 @@ const createTonConnector = (
         deferred?.reject(asTonRejection(error));
       }
     );
+    // After the subscription, which learns the restored wallet.
+    const connectionRestored = tonConnect.restoreConnection();
 
     // TonConnect renders its modal outside the picker, so the picker steps
     // aside while it is open. A connect in flight releases it once settled;
@@ -272,6 +307,13 @@ const createTonConnector = (
               operation: "ton-send-transaction",
             }),
         }).pipe(
+          Effect.mapError(
+            sendFailure(
+              (cause) =>
+                // The UI refused it before it reached the session.
+                tonConnect.answerTo(request) === undefined || wasNotSent(cause)
+            )
+          ),
           Effect.raceFirst(
             Effect.sleep(requestLifetime).pipe(
               Effect.andThen(pageShownFor(answerDelivery)),
@@ -379,7 +421,7 @@ const createTonConnector = (
         connectedWallet = null;
       },
       getAccounts: async () => {
-        await tonconnectUI.connectionRestored;
+        await connectionRestored;
 
         if (!connectedWallet) throw new Error("No wallet connected");
 
@@ -392,7 +434,7 @@ const createTonConnector = (
       switchChain: async () => ton,
       getChainId: async () => ton.id,
       isAuthorized: async () => {
-        await tonconnectUI.connectionRestored;
+        await connectionRestored;
 
         const isDisconnected =
           await config.storage?.getItem("ton.disconnected");

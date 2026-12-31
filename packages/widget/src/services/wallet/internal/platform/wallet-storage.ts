@@ -179,42 +179,81 @@ const makeWalletConnectMemoryStorage = (): IKeyValueStorage => {
   };
 };
 
+const openWalletConnectDatabase = async () => {
+  const open = indexedDB.open(walletConnectDatabase);
+  open.onupgradeneeded = () =>
+    open.result.createObjectStore(walletConnectStore);
+  return settled(open);
+};
+
 /**
  * WalletConnect's database, read and written as the SDK's default storage
  * (`KeyValueStorage`) does, without its first-load migration: on an origin
  * whose database has no `wc_storage_version`, that moves every localStorage
  * key whose name holds `walletconnect`, `wallet_connect`, `wc@` or `wc_`
  * into the database and deletes it from localStorage, a host's keys and the
- * widget's own alike. `database` is the page's one connection to it.
+ * widget's own alike. The page holds one connection, `first` until the browser
+ * closes it, as iOS does in the background. The next use then opens another;
+ * one that cannot be opened fails that use, since the records are still in the
+ * database.
  */
 const makeWalletConnectDatabaseStorage = (
-  database: IDBDatabase
+  first: IDBDatabase
 ): IKeyValueStorage => {
+  let connection: Promise<IDBDatabase> | undefined;
+  const forget = (lost: Promise<IDBDatabase>) => {
+    if (connection === lost) connection = undefined;
+  };
+  const hold = (opened: Promise<IDBDatabase>) => {
+    connection = opened;
+    opened.then(
+      (database) => {
+        database.onclose = () => forget(opened);
+      },
+      () => forget(opened)
+    );
+    return opened;
+  };
+  void hold(Promise.resolve(first));
+
+  const connect = () => connection ?? hold(openWalletConnectDatabase());
+  const begin = async (mode: IDBTransactionMode) => {
+    const opened = connect();
+    const database = await opened;
+    try {
+      return database.transaction(walletConnectStore, mode);
+    } catch (cause) {
+      // Safari does not always report the close; the connection then refuses
+      // every transaction with this error.
+      if (!(
+        cause instanceof DOMException && cause.name === "InvalidStateError"
+      ))
+        throw cause;
+      forget(opened);
+      return (await connect()).transaction(walletConnectStore, mode);
+    }
+  };
   const run = async <T>(
     mode: IDBTransactionMode,
-    use: (store: IDBObjectStore) => IDBRequest<T>
+    use: (store: IDBObjectStore) => Promise<T>
   ) => {
-    const tx = database.transaction(walletConnectStore, mode);
+    const tx = await begin(mode);
     const [result] = await Promise.all([
-      settled(use(tx.objectStore(walletConnectStore))),
+      use(tx.objectStore(walletConnectStore)),
       completed(tx),
     ]);
     return result;
   };
   return {
     getKeys: async () =>
-      (await run("readonly", (store) => store.getAllKeys())).flatMap((key) =>
-        typeof key === "string" ? [key] : []
+      (await run("readonly", (store) => settled(store.getAllKeys()))).flatMap(
+        (key) => (typeof key === "string" ? [key] : [])
       ),
     getEntries: async <T>() => {
-      const tx = database.transaction(walletConnectStore);
-      const store = tx.objectStore(walletConnectStore);
       // Both list the store in key order.
-      const [keys, values] = await Promise.all([
-        settled(store.getAllKeys()),
-        settled(store.getAll()),
-        completed(tx),
-      ]);
+      const [keys, values] = await run("readonly", (store) =>
+        Promise.all([settled(store.getAllKeys()), settled(store.getAll())])
+      );
       return keys.flatMap((key, index): Array<[string, T]> =>
         typeof key === "string"
           ? // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK names the type each of its stores reads
@@ -224,27 +263,28 @@ const makeWalletConnectDatabaseStorage = (
     },
     getItem: async <T>(key: string) => {
       const value: unknown = await run("readonly", (store) =>
-        store.get(normalizedKey(key))
+        settled(store.get(normalizedKey(key)))
       );
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the SDK names the type each of its stores reads
       return decodeWalletConnectValue(value) as T | undefined;
     },
     setItem: async (key, value) => {
       const encoded = encodeWalletConnectValue(value);
-      await run("readwrite", (store) => store.put(encoded, normalizedKey(key)));
+      await run("readwrite", (store) =>
+        settled(store.put(encoded, normalizedKey(key)))
+      );
     },
     removeItem: async (key) => {
-      await run("readwrite", (store) => store.delete(normalizedKey(key)));
+      await run("readwrite", (store) =>
+        settled(store.delete(normalizedKey(key)))
+      );
     },
   };
 };
 
 const openWalletConnectStorage = async (): Promise<IKeyValueStorage> => {
   try {
-    const open = indexedDB.open(walletConnectDatabase);
-    open.onupgradeneeded = () =>
-      open.result.createObjectStore(walletConnectStore);
-    return makeWalletConnectDatabaseStorage(await settled(open));
+    return makeWalletConnectDatabaseStorage(await openWalletConnectDatabase());
   } catch {
     // A page that may not use one throws as it asks, or fails the request.
     return makeWalletConnectMemoryStorage();

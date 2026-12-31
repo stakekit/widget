@@ -7,8 +7,8 @@ import {
 import base58 from "bs58";
 import { Effect, Option, Schema } from "effect";
 
+import { someWalletError } from "../../../wallet-cancellation.ts";
 import {
-  WalletBroadcastError,
   WalletDecodeError,
   WalletIntegrationError,
   WalletOutcomeUnknownError,
@@ -20,10 +20,12 @@ import {
   decodeWalletSignedPayloadResult,
   type WalletTransactionResult,
 } from "../../../wallet-transactions.ts";
+import { WalletConnectSolanaAdapter } from "../../runtime/solana-wallet-connect-adapter.ts";
 import {
+  broadcastFailure,
   requestWallet,
   requireOwnerAccount,
-  signFailure,
+  sendFailure,
 } from "../transaction-signing.ts";
 import { asWalletRejection, isWordedDecline } from "../wallet-decline.ts";
 import type { WalletSigner } from "../wallet-signer.ts";
@@ -74,6 +76,93 @@ const rejectionWithMobileCode = (declined: number) =>
 const asSolanaRejection = rejectionWithMobileCode(-3);
 /** ERROR_AUTHORIZATION_FAILED */
 export const asSolanaConnectRejection = rejectionWithMobileCode(-1);
+
+/** The adapters' errors for a request they never made, or only to sign. */
+const notSentErrors: ReadonlySet<string> = new Set([
+  "WalletAccountError",
+  "WalletConfigError",
+  "WalletNotConnectedError",
+  "WalletSignTransactionError",
+]);
+
+/**
+ * JSON-RPC's and EIP-1193's codes that refuse the request itself, as Phantom
+ * documents them: a malformed or unsupported one, one behind another still
+ * open, or an unauthorized account. A node's codes for a transaction it
+ * refused at preflight are the same -32002 and -32003. The others are the
+ * Mobile Wallet Adapter SDK's for an app that never joined. An invalid input
+ * (-32000), an internal error (-32603) and a lost network (4900) tell nothing.
+ */
+const notSentCodes: ReadonlySet<string> = new Set([
+  "-32700",
+  "-32600",
+  "-32601",
+  "-32602",
+  "-32002",
+  "-32003",
+  "4100",
+  "4200",
+  "ERROR_FORBIDDEN_WALLET_BASE_URL",
+  "ERROR_LOOPBACK_ACCESS_BLOCKED",
+  "ERROR_SECURE_CONTEXT_REQUIRED",
+  "ERROR_SESSION_TIMEOUT",
+  "ERROR_WALLET_NOT_FOUND",
+]);
+
+/**
+ * A node's words for a transaction it refused at preflight, and the Mobile
+ * Wallet Adapter SDK's for no account, an app that sends nothing, and a session
+ * that ended before the app joined.
+ */
+const notSentMessage =
+  /Transaction simulation failed|^Wallet not connected$|^connected wallet does not support signAndSendTransaction$|^The wallet session (?:dropped unexpectedly|was closed before connection)/;
+
+/** A node's preflight refusal of a transaction that already landed. */
+const landedMessage = /transaction has already been processed/i;
+
+/**
+ * Whether a wallet that broadcasts itself surely sent nothing. The Mobile
+ * Wallet Adapter protocol says so with ERROR_AUTHORIZATION_FAILED (-1) and
+ * ERROR_INVALID_PAYLOADS (-2), not with ERROR_NOT_SUBMITTED (-4), which an app
+ * also answers when its node timed out.
+ */
+const wasNotSent = (cause: unknown) =>
+  someWalletError(
+    cause,
+    ({ code, message, name }) =>
+      (name !== undefined && notSentErrors.has(name)) ||
+      (code !== undefined && notSentCodes.has(String(code))) ||
+      (name === "SolanaMobileWalletAdapterProtocolError" &&
+        (code === -1 || code === -2)) ||
+      (message !== undefined && notSentMessage.test(message))
+  ) &&
+  !someWalletError(
+    cause,
+    ({ message }) => message !== undefined && landedMessage.test(message)
+  );
+
+const signAndSendFeature = "solana:signAndSendTransaction";
+
+/**
+ * Whether the adapter asks its wallet only to sign, so no failure follows a
+ * send. A Wallet Standard adapter does when the wallet or its account cannot
+ * send. The Mobile Wallet Adapter knows only once its app answered, and names
+ * the failure of one that only signs `WalletSignTransactionError`.
+ */
+const onlySigns = (adapter: Adapter): boolean => {
+  if (adapter instanceof WalletConnectSolanaAdapter) return true;
+  if (!("standard" in adapter)) return false;
+  const { accounts, features } = adapter.wallet;
+  const selected = adapter.publicKey?.toBase58();
+  return (
+    !(signAndSendFeature in features) ||
+    accounts.some(
+      (account) =>
+        account.address === selected &&
+        !account.features.includes(signAndSendFeature)
+    )
+  );
+};
 
 const signatureLength = 64;
 const decodeBase64 = Schema.decodeUnknownOption(Schema.Uint8ArrayFromBase64);
@@ -173,24 +262,21 @@ export const makeSolanaSigner = ({
           adapter.connected ? adapter.publicKey?.toBase58() : null
         )
       ),
-      Effect.flatMap((transaction) =>
-        requestWallet(
+      Effect.flatMap((transaction) => {
+        const signsOnly = onlySigns(adapter);
+        return requestWallet(
           "solana-send-transaction",
           () => signOrSend(adapter, connection, transaction),
           asSolanaRejection
         ).pipe(
           Effect.mapError((failure) =>
-            failure.cause instanceof WalletOutcomeUnknownError
-              ? failure.cause
-              : signFailure(
-                  "transaction",
-                  (cause) =>
-                    new WalletBroadcastError({ cause, customMessage: null })
-                )(failure)
+            broadcastFailure(
+              signsOnly ? failure : sendFailure(wasNotSent)(failure)
+            )
           ),
           Effect.raceFirst(authorizationRefused(adapter))
-        )
-      ),
+        );
+      }),
       Effect.flatMap(
         (answer): Effect.Effect<WalletTransactionResult, WalletSignFailure> =>
           "signedTx" in answer

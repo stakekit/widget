@@ -64,14 +64,10 @@ export const makeNetworkSelection = Effect.fn("makeNetworkSelection")(
             routing,
             target
           );
-          if (outcome._tag !== "Added") return false;
-          // Adding an account can change the address as well as the network.
-          const after = (yield* state.context).state.connection;
-          return (
-            after.status === "connected" &&
-            after.connector.uid === expected.connectorUid &&
-            after.chain.id === target.id
-          );
+          // Wallet State follows the wallet to the new account a moment later,
+          // so it cannot confirm the network here; `WalletChainSelection`
+          // waits for it.
+          return outcome._tag === "Added";
         })
       );
     });

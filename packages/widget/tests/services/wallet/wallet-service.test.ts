@@ -592,6 +592,61 @@ describe("Wallet network selection", () => {
       )
     );
 
+  /** Ledger Live without an account on either network. */
+  const ledgerConnector = (
+    requestAndSwitchAccount: (
+      chain: typeof mainnet | typeof optimism
+    ) => Effect.Effect<typeof mainnet | typeof optimism>
+  ) => ({
+    ...connector,
+    id: "ledgerLive",
+    switchChain: async () => optimism,
+    noAccountPlaceholder: ownerAddress,
+    $filteredChains: Stream.succeed([mainnet, optimism]),
+    $accountsOnCurrentChain: Stream.succeed([]),
+    $currentAccountId: Stream.succeed(undefined),
+    $disabledChains: Stream.succeed([mainnet, optimism]),
+    requestAndSwitchAccount,
+  });
+
+  it.effect(
+    "closes the network picker when Wallet State follows an added Ledger account after its answer",
+    () =>
+      Effect.gen(function* () {
+        const answered = yield* Deferred.make<void>();
+        const ledger = ledgerConnector((chain) =>
+          Deferred.succeed(answered, undefined).pipe(Effect.as(chain))
+        );
+        const core = yield* SubscriptionRef.make<WalletCoreState>({
+          connection: connection({ connector: ledger }),
+          connectors: [ledger],
+        });
+        yield* Effect.gen(function* () {
+          const selection = yield* WalletChainSelection;
+          const modal = yield* WalletModal;
+          yield* modal.chainOpen.set(true);
+          const pending = yield* Effect.forkChild(
+            selection.select(optimism.id)
+          );
+          yield* Deferred.await(answered);
+          yield* TestClock.adjust("100 millis");
+
+          yield* changeWallet(
+            core,
+            connection({
+              connector: ledger,
+              address: otherAddress,
+              chain: optimism,
+            })
+          );
+          yield* Fiber.join(pending);
+          expect(yield* modal.chainOpen.current).toBe(false);
+        }).pipe(
+          Effect.provide(selectionLayer(core, () => Effect.succeed(optimism)))
+        );
+      })
+  );
+
   it.effect(
     "does not close a replacement account's network dialog after a stale switch",
     () =>
@@ -657,17 +712,7 @@ describe("Wallet network selection", () => {
                   Effect.as(chain)
                 )
         );
-        const ledger = {
-          ...connector,
-          id: "ledgerLive",
-          switchChain: async () => optimism,
-          noAccountPlaceholder: ownerAddress,
-          $filteredChains: Stream.succeed([mainnet, optimism]),
-          $accountsOnCurrentChain: Stream.succeed([]),
-          $currentAccountId: Stream.succeed(undefined),
-          $disabledChains: Stream.succeed([mainnet, optimism]),
-          requestAndSwitchAccount,
-        };
+        const ledger = ledgerConnector(requestAndSwitchAccount);
         const core = yield* SubscriptionRef.make<WalletCoreState>({
           connection: connection({ connector: ledger }),
           connectors: [ledger],
