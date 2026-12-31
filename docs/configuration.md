@@ -75,8 +75,8 @@ widget with `borrowEnabled` runs only in `dashboard`: it rejects an update to
 - The host wallet doesn't wait for the other settings, because the user may
   have left the account the widget still shows. A valid `externalProviders` in
   a rejected update or a discarded patch applies at once. An invalid one
-  disconnects the last account, unless it names the same `currentAddress` and
-  `currentChain`: then the last valid wallet stays.
+  disconnects the last account, unless it names the same `currentAddress` (EVM
+  addresses in any casing) and `currentChain`: then the last valid wallet stays.
 - `yield-config-error` does **not** always mean the entire update was rejected.
   Adding or removing `externalProviders` restores the previous provider but
   other valid fields can apply. A wallet with no supported chain still replaces
@@ -297,14 +297,17 @@ declare module "vue" {
 ### Unset values in Vue and Preact
 
 When a bound value becomes `undefined`, Preact sets the property to `""`. Vue
-sets it to `""` over a string and to `0` over a number. For settings that have
-an [attribute](#properties-and-attributes), the property reads them like this:
+sets it to `""` over a string and to `0` over a number. The properties read them
+like this:
 
-- `""` unsets a string or number setting, and `0` unsets `initialChain`.
+- `""` unsets a string, number, object or function setting, and `0` unsets
+  `initialChain`.
 - `""` unsets a boolean that is set. On one that is not, it means `true`, as in
   Vue's `<yield-widget hideGasFee>`. Bind booleans to `true` or `false`.
 
-Object and function settings such as `appearance` have no attribute and reject
-`""`. In Preact, bind one `config` object and leave out what you don't need.
+`externalProviders` is the exception: `""` is an invalid wallet, which
+disconnects the account and holds back other changes until you set a valid one.
+To disconnect, set its `currentAddress` to `""`.
+
 Inside `config` and `update()`, `""` and `0` are ordinary values: use
 `undefined` to unset a setting there.
