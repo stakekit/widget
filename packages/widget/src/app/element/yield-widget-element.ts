@@ -65,6 +65,29 @@ type MountedRoot = Readonly<{
 
 const upgradeProperties = ["config", ...hostConfigurationFields];
 
+/** The fields with an attribute, and whether each is a boolean. */
+const scalarFields: ReadonlyMap<HostConfigurationField, boolean> = new Map(
+  Object.values(attributes).map(
+    ({ field, decode }) => [field, decode("") === true] as const
+  )
+);
+
+/**
+ * A property write as its field's value. Preact unsets any field with `""`,
+ * and Vue with `""` or, over a number, `0`; `""` over an unset boolean is
+ * Vue's bare attribute (`<yield-widget hideGasFee>`).
+ */
+const propertyValue = (
+  field: HostConfigurationField,
+  value: unknown,
+  requested: unknown
+): unknown => {
+  const isBoolean = scalarFields.get(field);
+  const isEmpty = value === "" || (value === 0 && field === "initialChain");
+  if (isBoolean === undefined || !isEmpty) return value;
+  return isBoolean && typeof requested !== "boolean" ? true : undefined;
+};
+
 /** Each document's one Widget Instance (ADR 0001). */
 const instances = new WeakMap<Document, YieldWidgetElement>();
 
@@ -217,7 +240,10 @@ export class YieldWidgetElement extends ElementBase {
           return this.#host.read(field);
         },
         set(this: YieldWidgetElement, value: unknown) {
-          this.#write(field, value);
+          this.#write(
+            field,
+            propertyValue(field, value, this.#host.read(field))
+          );
         },
       });
     }

@@ -181,7 +181,7 @@ describe("yield-chain-state and switchChain", () => {
     });
   });
 
-  it("applies the wallet of a rejected update once the host repairs it", async () => {
+  it("applies the wallet of a rejected update at once, and the rest once the host repairs it", async () => {
     const { externalProviders, setup } = hostWallet();
     const addresses: Array<string> = [];
     const widget = await mountYieldWidget(
@@ -198,7 +198,6 @@ describe("yield-chain-state and switchChain", () => {
       }
     );
     await onChain(widget, 1);
-    const [first] = addresses;
 
     // A framework writes only the props that changed.
     const second = "0x0000000000000000000000000000000000000002";
@@ -210,19 +209,63 @@ describe("yield-chain-state and switchChain", () => {
         currentChain: 10,
       },
     });
-    expect(addresses).toEqual([first]);
-    await widget.update({ language: "fr" });
-
     await onChain(widget, 10);
     await expect.poll(() => addresses.at(-1)).toBe(second);
-    expect(
+    const language = () =>
       widget.root
         .querySelector(skSelector("data-sk-root"))
-        ?.getAttribute("lang")
-    ).toBe("fr");
+        ?.getAttribute("lang");
+    expect(language()).toBe("en");
+
+    await widget.update({ language: "fr" });
+    expect(language()).toBe("fr");
     expect(
       widget.events.filter(({ type }) => type === "yield-config-error")
-    ).toHaveLength(1);
+    ).toEqual([
+      {
+        type: "yield-config-error",
+        detail: { issues: [{ path: "language", message: "invalid value" }] },
+      },
+    ]);
+  });
+
+  it("disconnects the account an invalid wallet leaves, until a valid one arrives", async () => {
+    const { externalProviders, setup } = hostWallet();
+    const widget = await mountYieldWidget(
+      { ...base, externalProviders },
+      { setup }
+    );
+    const account = () =>
+      widget.root.querySelector('[data-testid="wallet-account-trigger"]')
+        ?.textContent ?? "";
+    await expect.poll(account).toContain("0x00…0001");
+
+    const second = {
+      ...externalProviders,
+      currentAddress: "0x0000000000000000000000000000000000000002",
+    };
+    await widget.update({
+      externalProviders: { ...second, currentChain: "0x1" },
+    });
+    await expect.poll(account).toBe("");
+
+    await widget.update({ externalProviders: second });
+    await expect.poll(account).toContain("0x00…0002");
+    expect(
+      widget.events.filter(({ type }) => type === "yield-config-error")
+    ).toEqual([
+      {
+        type: "yield-config-error",
+        detail: {
+          issues: [
+            {
+              path: "externalProviders.currentChain",
+              message: "invalid value",
+            },
+          ],
+        },
+      },
+    ]);
   });
 
   it("keeps the root across a synchronous move", async () => {
