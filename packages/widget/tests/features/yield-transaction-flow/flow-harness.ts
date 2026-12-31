@@ -69,7 +69,10 @@ import {
   standaloneTranslator,
   WidgetTranslation,
 } from "../../../src/services/translation/widget-translation.ts";
-import { WalletRequestCancelledError } from "../../../src/services/wallet/wallet-errors.ts";
+import {
+  WalletProposalPendingError,
+  WalletRequestCancelledError,
+} from "../../../src/services/wallet/wallet-errors.ts";
 import type {
   WalletSignTransactionInput,
   WalletTransactionResult,
@@ -330,7 +333,7 @@ export const scenario = scenarioOver(Layer.empty);
 /** How the wallet answers a signature request. */
 export type WalletAnswer = Effect.Effect<
   WalletTransactionResult,
-  WalletRequestCancelledError
+  WalletProposalPendingError | WalletRequestCancelledError
 >;
 
 /** The wallet signs, for the API to broadcast. */
@@ -343,6 +346,11 @@ export const signed: WalletAnswer = Effect.succeed({
 export const heldByHost: WalletAnswer = Effect.succeed({
   externalId: ExternalRequestId.make("host-request"),
 });
+
+/** The Safe's owners have not approved the proposal when polling ends. */
+export const proposed: WalletAnswer = Effect.fail(
+  new WalletProposalPendingError({ proposalId: "safe-1" })
+);
 
 /** The user turns the request down in the wallet. */
 export const cancelled: WalletAnswer = Effect.fail(

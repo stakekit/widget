@@ -57,6 +57,12 @@ export const makeEvents = () => {
   };
 };
 
+/** Stands in for `MutationObserver` on a page no wallet SDK adds nodes to. */
+export class StillPageObserver {
+  observe() {}
+  disconnect() {}
+}
+
 /** The account every fake EVM wallet starts on. */
 export const evmAccount = "0x1111111111111111111111111111111111111111";
 export const evmHash = `0x${"ab".repeat(32)}`;

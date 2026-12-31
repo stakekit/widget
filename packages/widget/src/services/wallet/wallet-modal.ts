@@ -6,7 +6,7 @@ import {
   Layer,
   Ref,
   Scope,
-  type Stream,
+  Stream,
   SubscriptionRef,
 } from "effect";
 
@@ -106,6 +106,56 @@ const makeOpenState = Effect.gen(function* () {
   } satisfies WalletModalOpenState;
 });
 
+/**
+ * Whether a wallet SDK shows a dialog of its own on the page, such as AppKit.
+ * Every open dialog of the Widget steps aside while one does: it would cover
+ * the SDK's and take its presses.
+ */
+type WalletModalPresentation = Readonly<{
+  readonly changes: Stream.Stream<boolean>;
+  readonly current: Effect.Effect<boolean>;
+  /** Holds the dialogs aside for the Scope, whatever other holds end. */
+  readonly hold: Effect.Effect<void, never, Scope.Scope>;
+}>;
+
+const makePresentation = Effect.gen(function* () {
+  const holds = yield* SubscriptionRef.make(0);
+  return {
+    changes: SubscriptionRef.changes(holds).pipe(
+      Stream.map((count) => count > 0),
+      Stream.changes
+    ),
+    current: Effect.map(SubscriptionRef.get(holds), (count) => count > 0),
+    hold: Effect.acquireRelease(
+      SubscriptionRef.update(holds, (count) => count + 1),
+      () => SubscriptionRef.update(holds, (count) => count - 1)
+    ),
+  } satisfies WalletModalPresentation;
+});
+
+/**
+ * The WalletConnect pairing link the wallet picker shows itself, on a page
+ * where AppKit cannot show it.
+ */
+type WalletModalPairingLink = Readonly<{
+  readonly changes: Stream.Stream<string | undefined>;
+  readonly current: Effect.Effect<string | undefined>;
+  /** Shows `uri` in place of any other for the Scope. */
+  readonly show: (uri: string) => Effect.Effect<void, never, Scope.Scope>;
+}>;
+
+const makePairingLink = Effect.gen(function* () {
+  const link = yield* SubscriptionRef.make<string | undefined>(undefined);
+  return {
+    changes: SubscriptionRef.changes(link),
+    current: SubscriptionRef.get(link),
+    show: (uri) =>
+      Effect.acquireRelease(SubscriptionRef.set(link, uri), () =>
+        SubscriptionRef.set(link, undefined)
+      ),
+  } satisfies WalletModalPairingLink;
+});
+
 export class WalletModal extends Context.Service<
   WalletModal,
   {
@@ -113,7 +163,8 @@ export class WalletModal extends Context.Service<
     readonly closeChain: Effect.Effect<void>;
     readonly connectOpen: WalletModalOpenState;
     readonly openConnect: Effect.Effect<void>;
-    readonly presentationOpen: WalletModalOpenState;
+    readonly pairingLink: WalletModalPairingLink;
+    readonly presentationOpen: WalletModalPresentation;
   }
 >()("@stakekit/widget/services/wallet/wallet-modal/WalletModal") {
   static readonly layer = Layer.effect(
@@ -121,12 +172,14 @@ export class WalletModal extends Context.Service<
     Effect.gen(function* () {
       const chainOpen = yield* makeOpenState;
       const connectOpen = yield* makeOpenState;
-      const presentationOpen = yield* makeOpenState;
+      const pairingLink = yield* makePairingLink;
+      const presentationOpen = yield* makePresentation;
       return WalletModal.of({
         chainOpen,
         closeChain: chainOpen.set(false),
         connectOpen,
         openConnect: connectOpen.set(true),
+        pairingLink,
         presentationOpen,
       });
     })

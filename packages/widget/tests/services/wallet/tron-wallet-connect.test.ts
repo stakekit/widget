@@ -99,6 +99,7 @@ const makeConnector = Effect.fn("makeTronWcConnector")(function* ({
   const group = getTronConnectors({
     walletConnectProtocol: protocol,
     runWalletEffect,
+    walletModal: yield* WalletModal,
   });
   const wallet = group.wallets
     .map((createWallet) => createWallet({} as never))

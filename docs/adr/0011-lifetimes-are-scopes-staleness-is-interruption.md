@@ -45,11 +45,21 @@ finishes on.
   a Flow Session leaves the flow.
 - **No way out reaches a Review that could send a transaction again**, Back
   included. Leaving Steps with nothing sent returns to Review; once a
-  transaction was sent, the flow ends on the page it started from. A Direct
-  Transaction alone doesn't count, as its Ledger resumes it from Review. The
-  Ledger belongs to the Review's history entry and Wallet Scope Owner, above
-  the Layout, so it also survives a Layout that mounts again on that Review.
-  Submitting an intake opens a new entry, and with it a new Ledger.
+  transaction was sent, the flow ends on the page it started from. It counts as
+  sent from the moment the wallet is asked for it, as leaving can't withdraw the
+  request: the user, or a Safe's owners, can still approve it. It stops counting
+  when the wallet declines it or fails before sending it; preparing the request
+  doesn't count. An action continued from Activity ends on its details, which
+  are its Review too: continuing it again signs the same transactions, so it
+  joins the request still open.
+- **A Direct Transaction alone doesn't count as sent**, as its Ledger, or its
+  request still open in the wallet, resumes it from Review. The Ledger belongs
+  to the Review's history entry and Wallet Scope Owner, above the Layout, so it
+  also survives a Layout that mounts again on that Review. Submitting an intake
+  opens a new entry, and with it a new Ledger.
+- **A Safe's proposal still waiting for its owners is no failure.** Steps says
+  what it waits for, and Retry, or a new Execution of the same transaction,
+  follows that proposal instead of making another.
 - **Leaving ends the Execution before the Router moves.** Confirming a Leave
   Confirmation clears the Handoff in the update that resumes navigation. A
   wallet request already sent outlives the Execution, in the Transaction

@@ -3,9 +3,14 @@
  * from the Widget's wallet picker closes the picker while AppKit is open, and
  * closing AppKit brings the picker back. AppKit and WalletConnect are the
  * real SDKs, offline against a stand-in relay (`wallet-connect-relay.ts`).
+ * So it does for the dialogs of the Tron Ledger SDK, over a fake device.
  */
+import { HttpResponse, http } from "msw";
+import { onTestFinished } from "vitest";
 import { page } from "vitest/browser";
 
+import { yieldApiRoute } from "../mocks/api-routes.ts";
+import { plugInLedger } from "../support/ledger-device.ts";
 import { type MountedWidget, mountWidget } from "./support/mount-widget.ts";
 import { describe, expect, it } from "./support/test-extend.ts";
 import { serveWalletConnectOffline } from "./support/wallet-connect-relay.ts";
@@ -60,5 +65,34 @@ describe("Wallet SDK modal", () => {
     const second = await mountWidget();
 
     await pairThroughAppKit(second, relay);
+  });
+
+  it("closes the wallet picker while Tron Ledger's account picker is open and reopens it once cancelled", async ({
+    worker,
+  }) => {
+    worker.use(
+      http.get(yieldApiRoute("/v1/networks"), () =>
+        HttpResponse.json([{ id: "ethereum" }, { id: "tron" }])
+      )
+    );
+    const device = plugInLedger("TJRabPrwbZy45sbavfcjinPJC18kjpRTv8");
+    onTestFinished(() => device.unplug());
+    device.unlock();
+    const app = await mountWidget();
+    await app.getByRole("button", { name: "Connect wallet" }).first().click();
+    const picker = app.getByTestId("wallet-connect-dialog");
+    const ledger = app.getByTestId("connect-wallet-tron-tronLedger");
+
+    await ledger.click();
+
+    // A press reaches it only where the picker no longer takes the page's.
+    await expect
+      .element(page.getByTestId("select-account-list"), { timeout: 10_000 })
+      .toBeVisible();
+    await expect.element(picker).not.toBeInTheDocument();
+    await page.getByTestId("btn-cancel").click();
+
+    await expect.element(picker).toBeVisible();
+    await expect.element(ledger).toBeVisible();
   });
 });

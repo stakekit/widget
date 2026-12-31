@@ -28,6 +28,8 @@ import {
   getNextTransactionWorkflowStage,
   getTransactionWorkflowId,
   makeExternalRequestEndedError,
+  markCurrentTransactionWorkflowTransactionAsked,
+  markCurrentTransactionWorkflowTransactionUnsigned,
   type TransactionWorkflowStage,
   updateCurrentTransactionWorkflowTransaction,
 } from "./model.ts";
@@ -187,6 +189,18 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
       });
     };
 
+    /** From here on the wallet may send the transaction being signed. */
+    const onAsked = SubscriptionRef.update(stateRef, (state) =>
+      state._tag === "Signing"
+        ? {
+            ...state,
+            context: markCurrentTransactionWorkflowTransactionAsked(
+              state.context
+            ),
+          }
+        : state
+    );
+
     /** Signs the current transaction, or finds what it needs instead. */
     const signCurrent = Effect.fnUntraced(function* (
       context: TransactionWorkflowContext
@@ -196,6 +210,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
         execution,
         expectedOwner: input.walletScope,
         ledger,
+        onAsked,
       };
       const joined = yield* joinWalletRequest(signing);
       if (Option.isSome(joined)) {
@@ -221,7 +236,14 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
         active: { _tag: "Signing", context },
         operation: signCurrent(context),
         onFailure: (error) =>
-          SubscriptionRef.set(stateRef, { _tag: "SignFailed", context, error }),
+          SubscriptionRef.set(stateRef, {
+            _tag: "SignFailed",
+            context: markCurrentTransactionWorkflowTransactionUnsigned(
+              context,
+              error.reason._tag
+            ),
+            error,
+          }),
         onSuccess: (result) => {
           // An approval that was skipped, or now resets first, moves on.
           if (result._tag === "Continue") return continueFrom(result.context);

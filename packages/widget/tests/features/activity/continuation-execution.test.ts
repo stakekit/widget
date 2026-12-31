@@ -250,6 +250,29 @@ describe("Continuing an Activity action", () => {
       )
   );
 
+  it.effect(
+    "joins the request still open in the wallet when continued again",
+    () =>
+      activityScenario(() =>
+        Effect.gen(function* () {
+          const { play, requests, started } = yield* openWaitingStake([
+            Effect.never,
+          ]);
+          yield* play.click(continueButton);
+          yield* TestHost.settle;
+          yield* play.click(leave);
+          yield* play.click(confirmLeave);
+          yield* play.expect(receipt).toHaveCount(1);
+
+          yield* play.click(continueButton);
+          yield* play.expect(steps).toHaveCount(1);
+          yield* TestHost.settle;
+          assert.strictEqual(yield* started, 2);
+          assert.deepStrictEqual(yield* requests, ["transaction-1"]);
+        })
+      )
+  );
+
   it.effect.each(["page", "pane"] as const)(
     "goes back to the action's details, unasked, once the host holds its step (%s)",
     (placement) =>

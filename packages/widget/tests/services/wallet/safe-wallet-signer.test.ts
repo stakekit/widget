@@ -93,11 +93,16 @@ describe("Safe wallet signer", () => {
     })
   );
 
-  it.live("resumes a proposal still pending after polling ended", () =>
+  it.live("says a proposal still waits for its owners, and resumes it", () =>
     Effect.gen(function* () {
       const safe = makeSafe(pending, pending, pending, pending, executed);
 
-      yield* Effect.flip(safe.signer.signTransaction(input));
+      expect(
+        yield* Effect.flip(safe.signer.signTransaction(input))
+      ).toMatchObject({
+        _tag: "WalletProposalPendingError",
+        proposalId: "safe-1",
+      });
 
       expect(yield* safe.signer.signTransaction(input)).toEqual(broadcast);
       expect(safe.send).toHaveBeenCalledOnce();

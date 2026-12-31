@@ -1,6 +1,9 @@
 import type { Account } from "@ledgerhq/wallet-api-client";
 import {
   deserializeTransaction,
+  RpcError,
+  RpcErrorCode,
+  ServerError,
   type WalletAPIClient,
 } from "@ledgerhq/wallet-api-client";
 import { Effect, Schema } from "effect";
@@ -11,7 +14,13 @@ import {
   sameWalletScopeOwner,
 } from "../../../../../domain/wallet/wallet-scope.ts";
 import {
+  isWalletRejection,
+  someWalletError,
+} from "../../../wallet-cancellation.ts";
+import {
   WalletDecodeError,
+  type WalletIntegrationError,
+  WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
 } from "../../../wallet-errors.ts";
 import {
@@ -28,9 +37,76 @@ import type { PrepareLedgerLiveTransaction } from "./prepare-ledger-live-transac
 export const asLedgerRejection = asWalletRejection(
   ({ message, name }) =>
     name === "UserRefusedOnDevice" ||
+    name === "TransactionRefusedOnDevice" ||
     message === "Signature interrupted by user" ||
     message === "Canceled by user"
 );
+
+/**
+ * Ledger Live's errors for a device that could not sign and for a transaction
+ * it did not hand to one. `InvalidTransactionError` and `SequenceNumberError`
+ * are not among them: a broadcast can fail with those.
+ */
+const notSentErrors: ReadonlySet<string> = new Set([
+  "CantOpenDevice",
+  "CurrencyNotSupported",
+  "DeviceHalted",
+  "DisconnectedDevice",
+  "DisconnectedDeviceDuringOperation",
+  "EthAppPleaseEnableContractData",
+  "EthAppTransactionSigningFailed",
+  "FeeNotLoaded",
+  "FirmwareOrAppUpdateRequired",
+  "LockedDeviceError",
+  "NotEnoughBalance",
+  "NotEnoughBalanceFees",
+  "NotEnoughBalanceInParentAccount",
+  "NotEnoughGas",
+  "NotEnoughSpendableBalance",
+  "SolAppPleaseEnableContractData",
+  "TransportError",
+  "TransportStatusError",
+  "UpdateYourApp",
+  "WrongDeviceForAccount",
+]);
+
+/** How Ledger Live words a request it drops without a broadcast. */
+const notSentMessage =
+  /^(?:Account|Transaction) required$|^accountId .+ unknown$|^Account and transaction must be from the same family/;
+
+/**
+ * The Wallet API's codes for a request it refuses to handle. The one for
+ * invalid parameters tells nothing: its server gives it to every value it
+ * can't read, also one that a broadcast answered.
+ */
+const notSentCodes: ReadonlySet<number | string> = new Set<number | string>([
+  RpcErrorCode.METHOD_NOT_FOUND,
+  "ACCOUNT_NOT_FOUND",
+  "CURRENCY_NOT_FOUND",
+  "NOT_IMPLEMENTED_BY_WALLET",
+  "PERMISSION_DENIED",
+]);
+
+/** Whether Ledger Live surely broadcast nothing. */
+const wasNotSent = (cause: unknown) =>
+  cause instanceof ServerError || cause instanceof RpcError
+    ? notSentCodes.has(cause.getCode())
+    : someWalletError(
+        cause,
+        ({ message, name }) =>
+          (name !== undefined && notSentErrors.has(name)) ||
+          (message !== undefined && notSentMessage.test(message))
+      );
+
+/**
+ * Ledger Live signs and broadcasts in one request. Unless the user refused it
+ * or it surely failed before the broadcast, the transaction may be sent, so it
+ * is not asked again.
+ */
+const sendFailure = (error: WalletIntegrationError) =>
+  isWalletRejection(error.cause) || wasNotSent(error.cause)
+    ? error
+    : new WalletOutcomeUnknownError({ cause: error.cause });
 
 /** The account selected in the connector, and the Network it is used on. */
 export type LedgerSelection = Readonly<{
@@ -89,7 +165,7 @@ export const makeLedgerSigner = ({
             input.ledgerHwAppId ? { hwAppId: input.ledgerHwAppId } : undefined
           ),
         asLedgerRejection
-      )
+      ).pipe(Effect.mapError(sendFailure))
     );
   }),
 });

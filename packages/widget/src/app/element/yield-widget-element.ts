@@ -50,6 +50,7 @@ import {
 import { unavailableNotice } from "../shell-notice.ts";
 import { type InstanceSeed, unexpectedFailure } from "../widget-instance.ts";
 import { attributes } from "./attributes.ts";
+import { guardScroll } from "./scroll-guard.ts";
 import { installPageCss, shadowSheet } from "./stylesheets.ts";
 import { version } from "./version.ts";
 
@@ -63,6 +64,29 @@ type MountedRoot = Readonly<{
 }>;
 
 const upgradeProperties = ["config", ...hostConfigurationFields];
+
+/** The fields with an attribute, and whether each is a boolean. */
+const scalarFields: ReadonlyMap<HostConfigurationField, boolean> = new Map(
+  Object.values(attributes).map(
+    ({ field, decode }) => [field, decode("") === true] as const
+  )
+);
+
+/**
+ * A property write as its field's value. Preact unsets any field with `""`,
+ * and Vue with `""` or, over a number, `0`; `""` over an unset boolean is
+ * Vue's bare attribute (`<yield-widget hideGasFee>`).
+ */
+const propertyValue = (
+  field: HostConfigurationField,
+  value: unknown,
+  requested: unknown
+): unknown => {
+  const isBoolean = scalarFields.get(field);
+  const isEmpty = value === "" || (value === 0 && field === "initialChain");
+  if (isBoolean === undefined || !isEmpty) return value;
+  return isBoolean && typeof requested !== "boolean" ? true : undefined;
+};
 
 /** Each document's one Widget Instance (ADR 0001). */
 const instances = new WeakMap<Document, YieldWidgetElement>();
@@ -216,7 +240,10 @@ export class YieldWidgetElement extends ElementBase {
           return this.#host.read(field);
         },
         set(this: YieldWidgetElement, value: unknown) {
-          this.#write(field, value);
+          this.#write(
+            field,
+            propertyValue(field, value, this.#host.read(field))
+          );
         },
       });
     }
@@ -278,6 +305,7 @@ export class YieldWidgetElement extends ElementBase {
   constructor() {
     super();
     this.#container = this.ownerDocument.createElement("div");
+    guardScroll(this.#container);
     this.attachShadow({ mode: "open" }).append(this.#container);
   }
 
@@ -571,13 +599,14 @@ export class YieldWidgetElement extends ElementBase {
   readonly #guardEscape = escapeGuard(this, this.#overlays);
 
   /**
-   * The host's wallet without the removed bare-string results: one is a
-   * `yield-config-error`, and the call fails (spec §2).
+   * The host's wallet without the removed bare-string results (spec §2): one
+   * is a `yield-config-error`. A signature then fails; a sent transaction is
+   * followed by its hash.
    */
   readonly #guardHostWallet = hostWalletGuard((issue) => {
     this.#dispatch("yield-config-error", { issues: [issue] });
     logIssues(
-      Effect.logWarning("External provider result rejected"),
+      Effect.logWarning("External provider resolved to a bare string"),
       "external_provider_bare_string_result",
       [issue]
     );

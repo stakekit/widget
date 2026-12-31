@@ -21,9 +21,12 @@ import {
   getWalletTokenLogo,
   walletImages,
 } from "../../runtime/assets.ts";
-import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { toWagmiAccount } from "../../wagmi-seam.ts";
 import { tron } from "../configured-chains.ts";
+import {
+  connectBesideSdkDialogs,
+  type SdkDialogOptions,
+} from "../sdk-dialogs.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import {
   followAccounts,
@@ -145,30 +148,38 @@ const adapterWallet = (
   };
 };
 
+/** The root of each dialog of the Ledger SDK: preparing, accounts, address. */
+const ledgerDialogs = ".ledger-modal-root";
+
 /**
  * The Ledger wallet. Its SDK bundles TronWeb, WebHID and its own account
  * picker, most of the Tron family's weight, so `import()` loads it when the
  * user connects a Ledger rather than with the family.
  */
-const ledgerWallet = (): TronWallet => {
+const ledgerWallet = (dialogs: SdkDialogOptions): TronWallet => {
   let ledger: TronAdapter | undefined;
-  // Concurrent connects share one load; a failed load is retried next time.
-  let loading: Promise<TronAdapter> | undefined;
+  // One at a time: the SDK answers a second connect at once, without an
+  // account, while the device still has the first.
+  let connecting: Promise<void> | undefined;
   const wallet = adapterWallet(() => ledger, configMeta.tronLedger.id);
+  const connect: TronWallet["connect"] = async (input) => {
+    if (!ledger) {
+      const { LedgerAdapter } =
+        await import("@tronweb3/tronwallet-adapter-ledger");
+      ledger = new LedgerAdapter();
+    }
+    await wallet.connect(input);
+  };
   return {
     ...wallet,
     address: () => ledger?.address ?? null,
-    connect: async (input) => {
-      loading ??= import("@tronweb3/tronwallet-adapter-ledger").then(
-        ({ LedgerAdapter }) => (ledger = new LedgerAdapter()),
-        (cause: unknown) => {
-          loading = undefined;
-          throw cause;
-        }
-      );
-      await loading;
-      await wallet.connect(input);
-    },
+    connect: (input) =>
+      connectBesideSdkDialogs(dialogs, ledgerDialogs, () => {
+        connecting ??= connect(input).finally(() => {
+          connecting = undefined;
+        });
+        return connecting;
+      }),
     disconnect: async () => {
       if (ledger) await wallet.disconnect();
     },
@@ -238,10 +249,10 @@ const createTronConnector = ({
 export const getTronConnectors = ({
   walletConnectProtocol,
   runWalletEffect,
+  walletModal,
 }: {
   readonly walletConnectProtocol: WalletConnectProtocol;
-  readonly runWalletEffect: RunWalletEffect;
-}): WalletList[number] => {
+} & SdkDialogOptions): WalletList[number] => {
   const tronChainGroup = {
     iconUrl: getWalletNetworkLogo("tron"),
     title: "Tron",
@@ -352,7 +363,7 @@ export const getTronConnectors = ({
           createTronConnector({
             walletDetailsParams,
             metaConfig: "tronLedger",
-            wallet: ledgerWallet(),
+            wallet: ledgerWallet({ runWalletEffect, walletModal }),
           }),
       }),
     ],

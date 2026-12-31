@@ -1,4 +1,12 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import {
+  createAccountNotFound,
+  createNotImplementedByWallet,
+  createPermissionDenied,
+  RpcError,
+  RpcErrorCode,
+  ServerError,
+} from "@ledgerhq/wallet-api-client";
 import { createConfig, http } from "@wagmi/core";
 import { connect, getConnection, switchChain } from "@wagmi/core/actions";
 import { Effect } from "effect";
@@ -49,6 +57,10 @@ const makeSigner = (
   });
   return { prepareTransaction, signAndBroadcast, signer };
 };
+
+/** An error Ledger Live's handler threw, as the Wallet API passes it on. */
+const ledgerError = (name: string) =>
+  Object.assign(new Error(`${name} from Ledger Live`), { name });
 
 describe("Ledger wallet signer", () => {
   it.effect("prepares, deserializes, selects the account, and broadcasts", () =>
@@ -133,22 +145,86 @@ describe("Ledger wallet signer", () => {
     })
   );
 
-  it.effect("maps preparation and broadcast failures to distinct errors", () =>
+  it.effect("asks Ledger Live nothing when the transaction can't be made", () =>
     Effect.gen(function* () {
       const ledger = makeSigner();
       ledger.prepareTransaction.mockReturnValueOnce(
         Effect.fail("invalid tx") as never
       );
-      const decodeFailure = yield* Effect.flip(
-        ledger.signer.signTransaction(input)
-      );
-      ledger.signAndBroadcast.mockRejectedValue(new Error("rejected"));
-      const broadcastFailure = yield* Effect.flip(
-        ledger.signer.signTransaction(input)
-      );
 
-      expect(decodeFailure._tag).toBe("WalletDecodeError");
-      expect(broadcastFailure._tag).toBe("WalletBroadcastError");
+      expect(
+        yield* Effect.flip(ledger.signer.signTransaction(input))
+      ).toMatchObject({ _tag: "WalletDecodeError" });
+      expect(ledger.signAndBroadcast).not.toHaveBeenCalled();
+    })
+  );
+
+  it.effect.each([
+    ["the device is locked", ledgerError("LockedDeviceError")],
+    [
+      "the device disconnected",
+      ledgerError("DisconnectedDeviceDuringOperation"),
+    ],
+    ["the device answers with a failure", ledgerError("TransportStatusError")],
+    ["blind signing is off", ledgerError("EthAppPleaseEnableContractData")],
+    ["the balance can't pay", ledgerError("NotEnoughBalance")],
+    ["Ledger Live dropped the account", new Error("Account required")],
+    [
+      "the account is not found",
+      new ServerError(createAccountNotFound("ledger-account")),
+    ],
+    [
+      "the app has no permission to send",
+      new ServerError(createPermissionDenied("transaction.signAndBroadcast")),
+    ],
+    [
+      "this Ledger Live can't send",
+      new ServerError(
+        createNotImplementedByWallet("transaction.signAndBroadcast")
+      ),
+    ],
+    [
+      "this Ledger Live has no such method",
+      new RpcError({
+        code: RpcErrorCode.METHOD_NOT_FOUND,
+        message: "method not found",
+      }),
+    ],
+  ] as const)("may send again when %s", ([, cause]) =>
+    Effect.gen(function* () {
+      const ledger = makeSigner();
+      ledger.signAndBroadcast.mockRejectedValue(cause);
+
+      expect(
+        yield* Effect.flip(ledger.signer.signTransaction(input))
+      ).toMatchObject({ _tag: "WalletBroadcastError" });
+    })
+  );
+
+  it.effect.each([
+    ["the broadcast timed out", new Error("timeout of 60000ms exceeded")],
+    ["the network went down", ledgerError("NetworkDown")],
+    ["Ledger's node failed", ledgerError("LedgerAPI5xx")],
+    [
+      "the node refused the signed transaction",
+      ledgerError("InvalidTransactionError"),
+    ],
+    [
+      "the Wallet API could not read a value",
+      new RpcError({
+        code: RpcErrorCode.INVALID_PARAMS,
+        message: "invalid params",
+      }),
+    ],
+    ["a failure without detail", undefined],
+  ] as const)("never asks again after %s", ([, cause]) =>
+    Effect.gen(function* () {
+      const ledger = makeSigner();
+      ledger.signAndBroadcast.mockRejectedValue(cause);
+
+      expect(
+        yield* Effect.flip(ledger.signer.signTransaction(input))
+      ).toMatchObject({ _tag: "WalletOutcomeUnknownError" });
     })
   );
 });

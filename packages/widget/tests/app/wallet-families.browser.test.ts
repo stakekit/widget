@@ -12,6 +12,7 @@ import { Effect } from "effect";
 
 import type { WalletConnectProtocol } from "../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
 import type { RunWalletEffect } from "../../src/services/wallet/internal/runtime/effect-runner.ts";
+import { stubWalletModal } from "../support/wallet-modal.ts";
 
 /** Connector factories take these, and call them only once a wallet connects. */
 const runWalletEffect = (() => {
@@ -107,6 +108,7 @@ describe("wallet families without Node polyfills", () => {
       const group = getTronConnectors({
         walletConnectProtocol,
         runWalletEffect,
+        walletModal: stubWalletModal(),
       });
 
       // Listing a wallet creates its adapter.

@@ -310,10 +310,15 @@ const rows: Readonly<Record<string, ContractRow>> = {
   },
   "Ledger Live": {
     wallet: wallets.ledgerLive,
+    mayHaveSent: true,
     declines: {
       "refused on the device": Object.assign(new Error("UserRefusedOnDevice"), {
         name: "UserRefusedOnDevice",
       }),
+      "refused on the device, by its status": Object.assign(
+        new Error("TransactionRefusedOnDevice"),
+        { name: "TransactionRefusedOnDevice" }
+      ),
       "closed the signing dialog": new Error("Signature interrupted by user"),
     },
     noAccountChange: "the widget chooses the account itself",

@@ -446,7 +446,7 @@ describe("external-provider wallet signer", () => {
   );
 });
 
-describe("external-provider wallet signer: External Transaction Requests", () => {
+describe("external-provider wallet signer: host results", () => {
   const evmMeta = { txId: "yield-transaction-id" } as unknown as typeof txMeta;
 
   const hostSigner = (wallet: SKBorrowWallet) => {
@@ -480,6 +480,76 @@ describe("external-provider wallet signer: External Transaction Requests", () =>
     };
     return { metas, wallet };
   };
+
+  /** How the signer fails both kinds of transaction when the host answers so. */
+  const failuresOf = Effect.fn("failuresOf")(function* (
+    answer: () => Promise<unknown>
+  ) {
+    const answered = answer as () => Promise<never>;
+    const signer = hostSigner({
+      ...hostWallet({ type: "cancelled" }).wallet,
+      sendTransaction: answered,
+      sendBorrowTransaction: answered,
+    });
+    const owned = signingAs(zeroAddress);
+    return yield* Effect.all([
+      Effect.flip(
+        signer.signTransaction({
+          ...owned,
+          family: "yield",
+          tx,
+          txMeta: evmMeta,
+        })
+      ),
+      Effect.flip(
+        signer.signTransaction({
+          ...owned,
+          family: "borrow",
+          tx,
+          txMeta: borrowTxMeta,
+        })
+      ),
+    ]);
+  });
+
+  it.effect.each([
+    ["a success with an empty hash", { type: "success", txHash: "" }],
+    ["a success without a hash", { type: "success" }],
+    ["a pending request it can't follow", { type: "pending", externalId: "1" }],
+    [
+      "an error with an empty hash",
+      { type: "error", error: "Receipt timed out", txHash: "" },
+    ],
+    ["nothing", undefined],
+  ] as const)("never asks the host again after %s", ([, answer]) =>
+    Effect.gen(function* () {
+      const unknown = { _tag: "WalletOutcomeUnknownError" };
+
+      expect(yield* failuresOf(async () => answer)).toMatchObject([
+        unknown,
+        unknown,
+      ]);
+    })
+  );
+
+  it.effect.each([
+    ["an error", async () => ({ type: "error", error: "Not enough ETH" })],
+    [
+      "an error whose hash is null",
+      async () => ({ type: "error", error: "Not enough ETH", txHash: null }),
+    ],
+    [
+      "an error that is no text",
+      async () => ({ type: "error", error: new Error("Not enough ETH") }),
+    ],
+    ["a rejection", () => Promise.reject(new Error("Not enough ETH"))],
+  ] as const)("may ask the host again after %s", ([, answer]) =>
+    Effect.gen(function* () {
+      const unsent = { _tag: "WalletBroadcastError" };
+
+      expect(yield* failuresOf(answer)).toMatchObject([unsent, unsent]);
+    })
+  );
 
   it.effect(
     "answers an accepted request's ID when the Yield transaction opts in",
@@ -545,7 +615,7 @@ describe("external-provider wallet signer: External Transaction Requests", () =>
           txMeta: borrowTxMeta,
         });
 
-        expect(failure._tag).toBe("WalletBroadcastError");
+        expect(failure._tag).toBe("WalletOutcomeUnknownError");
         expect(metas).toEqual([evmMeta, borrowTxMeta]);
         expect(metas.some((meta) => "externalRequest" in meta)).toBe(false);
       })
@@ -569,7 +639,7 @@ describe("external-provider wallet signer: External Transaction Requests", () =>
         })
       );
 
-      expect(failure._tag).toBe("WalletBroadcastError");
+      expect(failure._tag).toBe("WalletOutcomeUnknownError");
       expect(metas).toEqual([evmMeta]);
     })
   );
@@ -590,7 +660,7 @@ describe("external-provider wallet signer: External Transaction Requests", () =>
           })
         );
 
-        expect(failure._tag).toBe("WalletBroadcastError");
+        expect(failure._tag).toBe("WalletOutcomeUnknownError");
       })
   );
 });

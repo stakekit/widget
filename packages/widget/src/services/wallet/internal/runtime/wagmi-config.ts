@@ -191,6 +191,7 @@ export const buildWagmiConfig = (
             walletConnectPresentation,
             runWalletEffect,
             walletConnectProvider: walletConnectPageClients.evmProvider,
+            walletModal,
           }),
           recoverEcosystemAdapter(
             "cosmos",
@@ -533,7 +534,9 @@ export const buildWagmiConfig = (
       );
       const solanaGroup = getSolanaConnectors({
         connection,
+        runWalletEffect,
         walletCatalogue: opts.walletCatalogue,
+        walletModal,
         wallets: [wallet],
       });
       const dynamicWalletList = customizeWalletList([solanaGroup]);

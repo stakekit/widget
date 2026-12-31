@@ -175,6 +175,7 @@ describe("wallet Effect Atom boundaries", () => {
           runWalletEffect,
           walletConnectProvider: async () =>
             makeFakeEvmProvider({ accounts: [] }),
+          walletModal: stubWalletModal(),
         });
 
         expect(config.evmChains).toHaveLength(2);

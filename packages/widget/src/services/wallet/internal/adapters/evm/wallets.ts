@@ -17,10 +17,13 @@ import {
   type WalletConnectConnection,
   type WalletConnectPresentation,
 } from "../../platform/wallet-connect-presentation.ts";
-import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import {
+  connectBesideSdkDialogs,
+  type SdkDialogOptions,
+} from "../sdk-dialogs.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import { asWidgetConnector, type WidgetConnector } from "../wallet-signer.ts";
-import { connectEvmWallet, withConnectDeclines } from "./decline.ts";
+import { connectEvmWallet } from "./decline.ts";
 import coinbaseWalletIcon from "./icons/coinbase-wallet.svg";
 import injectedWalletIcon from "./icons/injected-wallet.svg";
 import ledgerWalletIcon from "./icons/ledger-wallet.svg";
@@ -49,12 +52,12 @@ const withWalletDetails = (
 
 export type EvmWalletPresentationOptions = {
   readonly walletConnectPresentation: WalletConnectPresentation;
-  readonly runWalletEffect: RunWalletEffect;
   /** The page's WalletConnect provider (`walletConnectPageClients`). */
   readonly walletConnectProvider: WalletConnectConnectorParameters["provider"];
-};
+} & SdkDialogOptions;
 
 export type EvmWallets = {
+  readonly coinbaseWallet: CreateWalletDescriptor;
   readonly metaMaskWallet: CreateWalletDescriptor;
   readonly ledgerWallet: CreateWalletDescriptor;
   readonly walletConnectWallet: CreateWalletDescriptor;
@@ -165,6 +168,7 @@ export const createEvmWallets = (
     return sharedFactory;
   };
   return {
+    coinbaseWallet: createCoinbaseWallet(presentation),
     metaMaskWallet: createMetaMaskWallet(presentation, getFactory),
     ledgerWallet: createLedgerWallet(presentation, getFactory),
     walletConnectWallet: (options) => ({
@@ -458,39 +462,43 @@ const createMetaMaskWallet =
     },
   });
 
-export const coinbaseWallet: CreateWalletDescriptor = ({
-  appName,
-  appIcon,
-}) => ({
-  chainGroup: evmChainGroup,
-  createConnector: (details) =>
-    ((config) => {
-      const connector = withConnectDeclines(
-        createCoinbaseConnector({
+/** The bar in which the Coinbase SDK offers to open a blocked popup again. */
+const coinbaseDialogs = ".-cbwsdk-snackbar-instance";
+
+const createCoinbaseWallet =
+  (dialogs: SdkDialogOptions): CreateWalletDescriptor =>
+  ({ appName, appIcon }) => ({
+    chainGroup: evmChainGroup,
+    createConnector: (details) =>
+      ((config) => {
+        const connector = createCoinbaseConnector({
           appName,
           ...(appIcon === undefined ? {} : { appLogoUrl: appIcon }),
           // The SDK otherwise posts analytics to cca-lite.coinbase.com once
           // wagmi creates it, as when checking for a stored connection.
           preference: { options: "all", telemetry: false },
-        })
-      )(config);
-      return {
-        ...connector,
-        walletDetails: details.walletDetails,
-        // Asking the SDK loads it, for every visitor: only the wallet used
-        // last can have a connection to restore.
-        isAuthorized: async () =>
-          (await config.storage?.getItem("recentConnectorId")) ===
-            connector.id && connector.isAuthorized(),
-      };
-    }) satisfies ReturnType<WalletDescriptor["createConnector"]>,
-  iconBackground: "#0052FF",
-  iconUrl: coinbaseWalletIcon,
-  id: "coinbase",
-  name: "Coinbase Wallet",
-  availability: { _tag: "Remote" },
-  rdns: "com.coinbase.wallet",
-});
+        })(config);
+        return {
+          ...connector,
+          walletDetails: details.walletDetails,
+          connect: (parameters) =>
+            connectBesideSdkDialogs(dialogs, coinbaseDialogs, () =>
+              connectEvmWallet(connector, parameters)
+            ),
+          // Asking the SDK loads it, for every visitor: only the wallet used
+          // last can have a connection to restore.
+          isAuthorized: async () =>
+            (await config.storage?.getItem("recentConnectorId")) ===
+              connector.id && connector.isAuthorized(),
+        };
+      }) satisfies ReturnType<WalletDescriptor["createConnector"]>,
+    iconBackground: "#0052FF",
+    iconUrl: coinbaseWalletIcon,
+    id: "coinbase",
+    name: "Coinbase Wallet",
+    availability: { _tag: "Remote" },
+    rdns: "com.coinbase.wallet",
+  });
 
 const createLedgerWallet =
   (

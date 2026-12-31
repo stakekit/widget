@@ -17,6 +17,7 @@ import { WalletIntegrationError } from "../../../src/services/wallet/wallet-erro
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 import { makeFakeEvmProvider } from "../../support/wallet-connect-evm-provider.ts";
+import { stubWalletModal } from "../../support/wallet-modal.ts";
 
 const nativeAddress = "0x0000000000000000000000000000000000000001";
 const metaMaskAddress = "0x0000000000000000000000000000000000000002";
@@ -86,6 +87,7 @@ const makeMetaMaskConfig = (discover = false) => {
     },
     runWalletEffect,
     walletConnectProvider: nativeProvider(),
+    walletModal: stubWalletModal(),
   });
   return createConfig({
     chains: [mainnet],
@@ -220,6 +222,7 @@ describe("named EVM native handoff", () => {
           walletConnectPresentation,
           runWalletEffect,
           walletConnectProvider: nativeProvider(),
+          walletModal: yield* WalletModal,
         });
         const config = createConfig({
           chains: [mainnet],
@@ -314,6 +317,7 @@ describe("cross-ecosystem WalletConnect handoff", () => {
             walletConnectPresentation: presentation,
             runWalletEffect,
             walletConnectProvider: nativeProvider(),
+            walletModal,
           });
           const config = createConfig({
             chains: [mainnet],
@@ -460,6 +464,7 @@ describe("cross-ecosystem WalletConnect handoff", () => {
           walletConnectPresentation: presentation,
           runWalletEffect,
           walletConnectProvider: nativeProvider(),
+          walletModal,
         });
         const config = createConfig({
           chains: [mainnet],

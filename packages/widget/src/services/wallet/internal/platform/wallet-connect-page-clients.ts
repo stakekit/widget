@@ -1,5 +1,6 @@
 import type { AppKit } from "@reown/appkit/core";
 import type { AppKitNetwork } from "@reown/appkit/networks";
+import { Data } from "effect";
 import { mainnet } from "viem/chains";
 
 import { getProtocolChainIdentity } from "../../../../domain/wallet/network.ts";
@@ -213,6 +214,38 @@ const createPageAppKit = async (): Promise<AppKit> => {
 };
 
 const loadAppKit = memoizeForPage(() => "appkit", createPageAppKit);
+
+/** The page's modal belongs to another AppKit, such as the host's own. */
+export class AppKitModalTakenError extends Data.TaggedError(
+  "AppKitModalTakenError"
+) {}
+
+const modalTag = "w3m-modal";
+
+/** The page's modal element, by the AppKit that was seen to draw in it. */
+const drawnModals = new WeakMap<AppKit, HTMLElement>();
+
+/**
+ * Whether `appKit` can draw its modal. A page has one definition of the modal
+ * element, which draws the AppKit it came with, and AppKit adds no element
+ * beside another's: opening then changes a state nobody draws. It also makes
+ * no second element once its own left the page.
+ */
+export const canDrawAppKit = (appKit: AppKit) => {
+  const drawn = drawnModals.get(appKit);
+  return drawn ? drawn.isConnected : customElements.get(modalTag) === undefined;
+};
+
+/**
+ * The element an open `appKit` draws in; none when another AppKit defined it
+ * while this one loaded. The element marks itself as its own AppKit opens.
+ */
+export const drawnAppKitModal = (appKit: AppKit) => {
+  const element = document.querySelector<HTMLElement>(modalTag);
+  if (!element?.classList.contains("open")) return undefined;
+  drawnModals.set(appKit, element);
+  return element;
+};
 
 /** The page's WalletConnect clients, built on first need. */
 export const walletConnectPageClients = {

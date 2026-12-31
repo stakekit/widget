@@ -452,6 +452,16 @@ const buildTezosLedgerTransaction = (
   return Result.succeed(ledgerTx);
 };
 
+const unsupportedTonPayload = () =>
+  transactionPreparationError("Unsupported Ton Ledger transaction payload");
+
+/** Loads `@ton/core` with the first TON transaction. */
+const tonLedgerBody = Effect.tryPromise({
+  try: () => import("./ton-ledger-body.ts"),
+  catch: () =>
+    transactionPreparationError("Could not load Ton transaction support"),
+});
+
 const prepareTonTransaction = ({
   payload,
   txMeta,
@@ -465,29 +475,28 @@ const prepareTonTransaction = ({
     Effect.mapError(transactionPreparationError),
     Effect.flatMap((decodedTx) =>
       normalizeTonTransactionToRaw(decodedTx).pipe(
-        Effect.mapError(() =>
-          transactionPreparationError(
-            "Unsupported Ton Ledger transaction payload"
-          )
-        )
+        Effect.mapError(unsupportedTonPayload)
       )
     ),
     Effect.flatMap(([transfer]) =>
       transfer
-        ? Effect.succeed({
-            family: "ton",
-            amount: transfer.amount,
-            recipient: transfer.address,
-            fees: getFeeInBaseUnits(
-              parseGasEstimate(txMeta.gasEstimate)
-            ).toString(),
-            comment: { text: transfer.payload, isEncrypted: false },
-          } satisfies RawTransaction)
-        : Effect.fail(
-            transactionPreparationError(
-              "Unsupported Ton Ledger transaction payload"
-            )
+        ? tonLedgerBody.pipe(
+            Effect.flatMap(({ readTonLedgerBody }) =>
+              Effect.fromResult(readTonLedgerBody(transfer.payload)).pipe(
+                Effect.mapError(unsupportedTonPayload)
+              )
+            ),
+            Effect.map((body): RawTransaction => ({
+              family: "ton",
+              amount: transfer.amount,
+              recipient: transfer.address,
+              fees: getFeeInBaseUnits(
+                parseGasEstimate(txMeta.gasEstimate)
+              ).toString(),
+              ...body,
+            }))
           )
+        : Effect.fail(unsupportedTonPayload())
     )
   );
 

@@ -22,6 +22,7 @@ import {
   cancelled,
   complete,
   confirm,
+  proposed,
   review,
   scenario,
   scriptedWorkflows,
@@ -142,7 +143,7 @@ describe("Yield flow Execution", () => {
   );
 
   it.effect(
-    "leaving a guarded Execution asks first; leaving ends it and a late hash is held",
+    "leaving an open wallet request asks first, ends on Earn, and holds a late hash",
     () =>
       scenario((history) =>
         Effect.gen(function* () {
@@ -154,20 +155,26 @@ describe("Yield flow Execution", () => {
           yield* play.expect(steps).toHaveCount(1);
           yield* TestHost.settle;
           assert.deepStrictEqual(yield* flow.requests, ["transaction-0"]);
+          yield* play.expect(cancel).toBeAbsent();
 
           // Back while the wallet holds the request: blocked, and asked.
           history.go(-1);
-          yield* play.expect(leaveDialog).toHaveCount(1);
+          yield* play
+            .expect(leaveDialog)
+            .toHaveText(/still open in your wallet and can still be approved/);
           yield* play.expect(steps).toHaveCount(1);
           yield* play.click(inDialog("Stay"));
           yield* play.expect(leaveDialog).toBeAbsent();
           yield* play.expect(steps).toHaveCount(1);
 
-          // Back again, and leave: the Execution ends.
+          // Back again, and leave: the Execution ends on Earn, never on a
+          // Review that could ask for a second transaction.
           history.go(-1);
           yield* play.click(inDialog("Leave"));
-          yield* play.expect(confirm).toHaveCount(1);
+          yield* play.expect(stakeButton).toHaveCount(1);
+          yield* play.expect(confirm).toBeAbsent();
           yield* TestHost.settle;
+          assert.strictEqual(history.index(), 0);
           assert.strictEqual(yield* flow.ended, 1);
 
           // The wallet answers after the Execution ended: the service holds
@@ -176,13 +183,45 @@ describe("Yield flow Execution", () => {
           yield* TestHost.settle;
           yield* TestClock.adjust("1 second");
           assert.deepStrictEqual(yield* flow.heldHashes, ["0xheld"]);
+          assert.deepStrictEqual(yield* flow.requests, ["transaction-0"]);
           assert.strictEqual(yield* flow.started, 1);
+        })
+      )
+  );
 
-          // Review starts clean: confirming again hands off a new Execution.
-          yield* play.expect(confirm).toBeDisabled(false);
-          yield* play.click(confirm);
+  it.effect(
+    "waits for a Safe's owners, says so once, and follows the proposal on Retry",
+    () =>
+      scenario(() =>
+        Effect.gen(function* () {
+          const approved = yield* Deferred.make<void>();
+          const flow = yield* withWorkflows([
+            proposed,
+            Deferred.await(approved).pipe(Effect.andThen(broadcast("0xsafe"))),
+          ]);
+          const play = yield* flow.stakeAndConfirm;
+          const announced = Locator.and(
+            HtmlLocator.role("status"),
+            Locator.text(
+              "Step 1 of 2 · Approval. In progress. Waiting for the Safe's owners to approve",
+              { exact: false }
+            )
+          );
+          yield* play.expect(announced).toHaveCount(1);
+          yield* play.expect(retry).toHaveCount(1);
+          yield* play.expect(cancel).toBeAbsent();
+
+          // Looking again asks the user for nothing, so nothing new is said.
+          yield* play.click(retry);
+          yield* play.expect(announced).toHaveCount(1);
+          yield* play
+            .expect(Locator.testId("flow-steps-signature-prompt"))
+            .toBeAbsent();
+          yield* play.expect(cancel).toBeAbsent();
+
+          yield* Deferred.succeed(approved, undefined);
           yield* play.expect(complete).toHaveCount(1);
-          assert.strictEqual(yield* flow.started, 2);
+          assert.strictEqual(yield* flow.started, 1);
         })
       )
   );
@@ -220,7 +259,8 @@ describe("Yield flow Execution", () => {
           // A new navigation asks again, and Leave carries that one out.
           history.go(-1);
           yield* play.click(inDialog("Leave"));
-          yield* play.expect(confirm).toHaveCount(1);
+          yield* play.expect(stakeButton).toHaveCount(1);
+          yield* play.expect(confirm).toBeAbsent();
         })
       )
   );
@@ -249,6 +289,12 @@ describe("Yield flow Execution", () => {
         yield* play.expect(leaveDialog).toBeAbsent();
         yield* TestHost.settle;
         assert.strictEqual(yield* flow.ended, 1);
+
+        // Review starts clean: confirming again hands off a new Execution.
+        yield* play.expect(confirm).toBeDisabled(false);
+        yield* play.click(confirm);
+        yield* play.expect(complete).toHaveCount(1);
+        assert.strictEqual(yield* flow.started, 2);
       })
     )
   );

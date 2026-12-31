@@ -12,7 +12,7 @@ import { setup } from "./setup.ts";
 const pastPageExitMs = 1_000;
 
 describe("Staking flow Leave Confirmation", () => {
-  it("asks before Cancel abandons a stake the wallet is signing", async ({
+  it("asks before leaving a stake open in the wallet, and ends it on Earn", async ({
     worker,
   }) => {
     const { customConnectors, account, requestFn } = await setup(worker);
@@ -63,7 +63,10 @@ describe("Staking flow Leave Confirmation", () => {
         undefined
       );
 
-    await userEvent.click(app.getByRole("button", { name: "Cancel" }));
+    // The wallet can still sign it, so Steps offers no Cancel.
+    const leave = app.getByRole("button", { name: "Leave" });
+    await userEvent.click(leave);
+    expect(app.getByRole("button", { name: "Cancel" }).query()).toBeNull();
     await userEvent.click(app.getByRole("button", { name: "Stay" }));
     await expect
       .element(app.getByTestId("leave-confirmation"))
@@ -73,12 +76,29 @@ describe("Staking flow Leave Confirmation", () => {
       .toBeInTheDocument();
     expect(cancelled()).toBe(0);
 
-    await userEvent.click(app.getByRole("button", { name: "Cancel" }));
-    await userEvent.click(app.getByRole("button", { name: "Leave" }));
+    await userEvent.click(leave);
     await expect
-      .element(app.getByRole("button", { exact: true, name: "Confirm" }))
+      .element(
+        app.getByText("still open in your wallet and can still be approved", {
+          exact: false,
+        })
+      )
       .toBeInTheDocument();
-    expect(cancelled()).toBe(1);
+    await userEvent.click(
+      app
+        .getByTestId("leave-confirmation")
+        .getByRole("button", { name: "Leave" })
+    );
+    await expect.element(app.getByTestId("number-input")).toBeInTheDocument();
+    expect(
+      app.getByRole("button", { exact: true, name: "Confirm" }).query()
+    ).toBeNull();
+    expect(cancelled()).toBe(0);
+    expect(
+      requestFn.mock.calls.filter(
+        ([{ method }]) => method === "eth_sendTransaction"
+      )
+    ).toHaveLength(1);
 
     await app.unmount();
   });

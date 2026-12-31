@@ -72,6 +72,7 @@ import {
   unusedWalletConnectProtocol,
   walletConnectSession,
 } from "./wallet-connect.ts";
+import { stubWalletModal } from "./wallet-modal.ts";
 import {
   evmAccount,
   evmHash,
@@ -79,6 +80,7 @@ import {
   makeAnswer,
   makeEvents,
   safeApp,
+  StillPageObserver,
   tonConnect,
   tronLedger,
 } from "./wallet-sdk-fakes.ts";
@@ -128,8 +130,9 @@ export const stubPage = Effect.acquireRelease(
     vi.stubGlobal("window", page);
     vi.stubGlobal(
       "document",
-      Object.assign(new EventTarget(), { readyState: "complete" })
+      Object.assign(new EventTarget(), { body: {}, readyState: "complete" })
     );
+    vi.stubGlobal("MutationObserver", StillPageObserver);
     return page as typeof page & Record<string, unknown>;
   }),
   () => Effect.sync(() => vi.unstubAllGlobals())
@@ -297,6 +300,7 @@ export const evmWalletConnect: MakeSignerWallet = Effect.sync(() => {
     },
     runWalletEffect,
     walletConnectProvider: async () => Object.assign(provider, { request }),
+    walletModal: stubWalletModal(),
   });
   return {
     ...evmWallet,
@@ -724,7 +728,9 @@ const solanaSignedOnly = {
 const solanaConnection = new Connection("https://api.mainnet-beta.solana.com");
 const solanaConnector = (
   adapter: SolanaAdapter,
-  source: "fallback" | "standard"
+  source: "fallback" | "standard",
+  // Only the Mobile Wallet Adapter shows dialogs of its own.
+  walletModal = stubWalletModal()
 ) =>
   onlyConnector(
     getSolanaConnectors({
@@ -737,7 +743,9 @@ const solanaConnector = (
         },
       ],
       connection: solanaConnection,
+      runWalletEffect,
       walletCatalogue: "default",
+      walletModal,
     })
   );
 
@@ -879,7 +887,7 @@ export const phantomWallet: MakeSignerWallet = Effect.map(
 );
 
 /** A wallet app on Android, over the SDK's own adapter and protocol. */
-export const makeSolanaMobile = Effect.sync(() => {
+export const makeSolanaMobile = Effect.map(WalletModal, (walletModal) => {
   const app = installMobileWallet({
     account: solanaPayer.publicKey.toBytes(),
     signature: solanaSignatureBytes,
@@ -893,7 +901,7 @@ export const makeSolanaMobile = Effect.sync(() => {
     app,
     wallet: {
       ...solanaWallet,
-      connector: solanaConnector(adapter, "fallback"),
+      connector: solanaConnector(adapter, "fallback", walletModal),
       decline: app.answer.decline,
       requests: app.answer.requests,
       declineConnect: app.access.decline,
@@ -973,11 +981,16 @@ const tronWallet = {
 const tronWallets = ["tronLink", "tronWc", "tronBg", "tronLedger"] as const;
 const tronConnector = (
   id: (typeof tronWallets)[number],
-  protocol = unusedWalletConnectProtocol
+  {
+    protocol = unusedWalletConnectProtocol,
+    // Only the Ledger SDK shows dialogs of its own.
+    walletModal = stubWalletModal(),
+  } = {}
 ) => {
   const list = getTronConnectors({
     runWalletEffect,
     walletConnectProtocol: protocol,
+    walletModal,
   });
   return onlyConnector(
     { ...list, wallets: list.wallets.slice(tronWallets.indexOf(id)) },
@@ -1079,21 +1092,24 @@ export const tronBitget: MakeSignerWallet = Effect.gen(function* () {
 });
 
 /** Ledger's Tron app, over the SDK's own adapter. */
-export const tronLedgerWallet: MakeSignerWallet = Effect.sync(() => {
-  vi.stubGlobal("navigator", { hid: {} });
-  tronLedger.reset(tronAddress);
-  return {
-    ...tronWallet,
-    connector: tronConnector("tronLedger"),
-    decline: tronLedger.answer.decline,
-    requests: tronLedger.answer.requests,
-    declineConnect: tronLedger.access.decline,
-    holdConnect: tronLedger.access.hold,
-    switchAccount: undefined,
-    disconnect: undefined,
-    listeners: noListeners,
-  };
-});
+export const tronLedgerWallet: MakeSignerWallet = Effect.map(
+  WalletModal,
+  (walletModal) => {
+    vi.stubGlobal("navigator", { hid: {} });
+    tronLedger.reset(tronAddress);
+    return {
+      ...tronWallet,
+      connector: tronConnector("tronLedger", { walletModal }),
+      decline: tronLedger.answer.decline,
+      requests: tronLedger.answer.requests,
+      declineConnect: tronLedger.access.decline,
+      holdConnect: tronLedger.access.hold,
+      switchAccount: undefined,
+      disconnect: undefined,
+      listeners: noListeners,
+    };
+  }
+);
 
 export const tronWalletConnect: MakeSignerWallet = Effect.gen(function* () {
   const fixture = yield* walletConnect({
@@ -1104,7 +1120,7 @@ export const tronWalletConnect: MakeSignerWallet = Effect.gen(function* () {
   });
   return {
     ...tronWallet,
-    connector: tronConnector("tronWc", fixture.protocol),
+    connector: tronConnector("tronWc", { protocol: fixture.protocol }),
     decline: fixture.decline,
     requests: fixture.requests,
     switchAccount: () => {

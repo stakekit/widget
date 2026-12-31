@@ -174,6 +174,59 @@ describe("Host Configuration properties and attributes", () => {
     expect(widget.element.hideGasFee).toBe(false);
   });
 
+  it("reads the empty values frameworks write for an unset binding as unset", async () => {
+    const widget = await mountYieldWidget({
+      ...base,
+      language: "fr",
+      layout: "dashboard",
+      initialChain: 10,
+    });
+
+    // Vue, over two strings and a number.
+    await widget.update({ language: "", layout: "", initialChain: 0 });
+    expect(widget.frame()?.dataset.layout).toBe("Compact");
+    expect(widget.element.config).toEqual(base);
+
+    // Preact, over a number.
+    await widget.update({ initialChain: 10 });
+    await widget.update({ initialChain: "" });
+    expect(widget.element.config).toEqual(base);
+    expect(withoutMountAnimation(widget.events)).toEqual([]);
+  });
+
+  it("reads an empty boolean as Vue's bare attribute, or as Preact unsetting it", async () => {
+    const widget = await mountYieldWidget({ ...base, hideGasFee: "" });
+    expect(widget.element.hideGasFee).toBe(true);
+
+    for (const bound of [true, false]) {
+      await widget.update({ hideGasFee: bound });
+      await widget.update({ hideGasFee: "" });
+      expect(widget.element.hideGasFee).toBeUndefined();
+
+      // The same writes in one batch.
+      widget.element.hideGasFee = bound;
+      await widget.update({ hideGasFee: "" });
+      expect(widget.element.hideGasFee).toBeUndefined();
+    }
+    expect(withoutMountAnimation(widget.events)).toEqual([]);
+  });
+
+  it("rejects an empty value in `update()`, `config` and an object field", async () => {
+    const widget = await mountYieldWidget(base);
+    // @ts-expect-error A script host can pass a value that typed patches exclude.
+    widget.element.update({ language: "" });
+    await settle();
+    Reflect.set(widget.element, "config", { ...base, layout: "" });
+    await settle();
+    await widget.update({ layout: undefined, tokenIconMapping: "" });
+
+    expect(ofType(widget.events, "yield-config-error")).toEqual([
+      { issues: [{ path: "language", message: "invalid value" }] },
+      { issues: [{ path: "layout", message: "invalid value" }] },
+      { issues: [{ path: "tokenIconMapping", message: "invalid value" }] },
+    ]);
+  });
+
   it("passes object and function properties by reference", async () => {
     const tokenIconMapping = () => "https://icons.test/token.svg";
     const appearance = { colorScheme: "dark" as const };
@@ -498,6 +551,25 @@ describe("Widget Instance lifecycle", () => {
     expect(
       ofType(widget.events, "yield-config-warning").map(({ path }) => path)
     ).toEqual(["apiKey", "apiKey"]);
+  });
+
+  it("starts from what was last accepted when inserted again after a rejected update", async () => {
+    const widget = await mountYieldWidget({ ...base, language: "fr" });
+    await widget.update({ language: "de" });
+    await widget.unmount();
+
+    document.body.append(widget.element);
+    await settle();
+
+    expect(
+      widget.root.querySelector('[data-testid="widget-unavailable"]')
+    ).toBeNull();
+    expect(
+      widget.root.querySelector("[data-sk-root]")?.getAttribute("lang")
+    ).toBe("fr");
+    expect(ofType(widget.events, "yield-config-error")).toEqual([
+      { issues: [{ path: "language", message: "invalid value" }] },
+    ]);
   });
 
   it("refuses a second widget in the document", async () => {

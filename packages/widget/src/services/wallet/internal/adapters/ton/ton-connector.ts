@@ -13,8 +13,10 @@ import {
   Clock,
   Duration,
   Effect,
+  Exit,
   Option,
   Schema,
+  Scope,
   Stream,
   Struct,
 } from "effect";
@@ -29,12 +31,11 @@ import {
   WalletOutcomeUnknownError,
   WalletTestnetError,
 } from "../../../wallet-errors.ts";
-import type { WalletModal } from "../../../wallet-modal.ts";
 import { getWalletNetworkLogo } from "../../runtime/assets.ts";
-import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { toWagmiAccount } from "../../wagmi-seam.ts";
 import { ton } from "../configured-chains.ts";
 import { pageShownFor } from "../page-visible.ts";
+import type { SdkDialogOptions } from "../sdk-dialogs.ts";
 import {
   broadcastResult,
   requireOwnerAccount,
@@ -57,11 +58,8 @@ import {
   unsignedTonTransactionTonConnectCodec,
 } from "./transaction.ts";
 
-type TonConnectorOptions = Readonly<{
-  runWalletEffect: RunWalletEffect;
-  tonConnectManifestUrl: string | undefined;
-  walletModal: WalletModal["Service"];
-}>;
+type TonConnectorOptions = SdkDialogOptions &
+  Readonly<{ tonConnectManifestUrl: string | undefined }>;
 
 const ModalState = Schema.Struct({
   status: Schema.Literals(["opened", "closed"]),
@@ -169,13 +167,13 @@ const createTonConnector = (
       reject: (reason: unknown) => void;
     } | null = null;
     let connectedWallet: Wallet | null = null;
-    // TON releases only the picker suspension it started, never AppKit's.
-    let ownsSuspension = false;
+    /** Holds the picker aside while TonConnect's modal needs it to. */
+    let suspension: Scope.Closeable | undefined;
     let connecting = false;
-    const releaseSuspension = () => {
-      if (!ownsSuspension) return Promise.resolve();
-      ownsSuspension = false;
-      return runWalletEffect(walletModal.presentationOpen.set(false));
+    const releaseSuspension = async () => {
+      const held = suspension;
+      suspension = undefined;
+      if (held) await runWalletEffect(Scope.close(held, Exit.void));
     };
 
     const events = makeWagmiConnectorEvents(config.emitter);
@@ -199,9 +197,11 @@ const createTonConnector = (
     // any other close (e.g. a transaction prompt) releases it at once.
     const unsubscribeModal = tonconnectUI.onModalStateChange((state) => {
       const status = Option.getOrUndefined(decodeModalState(state))?.status;
-      if (status === "opened") {
-        ownsSuspension = true;
-        void runWalletEffect(walletModal.presentationOpen.set(true));
+      if (status === "opened" && !suspension) {
+        suspension = Scope.makeUnsafe();
+        void runWalletEffect(
+          walletModal.presentationOpen.hold.pipe(Scope.provide(suspension))
+        );
       }
       if (status === "closed") {
         deferred?.reject(

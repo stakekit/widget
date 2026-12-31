@@ -333,7 +333,7 @@ describe("TonConnect connector", () => {
     () =>
       Effect.gen(function* () {
         const { walletModal } = yield* makeConnector;
-        yield* walletModal.presentationOpen.set(true);
+        yield* walletModal.presentationOpen.hold;
 
         tonConnect.emitModal({
           status: "closed",
@@ -342,7 +342,7 @@ describe("TonConnect connector", () => {
         yield* Effect.yieldNow;
 
         expect(yield* walletModal.presentationOpen.current).toBe(true);
-      }).pipe(Effect.provide(WalletModal.layer))
+      }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
   it.effect(

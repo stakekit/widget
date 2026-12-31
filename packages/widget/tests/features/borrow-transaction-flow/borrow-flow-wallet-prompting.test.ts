@@ -2,7 +2,7 @@
  * What the Borrow flow asks while the wallet holds its transaction (ported
  * from the old package's `borrow-execution-wallet-prompting.browser.test.tsx`):
  * the wallet named in the signature prompt, the Leave Confirmation before
- * Cancel, Back or a disconnect would abandon it, and the browser's own
+ * Leave, Back or a disconnect would abandon it, and the browser's own
  * question before the page unloads. Plays from the Borrow page's form under
  * the real Transaction Workflow service and a scripted wallet.
  */
@@ -18,12 +18,16 @@ import {
   cancelled,
   collateralAmount,
   confirm,
+  enterAmounts,
   reviewBorrow,
   scenario,
   steps,
 } from "./flow-harness.ts";
 
-const cancel = HtmlLocator.role("button", { name: "Cancel" });
+const leaveSteps = Locator.inside(
+  steps,
+  HtmlLocator.role("button", { name: "Leave" })
+);
 const retry = HtmlLocator.role("button", { name: "Try again" });
 const dialog = Locator.testId("leave-confirmation");
 const stay = Locator.inside(
@@ -104,21 +108,28 @@ describe("Borrow flow: prompting while the wallet signs", () => {
     )
   );
 
-  it.effect("asks before Cancel leaves Steps, and stays or leaves", () =>
-    scenario([Effect.never], {}, ({ play }) =>
-      Effect.gen(function* () {
-        yield* confirmBorrow(play);
+  it.effect(
+    "asks before leaving an open request, and stays or ends on the entry",
+    () =>
+      scenario([Effect.never], {}, ({ play, requests }) =>
+        Effect.gen(function* () {
+          yield* confirmBorrow(play);
 
-        yield* play.click(cancel);
-        yield* play.click(stay);
-        yield* play.expect(dialog).toBeAbsent();
-        yield* play.expect(steps).toHaveCount(1);
+          yield* play.click(leaveSteps);
+          yield* play
+            .expect(dialog)
+            .toHaveText(/still open in your wallet and can still be approved/);
+          yield* play.click(stay);
+          yield* play.expect(dialog).toBeAbsent();
+          yield* play.expect(steps).toHaveCount(1);
 
-        yield* play.click(cancel);
-        yield* play.click(leave);
-        yield* play.expect(confirm).toHaveCount(1);
-      })
-    )
+          yield* play.click(leaveSteps);
+          yield* play.click(leave);
+          yield* play.expect(enterAmounts).toHaveCount(1);
+          yield* play.expect(confirm).toBeAbsent();
+          assert.deepStrictEqual(yield* requests, ["tx-1"]);
+        })
+      )
   );
 
   it.effect(
@@ -153,7 +164,8 @@ describe("Borrow flow: prompting while the wallet signs", () => {
               // A new navigation asks again, and Leave carries that one out.
               history.go(-1);
               yield* play.click(leave);
-              yield* play.expect(confirm).toHaveCount(1);
+              yield* play.expect(enterAmounts).toHaveCount(1);
+              yield* play.expect(confirm).toBeAbsent();
             })
         );
       })
@@ -171,9 +183,9 @@ describe("Borrow flow: prompting while the wallet signs", () => {
           yield* TestHost.settle;
           assert.isTrue(asksBeforeUnload(window));
 
-          yield* play.click(cancel);
+          yield* play.click(leaveSteps);
           yield* play.click(leave);
-          yield* play.expect(confirm).toHaveCount(1);
+          yield* play.expect(enterAmounts).toHaveCount(1);
           yield* TestHost.settle;
           assert.isFalse(asksBeforeUnload(window));
         }),

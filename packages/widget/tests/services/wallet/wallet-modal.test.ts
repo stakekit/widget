@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Deferred, Effect, Exit, Fiber, Option } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Scope } from "effect";
 
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 
@@ -12,12 +12,29 @@ describe("WalletModal", () => {
       const work = yield* opening
         .run(Effect.never)
         .pipe(Effect.forkChild({ startImmediately: true }));
-      yield* modal.presentationOpen.set(true);
-      yield* modal.presentationOpen.set(false);
+      yield* Effect.scoped(modal.presentationOpen.hold);
       yield* Effect.yieldNow;
       expect(yield* modal.connectOpen.current).toBe(true);
       expect(work.pollUnsafe()).toBeUndefined();
       yield* Fiber.interrupt(work);
+    }).pipe(Effect.provide(WalletModal.layer))
+  );
+
+  it.effect("keeps the dialogs aside until every wallet SDK let them go", () =>
+    Effect.gen(function* () {
+      const { presentationOpen } = yield* WalletModal;
+      const [first, second] = [yield* Scope.make(), yield* Scope.make()];
+      expect(yield* presentationOpen.current).toBe(false);
+
+      yield* presentationOpen.hold.pipe(Scope.provide(first));
+      yield* presentationOpen.hold.pipe(Scope.provide(second));
+      yield* Scope.close(first, Exit.void);
+      // A second close, such as an attempt that ends twice, is no release.
+      yield* Scope.close(first, Exit.void);
+      expect(yield* presentationOpen.current).toBe(true);
+
+      yield* Scope.close(second, Exit.void);
+      expect(yield* presentationOpen.current).toBe(false);
     }).pipe(Effect.provide(WalletModal.layer))
   );
 

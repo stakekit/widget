@@ -4,10 +4,14 @@ import {
   checkHostConfiguration,
   type HostConfiguration,
   HostConfigurationStore,
+  type HostInput,
   type MountedConfiguration,
   rejectedPresentation,
 } from "../../../src/services/config/host-configuration.ts";
-import { decliningHostWallet } from "../../support/host-wallet.ts";
+import {
+  decliningHostWallet,
+  InstanceWallet,
+} from "../../support/host-wallet.ts";
 
 /** A document without init params, outside Ledger Live. */
 const connect = { href: "https://host.test/", isLedgerLive: false };
@@ -29,6 +33,17 @@ const provider = {
   provider: decliningHostWallet,
   type: "generic",
   currentAddress: "0xabc",
+};
+
+/** The same wallet on another account. */
+const other = { ...provider, currentAddress: "0xdef" };
+
+/** A store whose first configuration was accepted. */
+const mountedStore = (host: HostInput) => {
+  const store = new HostConfigurationStore(() => connect);
+  store.writeFields("config", { apiKey: "key", ...host });
+  expect(store.flush()).toMatchObject({ _tag: "Accepted", errors: [] });
+  return store;
 };
 
 describe("HostConfigurationStore", () => {
@@ -60,24 +75,20 @@ describe("HostConfigurationStore", () => {
     expect(reconnected).not.toHaveProperty("configuration.externalProviders");
   });
 
-  it("remembers a rejected update and applies all of it once the whole is valid", () => {
-    const store = new HostConfigurationStore(() => connect);
-    const other = { ...provider, currentAddress: "0xdef" };
-    store.writeFields("config", {
-      apiKey: "key",
-      language: "en",
-      externalProviders: provider,
-    });
-    store.flush();
+  it("applies the host wallet of a rejected update at once, and the rest once the whole is valid", () => {
+    const store = mountedStore({ language: "en", externalProviders: provider });
 
     store.write("language", "de");
     store.write("externalProviders", other);
-    const rejected = {
-      _tag: "Rejected",
-      initial: false,
-      issues: [{ path: "language", message: "invalid value" }],
-    };
-    expect(store.flush()).toEqual(rejected);
+    const issues = [{ path: "language", message: "invalid value" }];
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: {
+        language: "en",
+        externalProviders: { currentAddress: "0xdef" },
+      },
+      errors: issues,
+    });
     expect(store.snapshot()).toEqual({
       apiKey: "key",
       language: "de",
@@ -86,7 +97,11 @@ describe("HostConfigurationStore", () => {
 
     // The whole is still invalid, so this write was not applied either.
     store.write("hideGasFee", true);
-    expect(store.flush()).toEqual(rejected);
+    expect(store.flush()).toEqual({
+      _tag: "Rejected",
+      initial: false,
+      issues,
+    });
 
     store.write("language", "fr");
     expect(store.flush()).toMatchObject({
@@ -151,29 +166,19 @@ describe("HostConfigurationStore", () => {
   it.each(["write", "update"] as const)(
     "keeps a valid %s of the value an invalid patch wrote before it",
     (kind) => {
-      const store = new HostConfigurationStore(() => connect);
-      const other = { ...provider, currentAddress: "0xdef" };
-      store.writeFields("config", {
-        apiKey: "key",
-        language: "en",
-        externalProviders: provider,
-      });
-      store.flush();
+      const store = mountedStore({ language: "en", hideGasFee: false });
 
-      store.writeFields("update", { language: "de", externalProviders: other });
-      if (kind === "write") store.write("externalProviders", other);
-      else store.writeFields("update", { externalProviders: other });
+      store.writeFields("update", { language: "de", hideGasFee: true });
+      if (kind === "write") store.write("hideGasFee", true);
+      else store.writeFields("update", { hideGasFee: true });
       expect(store.flush()).toMatchObject({
-        configuration: {
-          language: "en",
-          externalProviders: { currentAddress: "0xdef" },
-        },
+        configuration: { language: "en", hideGasFee: true },
         errors: [{ path: "language" }],
       });
       expect(store.snapshot()).toEqual({
         apiKey: "key",
         language: "en",
-        externalProviders: other,
+        hideGasFee: true,
       });
     }
   );
@@ -271,6 +276,295 @@ describe("HostConfigurationStore", () => {
       errors: [{ path: "apiKey" }],
     });
     expect(store.snapshot()).toEqual({ apiKey: "key", language: "en" });
+  });
+});
+
+describe("HostConfigurationStore with a host wallet in an invalid request", () => {
+  it.each([
+    {
+      path: "layout",
+      invalid: "compact",
+      host: {
+        borrowEnabled: true,
+        layout: "dashboard",
+        externalProviders: { ...provider, provider: new InstanceWallet() },
+      },
+      kept: { layout: "Dashboard" },
+    },
+    {
+      path: "language",
+      invalid: "de",
+      host: { language: "fr", externalProviders: provider },
+      kept: { language: "fr" },
+    },
+  ] as const)(
+    "applies a new account while $path stays invalid",
+    ({ path, invalid, host, kept }) => {
+      const store = mountedStore(host);
+      store.write(path, invalid);
+      expect(store.flush()).toMatchObject({
+        _tag: "Rejected",
+        issues: [{ path }],
+      });
+
+      const moved = { ...host.externalProviders, currentAddress: "0xdef" };
+      store.writeFields("update", { externalProviders: moved });
+      expect(store.flush()).toMatchObject({
+        _tag: "Accepted",
+        configuration: {
+          ...kept,
+          externalProviders: { currentAddress: "0xdef" },
+        },
+        errors: [{ path }],
+      });
+      expect(store.read(path)).toBe(invalid);
+    }
+  );
+
+  it("applies another wallet object on the same account", () => {
+    const store = mountedStore({
+      externalProviders: { ...provider, provider: new InstanceWallet() },
+    });
+    const next = new InstanceWallet();
+    store.write("language", "de");
+    store.write("externalProviders", { ...provider, provider: next });
+    const flushed = store.flush();
+    if (flushed._tag !== "Accepted") throw new Error("expected Accepted");
+    expect(flushed.configuration.externalProviders?.provider).toBe(next);
+  });
+
+  it.each([
+    ["an invalid value", { language: "de" }, "language"],
+    ["a fixed field", { apiKey: "other" }, "apiKey"],
+  ])("applies the wallet of a patch discarded for %s", (_, patch, path) => {
+    const store = mountedStore({ language: "en", externalProviders: provider });
+    store.writeFields("update", { ...patch, externalProviders: other });
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: {
+        apiKey: "key",
+        language: "en",
+        externalProviders: { currentAddress: "0xdef" },
+      },
+      errors: [{ path }],
+    });
+    expect(store.snapshot()).toEqual({
+      apiKey: "key",
+      language: "en",
+      externalProviders: other,
+    });
+  });
+
+  it.each([
+    {
+      wallet: "on another account, with an invalid chain",
+      invalid: { ...other, currentChain: "0x1" },
+      paths: ["externalProviders.currentChain"],
+    },
+    {
+      wallet: "on another account, without its functions",
+      invalid: { ...other, provider: {} },
+      paths: [
+        "externalProviders.provider.sendTransaction",
+        "externalProviders.provider.signMessage",
+        "externalProviders.provider.switchChain",
+      ],
+    },
+    {
+      wallet: "on the same account and an invalid chain",
+      invalid: { ...provider, currentChain: "0x1" },
+      paths: ["externalProviders.currentChain"],
+    },
+    {
+      wallet: "without an account",
+      invalid: { ...provider, currentAddress: undefined },
+      paths: ["externalProviders.currentAddress"],
+    },
+    {
+      wallet: "that is null",
+      invalid: null,
+      paths: ["externalProviders"],
+    },
+  ])("disconnects the last account for a wallet $wallet", (testCase) => {
+    const store = mountedStore({ externalProviders: provider });
+    store.write("externalProviders", testCase.invalid);
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: { externalProviders: { currentAddress: "" } },
+      errors: testCase.paths.map((path) => ({ path })),
+    });
+
+    store.write("hideGasFee", true);
+    expect(store.flush()).toMatchObject({ _tag: "Rejected" });
+
+    store.write("externalProviders", other);
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: {
+        hideGasFee: true,
+        externalProviders: { currentAddress: "0xdef" },
+      },
+      errors: [],
+    });
+  });
+
+  it("disconnects the last account for a patch's invalid wallet, and takes later patches", () => {
+    const store = mountedStore({ externalProviders: provider });
+    store.writeFields("update", {
+      externalProviders: { ...other, currentChain: "0x1" },
+    });
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: { externalProviders: { currentAddress: "" } },
+      errors: [{ path: "externalProviders.currentChain" }],
+    });
+
+    store.writeFields("update", { language: "fr" });
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: {
+        language: "fr",
+        externalProviders: { currentAddress: "" },
+      },
+      errors: [],
+    });
+  });
+
+  it("keeps the account an invalid wallet stays on", () => {
+    const invalid = { ...provider, initToken: "ether" };
+    const written = mountedStore({ externalProviders: provider });
+    written.write("externalProviders", invalid);
+    expect(written.flush()).toMatchObject({
+      _tag: "Rejected",
+      issues: [{ path: "externalProviders.initToken" }],
+    });
+
+    const patched = mountedStore({ externalProviders: provider });
+    patched.writeFields("update", { externalProviders: invalid });
+    expect(patched.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: { externalProviders: { currentAddress: "0xabc" } },
+      errors: [{ path: "externalProviders.initToken" }],
+    });
+  });
+
+  it("does not bring back an account the host left when the wallet is removed", () => {
+    const store = mountedStore({ externalProviders: provider });
+    store.write("externalProviders", null);
+    store.flush();
+    store.writeFields("config", { apiKey: "key" });
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: { externalProviders: { currentAddress: "" } },
+      errors: [{ path: "externalProviders" }],
+    });
+  });
+
+  it("reports a wallet without a supported chain beside the invalid field, once", () => {
+    const store = mountedStore({ externalProviders: provider });
+    store.write("language", "de");
+    store.write("externalProviders", { ...other, supportedChainIds: [324] });
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: {
+        externalProviders: { currentAddress: "0xdef", supportedChainIds: [] },
+      },
+      errors: [
+        { path: "language" },
+        { path: "externalProviders.supportedChainIds" },
+      ],
+    });
+
+    store.write("hideGasFee", true);
+    expect(store.flush()).toMatchObject({
+      _tag: "Rejected",
+      issues: [{ path: "language" }],
+    });
+  });
+});
+
+describe("HostConfigurationStore after a reset", () => {
+  it("starts from what was last accepted, not from a rejected request", () => {
+    const store = mountedStore({ language: "en", externalProviders: provider });
+    store.write("language", "de");
+    store.write("externalProviders", other);
+    store.flush();
+
+    store.reset();
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: {
+        language: "en",
+        externalProviders: { currentAddress: "0xdef" },
+      },
+      errors: [],
+    });
+    expect(store.snapshot()).toEqual({
+      apiKey: "key",
+      language: "en",
+      externalProviders: other,
+    });
+  });
+
+  it("stays disconnected from the account an invalid wallet replaced", () => {
+    const store = mountedStore({ externalProviders: provider });
+    store.write("externalProviders", null);
+    store.flush();
+
+    store.reset();
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: { externalProviders: { currentAddress: "" } },
+      errors: [],
+    });
+  });
+
+  it("reports an invalid write that no flush checked", () => {
+    const store = mountedStore({ language: "en", externalProviders: provider });
+    store.write("language", "de");
+    store.write("externalProviders", other);
+
+    store.reset();
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: {
+        language: "en",
+        externalProviders: { currentAddress: "0xdef" },
+      },
+      errors: [{ path: "language" }],
+    });
+  });
+
+  it("keeps a write that makes a rejected request valid", () => {
+    const store = mountedStore({ language: "en" });
+    store.write("language", "de");
+    store.write("hideGasFee", true);
+    store.flush();
+    store.write("language", "fr");
+
+    store.reset();
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: { language: "fr", hideGasFee: true },
+      errors: [],
+    });
+  });
+
+  it("drops an ignored change that cannot mount", () => {
+    const store = mountedStore({ language: "en" });
+    // Borrow needs the dashboard Layout.
+    store.write("borrowEnabled", true);
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      warnings: [{ path: "borrowEnabled" }],
+    });
+
+    store.reset();
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: { borrowEnabled: false, language: "en" },
+      errors: [],
+    });
   });
 });
 

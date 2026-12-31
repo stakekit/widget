@@ -95,8 +95,9 @@ type FlowStage<
   : never;
 
 /**
- * Whether a transaction went out that a new action would repeat. A Direct
- * Transaction alone doesn't count: its Ledger resumes it from Review.
+ * Whether a transaction went out, or its wallet can still send it, that a new
+ * action would repeat. A Direct Transaction alone doesn't count: its Ledger
+ * and its open request resume it from Review.
  */
 const sentAction = (state: TransactionExecution | null) =>
   state !== null &&

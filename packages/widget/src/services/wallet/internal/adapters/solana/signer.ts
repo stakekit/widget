@@ -58,14 +58,17 @@ export const deserializeSolanaTransaction = (
 
 /**
  * Many wallets send EIP-1193's wording without its code. The Mobile Wallet
- * Adapter protocol has a code of its own for each kind of request.
+ * Adapter protocol has a code of its own for each kind of request, and its SDK
+ * one for a dialog the user closed before the app had any.
  */
 const rejectionWithMobileCode = (declined: number) =>
   asWalletRejection(
     (error) =>
       isWordedDecline(error) ||
       (error.name === "SolanaMobileWalletAdapterProtocolError" &&
-        error.code === declined)
+        error.code === declined) ||
+      (error.name === "SolanaMobileWalletAdapterError" &&
+        error.code === "ERROR_ASSOCIATION_CANCELLED")
   );
 /** ERROR_NOT_SIGNED */
 const asSolanaRejection = rejectionWithMobileCode(-3);
