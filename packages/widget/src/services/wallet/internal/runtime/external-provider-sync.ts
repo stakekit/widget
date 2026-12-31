@@ -145,7 +145,8 @@ export const installExternalProviderSynchronization = Effect.fn(
       bootstrap.controller.wagmiConfig.state.chainId;
     const supportedChainIds = snapshot.supportedChainIds;
     const currentMemory = yield* Ref.get(memory);
-    const supportedChainsKey = `${connector.uid}:${currentChainId}:${
+    // A raw host takes any network's transactions, a generic one only some.
+    const supportedChainsKey = `${connector.uid}:${snapshot.type}:${currentChainId}:${
       supportedChainIds?.join(",") ?? "all"
     }`;
     if (currentMemory.supportedChainsNotification !== supportedChainsKey) {

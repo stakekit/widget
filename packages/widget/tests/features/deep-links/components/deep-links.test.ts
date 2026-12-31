@@ -160,7 +160,8 @@ const ledBySwitching = (
   link: DeepLinksProps["link"],
   { from, to }: Readonly<{ from: WalletScopeKey; to: WalletScopeKey }>,
   opportunity: Effect.Effect<typeof integration, ApiReadError>,
-  balances: (owner: WalletScopeOwnerArgs) => Effect.Effect<EarnPosition>
+  balances: (owner: WalletScopeOwnerArgs) => Effect.Effect<EarnPosition>,
+  closedYield = false
 ) => {
   const history = Router.memoryHistory("/");
   const Layout = Html.component({
@@ -173,7 +174,7 @@ const ledBySwitching = (
     view: (h, { wallet }) =>
       DeepLinks(h, {
         key: "deep-links",
-        props: { link, closedYield: false, wallet, ready: true },
+        props: { link, closedYield, wallet, ready: true },
         slots: {
           pages: h.button
             .on("click", { _tag: "SwitchedWallet" })
@@ -449,6 +450,41 @@ describe("DeepLinks", () => {
         assert.deepStrictEqual(yield* linked(true, []), []);
         assert.deepStrictEqual(yield* linked(false, [held("10")]), []);
       })
+    );
+
+    it.effect(
+      "waits for the wallet to be on the network of one the host closes",
+      () =>
+        Effect.gen(function* () {
+          const switched = yield* ledBySwitching(
+            {
+              yieldId: integration.id,
+              balanceId: null,
+              pendingaction: null,
+              validator: null,
+            },
+            {
+              from: new WalletScopeKey({
+                address: first.address,
+                network: "polygon",
+              }),
+              to: first,
+            },
+            Effect.succeed(integration),
+            ({ network }) =>
+              Effect.succeed(
+                Schema.decodeSync(EarnPosition)({
+                  yieldId: integration.id,
+                  balances: network === "ethereum" ? [held("10")] : [],
+                })
+              ),
+            true
+          );
+          assert.deepStrictEqual(switched, {
+            before: [],
+            after: [`/positions/${integration.id}/default`],
+          });
+        })
     );
 
     it.effect("leads an account chosen later nowhere", () =>

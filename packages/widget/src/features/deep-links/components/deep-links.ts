@@ -60,6 +60,7 @@ import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import {
   type DeepLinkTarget,
   deepLinkObservation,
+  isOnYieldNetwork,
   pendingActionTarget,
 } from "../model/deep-link-observation.ts";
 
@@ -156,10 +157,11 @@ const DeepLinksNoDeps = Html.component({
     },
     opportunity: {
       query: YieldOpportunity,
-      args: ({ props }) => {
+      onChange: () => DeepLinksMessage.ReadPositions(),
+      args: ({ model, props }) => {
         const { balanceId, pendingaction, yieldId } = props.link;
         return yieldId === null ||
-          (balanceId === null && pendingaction === null)
+          (balanceId === null && pendingaction === null && !model.toClosedYield)
           ? undefined
           : { yieldId };
       },
@@ -210,7 +212,7 @@ const DeepLinksNoDeps = Html.component({
       ),
     ReadPositions: ($) => {
       const { link, wallet: scope } = $.props;
-      const { positions } = $.queries;
+      const { opportunity, positions } = $.queries;
       if (scope === null || positions === undefined) return $.model;
       const held = heldEarnPositions(positions).filter(
         ({ yieldId }) => yieldId === link.yieldId
@@ -222,11 +224,13 @@ const DeepLinksNoDeps = Html.component({
         yieldActionSupport($.reads.wallet.connection)
       );
       return $.evolve({
-        // Plain Earn it is: an account chosen later doesn't follow the link.
+        // Without a position on the yield's network, plain Earn it is: an
+        // account chosen later doesn't follow the link.
         toClosedYield:
           first !== undefined ||
           link.yieldId === null ||
-          !heldInYield(positions, link.yieldId).upToDate,
+          !heldInYield(positions, link.yieldId).upToDate ||
+          !isOnYieldNetwork(opportunity, scope),
         held: { scope, balanceId: first?.balanceId ?? null },
       });
     },

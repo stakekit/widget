@@ -267,6 +267,16 @@ describe("What Steps offers after the raw host's answer", () => {
         message: "Your wallet couldn't complete the request. Try again.",
       },
     },
+    {
+      name: "an error that says it has no hash, in a shape of its own",
+      answer: async () =>
+        ({ type: "error", error: "Device locked", txHash: null }) as never,
+      failure: {
+        cancelled: false,
+        detail: null,
+        message: "Your wallet couldn't complete the request. Try again.",
+      },
+    },
   ];
   it.effect.each(retried)(
     "asks the host again after $name",

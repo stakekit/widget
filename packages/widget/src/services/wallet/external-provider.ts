@@ -136,7 +136,7 @@ export class ExternalProvider {
    * Hands an Unsigned Payload to the live Raw External Provider. The host may
    * have broadcast it whenever it does not say otherwise: a rejected promise
    * and a result of another shape are an unknown outcome, never a failure to
-   * retry.
+   * retry, unless the result is an `error` without a hash.
    */
   sendUnsignedPayload(
     tx: SKRawTx,
@@ -158,7 +158,7 @@ export class ExternalProvider {
       }).pipe(
         Effect.flatMap((result) =>
           Schema.decodeUnknownEffect(RawTransactionOutcome)(result).pipe(
-            Effect.mapError(outcomeUnknown)
+            Effect.mapError((cause) => invalidSendResult(cause, result))
           )
         ),
         Effect.flatMap(

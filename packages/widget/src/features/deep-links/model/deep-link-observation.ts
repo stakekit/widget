@@ -123,11 +123,11 @@ type LinkedYield = AsyncResult.AsyncResult<
 >;
 
 /**
- * Whether the wallet can hold the position a link names: it is on the
+ * Whether the wallet can hold the position a link leads to: it is on the
  * yield's network. A yield that can't be read holds no link back, as its
  * position's page offers to read it again.
  */
-const isOnYieldNetwork = (
+export const isOnYieldNetwork = (
   opportunity: LinkedYield,
   wallet: WalletScopeKey | null
 ) =>

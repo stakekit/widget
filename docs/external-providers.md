@@ -318,6 +318,8 @@ Presence, disconnecting and snapshots work as in
 [account and chain changes](#account-and-chain-changes), with these
 differences:
 
+- Keep the `type` you mounted with. To change it, replace the element: some
+  wallet setup is fixed when the widget mounts.
 - Networks are `SKNetwork` names, not chain IDs. Omit `supportedNetworks` to
   allow every network the widget has a wallet network for and your project
   enables. Unknown names are dropped with `yield-config-warning`. A list that
@@ -350,13 +352,16 @@ differences:
 | Can never be signed         | `{ type: "unsupported", message? }` | Read `message`. No retry.                         |
 | May have been broadcast     | `{ type: "unknown" }`               | Check their history, then start again. No retry.  |
 
-**A rejected `sendTransaction` promise means `unknown`**, as does a result of
-another shape: the transaction may have been broadcast. This differs from
-`generic`. Resolve with `cancelled` or `error` when you know that nothing was
-sent.
+**A rejected `sendTransaction` promise means `unknown`**, unlike with `generic`:
+the transaction may have been broadcast. Resolve with `cancelled` or `error`
+when you know that nothing was sent. Results of another shape are read as for
+`generic`: an `error` without `txHash` counts as not sent, a bare string is
+followed as the hash, and anything else is `unknown`.
 
 Always settle the promise. The user can leave the steps while you are being
-asked, but can't confirm another action for that account until you answer. If
+asked, but can't confirm another action for that account until you answer.
+Continuing an earlier action from Activity isn't held back, so a second request
+can arrive meanwhile. If
 the transaction was, or may have been, sent, the widget then leaves any review
 that is open for the account.
 

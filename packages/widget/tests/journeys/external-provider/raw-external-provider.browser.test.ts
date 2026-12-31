@@ -110,17 +110,22 @@ describe("Raw External Provider", () => {
       externalProviders: rawHost(account, { sendTransaction }),
     });
     const stake = async () => {
-      await userEvent.click(app.getByTestId("number-input"));
-      await userEvent.keyboard("0.1");
+      await app.getByTestId("number-input").fill("0.1");
       await userEvent.click(app.getByText("Stake").last());
     };
     const confirm = app.getByRole("button", { exact: true, name: "Confirm" });
+    const leave = app.getByRole("button", { exact: true, name: "Leave" });
     await stake();
     await confirm.click();
     await expect.poll(() => sendTransaction).toHaveBeenCalledOnce();
 
-    await app.getByRole("button", { exact: true, name: "Cancel" }).click();
-    await app.getByRole("button", { exact: true, name: "Leave" }).click();
+    await leave.click();
+    await app
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Leave" })
+      .click();
+    // Back on Earn: the same stake again waits for the first one's answer.
+    await stake();
     await expect
       .element(
         app
