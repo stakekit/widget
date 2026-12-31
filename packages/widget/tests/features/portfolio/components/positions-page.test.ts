@@ -23,7 +23,10 @@ import {
   makeBorrowAccountSnapshot,
   makeBorrowDebtBalanceDto,
   makeBorrowMarket,
+  makeBorrowSupplyBalanceDto,
   readBorrowAccount,
+  usdcTokenAddress,
+  wethTokenAddress,
   emptyBorrowAccount,
   makeBorrowIntegration,
 } from "../../../fixtures/borrow.ts";
@@ -214,6 +217,53 @@ describe("Compact positions page", () => {
   );
 });
 
+const repayButton = HtmlLocator.role("button", { name: "Repay USDC" });
+const withdrawButton = HtmlLocator.role("button", { name: "Withdraw WETH" });
+
+const closedDebt = makeBorrowDebtBalanceDto({
+  marketId: "delisted",
+  pendingActions: [
+    {
+      args: { marketId: "delisted", tokenAddress: usdcTokenAddress },
+      label: "Repay",
+      type: "repay",
+    },
+  ],
+});
+const closedSupply = makeBorrowSupplyBalanceDto({
+  marketId: "delisted",
+  pendingActions: [
+    {
+      args: {
+        amountRaw: "500000000000000000",
+        marketId: "delisted",
+        tokenAddress: wethTokenAddress,
+      },
+      label: "Withdraw",
+      type: "withdraw",
+    },
+  ],
+});
+
+/** Manage with Borrow on and this account, all of it in a closed market. */
+const closedMarketPage = (
+  account: Parameters<typeof makeBorrowAccountSnapshot>[0]
+) =>
+  Effect.gen(function* () {
+    const s = yield* page(ManagePageNoDeps, {
+      apiKey: "key",
+      layout: "dashboard",
+      borrowEnabled: true,
+    });
+    return s
+      .loaded("positions", walletPositions([]))
+      .loaded("yields", { items: [], missingYieldIds: [] })
+      .loaded("positionMarkets", borrowMarkets())
+      .loaded("positionData", [
+        readBorrowAccount(makeBorrowAccountSnapshot(account)),
+      ]);
+  });
+
 describe("Dashboard Manage page", () => {
   it.effect(
     "lets a user open Borrow positions before Earn metadata arrives",
@@ -239,7 +289,7 @@ describe("Dashboard Manage page", () => {
   );
 
   it.effect(
-    "lists a balance in a closed market once, with nothing to open or repay",
+    "lists a balance in a closed market once, with nothing to open",
     () =>
       Effect.gen(function* () {
         const s = yield* page(ManagePageNoDeps, {
@@ -276,9 +326,84 @@ describe("Dashboard Manage page", () => {
           .toBeAbsent()
           .expect(HtmlLocator.role("link", { name: /USDC/ }))
           .toBeAbsent()
-          .expect(HtmlLocator.role("button", { name: "Repay" }))
+          // The API offers no repayment of this one.
+          .expect(repayButton)
           .toBeAbsent();
       })
+  );
+
+  it.effect("opens Review of repaying a closed market's whole debt", () =>
+    Effect.gen(function* () {
+      const s = yield* closedMarketPage({
+        debtBalances: [closedDebt],
+        supplyBalances: [closedSupply],
+      });
+      s.expect(
+        Locator.text("This market is closed. Repay your debt to withdraw this.")
+      )
+        .toExist()
+        .expect(withdrawButton)
+        .toBeAbsent()
+        .click(repayButton)
+        .emitted({
+          _tag: "OpenedPosition",
+          visit: {
+            anchor: null,
+            order: [
+              "section:borrow",
+              "borrow-unmanaged:delisted:debt:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+              "borrow-unmanaged:delisted:supply:0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+            ],
+          },
+        })
+        .expectExact(Router.Push)
+        .check(({ pending }) => {
+          const push = pending.at(0);
+          assert.isDefined(push);
+          const { route } = push.command.args as {
+            route: {
+              _tag: string;
+              params: object;
+              search: { intake?: { command: unknown } };
+            };
+          };
+          assert.strictEqual(route._tag, "BorrowPositionReview");
+          assert.deepStrictEqual(route.params, { marketId: "delisted" });
+          assert.deepInclude(route.search.intake?.command, {
+            action: "repay",
+            args: {
+              marketId: "delisted",
+              repayAll: true,
+              tokenAddress: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+            },
+          });
+        })
+        .resolve(Router.Push, "navigated");
+    })
+  );
+
+  it.effect("opens Review of withdrawing all a closed market holds", () =>
+    Effect.gen(function* () {
+      const s = yield* closedMarketPage({
+        debtBalances: [],
+        supplyBalances: [closedSupply],
+      });
+      s.expect(Locator.text("This market is closed"))
+        .toExist()
+        .click(withdrawButton)
+        .emitted({
+          _tag: "OpenedPosition",
+          visit: {
+            anchor: null,
+            order: [
+              "section:borrow",
+              "borrow-unmanaged:delisted:supply:0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+            ],
+          },
+        })
+        .expectExact(Router.Push)
+        .resolve(Router.Push, "navigated");
+    })
   );
 
   it.effect(

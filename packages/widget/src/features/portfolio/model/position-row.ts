@@ -369,24 +369,30 @@ export const borrowPositionRow = ({
 
 /** A balance without its market, as its row shows it. */
 export const unmanagedBalanceRow = ({
-  unmanaged: { balance, integration, market, side, upToDate },
+  unmanaged,
   t,
   locale,
 }: Readonly<{
   unmanaged: UnmanagedBalance;
   t: TFunction;
   locale: string;
-}>) => ({
-  title: balance.tokenSymbol,
-  subtitle: t("positions.via", {
-    providerName: borrowProviderName(integration.name),
-  }),
-  value: `${formatTokenAmount(balance.balance, locale, side === "debt" ? "up" : "down")} ${balance.tokenSymbol}`,
-  subvalue: `${formatUsd(balance.balanceUsd.toString(), locale)} ${t(
-    side === "debt"
-      ? "borrow.position_details.debt"
-      : "borrow.position_details.supplied"
-  ).toLowerCase()}`,
-  note: t(`positions.market_${market}`),
-  notUpToDate: upToDate ? undefined : t("positions.not_up_to_date"),
-});
+}>) => {
+  const { balance, integration, market, side, upToDate } = unmanaged;
+  return {
+    title: balance.tokenSymbol,
+    subtitle: t("positions.via", {
+      providerName: borrowProviderName(integration.name),
+    }),
+    value: `${formatTokenAmount(balance.balance, locale, side === "debt" ? "up" : "down")} ${balance.tokenSymbol}`,
+    subvalue: `${formatUsd(balance.balanceUsd.toString(), locale)} ${t(
+      side === "debt"
+        ? "borrow.position_details.debt"
+        : "borrow.position_details.supplied"
+    ).toLowerCase()}`,
+    note:
+      market === "closed" && unmanaged.side === "supply" && unmanaged.backsDebt
+        ? t("positions.market_closed_repay_first")
+        : t(`positions.market_${market}`),
+    notUpToDate: upToDate ? undefined : t("positions.not_up_to_date"),
+  };
+};

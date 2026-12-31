@@ -14,6 +14,7 @@ import {
 import {
   Badge,
   Box,
+  Button,
   ListRow,
   Skeleton,
   Stack,
@@ -39,6 +40,7 @@ export const PositionsRoute = Route.union({
   Positions: yieldRoutes.Positions,
   PositionDetails: yieldRoutes.PositionDetails,
   BorrowPosition: borrowRoutes.BorrowPosition,
+  BorrowPositionReview: borrowRoutes.BorrowPositionReview,
 });
 
 type RowCopy = Readonly<{
@@ -184,11 +186,15 @@ export const BorrowPositionListItem = <M>(
   );
 };
 
-/** A balance without its market: nothing to open, as nothing can manage it. */
+/**
+ * A balance without its market: no page to open, but with a way out of a
+ * closed market it has a button for it, `exit`.
+ */
 export const UnmanagedBalanceListItem = <M>(
   h: Html.H<M>,
   { t, locale, configuration }: RowCopy,
-  unmanaged: UnmanagedBalance
+  unmanaged: UnmanagedBalance,
+  exit?: M
 ) => {
   const row = unmanagedBalanceRow({ unmanaged, t, locale });
   const badges = notUpToDateBadges(h, row.notUpToDate);
@@ -203,6 +209,18 @@ export const UnmanagedBalanceListItem = <M>(
       value: row.value,
       subvalue: row.subvalue,
       note: { text: row.note, tone: "warning" },
+      trailing:
+        exit !== undefined &&
+        Button(h, {
+          size: "sm",
+          label: t(
+            unmanaged.side === "debt"
+              ? "borrow.review_page.titles.repay"
+              : "borrow.review_page.titles.withdraw",
+            { symbol: unmanaged.balance.tokenSymbol }
+          ),
+          onPress: exit,
+        }),
       badges: badges.length > 0 ? badges : undefined,
     })
   );

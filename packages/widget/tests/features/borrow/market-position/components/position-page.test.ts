@@ -694,6 +694,100 @@ describe("BorrowPositionPage view", () => {
     })
   );
 
+  describe("of a closed market", () => {
+    const closedDebt = readBorrowAccount(
+      makeBorrowAccountSnapshot({
+        debtBalances: [
+          makeBorrowDebtBalanceDto({
+            marketId: market.id,
+            pendingActions: [
+              {
+                args: { marketId: market.id, tokenAddress: usdcTokenAddress },
+                label: "Repay",
+                type: "repay",
+              },
+            ],
+          }),
+        ],
+      })
+    );
+    const usdc = (amount: string) =>
+      Schema.decodeSync(TokenBalancesResponse)([
+        {
+          amount,
+          availableYields: [],
+          token: {
+            address: usdcTokenAddress,
+            decimals: 6,
+            name: "USD Coin",
+            network: "ethereum",
+            symbol: "USDC",
+          },
+        },
+      ]);
+    const tooLittle = Locator.text(
+      "The amount exceeds the current wallet balance.",
+      { exact: false }
+    );
+    /** The page of a flow repaying the closed market's 400 USDC. */
+    const closedPage = (page: "Review" | "Steps") =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(BorrowPositionPageNoDeps, {
+          marketId: market.id,
+          actionId: null,
+          flow:
+            page === "Review"
+              ? BorrowFlowRoute.BorrowPositionReview({
+                  params: { marketId: market.id },
+                  search: {},
+                })
+              : BorrowFlowRoute.BorrowPositionSteps({
+                  params: { marketId: market.id },
+                }),
+        });
+        return s
+          .shared(WidgetInstanceKey, yield* instanceShare(borrowHost))
+          .shared(WalletKey, walletShare(connectedWallet()))
+          .shared(BorrowPositionEntryKey, { intent: null })
+          .loaded("positionMarkets", borrowMarkets())
+          .loaded("positionData", [closedDebt]);
+      });
+
+    it.effect("shows what the flow repays, and says once it is gone", () =>
+      Effect.gen(function* () {
+        const s = yield* closedPage("Review");
+        s.loaded("tokenBalances", usdc("400"))
+          .expect(Locator.text("400 USDC"))
+          .toExist()
+          .expect(Locator.text("This market is closed"))
+          .toExist()
+          .expect(tooLittle)
+          .toBeAbsent()
+          .expect(Locator.text("No open position in this market."))
+          .toBeAbsent()
+          .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
+          .expect(Locator.text("No open position in this market."))
+          .toExist();
+      })
+    );
+
+    it.effect("warns on Review when the wallet holds less than the debt", () =>
+      Effect.gen(function* () {
+        const review = yield* closedPage("Review");
+        review
+          .keepPending("tokenBalances")
+          .expect(tooLittle)
+          .toBeAbsent()
+          .loaded("tokenBalances", usdc("399.99"))
+          .expect(tooLittle)
+          .toExist();
+        // Once it is sent, the wallet holds less because of it.
+        const steps = yield* closedPage("Steps");
+        steps.loaded("tokenBalances", usdc("0")).expect(tooLittle).toBeAbsent();
+      })
+    );
+  });
+
   it.effect("offers Retry, once, over both columns when it fails", () =>
     Effect.gen(function* () {
       const s = yield* scene;

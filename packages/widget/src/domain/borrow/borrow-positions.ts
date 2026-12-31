@@ -44,7 +44,8 @@ type BorrowAccountTotals = {
 
 /**
  * A balance whose market the widget doesn't have. Without the market it has
- * no position: it can be shown, not managed.
+ * no position and no limits to check an amount against, so one in a closed
+ * market can only be repaid or withdrawn whole.
  */
 export type UnmanagedBalance = {
   readonly _tag: "UnmanagedBalance";
@@ -56,7 +57,12 @@ export type UnmanagedBalance = {
   readonly upToDate: boolean;
 } & (
   | { readonly balance: DebtBalance; readonly side: "debt" }
-  | { readonly balance: SupplyBalance; readonly side: "supply" }
+  | {
+      readonly balance: SupplyBalance;
+      /** While it backs a debt, the protocol won't let all of it go. */
+      readonly backsDebt: boolean;
+      readonly side: "supply";
+    }
 );
 
 type NamedIntegration = {
@@ -105,6 +111,21 @@ const getPoolRiskId = ({
   network,
 }: Pick<Market, "integrationId" | "network">): PoolRiskId =>
   decodePoolRiskId(`${network}:${integrationId}`);
+
+/**
+ * Whether a supply backs any of the account's debts. Collateral in a pool
+ * backs every debt there; an isolated market's, which carries its own risk,
+ * only that market's.
+ */
+const backsDebt = (
+  supply: SupplyBalance,
+  debts: ReadonlyArray<DebtBalance>
+): boolean =>
+  supply.isCollateral &&
+  debts.some(
+    (debt) =>
+      supply.positionState === undefined || debt.marketId === supply.marketId
+  );
 
 export const deriveBorrowPositions = ({
   integrationAccountSnapshots,
@@ -286,6 +307,7 @@ export const deriveBorrowPositions = ({
       if (!market) {
         unmanagedBalances.push({
           ...unmanaged,
+          backsDebt: backsDebt(supplyBalance, debtBalances),
           balance: supplyBalance,
           market: marketStateOf(supplyBalance.marketId),
           side: "supply",

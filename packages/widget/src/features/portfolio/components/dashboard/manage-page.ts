@@ -2,6 +2,7 @@ import { Layer } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 
+import { prepareClosedMarketExit } from "../../../../domain/borrow-flow/closed-market-exit.ts";
 import { toPresentable } from "../../../../shared/effect/async-result.ts";
 import {
   LoadingRegion,
@@ -160,7 +161,26 @@ export const ManagePageNoDeps = positionsPage.make({
                     return PositionsSectionHeader(h, t, row);
                   }
                   if (row.item.kind === "unmanaged") {
-                    return UnmanagedBalanceListItem(h, copy, row.item.position);
+                    const unmanaged = row.item.position;
+                    const exit =
+                      sources.scope &&
+                      prepareClosedMarketExit({
+                        address: sources.scope.address,
+                        // Review's page has them, and warns.
+                        tokenBalances: null,
+                        unmanaged,
+                      });
+                    return UnmanagedBalanceListItem(
+                      h,
+                      copy,
+                      unmanaged,
+                      exit
+                        ? PositionsPageMessage.PressedClosedMarketExit({
+                            review: exit,
+                            visit,
+                          })
+                        : undefined
+                    );
                   }
                   return row.item.kind === "borrow"
                     ? BorrowPositionListItem(h, copy, {
