@@ -11,6 +11,7 @@ import {
   focusedElement,
   mountOverlayCase,
   step,
+  waitForEntrance,
 } from "../../support/overlay-stage.ts";
 
 const dialog = (shadow: ShadowRoot, name: string) => {
@@ -23,20 +24,6 @@ const dialog = (shadow: ShadowRoot, name: string) => {
 /** Whether the sheet shows: drawn, and not hidden for another surface. */
 const shows = (shadow: ShadowRoot, name: string) =>
   dialog(shadow, name)?.checkVisibility({ visibilityProperty: true }) === true;
-
-// The first frame schedules the entrance, so getAnimations() alone can be
-// empty before it starts. Await the actual transition, not a polling deadline.
-const waitForEntrance = (sheet: Element) =>
-  Effect.promise(async (signal) => {
-    while (sheet.isConnected && sheet.hasAttribute("data-starting-style")) {
-      signal.throwIfAborted();
-      await frames(1);
-    }
-    await Promise.all(
-      sheet.getAnimations().map((animation) => animation.finished)
-    );
-    expect(sheet.isConnected).toBe(true);
-  });
 
 const byRole = (root: ParentNode, role: string, name: RegExp | string) => {
   const matches = [
