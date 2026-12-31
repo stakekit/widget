@@ -42,7 +42,7 @@ catalog:
   "@base-ui/react": 1.9.0
   "@commitlint/cli": ^21.3.0
   "@commitlint/config-conventional": ^21.3.0
-  "@creit-tech/stellar-wallets-kit": jsr:2.8.0
+  "@creit-tech/stellar-wallets-kit": npm:@creit.tech/stellar-wallets-kit@2.8.0
   "@effect/atom-react": 4.2.0
   "@effect/openapi-generator": 4.2.0
   "@effect/platform-browser": 4.2.0
