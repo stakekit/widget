@@ -227,14 +227,15 @@ export class ExternalProvider {
 
 /**
  * Tells `provider` that Yield refused to register a request it holds. A host
- * without the callback, or whose callback throws, misses it.
+ * without the callback, or whose callback throws or rejects, misses it.
  */
 const reportUntrackedRequest = (
   provider: ExternalProviderSnapshot["provider"],
   request: SKUntrackedExternalRequest
 ): Effect.Effect<void> =>
-  Effect.try({
-    try: () => provider.onExternalRequestUntracked?.(request),
+  Effect.tryPromise({
+    // Typed as returning nothing, but a host may still pass an async function.
+    try: async () => provider.onExternalRequestUntracked?.(request),
     catch: toExternalProviderError,
   }).pipe(
     Effect.catch((cause) =>

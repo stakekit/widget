@@ -626,3 +626,37 @@ describe("External Transaction Request status lookup", () => {
     })
   );
 });
+
+describe("External Request Yield refuses to register", () => {
+  // An unhandled rejection fails the run; a mock would handle it.
+  it.effect("survives a wallet whose callback rejects when told", () =>
+    Effect.gen(function* () {
+      let told = 0;
+      const provider = new ExternalProvider(
+        makeProviderRef({
+          getTransactionStatus: async () => ({ status: "pending" }),
+          // oxlint-disable-next-line typescript/no-misused-promises -- a host without this rule can pass an async function
+          onExternalRequestUntracked: async () => {
+            told += 1;
+            throw new Error("The host's server is down");
+          },
+          sendTransaction: async () => ({ type: "pending", externalId: "id" }),
+          signMessage: async () => ({ type: "cancelled" }),
+          switchChain: async () => undefined,
+        })
+      );
+      const accepted = yield* provider.sendTransaction(
+        transaction,
+        transactionMeta,
+        { externalRequest: true }
+      );
+      if (typeof accepted === "string") {
+        return yield* Effect.die("the wallet accepted no request");
+      }
+
+      yield* accepted.reportUntracked(409);
+
+      expect(told).toBe(1);
+    })
+  );
+});
