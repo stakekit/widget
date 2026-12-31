@@ -140,6 +140,13 @@ type GetTransactionStatus = NonNullable<SKWallet["getTransactionStatus"]>;
 
 type Listing = ReadonlyArray<YieldAction> | null;
 
+// Constants, as a host's own adapters are: only the object around them is new.
+const hostAdapters = {
+  switchChain: async () => {},
+  signMessage: async () => ({ type: "cancelled" }) as const,
+  sendTransaction: async () => ({ type: "cancelled" }) as const,
+};
+
 const hostConfiguration = (
   getTransactionStatus: GetTransactionStatus | null,
   wallet: HostWallet = ethereumWallet
@@ -153,9 +160,7 @@ const hostConfiguration = (
       currentChain: wallet.chain.id,
       provider: {
         ...(getTransactionStatus && { getTransactionStatus }),
-        switchChain: async () => {},
-        signMessage: async () => ({ type: "cancelled" }) as const,
-        sendTransaction: async () => ({ type: "cancelled" }) as const,
+        ...hostAdapters,
       },
     },
   }) as const;

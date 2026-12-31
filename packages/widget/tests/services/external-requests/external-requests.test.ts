@@ -498,6 +498,31 @@ describe("ExternalRequests", () => {
   );
 
   it.effect(
+    "registers a broadcast after the host passes the same callbacks in a new object",
+    () =>
+      Effect.gen(function* () {
+        const host = vi
+          .fn<HostStatus>()
+          .mockResolvedValueOnce({ status: "pending" })
+          .mockResolvedValue({ status: "broadcast", txHash: hash });
+        const submitted = vi.fn(() => Effect.succeed(broadcastReceipt));
+        const { layer } = yield* externalRequestsKit({
+          actions: () => [heldAction("held")],
+          getTransactionStatus: host,
+          yieldOperations: { submitTransactionHashInBackground: submitted },
+        });
+        yield* Effect.gen(function* () {
+          yield* firstRead;
+          yield* readAfter(replaceProvider(host));
+          expect(host).toHaveBeenCalledTimes(1);
+
+          expect((yield* readIn("30 seconds")).actions).toEqual([]);
+          expect(submitted).toHaveBeenCalledTimes(1);
+        }).pipe(Effect.provide(layer));
+      })
+  );
+
+  it.effect(
     "follows a broadcast reported elsewhere until it fails, whatever provider the host passes",
     () =>
       Effect.gen(function* () {

@@ -1,3 +1,5 @@
+import { Equal } from "effect";
+
 import { isEvmWalletNetwork } from "../../../domain/wallet/network";
 import {
   sameWalletScopeOwner,
@@ -38,9 +40,14 @@ export const observerOf = (
   return { owner, host };
 };
 
+/**
+ * Whether both follow the same requests through the same host wallet. As
+ * `config.values`, it takes a new object with the same callbacks for the same
+ * provider: a host that renders again builds one each time.
+ */
 export const sameObserver = (left: Observer | null, right: Observer | null) =>
   left === right ||
   (left !== null &&
     right !== null &&
-    left.host.provider === right.host.provider &&
+    Equal.equals(left.host.provider, right.host.provider) &&
     sameWalletScopeOwner(left.owner, right.owner));
