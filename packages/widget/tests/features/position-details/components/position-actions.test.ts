@@ -823,7 +823,7 @@ describe("PositionActions view", () => {
         exitOnly,
         claimablePosition
       );
-      const fee = Locator.text("0.0042 ETH", { exact: false });
+      const fee = Locator.text("≈ 0.0042 ETH", { exact: false });
       s.loaded("exitFee", {
         gas: { amount: new BigNumber("0.0042"), token },
       })

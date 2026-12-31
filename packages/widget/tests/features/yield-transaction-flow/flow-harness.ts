@@ -349,7 +349,7 @@ export const heldByHost: WalletAnswer = Effect.succeed({
 
 /** The Safe's owners have not approved the proposal when polling ends. */
 export const proposed: WalletAnswer = Effect.fail(
-  new WalletProposalPendingError({ proposalId: "safe-1" })
+  new WalletProposalPendingError()
 );
 
 /** The user turns the request down in the wallet. */

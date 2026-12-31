@@ -1,4 +1,4 @@
-import { Effect, Match, type Ref } from "effect";
+import { Effect, Match } from "effect";
 import { type Hex, isHex, keccak256 } from "viem";
 
 import {
@@ -128,7 +128,7 @@ export const makeSubmitCurrent = Effect.fn("makeSubmitCurrent")(function* (
   }: {
     readonly context: TransactionWorkflowContext;
     /** The Execution that holds the wallet's answer. */
-    readonly execution: Ref.Ref<symbol>;
+    readonly execution: symbol;
     readonly ledger: DirectTransactionLedger;
   }) {
     const current = yield* requireCurrentWorkflow(context);

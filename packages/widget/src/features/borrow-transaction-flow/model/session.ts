@@ -3,7 +3,7 @@
  * Review confirms and where the flow began, a new borrow's entry form or a
  * market position's page.
  */
-import { Schema } from "effect";
+import { Equal, Schema } from "effect";
 
 import {
   BorrowEntryFlowDetails,
@@ -35,6 +35,12 @@ export const intakeOwner = ({ review }: BorrowFlowIntake) => ({
   address: review.command.address,
   network: review.summary.network,
 });
+
+/** Whether both prepare the same command; their summaries' figures move. */
+export const sameIntakeAction = (
+  one: BorrowFlowIntake,
+  other: BorrowFlowIntake
+): boolean => Equal.equals(one.review.command, other.review.command);
 
 /**
  * What `borrowReviewClicked` reports of a Borrow entry's Review: the amounts

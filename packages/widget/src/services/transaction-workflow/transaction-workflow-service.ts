@@ -99,10 +99,8 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
 
         // Registered before the processor forks, so it runs after the processor
         // is interrupted and asks for nothing more.
-        const execution = yield* Effect.acquireRelease(
-          Ref.make(Symbol("TransactionWorkflow execution")),
-          walletRequests.release
-        );
+        const execution = Symbol("TransactionWorkflow execution");
+        yield* Effect.addFinalizer(() => walletRequests.release(execution));
 
         yield* SubscriptionRef.changes(stateRef).pipe(
           Stream.map(isTransactionWorkflowLeaveGuarded),

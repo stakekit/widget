@@ -211,14 +211,50 @@ describe("Host Configuration properties and attributes", () => {
     expect(withoutMountAnimation(widget.events)).toEqual([]);
   });
 
-  it("rejects an empty value in `update()`, `config` and an object field", async () => {
+  it("reads an empty object or function field as unset, and applies later updates", async () => {
+    const widget = await mountYieldWidget({
+      ...base,
+      tokenIconMapping: { ETH: "https://icons.test/eth.svg" },
+    });
+    await widget.update({
+      appearance: "",
+      chainIconMapping: "",
+      customTranslations: "",
+      mapWalletFn: "",
+      preferredTokenYieldsPerNetwork: "",
+      tokenIconMapping: "",
+      validatorsConfig: "",
+      walletPolicy: "",
+      yieldCategoryOrder: "",
+      yieldProviderOrder: "",
+    });
+    expect(widget.element.config).toEqual(base);
+
+    await widget.update({ language: "fr" });
+    expect(
+      widget.root.querySelector("[data-sk-root]")?.getAttribute("lang")
+    ).toBe("fr");
+    expect(withoutMountAnimation(widget.events)).toEqual([]);
+  });
+
+  it("reports an empty host wallet as invalid", async () => {
+    const widget = await mountYieldWidget({ ...base, externalProviders });
+    await widget.update({ externalProviders: "" });
+
+    expect(ofType(widget.events, "yield-config-error")).toEqual([
+      { issues: [{ path: "externalProviders", message: "invalid value" }] },
+    ]);
+  });
+
+  it("rejects an empty value in `update()` and `config`", async () => {
     const widget = await mountYieldWidget(base);
     // @ts-expect-error A script host can pass a value that typed patches exclude.
     widget.element.update({ language: "" });
     await settle();
     Reflect.set(widget.element, "config", { ...base, layout: "" });
     await settle();
-    await widget.update({ layout: undefined, tokenIconMapping: "" });
+    Reflect.set(widget.element, "config", { ...base, tokenIconMapping: "" });
+    await settle();
 
     expect(ofType(widget.events, "yield-config-error")).toEqual([
       { issues: [{ path: "language", message: "invalid value" }] },

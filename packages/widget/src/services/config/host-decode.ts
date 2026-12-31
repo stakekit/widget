@@ -6,6 +6,7 @@ import {
   Schema,
   SchemaGetter,
   SchemaIssue,
+  Struct,
 } from "effect";
 
 import type { SKAppearance } from "../../domain/configuration/contract.ts";
@@ -172,6 +173,13 @@ const ExternalProviderValues = Schema.Struct({
   supportedChainIds: optional(Schema.Array(Schema.Int)),
   type: Schema.Literal("generic"),
 });
+
+/** The account and chain a host wallet names, whatever else of it is invalid. */
+export const decodeWalletAccount = Schema.decodeUnknownOption(
+  ExternalProviderValues.mapFields(
+    Struct.pick(["currentAddress", "currentChain"])
+  )
+);
 
 const WalletPolicy = Schema.Struct({
   allow: optional(Schema.Array(Schema.String)),

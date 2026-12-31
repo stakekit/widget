@@ -72,7 +72,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
     stateRef,
   }: {
     /** Identifies this workflow to the wallet and among a request's holders. */
-    readonly execution: Ref.Ref<symbol>;
+    readonly execution: symbol;
     readonly input: TransactionWorkflowInput;
     /** The failed states Retry was dispatched from, oldest first. */
     readonly queue: Queue.Queue<TransactionWorkflowState>;

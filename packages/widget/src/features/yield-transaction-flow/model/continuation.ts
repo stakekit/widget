@@ -5,7 +5,7 @@
  * action itself. Its Steps and Complete read as the action's intent does.
  */
 import type BigNumber from "bignumber.js";
-import { Schema, Predicate } from "effect";
+import { Equal, Predicate, Schema, Struct } from "effect";
 import { toLowerCase } from "effect/String";
 import type { TFunction } from "i18next";
 
@@ -27,7 +27,11 @@ import {
   getExtendedYieldType,
   isUnstakeYieldType,
 } from "../../../domain/earn/yield.ts";
-import { equalTokens, type Token } from "../../../domain/token/token.ts";
+import {
+  equalTokens,
+  type Token,
+  tokenString,
+} from "../../../domain/token/token.ts";
 import {
   type WalletScopeKey,
   WalletScopeKeySchema,
@@ -85,6 +89,37 @@ export type ContinueFlow = Extract<FlowIntake, { _tag: "Continue" }>;
 /** The Wallet Scope Owner the flow's action is for. */
 export const flowOwner = (flow: FlowIntake): WalletScopeOwner =>
   flow._tag === "Continue" ? flow.intake.owner : intakeOwner(flow);
+
+/**
+ * What confirming the flow does. A pending action's amount and passthrough
+ * are left out: both can move with its balance, as a claim's do while its
+ * rewards accrue.
+ */
+const flowAction = (flow: FlowIntake) => {
+  switch (flow._tag) {
+    case "Enter":
+    case "Exit":
+      return flow.intake.request;
+    case "Manage": {
+      const { balanceType, interactedToken, request, validatorAddresses } =
+        flow.intake;
+      return {
+        ...Struct.pick(request, ["action", "address", "yieldId"]),
+        arguments:
+          request.arguments && Struct.omit(request.arguments, ["amount"]),
+        balanceType,
+        token: tokenString(interactedToken),
+        validatorAddresses,
+      };
+    }
+    case "Continue":
+      return flow.intake.action.id;
+  }
+};
+
+/** Whether confirming either does the same, whatever figures they show. */
+export const sameFlowAction = (one: FlowIntake, other: FlowIntake): boolean =>
+  one._tag === other._tag && Equal.equals(flowAction(one), flowAction(other));
 
 /** What the flow's action does: enter, exit or act on a balance. */
 export const flowIntent = (flow: FlowIntake): YieldAction["intent"] => {

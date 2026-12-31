@@ -49,7 +49,7 @@ import {
 } from "../root.ts";
 import { unavailableNotice } from "../shell-notice.ts";
 import { type InstanceSeed, unexpectedFailure } from "../widget-instance.ts";
-import { attributes } from "./attributes.ts";
+import { attributeDecoders, attributes } from "./attributes.ts";
 import { guardScroll } from "./scroll-guard.ts";
 import { installPageCss, shadowSheet } from "./stylesheets.ts";
 import { version } from "./version.ts";
@@ -65,27 +65,28 @@ type MountedRoot = Readonly<{
 
 const upgradeProperties = ["config", ...hostConfigurationFields];
 
-/** The fields with an attribute, and whether each is a boolean. */
-const scalarFields: ReadonlyMap<HostConfigurationField, boolean> = new Map(
-  Object.values(attributes).map(
-    ({ field, decode }) => [field, decode("") === true] as const
-  )
+/** The kind of each field with an attribute. */
+const fieldKinds = new Map(
+  Object.values(attributes).map(({ field, kind }) => [field, kind] as const)
 );
 
 /**
  * A property write as its field's value. Preact unsets any field with `""`,
  * and Vue with `""` or, over a number, `0`; `""` over an unset boolean is
- * Vue's bare attribute (`<yield-widget hideGasFee>`).
+ * Vue's bare attribute (`<yield-widget hideGasFee>`). A host wallet cannot be
+ * unset after mount: its `""` stays invalid, which disconnects it.
  */
 const propertyValue = (
   field: HostConfigurationField,
   value: unknown,
   requested: unknown
 ): unknown => {
-  const isBoolean = scalarFields.get(field);
-  const isEmpty = value === "" || (value === 0 && field === "initialChain");
-  if (isBoolean === undefined || !isEmpty) return value;
-  return isBoolean && typeof requested !== "boolean" ? true : undefined;
+  const kind = fieldKinds.get(field);
+  if (value === 0 && kind === "chainId") return undefined;
+  if (value !== "" || field === "externalProviders") return value;
+  return kind === "boolean" && typeof requested !== "boolean"
+    ? true
+    : undefined;
 };
 
 /** Each document's one Widget Instance (ADR 0001). */
@@ -386,7 +387,9 @@ export class YieldWidgetElement extends ElementBase {
     value: string | null
   ): void {
     const attribute = attributes[name];
-    if (attribute) this.#write(attribute.field, attribute.decode(value));
+    if (attribute) {
+      this.#write(attribute.field, attributeDecoders[attribute.kind](value));
+    }
   }
 
   /**

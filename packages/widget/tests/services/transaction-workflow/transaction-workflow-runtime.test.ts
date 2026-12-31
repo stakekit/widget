@@ -2419,7 +2419,7 @@ describe("two Executions of one action", () => {
   );
 
   it.effect(
-    "stay one confirmation to the wallet once the second joined the first",
+    "stay two confirmations to the wallet once the second joined the first",
     () =>
       Effect.gen(function* () {
         const wallet = yield* sharedWallet();
@@ -2437,7 +2437,7 @@ describe("two Executions of one action", () => {
 
         const [asked, retried] = wallet.executions;
         expect(wallet.executions).toHaveLength(2);
-        expect(retried).toBe(asked);
+        expect(retried).not.toBe(asked);
       })
   );
 
@@ -2797,9 +2797,7 @@ describe("two Executions of one action", () => {
   );
 
   describe("with a proposal a Safe's owners have yet to approve", () => {
-    const proposal = Effect.fail(
-      new WalletProposalPendingError({ proposalId: "safe-1" })
-    );
+    const proposal = Effect.fail(new WalletProposalPendingError());
     const waiting = {
       failure: null,
       leaveGuarded: true,
@@ -2842,9 +2840,36 @@ describe("two Executions of one action", () => {
         yield* wallet.answer(Effect.succeed(hashAnswer));
         yield* next.reach("Completed");
 
-        const [asked, followed] = wallet.executions;
         expect(wallet.executions).toHaveLength(2);
-        expect(followed).toBe(asked);
+      })
+    );
+
+    // A Safe proposes a rejected transaction again only for an Execution that
+    // did not make the proposal.
+    it.effect("ask as the next one once the owners rejected it", () =>
+      Effect.gen(function* () {
+        const { execution, wallet } = yield* propose;
+        yield* execution.leave;
+        const next = yield* wallet.start;
+        yield* wallet.answer(
+          Effect.fail(
+            new WalletSigningError({ cause: null, operation: "transaction" })
+          )
+        );
+        yield* settle;
+        expect(yield* next.reach("SignFailed")).toMatchObject({
+          failure: { _tag: "WalletFailed" },
+          sent: false,
+        });
+
+        yield* next.retry;
+        yield* wallet.answer(Effect.succeed(hashAnswer));
+        yield* next.reach("Completed");
+
+        const [proposed, followed, retried] = wallet.executions;
+        expect(wallet.executions).toHaveLength(3);
+        expect(followed).not.toBe(proposed);
+        expect(retried).toBe(followed);
       })
     );
 
@@ -3278,11 +3303,7 @@ describe("a first step that expires during Steps", () => {
                 ++asked === 1
                   ? Effect.sleep("14 minutes").pipe(
                       Effect.andThen(
-                        Effect.fail(
-                          new WalletProposalPendingError({
-                            proposalId: "safe-1",
-                          })
-                        )
+                        Effect.fail(new WalletProposalPendingError())
                       )
                     )
                   : Effect.succeed({

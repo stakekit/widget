@@ -57,9 +57,17 @@ export class WalletOutcomeUnknownError extends Data.TaggedError(
  */
 export class WalletProposalPendingError extends Data.TaggedError(
   "WalletProposalPendingError"
-)<{
-  readonly proposalId: string;
-}> {}
+) {}
+
+/**
+ * Whether the wallet may have sent the transaction, or can still send it,
+ * although it answered with `failure`.
+ */
+export const mayStillBeSent = (
+  failure: unknown
+): failure is WalletOutcomeUnknownError | WalletProposalPendingError =>
+  failure instanceof WalletOutcomeUnknownError ||
+  failure instanceof WalletProposalPendingError;
 
 /** The user declined the request in the wallet; nothing was signed or sent. */
 export class WalletRequestCancelledError extends Data.TaggedError(

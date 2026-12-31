@@ -45,7 +45,9 @@ finishes on.
   a Flow Session leaves the flow.
 - **No way out reaches a Review that could send a transaction again**, Back
   included. Leaving Steps with nothing sent returns to Review; once a
-  transaction was sent, the flow ends on the page it started from. It counts as
+  transaction was sent, the flow ends on the page it started from. That holds for
+  every Review of the same action, also one opened beside Steps after its figures
+  moved: what the action does decides, not what its Review shows. It counts as
   sent from the moment the wallet is asked for it, as leaving can't withdraw the
   request: the user, or a Safe's owners, can still approve it. It stops counting
   when the wallet declines it or fails before sending it; preparing the request
@@ -59,7 +61,9 @@ finishes on.
   opens a new entry, and with it a new Ledger.
 - **A Safe's proposal still waiting for its owners is no failure.** Steps says
   what it waits for, and Retry, or a new Execution of the same transaction,
-  follows that proposal instead of making another.
+  follows that proposal instead of making another, also after the page was loaded
+  again. Once the owners reject it, the Execution that made it can't propose
+  again; one the user confirmed after it can.
 - **Leaving ends the Execution before the Router moves.** Confirming a Leave
   Confirmation clears the Handoff in the update that resumes navigation. A
   wallet request already sent outlives the Execution, in the Transaction

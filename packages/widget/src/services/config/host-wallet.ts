@@ -6,16 +6,28 @@ import type { WidgetConfig } from "./widget-config-model.ts";
 
 type HostWallet = NonNullable<WidgetConfig["externalProviders"]>["provider"];
 
-const sentResult = '{ type: "success", txHash }';
+/** What a host wallet call resolves to: a kind, and its tagged shape. */
+type TaggedResult = Readonly<{
+  kind: "signature" | "transaction";
+  shape: string;
+}>;
+
+const transaction: TaggedResult = {
+  kind: "transaction",
+  shape: '{ type: "success", txHash }',
+};
 
 /**
  * The host wallet calls whose bare-string result this major removes (spec
  * §2), with the tagged result to resolve to instead.
  */
-const taggedResults: Readonly<Record<string, string>> = {
-  sendBorrowTransaction: sentResult,
-  sendTransaction: sentResult,
-  signMessage: '{ type: "success", signature }',
+const taggedResults: Readonly<Record<string, TaggedResult>> = {
+  sendBorrowTransaction: transaction,
+  sendTransaction: transaction,
+  signMessage: {
+    kind: "signature",
+    shape: '{ type: "success", signature }',
+  },
 };
 
 const isBareString = Schema.is(Schema.String);
@@ -48,10 +60,12 @@ export const hostWalletGuard = (
           if (!isBareString(result)) return result;
           const issue = {
             path: `externalProviders.provider.${String(property)}`,
-            message: `resolved to a bare string; resolve to ${tagged} instead`,
+            message: `resolved to a bare string; resolve to ${tagged.shape} instead`,
           };
           report(issue);
-          if (tagged === sentResult) return { type: "success", txHash: result };
+          if (tagged.kind === "transaction") {
+            return { type: "success", txHash: result };
+          }
           throw new Error(`${String(property)} ${issue.message}`);
         });
     },
