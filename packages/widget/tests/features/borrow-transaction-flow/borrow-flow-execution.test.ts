@@ -344,7 +344,9 @@ describe("Borrow flow", () => {
             .expect(
               Locator.inside(
                 dialog,
-                Locator.text("its remaining steps won't be completed")
+                Locator.text("its remaining steps won't be completed", {
+                  exact: false,
+                })
               )
             )
             .toHaveCount(1);

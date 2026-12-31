@@ -550,8 +550,9 @@ export const VirtualList = <M, T>(
             : h.div.attr("hidden", ""),
       });
       // The current group's title, over the rows scrolling under it. It is
-      // drawn apart from the rows: the kit reads where each row is drawn,
-      // and a row stuck to the top is drawn off its place. Its own row is
+      // drawn apart from the rows: the kit takes the space between all rows
+      // from where two of them are drawn, so a title stuck to the top, away
+      // from the row before it, would stretch the whole list. Its own row is
       // the announced one. At the start the first title is in its place.
       const pinnedRow =
         sticky && first !== null && !list.atStart

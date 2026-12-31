@@ -36,7 +36,8 @@ export class ProjectCampaigns extends Query.Service<ProjectCampaigns>()(
   {
     success: Schema.Array(Schema.toType(YieldCampaign)),
     error: ApiReadError,
-    staleTime: "5 minutes",
+    // Read ahead: a function, so a failed prefetch is read again (conventions.ts).
+    staleTime: () => "5 minutes",
     reactivityKeys: () => resourceInvalidationKeys.yieldCatalog(),
   }
 ) {

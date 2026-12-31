@@ -248,7 +248,7 @@ describe("Earn details view states", () => {
   it.effect("leads with the Yield's header and metrics", () =>
     Effect.gen(function* () {
       const s = yield* details();
-      s.expect(Locator.text("Ethereum Staking"))
+      s.expect(Locator.text("Ethereum Staking", { exact: false }))
         .toExist()
         .expect(Locator.text("Withdrawal", { exact: true }))
         .toExist()

@@ -3,6 +3,9 @@
  * ADR 0003):
  *
  * - one `Query.Service` per Resource, with the Resource's `staleTime`;
+ * - a query read ahead with `prefetch` gives its `staleTime` as a function,
+ *   which only a success has: its first watcher reads again after a failed
+ *   prefetch, instead of showing that failure for the whole `staleTime`;
  * - an entry nothing watches stays cached for `idleTimeToLive`;
  * - a scheduled refresh is a `refetchInterval`, which the cache pauses while
  *   the page is hidden and runs once when it is shown, if it came due;

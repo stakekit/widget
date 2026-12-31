@@ -32,7 +32,8 @@ export class YieldPositions extends Query.Service<YieldPositions>()(
     args: WalletScopeOwnerArgs,
     success: WalletPositions,
     error: ApiReadError,
-    staleTime: "1 minute",
+    // Read ahead: a function, so a failed prefetch is read again (conventions.ts).
+    staleTime: () => "1 minute",
     refetchInterval: "1 minute",
     reactivityKeys: (owner) =>
       resourceInvalidationKeys.yieldPositions(new WalletScopeOwnerKey(owner)),

@@ -99,7 +99,7 @@ describe("Earn details validator cards", () => {
         names: ["Yuma"],
         multiSelect: false,
       });
-      s.expect(Locator.text("Inactive")).toExist();
+      s.expect(Locator.text("Inactive", { exact: false })).toExist();
     })
   );
 

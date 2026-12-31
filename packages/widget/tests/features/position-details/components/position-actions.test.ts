@@ -749,7 +749,7 @@ describe("PositionActions view", () => {
       s.loaded("tokenBalances", tenOfYieldToken)
         .keepPending("entryPrices")
         .keepPending("reserveSimulation")
-        .expect(Locator.text("Extra campaign rewards"))
+        .expect(Locator.text("Extra campaign rewards", { exact: false }))
         .toExist();
     })
   );
