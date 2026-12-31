@@ -509,7 +509,12 @@ describe("What a Transaction Flow announces", () => {
     return flow.run(phase, ({ play }) =>
       Effect.gen(function* () {
         yield* play
-          .expect(Locator.and(HtmlLocator.role("status"), Locator.text(text)))
+          .expect(
+            Locator.and(
+              HtmlLocator.role("status"),
+              Locator.text(text, { exact: false })
+            )
+          )
           .toHaveCount(1);
         if (phase === "complete") {
           yield* play

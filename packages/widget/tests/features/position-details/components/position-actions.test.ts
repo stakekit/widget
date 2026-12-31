@@ -823,7 +823,7 @@ describe("PositionActions view", () => {
         exitOnly,
         claimablePosition
       );
-      const fee = Locator.text("0.0042 ETH");
+      const fee = Locator.text("0.0042 ETH", { exact: false });
       s.loaded("exitFee", {
         gas: { amount: new BigNumber("0.0042"), token },
       })
@@ -867,9 +867,9 @@ describe("PositionActions view", () => {
         limited,
         claimablePosition
       );
-      s.expect(Locator.text("Min 0.12345678 ETH"))
+      s.expect(Locator.text("Min 0.12345678 ETH", { exact: false }))
         .toExist()
-        .expect(Locator.text("Max 1,234,567.891 ETH"))
+        .expect(Locator.text("Max 1,234,567.891 ETH", { exact: false }))
         .toExist()
         .expect(Locator.text("Enter at least 0.12345678 ETH"))
         .toExist();
@@ -1034,7 +1034,7 @@ describe("PositionActions view", () => {
             yieldId: stakingYield.id,
           })
         );
-        const usd = Locator.text("$");
+        const usd = Locator.text("$", { exact: false });
         s.expect(usd)
           .toBeAbsent()
           .click(button("Max"))
@@ -1238,7 +1238,7 @@ describe("PositionActions the wallet signs wrongly", () => {
       );
       s.expect(limited)
         .toExist()
-        .expect(Locator.text("No actions available"))
+        .expect(Locator.text("No actions available", { exact: false }))
         .toBeAbsent()
         .expect(exitForm)
         .toBeAbsent()
@@ -1810,7 +1810,7 @@ describe("PositionActions validators under a Validator Policy", () => {
         .loadMoreFailed("validators", unreachable("validators"))
         .expect(Locator.text("Couldn't load validators"))
         .toExist()
-        .expect(Locator.text("No validators available"))
+        .expect(Locator.text("No validators available", { exact: false }))
         .toBeAbsent()
         .click(retry)
         .expect(retry)
@@ -1856,7 +1856,7 @@ describe("PositionActions validators under a Validator Policy", () => {
       s.loadFailed("namedValidators", batch, unreachable("validators"))
         .expect(Locator.text("Couldn't load validators"))
         .toExist()
-        .expect(Locator.text("No validators available"))
+        .expect(Locator.text("No validators available", { exact: false }))
         .toBeAbsent()
         .click(retry)
         .expectExact(

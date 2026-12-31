@@ -100,7 +100,7 @@ describe("The value of an amount", () => {
   it.effect("stays out for a token without a price", () =>
     earnPlay({ ...loaded(), prices: { ETH: 0 } }, ({ play }) =>
       Effect.gen(function* () {
-        const usd = Locator.text("$");
+        const usd = Locator.text("$", { exact: false });
         yield* play.expect(usd).toBeAbsent();
         yield* play.type(amountInput, "1.5");
         yield* play.expect(usd).toBeAbsent();

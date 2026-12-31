@@ -174,9 +174,9 @@ describe("Borrow Complete", () => {
         .loaded("positionMarkets", borrowMarkets())
         .expect(button("View position"))
         .toBeAbsent()
-        .expect(Locator.text("Updated position"))
+        .expect(Locator.text("Updated position", { exact: false }))
         .toBeAbsent()
-        .expect(Locator.text("Estimated position"))
+        .expect(Locator.text("Estimated position", { exact: false }))
         .toBeAbsent()
         .expect(button("Done"))
         .toExist();

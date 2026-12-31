@@ -384,7 +384,9 @@ describe("Borrow flow: an Execution's lifetime", () => {
               .expect(
                 Locator.inside(
                   steps,
-                  Locator.text("We couldn't confirm the transaction.")
+                  Locator.text("We couldn't confirm the transaction.", {
+                    exact: false,
+                  })
                 )
               )
               .toHaveCount(1);

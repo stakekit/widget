@@ -301,7 +301,7 @@ describe("Dashboard Manage page", () => {
           .toExist()
           .expect(Locator.text("400 USDC"))
           .toExist()
-          .expect(Locator.text("This market is closed"))
+          .expect(Locator.text("This market is closed", { exact: false }))
           .toBeAbsent();
       })
   );
@@ -386,7 +386,7 @@ describe.each([
         .expect(notice)
         .toBeAbsent()
         .loaded("positions", walletPositions([earnPosition()]))
-        .expect(Locator.text("Not up to date"))
+        .expect(Locator.text("Not up to date", { exact: false }))
         .toBeAbsent();
     })
   );
@@ -641,7 +641,11 @@ describe("Dashboard borrow positions the widget knows only in part", () => {
         .toHaveText(/We couldn't check Aave V3/)
         .expect(summary)
         .toHaveText(/Debt\$400\.00/)
-        .expect(Locator.text("Excludes 1 borrow provider we couldn't check."))
+        .expect(
+          Locator.text("Excludes 1 borrow provider we couldn't check.", {
+            exact: false,
+          })
+        )
         .toBeAbsent();
     })
   );

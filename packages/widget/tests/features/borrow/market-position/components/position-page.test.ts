@@ -649,7 +649,7 @@ describe("BorrowPositionPage view", () => {
           // In place of its actions, and with the supply itself.
           .expect(reason)
           .toHaveCount(2)
-          .expect(Locator.text("No actions available"))
+          .expect(Locator.text("No actions available", { exact: false }))
           .toBeAbsent()
           .expect(HtmlLocator.role("button", { name: "Review withdrawal" }))
           .toBeAbsent()
