@@ -362,10 +362,9 @@ balances, Pending Actions, local metrics, and governing Risk Position.
 Unmanaged Balances, and the resolver for the Risk Position governing a catalog
 market.
 
-**Unmanaged Balance**: A debt or supply in a market the Widget doesn't have, so
-it belongs to no Market Position. In a market the API has closed, all of a debt
-can be repaid, and all of a supply withdrawn once it backs no debt. In one the
-Widget only can't read, neither is offered.
+**Unmanaged Balance**: A debt or supply in a market the Widget doesn't have, as
+the API closed it or the Widget can't read it, so it belongs to no Market
+Position.
 
 **Risk Position**: The solvency view for either a pooled account or isolated
 market, including semantic projections for proposed changes.
