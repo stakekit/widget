@@ -7,6 +7,7 @@ import { EarnPosition } from "../../../../src/domain/earn/balance.ts";
 import { YieldCampaign } from "../../../../src/domain/earn/campaign.ts";
 import { TokenBalance } from "../../../../src/domain/finance/models.ts";
 import { earnEntry } from "../../../../src/features/earn/model/earn-page.ts";
+import type { CatalogToken } from "../../../../src/features/earn/model/earn-selection/resolution.ts";
 import { setAmount } from "../../../../src/features/earn/model/earn-selection/transitions.ts";
 import {
   emptyPositionEnterForm,
@@ -76,6 +77,8 @@ const entries = (
   amount: string | null,
   queries: YieldEntryContext["queries"] = {},
   held: Readonly<{
+    /** The tokens Earn lists; by default the yield's own. */
+    catalog?: ReadonlyArray<CatalogToken>;
     integration?: typeof integration;
     positions?: ReadonlyArray<EarnPosition>;
     unchecked?: Parameters<typeof walletPositions>[1];
@@ -86,7 +89,7 @@ const entries = (
   const wallet = connectedWallet();
   const earn = earnReads({ wallet });
   const api = {
-    catalog: catalogOf([yieldDto]),
+    catalog: held.catalog ?? catalogOf([yieldDto]),
     yields: [yieldDto],
     balances: [balance],
     positions: read,
@@ -117,7 +120,7 @@ const entries = (
       tokenBalances: AsyncResult.success([
         Schema.decodeUnknownSync(TokenBalance)(balance),
       ]),
-    }).entry,
+    })!.entry,
   ] as const;
 };
 
@@ -138,6 +141,46 @@ describe("Yield Entry across Earn and an existing position", () => {
     for (const entry of entries("2", { reserveSimulation: estimate })) {
       expect(entry.form.stakeMaxAmount).toEqual(new BigNumber("4"));
       expect(entry.form.fillMax).toEqual({ amount: "3.97", useMax: true });
+    }
+  });
+
+  it("enters a yield whose own token is its output with the token it takes", () => {
+    const steth = {
+      ...token,
+      address: "0xae7ab96520de3a18e5e111b5eaab095312d7fe84",
+      name: "Lido Staked ETH",
+      symbol: "stETH",
+    };
+    const lido = yieldApiYieldFixture({
+      id: "ethereum-eth-lido-staking",
+      inputTokens: [token],
+      // Its gas is paid in ETH, not in its own token.
+      mechanics: yieldApiYieldDtoFixture().mechanics,
+      outputToken: steth,
+      token: steth,
+      tokens: [steth],
+    });
+    for (const entry of entries(
+      "2",
+      { reserveSimulation: estimate },
+      {
+        catalog: [{ token, availableYields: [lido.id] }],
+        integration: lido,
+      }
+    )) {
+      expect(entry.prices?.tokenList[0]?.symbol).toBe("ETH");
+      expect(entry.form.availableAmount).toEqual(new BigNumber("4"));
+      expect(entry.form.fillMax).toEqual({ amount: "3.97", useMax: true });
+      expect(entry.form.submission).toMatchObject({
+        _tag: "StartYieldFlow",
+        intake: {
+          selectedToken: { symbol: "ETH" },
+          request: {
+            yieldId: "ethereum-eth-lido-staking",
+            arguments: { amount: "2", inputToken: "0x" },
+          },
+        },
+      });
     }
   });
 
@@ -269,7 +312,7 @@ describe("Yield Entry across Earn and an existing position", () => {
             availableYields: [tron.id],
           }),
         ]),
-      }).entry;
+      })!.entry;
     };
 
     expect(topUp(5).form.submission._tag).toBe("StartYieldFlow");
