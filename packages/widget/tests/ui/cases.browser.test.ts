@@ -6,6 +6,7 @@ import { vi } from "vitest";
 
 import { caseThemes, designSystemCases } from "../../src/ui/cases.ts";
 import { caseStage } from "../support/case-stage.ts";
+import { waitForEntrance } from "../support/overlay-stage.ts";
 
 // WCAG 2.2 A and AA; best practices such as landmarks and heading order
 // concern pages, not a part on its own.
@@ -26,27 +27,6 @@ const violations = (host: Element, contrastExempt: boolean) =>
     )
   );
 
-/**
- * Waits for a popup that is still entering: axe reads one at opacity 0 as
- * absent, so it reports the page hidden behind it.
- */
-const popupsEntered = (host: Element) =>
-  Effect.promise(async () => {
-    const entering = [
-      ...(host.shadowRoot?.querySelectorAll("[data-starting-style]") ?? []),
-    ];
-    if (entering.length === 0) return;
-    await expect
-      .poll(() =>
-        entering.every(
-          (popup) =>
-            !popup.hasAttribute("data-starting-style") &&
-            popup.getAnimations().length === 0
-        )
-      )
-      .toBe(true);
-  });
-
 describe.each(caseThemes)("Design System Cases in $name", (theme) => {
   for (const { part, name, case: c } of designSystemCases) {
     it.effect(
@@ -56,7 +36,12 @@ describe.each(caseThemes)("Design System Cases in $name", (theme) => {
           const consoleError = vi.spyOn(console, "error");
           const stage = yield* caseStage(theme.settings);
           yield* BrowserCase.mount(c, stage.root);
-          yield* popupsEntered(stage.host);
+          // Axe reads a popup still at opacity 0 as absent, and so reports the
+          // page hidden behind it.
+          yield* Effect.forEach(
+            stage.root.querySelectorAll("[data-starting-style]"),
+            waitForEntrance
+          );
 
           expect(yield* violations(stage.host, theme.contrastExempt)).toEqual(
             []
