@@ -232,7 +232,7 @@ export const cancelled: WalletAnswer = Effect.fail(
 
 /** The Safe's owners have not approved the proposal when polling ends. */
 export const proposed: WalletAnswer = Effect.fail(
-  new WalletProposalPendingError({ proposalId: "safe-1" })
+  new WalletProposalPendingError()
 );
 
 export type BorrowApiScript = Readonly<{

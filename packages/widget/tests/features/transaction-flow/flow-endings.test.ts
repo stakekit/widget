@@ -257,8 +257,14 @@ const yieldFlow =
 const { owner } = borrow;
 const marketId = borrow.market.id;
 
-/** Switching `symbol` as collateral, as the position's details prepare it. */
-const collateralSwitch = (symbol: "WETH" | "WBTC"): BorrowReview => ({
+/**
+ * Switching `symbol` as collateral, as the position's details prepare it
+ * while the collateral is worth `existingCollateralUsd`.
+ */
+const collateralSwitch = (
+  symbol: "WETH" | "WBTC",
+  existingCollateralUsd: string
+): BorrowReview => ({
   ...withdrawReview,
   command: Schema.decodeSync(ActionCommand)({
     action: "disableCollateral",
@@ -275,7 +281,7 @@ const collateralSwitch = (symbol: "WETH" | "WBTC"): BorrowReview => ({
   summary: {
     action: "disableCollateral",
     collateralTokenSymbol: symbol,
-    existingCollateralUsd: "2",
+    existingCollateralUsd,
     marketLabel: "USDC",
     network: "ethereum",
     projectedCollateralUsd: "0",
@@ -286,12 +292,12 @@ const collateralSwitch = (symbol: "WETH" | "WBTC"): BorrowReview => ({
 });
 
 /** The position page's switch, which works beside Review and the flow. */
-const openSwitch = (symbol: "WETH" | "WBTC") =>
+const openSwitch = (symbol: "WETH" | "WBTC", existingCollateralUsd = "2") =>
   Router.push(
     BorrowFlowRoute,
     BorrowFlowRoute.BorrowPositionReview({
       params: { marketId },
-      search: { intake: collateralSwitch(symbol) },
+      search: { intake: collateralSwitch(symbol, existingCollateralUsd) },
     })
   ).effect;
 
@@ -719,6 +725,53 @@ describe("Steps or Complete opened with no Flow Session", () => {
   );
 });
 
+describe("A deep link to a pending action beside its Steps", () => {
+  const { intake } = claimFlow();
+  const openLink = (linked: typeof intake) =>
+    Router.push(
+      YieldFlowRoute,
+      YieldFlowRoute.PositionManageReview({
+        params: positionParams,
+        search: { intake: linked },
+      })
+    ).effect;
+
+  it.effect("leaves for the position when it is the same claim, grown", () =>
+    yieldFlow(manageReview)("signing", (world) =>
+      Effect.gen(function* () {
+        // The rewards accrued since, which their claim's passthrough names.
+        yield* openLink({
+          ...intake,
+          amount: { amount: "2", token: intake.interactedToken },
+          request: { ...intake.request, passthrough: "claim of 2" },
+        });
+        yield* world.play.click(Locator.inside(dialog, button("Leave")));
+        yield* TestHost.settle;
+
+        assert.deepStrictEqual(world.behind(), [
+          "/",
+          YieldFlowRoute.printPath(position),
+        ]);
+        yield* world.play.expect(confirm).toBeAbsent();
+        assert.strictEqual(yield* world.asked, 1);
+      })
+    )
+  );
+
+  it.effect("opens the Review of another action", () =>
+    yieldFlow(manageReview)("signing", (world) =>
+      Effect.gen(function* () {
+        yield* openLink({
+          ...intake,
+          request: { ...intake.request, action: "RESTAKE_REWARDS" },
+        });
+        yield* world.play.click(Locator.inside(dialog, button("Leave")));
+        yield* world.play.expect(confirm).toBeDisabled(false);
+      })
+    )
+  );
+});
+
 describe("Switching collateral beside a Borrow flow", () => {
   const onPosition = ["/borrow", `/positions/borrow/${marketId}`];
   const review = `/positions/borrow/${marketId}/review`;
@@ -754,6 +807,45 @@ describe("Switching collateral beside a Borrow flow", () => {
         assert.deepStrictEqual(world.behind(), [...onPosition, review, review]);
         yield* world.play.expect(reviewed("WBTC")).toHaveCount(1);
       })
+    )
+  );
+
+  it.effect.each([
+    ["signing", true],
+    ["waiting for a Safe's owners", true],
+    ["sent and confirming", true],
+    ["complete", false],
+  ] as const)(
+    "leaves for the position when pressed again, its figures moved, while %s",
+    ([phase, asks]) =>
+      borrowFlow(() => openPosition.pipe(Effect.andThen(openSwitch("WETH"))))(
+        phase,
+        (world) =>
+          Effect.gen(function* () {
+            const asked = yield* world.asked;
+            yield* openSwitch("WETH", "3");
+            if (asks) {
+              yield* world.play.click(Locator.inside(dialog, button("Leave")));
+            }
+            yield* TestHost.settle;
+
+            assert.deepStrictEqual(world.behind(), onPosition);
+            yield* world.play.expect(confirm).toBeAbsent();
+            assert.strictEqual(yield* world.made, 1);
+            assert.strictEqual(yield* world.asked, asked);
+          })
+      )
+  );
+
+  it.effect("is reviewed again when pressed again with nothing sent", () =>
+    borrowFlow(() => openPosition.pipe(Effect.andThen(openSwitch("WETH"))))(
+      "nothing sent",
+      (world) =>
+        Effect.gen(function* () {
+          yield* openSwitch("WETH", "3");
+          yield* world.play.expect(reviewed("WETH")).toHaveCount(1);
+          yield* world.play.expect(confirm).toBeDisabled(false);
+        })
     )
   );
 

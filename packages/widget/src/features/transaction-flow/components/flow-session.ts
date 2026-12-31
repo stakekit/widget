@@ -118,6 +118,7 @@ export const defineTransactionFlow = <
   intake: intakeSchema,
   source: sourceSchema,
   ownerOf,
+  sameAction,
   finished,
 }: Readonly<{
   name: "borrow-flow" | "yield-flow";
@@ -126,6 +127,11 @@ export const defineTransactionFlow = <
   intake: Intake;
   source: Source;
   ownerOf: (intake: Intake["Type"]) => WalletScopeOwner;
+  /**
+   * Whether confirming either would do the same, whatever figures they show:
+   * those are read again while the flow runs.
+   */
+  sameAction: (one: Intake["Type"], other: Intake["Type"]) => boolean;
   finished: (state: TransactionExecution) => boolean;
 }>) => {
   type FlowRoute = Routes["Type"];
@@ -295,14 +301,18 @@ export const defineTransactionFlow = <
     route: FlowRoute,
     host: Host
   ) => {
-    const { ending, review } = model;
+    const { ending, intake, review } = model;
     if (ending !== null && places.has(route._tag) && !samePath(route, ending)) {
       return { model: { ...model, route }, commands: [] };
     }
     const left = places.get(model.route._tag);
-    // Another Review, such as another collateral's, starts another Session.
+    const arriving = host.intakeOf(route);
+    // A Review of the Session's action is the one it left, also one opened
+    // anew with other figures. Another action's, such as another
+    // collateral's, starts another Session.
     const returned =
-      review !== null && routes.print(route) === routes.print(review);
+      (review !== null && routes.print(route) === routes.print(review)) ||
+      (intake !== null && arriving !== null && sameAction(arriving, intake));
     if (!returned || left === undefined || left.page === "Review") {
       return arrive(model, route, host);
     }

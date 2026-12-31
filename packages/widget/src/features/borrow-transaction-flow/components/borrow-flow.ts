@@ -48,7 +48,11 @@ import {
   getBorrowTransactionFlowTitle,
   projectBorrowTransactionFlowSummary,
 } from "../model/review.ts";
-import { BorrowFlowIntake, intakeOwner } from "../model/session.ts";
+import {
+  BorrowFlowIntake,
+  intakeOwner,
+  sameIntakeAction,
+} from "../model/session.ts";
 import { BorrowCompletePage, RefreshSettledPosition } from "./complete-page.ts";
 import { BorrowReviewPage, borrowFlowDestination } from "./review-page.ts";
 
@@ -121,6 +125,7 @@ const flow = defineTransactionFlow({
   intake: BorrowFlowIntake,
   source: Schema.toType(Action),
   ownerOf: intakeOwner,
+  sameAction: sameIntakeAction,
   finished: (state) => state.phase === "completed",
 });
 

@@ -33,6 +33,7 @@ import {
   ContinuationIntake,
   FlowIntake,
   flowOwner,
+  sameFlowAction,
   trackedTag,
 } from "../model/continuation.ts";
 import {
@@ -170,6 +171,7 @@ const flow = defineTransactionFlow({
   intake: FlowIntake,
   source: ExecutionSourceSchema,
   ownerOf: flowOwner,
+  sameAction: sameFlowAction,
   finished: isYieldTransactionWorkflowFinished,
 });
 
