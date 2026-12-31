@@ -551,7 +551,10 @@ describe("BorrowPositionPage", () => {
           .shared(BorrowPositionEntryKey, { intent: null })
           .loaded("positionMarkets", borrowMarkets())
           .loaded("tokenBalances", balances)
-          .loaded("positionData", [readBorrowAccount(account)])
+          // Its refetch of every minute is still running.
+          .loaded("positionData", [readBorrowAccount(account)], {
+            waiting: true,
+          })
           .expectNone()
           .shared(
             WalletKey,
@@ -784,18 +787,19 @@ describe("BorrowPositionPage view", () => {
         args: { marketId: market.id, tokenAddress: usdcTokenAddress },
         integrationId: market.integrationId,
       });
+    const repaySummary = {
+      ...common,
+      action: "repay",
+      borrowAmount: "400",
+      debtBalance: { before: "400", after: "0" },
+      existingDebtUsd: "400",
+      loanTokenSymbol: "USDC",
+      projectedDebtUsd: "0",
+    } as const;
     const repayReview: BorrowReview = {
       command: command("repay"),
       riskVerdict: { _tag: "Allow" },
-      summary: {
-        ...common,
-        action: "repay",
-        borrowAmount: "400",
-        debtBalance: { before: "400", after: "0" },
-        existingDebtUsd: "400",
-        loanTokenSymbol: "USDC",
-        projectedDebtUsd: "0",
-      },
+      summary: repaySummary,
     };
     const withdrawReview: BorrowReview = {
       command: command("withdraw"),
@@ -862,6 +866,32 @@ describe("BorrowPositionPage view", () => {
         assert.deepStrictEqual(warnings(), ["AmountExceedsWalletBalance"]);
         s.loaded("tokenBalances", balances);
         assert.deepStrictEqual(warnings(), ["AmountExceedsWalletBalance"]);
+
+        // An open market can close on Review: its amount and warnings count.
+        const warningsOf = (
+          borrowAmount: string,
+          warnings: BorrowReview["summary"]["warnings"]
+        ) =>
+          Effect.gen(function* () {
+            const open = yield* closedPage({
+              ...repayReview,
+              summary: { ...repaySummary, borrowAmount, warnings },
+            });
+            open.loaded("tokenBalances", usdc("24"));
+            return (
+              open.get(
+                childOf(BorrowFlow, "flow:MarketPosition")
+              ) as unknown as { props: { warnings: ReadonlyArray<string> } }
+            ).props.warnings;
+          });
+        assert.deepStrictEqual(yield* warningsOf("24", []), []);
+        assert.deepStrictEqual(yield* warningsOf("25", []), [
+          "AmountExceedsWalletBalance",
+        ]);
+        assert.deepStrictEqual(
+          yield* warningsOf("25", ["AmountExceedsWalletBalance"]),
+          []
+        );
 
         // The debt beside a withdrawal is not what it is about.
         const withdrawal = yield* closedPage(withdrawReview);

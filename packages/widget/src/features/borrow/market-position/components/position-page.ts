@@ -565,14 +565,14 @@ export const BorrowPositionPageNoDeps = Html.component({
       case "ChangedPosition": {
         const shown = positionOf($.reads, $.queries, marketId);
         if (isClosed(shown)) return leave(PositionPageRoute.Positions());
-        if (shown._tag !== "Ready" || shown.refreshing) return $.model;
+        if (shown._tag !== "Ready") return $.model;
         const owner = ownerOf($.reads);
         const opened =
           $.model.owner === null && owner !== undefined
             ? $.evolve({ owner })
             : $.model;
         // Only a flow shows here without a position.
-        if (shown.value === null) return opened;
+        if (shown.refreshing || shown.value === null) return opened;
         // A collateral switch has no form, so its link lands on the position.
         const linked = getBorrowPositionActionDescriptors(shown.value).find(
           (action) => action.id === $.props.actionId
