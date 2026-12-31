@@ -240,7 +240,10 @@ export type PositionActionFacts = Readonly<{
   campaign: YieldCampaignView | null;
   entryReads: Pick<QueryResults, "positions" | "campaignRewards">;
   impact: "unavailable" | "refreshing" | "ready";
-  /** False when the position is as last read, its yield unchecked since. */
+  /**
+   * False when the position is as last read: its yield is unchecked since, or
+   * the last refresh failed as a whole.
+   */
   upToDate: boolean;
   page: PositionDetailsPageState;
   integration: EarnYieldWithProvider | null;
@@ -330,6 +333,9 @@ export const positionDetailsSources = ({
           )
     )
   );
+  const upToDate =
+    checked &&
+    (position._tag !== "Ready" || Option.isNone(position.refreshFailure));
   const balances = presentedValue(position);
   const balancesByType = balances
     ? toPositionBalancesByType(balances.balances)
@@ -374,8 +380,8 @@ export const positionDetailsSources = ({
       positions: queries.positions,
       campaignRewards: queries.campaignRewards,
     },
-    impact: impactStatus(queries.positions, checked),
-    upToDate: checked,
+    impact: impactStatus(queries.positions, upToDate),
+    upToDate,
     page: resolvePositionDetailsPageState({
       checked,
       position,

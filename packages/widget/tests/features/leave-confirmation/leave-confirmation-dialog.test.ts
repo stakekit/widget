@@ -11,7 +11,7 @@ const AskingFlow = Html.component({
   name: "AskingFlow",
   props: Schema.Struct({
     resumable: Schema.Boolean,
-    requestOpen: Schema.optionalKey(Schema.Boolean),
+    requestOpen: Schema.Boolean,
   }),
   model: Schema.Null,
   message: Schema.Literals(["Leave", "Stay"]),
@@ -37,7 +37,10 @@ describe("Leave Confirmation dialog", () => {
     "says an action that continues from Activity can be finished later",
     () =>
       Effect.gen(function* () {
-        const s = yield* HtmlScene.make(AskingFlow, { resumable: true });
+        const s = yield* HtmlScene.make(AskingFlow, {
+          requestOpen: false,
+          resumable: true,
+        });
         s.expect(dialog).toHaveText(
           /^(?![\s\S]*start again)[\s\S]*If you leave now, you can finish the remaining steps later from Activity\./
         );
@@ -65,7 +68,10 @@ describe("Leave Confirmation dialog", () => {
 
   it.effect("never tells the user to start again", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(AskingFlow, { resumable: false });
+      const s = yield* HtmlScene.make(AskingFlow, {
+        requestOpen: false,
+        resumable: false,
+      });
       s.expect(dialog).toHaveText(
         /^(?![\s\S]*(?:start again|Activity))[\s\S]*If you leave now, its remaining steps won't be completed\./
       );

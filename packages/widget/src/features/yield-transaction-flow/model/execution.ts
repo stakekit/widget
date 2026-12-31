@@ -2,6 +2,8 @@
 import type { TFunction } from "i18next";
 
 import type { TransactionType } from "../../../domain/action/rules.ts";
+import { getConfidentialAssetToken } from "../../../domain/earn/confidential.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import type {
   TransactionHash,
   YieldId,
@@ -51,6 +53,26 @@ export const hasExecutionEnded = ({
   failure,
   retryable,
 }: TransactionExecution) => failure !== null && !retryable;
+
+/** The wallet has yet to answer, or Yield to record the request it accepted. */
+export const awaitsWallet = ({ phase, transactions }: TransactionExecution) =>
+  phase === "signing" ||
+  transactions.some(({ external }) => external?.registered === false);
+
+/**
+ * The symbol of the Confidential Token a deposit's tokens are already wrapped
+ * into, which the same deposit submitted again would wrap more of; null
+ * before its wrap confirmed.
+ */
+export const wrappedTokenOf = (
+  { transactions }: TransactionExecution,
+  yieldDto: EarnYieldWithProvider
+) =>
+  transactions.some(
+    ({ done, kind, type }) => done && kind === "Direct" && type === "WRAP"
+  )
+    ? (getConfidentialAssetToken(yieldDto)?.symbol ?? null)
+    : null;
 
 /** One row of Steps: a transaction, or the step that prepares the action. */
 export type YieldStepRow = Readonly<{

@@ -5,7 +5,7 @@
  * the host is told.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { DateTime, Effect, Layer, Schema } from "effect";
+import { DateTime, Deferred, Effect, Layer, Schema } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, type Play, TestHost } from "effect/ui/testing";
@@ -14,6 +14,7 @@ import { DirectTransactionId } from "../../../src/domain/action/direct-transacti
 import type { BorrowReview } from "../../../src/domain/borrow-flow/review-intake.ts";
 import { ActionCommand } from "../../../src/domain/borrow/action-command.ts";
 import { Action } from "../../../src/domain/borrow/action.ts";
+import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
 import {
   ActionId,
   TransactionHash,
@@ -63,6 +64,7 @@ type Phase =
   | "held by the host"
   | "signing a Direct Transaction"
   | "a Direct Transaction only"
+  | "signing after a Direct Transaction"
   | "complete";
 
 /** The Compact header, which knows nothing of the flow, is a plain Back. */
@@ -139,26 +141,48 @@ const wrap = {
   type: "WRAP",
 } as const;
 
-/** A confidential deposit that wraps its underlying token first. */
-const wrapPlans = Layer.mergeAll(
-  PlanReviewConversion.toLayer(() =>
-    Effect.succeed({ pending: ["WRAP" as const], gas: "0" })
-  ),
-  PlanConfidentialHandoff.toLayer(
-    Effect.sync(() => {
-      const ledger = makeDirectTransactionLedger();
-      return ({ preparation, prepared }) =>
-        Effect.succeed({
-          _tag: "Prepare" as const,
-          conversion: [wrap],
-          ledger,
-          preparation,
-          prepared,
-          plannedStepTypes: ["DEPOSIT" as const],
-        });
+const deposit = vaultEnterFlow("underlying");
+/** Earn's Review of a confidential deposit that wraps its token first. */
+const depositReview = YieldFlowRoute.EarnReview({
+  search: deposit._tag === "Enter" ? { intake: deposit.intake } : {},
+});
+
+/** Its plans, the confirmed one once `ready`. */
+const wrapPlans = (ready: Effect.Effect<void> = Effect.void) =>
+  Layer.mergeAll(
+    PlanReviewConversion.toLayer(() =>
+      Effect.succeed({ pending: ["WRAP" as const], gas: "0" })
+    ),
+    PlanConfidentialHandoff.toLayer(
+      Effect.sync(() => {
+        const ledger = makeDirectTransactionLedger();
+        return ({ preparation, prepared }) =>
+          Effect.as(ready, {
+            _tag: "Prepare" as const,
+            conversion: [wrap],
+            ledger,
+            preparation,
+            prepared,
+            plannedStepTypes: ["DEPOSIT" as const],
+          });
+      })
+    )
+  );
+
+/** A Review's preview, answered at once with `action`. */
+const previewing = (action: YieldAction, onPreview = () => {}) =>
+  PreviewYieldAction.toLayer(() =>
+    Effect.map(DateTime.now, (previewedAt) => {
+      onPreview();
+      return { _tag: "Previewed" as const, action, previewedAt };
     })
-  )
-);
+  );
+
+/** The wallet sends the wrap itself. */
+const wrapped: earn.WalletAnswer = Effect.succeed({
+  broadcasted: true,
+  signedTx: TransactionHash.make(`0x${"a".repeat(64)}`),
+});
 
 const yieldAnswers: Record<Phase, ReadonlyArray<earn.WalletAnswer>> = {
   "nothing sent": [earn.cancelled],
@@ -172,7 +196,8 @@ const yieldAnswers: Record<Phase, ReadonlyArray<earn.WalletAnswer>> = {
   ],
   "held by the host": [earn.heldByHost],
   "signing a Direct Transaction": [Effect.never],
-  "a Direct Transaction only": [earn.signed, earn.cancelled],
+  "a Direct Transaction only": [wrapped, earn.cancelled],
+  "signing after a Direct Transaction": [wrapped, Effect.never],
   complete: [],
 };
 
@@ -182,9 +207,8 @@ const yieldFlow =
   <A, E, R>(phase: Phase, body: (world: World) => Effect.Effect<A, E, R>) => {
     const direct =
       phase === "signing a Direct Transaction" ||
-      phase === "a Direct Transaction only";
-    const deposit = vaultEnterFlow("underlying");
-    if (deposit._tag !== "Enter") throw new Error("not a deposit");
+      phase === "a Direct Transaction only" ||
+      phase === "signing after a Direct Transaction";
     const reads = Layer.mergeAll(
       YieldPositions.toLayer(
         earn.answering(
@@ -199,6 +223,7 @@ const yieldFlow =
           yieldAnswers[phase],
           undefined,
           {
+            ...(direct ? { action: vaultAction } : {}),
             confirms: phase !== "sent and confirming",
             evmRpc: {
               awaitOutcome: ({ hash }) =>
@@ -212,25 +237,14 @@ const yieldFlow =
         const seed = yield* instanceSeed({ apiKey: "key" });
         const play = yield* HtmlPlay.make(
           earn.app(
-            PreviewYieldAction.toLayer(() =>
-              Effect.map(DateTime.now, (previewedAt) => {
-                made += 1;
-                return {
-                  _tag: "Previewed" as const,
-                  action: direct ? vaultAction : previewedAction(),
-                  previewedAt,
-                };
-              })
-            ),
+            previewing(direct ? vaultAction : previewedAction(), () => {
+              made += 1;
+            }),
             seed,
             {
               ...options,
-              plans: wrapPlans,
-              start: direct
-                ? YieldFlowRoute.EarnReview({
-                    search: { intake: deposit.intake },
-                  })
-                : start,
+              plans: wrapPlans(),
+              start: direct ? depositReview : start,
             }
           ),
           Router.props(YieldFlowRoute)
@@ -338,6 +352,7 @@ const borrowFlow =
         "held by the host": [],
         "signing a Direct Transaction": [],
         "a Direct Transaction only": [],
+        "signing after a Direct Transaction": [],
         complete: [],
       }[phase],
       phase === "sent and confirming" ? { progress: [unsettled] } : {},
@@ -416,6 +431,7 @@ const flows: Readonly<Record<string, Flow>> = {
       "held by the host",
       "signing a Direct Transaction",
       "a Direct Transaction only",
+      "signing after a Direct Transaction",
     ],
     review: ["/", "/review"],
     ended: ["/"],
@@ -470,6 +486,7 @@ const endings: Record<
   "held by the host": { asks: false, lands: "ended" },
   "signing a Direct Transaction": { asks: true, lands: "review" },
   "a Direct Transaction only": { asks: true, lands: "review" },
+  "signing after a Direct Transaction": { asks: true, lands: "ended" },
   complete: { asks: false, lands: "ended" },
 };
 
@@ -576,20 +593,124 @@ describe("A flow's page while it leaves", () => {
   );
 });
 
-describe("A request the host holds", () => {
-  it.effect(
-    "stops being run once another page replaces the flow, still drawn",
-    () =>
-      yieldFlow(earn.review, { exiting: true })("held by the host", (world) =>
+describe("Leaving for another page while the flow is still drawn", () => {
+  it.effect.each(
+    [
+      YieldFlowRoute.Activity(),
+      YieldFlowRoute.Positions(),
+      YieldFlowRoute.Borrow(),
+    ].map((route) => [YieldFlowRoute.printPath(route), route] as const)
+  )("stops running a request the host holds: %s", ([, route]) =>
+    yieldFlow(earn.review, { exiting: true })("held by the host", (world) =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* world.ended, 0);
+        yield* Router.push(YieldFlowRoute, route).effect;
+        yield* TestHost.settle;
+
+        yield* world.play.expect(dialog).toBeAbsent();
+        assert.strictEqual(yield* world.ended, 1);
+      })
+    )
+  );
+
+  it.effect.each(
+    [
+      BorrowFlowRoute.Earn(),
+      BorrowFlowRoute.Positions(),
+      BorrowFlowRoute.Activity(),
+    ].map((route) => [BorrowFlowRoute.printPath(route), route] as const)
+  )("stops running a Borrow action: %s", ([, route]) =>
+    borrowFlow(fillEntry)("nothing sent", (world) =>
+      Effect.gen(function* () {
+        assert.strictEqual(yield* world.ended, 0);
+        yield* Router.push(BorrowFlowRoute, route).effect;
+        yield* TestHost.settle;
+
+        assert.strictEqual(yield* world.ended, 1);
+      })
+    )
+  );
+
+  it.effect("opens no Steps for a vault deposit planned afterwards", () =>
+    earn.scenarioOver(YieldOpportunity.toLayer(earn.answering(vault)))(
+      (history) =>
         Effect.gen(function* () {
-          assert.strictEqual(yield* world.ended, 0);
-          yield* Router.push(YieldFlowRoute, YieldFlowRoute.Activity()).effect;
+          const planned = yield* Deferred.make<void>();
+          const workflows = yield* earn.scriptedWorkflows([]);
+          const seed = yield* instanceSeed({ apiKey: "key" });
+          const play = yield* HtmlPlay.make(
+            earn.app(previewing(vaultAction), seed, {
+              exiting: true,
+              plans: wrapPlans(Deferred.await(planned)),
+              start: depositReview,
+            }),
+            Router.props(YieldFlowRoute)
+          ).pipe(Effect.provide(workflows.services));
+          yield* play.click(earn.stakeButton);
+          yield* play.expect(confirm).toBeDisabled(false);
+          yield* play.click(confirm);
+
+          yield* Router.push(YieldFlowRoute, YieldFlowRoute.Positions()).effect;
+          yield* TestHost.settle;
+          yield* Deferred.succeed(planned, undefined);
           yield* TestHost.settle;
 
-          yield* world.play.expect(dialog).toBeAbsent();
-          assert.strictEqual(yield* world.ended, 1);
+          assert.deepStrictEqual(pathsBehind(history), [
+            "/",
+            "/review",
+            "/positions",
+          ]);
+          assert.deepStrictEqual(yield* workflows.requests, []);
         })
-      )
+    )
+  );
+
+  it.effect("opens no Steps for a Borrow action created afterwards", () =>
+    Effect.gen(function* () {
+      const created = yield* Deferred.make<void>();
+      yield* borrow.scenario(
+        [],
+        {
+          executeAction: () =>
+            Deferred.await(created).pipe(
+              Effect.as(Schema.decodeSync(Action)(borrow.createdAction()))
+            ),
+        },
+        ({ play, history, requests }) =>
+          Effect.gen(function* () {
+            yield* fillEntry(play);
+            yield* play.click(confirm);
+
+            yield* Router.push(BorrowFlowRoute, BorrowFlowRoute.Positions())
+              .effect;
+            yield* TestHost.settle;
+            yield* Deferred.succeed(created, undefined);
+            yield* TestHost.settle;
+
+            assert.deepStrictEqual(pathsBehind(history), [
+              "/borrow",
+              "/borrow/review",
+              "/positions",
+            ]);
+            assert.deepStrictEqual(yield* requests, []);
+          })
+      );
+    })
+  );
+});
+
+describe("Leaving a deposit's open request after its wrap", () => {
+  it.effect("names the token to deposit next instead of wrapping more", () =>
+    yieldFlow(earn.review)("signing after a Direct Transaction", (world) =>
+      Effect.gen(function* () {
+        yield* world.play.click(button("Leave"));
+        yield* world.play
+          .expect(dialog)
+          .toHaveText(
+            /can still be approved there\. Your tokens are already wrapped as cUSDC\. If you leave without approving it, choose cUSDC for your next deposit/
+          );
+      })
+    )
   );
 });
 

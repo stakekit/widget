@@ -24,7 +24,6 @@ import {
   getCurrentWorkflowTrackingYieldId,
   requireCurrentWorkflow,
 } from "./current.ts";
-import { registerPendingRequest } from "./held-hash-registration.ts";
 import { recordDirectTransaction } from "./ledger.ts";
 import { updateCurrentTransactionWorkflowTransaction } from "./model.ts";
 import type {
@@ -166,19 +165,17 @@ export const makeSubmitCurrent = Effect.fn("makeSubmitCurrent")(function* (
     ) {
       yield* requests.deliver(
         execution,
-        registerPendingRequest(
-          yieldOperations,
-          current.transaction.source,
-          state.id
-        ).pipe(
-          Effect.as({ _tag: "Registered" } as const),
-          Effect.mapError((cause) =>
-            fail("The External Request could not be registered.", {
-              cause,
-              outcome: "NotRegistered",
-            })
+        requests
+          .registerExternalRequest(current.transaction.source, state.id)
+          .pipe(
+            Effect.as({ _tag: "Registered" } as const),
+            Effect.mapError((cause) =>
+              fail("The External Request could not be registered.", {
+                cause,
+                outcome: "NotRegistered",
+              })
+            )
           )
-        )
       );
       return updateCurrentTransactionWorkflowTransaction({
         context,

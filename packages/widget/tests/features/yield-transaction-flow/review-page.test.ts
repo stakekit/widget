@@ -408,7 +408,11 @@ describe("the validators that run the action", () => {
       ...flow,
       intake: {
         ...flow.intake,
-        request: { ...flow.intake.request, action: "RESTAKE" },
+        request: {
+          ...flow.intake.request,
+          action: "RESTAKE",
+          arguments: { validatorAddress: everstake },
+        },
         validatorAddresses: [figment],
         redelegatesTo: [everstake],
       },
@@ -494,6 +498,37 @@ describe("the validators that run the action", () => {
         .emitted(confirmedWith([validator]))
         .resolve(TrackEvent, Component.noop);
     })
+  );
+
+  it.effect.each([
+    ["a revote", "REVOTE", [figment]],
+    ["a vote of a stake without votes", "VOTE_LOCKED", []],
+  ] as const)(
+    "names the ones %s chooses, not those its balance has",
+    ([, type, validatorAddresses]) =>
+      Effect.gen(function* () {
+        const claim = claimFlow();
+        const { s, lookup } = yield* previewedReview(
+          {
+            ...claim,
+            intake: {
+              ...claim.intake,
+              request: {
+                ...claim.intake.request,
+                action: type,
+                arguments: { validatorAddresses: [everstake] },
+              },
+              validatorAddresses,
+            },
+          },
+          [everstake]
+        );
+        const chosen = listed(everstake, "Everstake");
+        s.loaded("validators", lookup, [chosen])
+          .send(ReviewMessage.PressedConfirm())
+          .resolve(CheckPreviewExpiry, false)
+          .emitted(confirmedWith([chosen]));
+      })
   );
 
   it.effect("names the one a Redelegation leaves, not the one it joins", () =>

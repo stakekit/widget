@@ -11,7 +11,7 @@ import {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
   WalletIntegrationError,
-  type WalletOutcomeUnknownError,
+  WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
   type WalletProposalPendingError,
   WalletRequestCancelledError,
@@ -102,6 +102,33 @@ export const signedPayloadResult = <E, R>(
     Effect.flatMap(decodeWalletSignedPayloadResult)
   );
 
+/**
+ * What became of a request that signs and sends in one. Unless the user
+ * refused it or it surely failed before the send, the transaction may be sent,
+ * so it is not asked again.
+ */
+export const sendFailure =
+  (wasNotSent: (cause: unknown) => boolean) =>
+  (error: WalletIntegrationError) =>
+    isWalletRejection(error.cause) || wasNotSent(error.cause)
+      ? error
+      : new WalletOutcomeUnknownError({ cause: error.cause });
+
+/** Keeps an unknown outcome, and reads any other failure as nothing sent. */
+export const broadcastFailure = (
+  failure: unknown
+):
+  | WalletBroadcastError
+  | WalletOutcomeUnknownError
+  | WalletProposalPendingError
+  | WalletRequestCancelledError =>
+  mayStillBeSent(failure)
+    ? failure
+    : signFailure(
+        "transaction",
+        (cause) => new WalletBroadcastError({ cause, customMessage: null })
+      )(failure);
+
 /** A transaction the wallet signed and broadcast itself. */
 export const broadcastResult = <E, R>(
   sign: Effect.Effect<unknown, E, R>
@@ -114,13 +141,6 @@ export const broadcastResult = <E, R>(
   R
 > =>
   sign.pipe(
-    Effect.mapError((failure) =>
-      mayStillBeSent(failure)
-        ? failure
-        : signFailure(
-            "transaction",
-            (cause) => new WalletBroadcastError({ cause, customMessage: null })
-          )(failure)
-    ),
+    Effect.mapError(broadcastFailure),
     Effect.flatMap(decodeWalletBroadcastResult)
   );

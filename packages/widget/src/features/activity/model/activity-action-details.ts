@@ -277,7 +277,9 @@ const projectYieldActivityDetails = ({
         external?._tag === "Ended" && apiStatus !== "skipped"
           ? external.outcome
           : null;
-      const requestPending = external?._tag === "Pending";
+      // The API leaves the request of a step it skipped as it was.
+      const requestPending =
+        external?._tag === "Pending" && apiStatus !== "skipped";
       const progress = requestPending
         ? (externalProgress.get(transaction.id) ?? null)
         : null;

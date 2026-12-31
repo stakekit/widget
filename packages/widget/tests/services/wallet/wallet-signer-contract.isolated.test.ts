@@ -6,7 +6,14 @@
  * Instance.
  */
 import { describe, expect, it } from "@effect/vitest";
-import { UserRejectsError } from "@tonconnect/ui";
+import {
+  BadRequestError,
+  MethodNotSupportedError,
+  UnknownAppError,
+  UnknownError,
+  UserRejectsError,
+  WalletTransportError,
+} from "@tonconnect/ui";
 import {
   type Config,
   type Connector,
@@ -233,6 +240,10 @@ type ContractRow = Readonly<{
   connectDeclines?: Readonly<Record<string, unknown>>;
   /** It sends by itself, so another error can follow a send. */
   mayHaveSent?: true;
+  /** Its errors from before a send, after which it can be asked again. */
+  notSent?: Readonly<Record<string, unknown>>;
+  /** Its errors that can follow a send, although they read like a refusal. */
+  unclear?: Readonly<Record<string, unknown>>;
   /** Its failures worded much like a decline. */
   failures?: Readonly<Record<string, unknown>>;
   /** Why the wallet reports no account change. */
@@ -354,6 +365,24 @@ const rows: Readonly<Record<string, ContractRow>> = {
   },
   "a Solana Wallet Standard extension": {
     wallet: wallets.solanaStandardWallet({ broadcasts: true }),
+    mayHaveSent: true,
+    notSent: {
+      "an unauthorized account": {
+        code: 4100,
+        message:
+          "The requested method and/or account has not been authorized by the user.",
+      },
+      "a transaction its node refused at preflight": new Error(
+        "Transaction simulation failed: Blockhash not found"
+      ),
+    },
+    unclear: {
+      "a transaction that landed before": {
+        code: -32_002,
+        message:
+          "Transaction simulation failed: This transaction has already been processed",
+      },
+    },
     declines: {
       ...wordedDeclines,
       "the EIP-1193 rejection": Object.assign(
@@ -375,6 +404,16 @@ const rows: Readonly<Record<string, ContractRow>> = {
   },
   Phantom: {
     wallet: wallets.phantomWallet,
+    mayHaveSent: true,
+    notSent: {
+      "another approval still open": {
+        code: -32_002,
+        message: "Requested resource not available.",
+      },
+    },
+    unclear: {
+      "its internal error": { code: -32_603, message: "Unexpected error" },
+    },
     declines: {
       ...wordedDeclines,
       "Phantom's provider error": {
@@ -385,6 +424,23 @@ const rows: Readonly<Record<string, ContractRow>> = {
   },
   "Solana Mobile Wallet Adapter": {
     wallet: wallets.solanaMobileWallet,
+    mayHaveSent: true,
+    notSent: {
+      "the protocol's ERROR_AUTHORIZATION_FAILED": {
+        code: -1,
+        message: "authorization not valid",
+      },
+      "the protocol's ERROR_INVALID_PAYLOADS": {
+        code: -2,
+        message: "payloads invalid for signing",
+      },
+    },
+    unclear: {
+      "the protocol's ERROR_NOT_SUBMITTED": {
+        code: -4,
+        message: "payloads not submitted",
+      },
+    },
     declines: {
       ...wordedDeclines,
       "the protocol's ERROR_NOT_SIGNED": {
@@ -467,6 +523,16 @@ const rows: Readonly<Record<string, ContractRow>> = {
   },
   TonConnect: {
     wallet: wallets.tonWallet,
+    mayHaveSent: true,
+    notSent: {
+      "TonConnect's BadRequestError": new BadRequestError(),
+      "TonConnect's MethodNotSupportedError": new MethodNotSupportedError(),
+      "TonConnect's UnknownAppError": new UnknownAppError(),
+    },
+    unclear: {
+      "the UnknownError Tonkeeper sends for a lost answer": new UnknownError(),
+      "TonConnect's WalletTransportError": new WalletTransportError(),
+    },
     declines: { "TonConnect's UserRejectsError": new UserRejectsError() },
     noAccountChange: "a TonConnect session holds one account",
   },
@@ -609,6 +675,32 @@ describe.each(Object.entries(rows))("Wallet Signer of %s", (_name, row) => {
           : /^Wallet(Broadcast|Signing)Error$/
       );
     }).pipe(Effect.scoped)
+  );
+
+  it.live.each(Object.entries(row.notSent ?? {}))(
+    "can be asked again after %s",
+    ([, cause]) =>
+      Effect.gen(function* () {
+        const wallet = yield* connected(row.wallet);
+        wallet.decline(cause);
+
+        expect((yield* Effect.flip(wallet.sign()))._tag).toBe(
+          "WalletBroadcastError"
+        );
+      }).pipe(Effect.scoped)
+  );
+
+  it.live.each(Object.entries(row.unclear ?? {}))(
+    "may have sent the transaction despite %s",
+    ([, cause]) =>
+      Effect.gen(function* () {
+        const wallet = yield* connected(row.wallet);
+        wallet.decline(cause);
+
+        expect((yield* Effect.flip(wallet.sign()))._tag).toBe(
+          "WalletOutcomeUnknownError"
+        );
+      }).pipe(Effect.scoped)
   );
 
   it.live.skipIf(row.noAccountChange !== undefined)(
@@ -778,6 +870,42 @@ describe.each<[string, (app: MobileApp) => void]>([
     })
   );
 });
+
+it.live(
+  "sent nothing when the browser kept the Mobile Wallet Adapter from its app",
+  () =>
+    Effect.gen(function* () {
+      const wallet = yield* connected(
+        Effect.map(wallets.makeSolanaMobile, ({ app, wallet }) => ({
+          ...wallet,
+          disconnect: () => app.setLocalNetwork("denied"),
+        }))
+      );
+      wallet.disconnect?.();
+
+      expect(yield* Effect.flip(wallet.sign())).toMatchObject({
+        _tag: "WalletBroadcastError",
+      });
+      expect(wallet.requests?.()).toBe(0);
+    }).pipe(Effect.scoped)
+);
+
+it.live("sent nothing for a Solana account its wallet only signs for", () =>
+  Effect.gen(function* () {
+    const wallet = yield* connected(
+      wallets.solanaStandardWallet({
+        broadcasts: true,
+        accountBroadcasts: false,
+      })
+    );
+    expect(yield* wallet.sign()).toEqual(wallet.signed);
+    wallet.decline(new Error("The network rejected the fee"));
+
+    expect(yield* Effect.flip(wallet.sign())).toMatchObject({
+      _tag: "WalletBroadcastError",
+    });
+  }).pipe(Effect.scoped)
+);
 
 it.live("stops watching the page once the Mobile Wallet Adapter answered", () =>
   Effect.gen(function* () {

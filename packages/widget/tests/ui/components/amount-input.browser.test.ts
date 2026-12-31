@@ -50,6 +50,32 @@ const paste = (input: HTMLInputElement, text: string) =>
 const poll = (read: () => unknown, expected: unknown) =>
   Effect.promise(() => expect.poll(read).toBe(expected));
 
+/** The whole text of the `fullPrecision` Case, which its input can't fit. */
+const full = "12,345.570555185041210512345";
+
+/** Mounts `fullPrecision`, its input showing fewer digits than it holds. */
+const mountShortened = Effect.gen(function* () {
+  const mounted = yield* mountAmount("fullPrecision");
+  yield* poll(() => mounted.input.value !== full, true);
+  return mounted;
+});
+
+/** Tabs into the shortened amount from a button on one side of it. */
+const tabInto = (from: "before" | "after") =>
+  Effect.gen(function* () {
+    const mounted = yield* mountShortened;
+    const button = yield* Effect.acquireRelease(
+      Effect.sync(() => document.createElement("button")),
+      (element) => Effect.sync(() => element.remove())
+    );
+    if (from === "before") document.body.prepend(button);
+    else document.body.append(button);
+    button.focus();
+    yield* user(() => userEvent.tab({ shift: from === "after" }));
+    expect(mounted.input.matches(":focus")).toBe(true);
+    return mounted;
+  });
+
 describe("AmountInput", () => {
   it.effect("shows a zero amount as the muted 0 placeholder", () =>
     Effect.gen(function* () {
@@ -151,7 +177,6 @@ describe("AmountInput", () => {
 
   it.effect("shows a full-precision amount with the digits that fit", () =>
     Effect.gen(function* () {
-      const full = "12,345.570555185041210512345";
       const { input, sent } = yield* mountAmount("fullPrecision");
 
       yield* poll(() => input.scrollWidth === input.clientWidth, true);
@@ -162,6 +187,111 @@ describe("AmountInput", () => {
 
       yield* user(() => userEvent.tab());
       yield* poll(() => input.value, full);
+    })
+  );
+
+  it.effect.each([
+    ["Tab", "before"],
+    ["Shift+Tab", "after"],
+  ] as const)(
+    "replaces the digits that did not fit too when typed over after %s",
+    ([, from]) =>
+      Effect.gen(function* () {
+        const { input, sent } = yield* tabInto(from);
+
+        yield* user(() => userEvent.keyboard("1.5"));
+        yield* poll(sent, "1.5");
+        expect(input.value).toBe("1.5");
+      })
+  );
+
+  it.effect("clears the digits that did not fit too on Tab, Backspace", () =>
+    Effect.gen(function* () {
+      const { input, sent } = yield* tabInto("before");
+
+      yield* user(() => userEvent.keyboard("{Backspace}"));
+      yield* poll(sent, "");
+      expect(input.value).toBe("");
+    })
+  );
+
+  it.effect("pastes over the digits that did not fit too after Tab", () =>
+    Effect.gen(function* () {
+      const { input, sent } = yield* tabInto("before");
+
+      yield* paste(input, "2.5");
+      yield* poll(sent, "2.5");
+      expect(input.value).toBe("2.5");
+    })
+  );
+
+  it.effect("selects the whole amount when selected right after focus", () =>
+    Effect.gen(function* () {
+      const { input, sent } = yield* mountShortened;
+
+      // In one task, as a browser that selects after the `focus` event.
+      input.focus();
+      input.select();
+      yield* poll(() => input.value, full);
+      yield* user(() => userEvent.keyboard("1.5"));
+      yield* poll(sent, "1.5");
+    })
+  );
+
+  it.effect.each([
+    ["a caret", 2, 2, "129345.570555185041210512345"],
+    ["a partial selection", 2, 6, "129.570555185041210512345"],
+  ] as const)(
+    "keeps %s in place as focus shows every digit",
+    ([, start, end, typed]) =>
+      Effect.gen(function* () {
+        const { input, sent } = yield* mountShortened;
+
+        input.setSelectionRange(start, end);
+        input.focus();
+        yield* poll(() => input.value, full);
+        expect(input.selectionStart).toBe(start);
+        expect(input.selectionEnd).toBe(end);
+        yield* user(() => userEvent.keyboard("9"));
+        yield* poll(sent, typed);
+      })
+  );
+
+  it.effect("keeps a selection to the end as its window loses focus", () =>
+    Effect.gen(function* () {
+      const { input, sent } = yield* mountShortened;
+
+      yield* user(() => userEvent.click(input));
+      input.setSelectionRange(6, full.length);
+      // The input stays the document's active element meanwhile.
+      input.dispatchEvent(new FocusEvent("blur"));
+      yield* poll(() => input.value !== full, true);
+      input.dispatchEvent(new FocusEvent("focus"));
+      yield* poll(() => input.value, full);
+      expect(input.selectionStart).toBe(6);
+      expect(input.selectionEnd).toBe(full.length);
+      yield* user(() => userEvent.keyboard(".5"));
+      yield* poll(sent, "12345.5");
+    })
+  );
+
+  it.effect("keeps the digits that do not fit on an undo while unfocused", () =>
+    Effect.gen(function* () {
+      const { input, sent } = yield* mountShortened;
+      const edited = "12345.5705551850412105123456";
+
+      yield* user(() => userEvent.click(input));
+      input.setSelectionRange(full.length, full.length);
+      yield* user(() => userEvent.keyboard("6"));
+      yield* poll(sent, edited);
+      input.blur();
+      yield* poll(() => input.value.length < full.length, true);
+
+      // The browser undoes the page's last edit wherever the focus is, and
+      // reports it even though the text it was made in has been replaced.
+      expect(document.execCommand("undo")).toBe(true);
+      yield* user(() => frames(2));
+      expect(sent()).toBe(edited);
     })
   );
 

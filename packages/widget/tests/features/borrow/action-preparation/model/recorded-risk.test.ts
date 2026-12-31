@@ -668,6 +668,107 @@ describe("a first borrow from a pooled account", () => {
   });
 });
 
+describe("a pooled account in e-mode with collateral outside its category", () => {
+  // $90,000 of wstETH at e-mode's 93% and 95.5%, 78.5% and 81% at its base
+  // limits, and $10,000 of USDC at its own 75% and 78%.
+  const wstEthAddress = "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0";
+  const collaterals = [
+    {
+      tokenAddress: wstEthAddress,
+      amount: "22.5",
+      limits: ["0.785", "0.81"],
+      priceUsd: "4000",
+      symbol: "wstETH",
+      valueUsd: "90000.00",
+    },
+    {
+      tokenAddress: usdcTokenAddress,
+      amount: "10000",
+      limits: ["0.75", "0.78"],
+      priceUsd: "1",
+      symbol: "USDC",
+      valueUsd: "10000.00",
+    },
+  ] as const;
+  const market = makeBorrowMarket({
+    collateralTokens: collaterals.map(
+      ({
+        limits: [maxLtv, liquidationThreshold],
+        priceUsd,
+        symbol,
+        tokenAddress,
+      }) =>
+        makeBorrowCollateralTokenDto({
+          liquidationThreshold,
+          maxLtv,
+          priceUsd,
+          token: { address: tokenAddress, decimals: 18, name: symbol, symbol },
+        })
+    ),
+  });
+  const owing = (debt: string) =>
+    accountOf(
+      {
+        currentLtv: new BigNumber(debt).dividedBy(100_000).toFixed(4),
+        debtBalances: [debtOf(debt)],
+        healthFactor: new BigNumber(93_750).dividedBy(debt).toFixed(18),
+        liquidationThreshold: "0.9375",
+        maxLtv: "0.912",
+        supplyBalances: collaterals.map(
+          ({ amount, symbol, tokenAddress, valueUsd }) =>
+            supplyOf({
+              balance: amount,
+              balanceUsd: valueUsd,
+              tokenAddress,
+              tokenSymbol: symbol,
+            })
+        ),
+        totalBorrowedUsd: `${debt}.00`,
+        totalCollateralUsd: "100000.00",
+        totalSuppliedUsd: "100000.00",
+      },
+      market
+    );
+
+  it.each([
+    { debt: "5500", healthFactor: "1.4182", ltv: "0.55", verdict: allow },
+    { debt: "7000", healthFactor: "1.1143", ltv: "0.7", verdict: allow },
+    // Aave rejects it, but only its own prices are sure to.
+    { debt: "7900", healthFactor: "0.9873", ltv: "0.79", verdict: warn },
+  ])(
+    "counts the USDC left behind a debt of $debt at its own limits",
+    ({ debt, ...risk }) => {
+      expect(riskOf(withdraw(owing(debt), "22.5"))).toEqual(risk);
+      expect(riskOf(disable(owing(debt), wstEthAddress))).toEqual(risk);
+    }
+  );
+
+  it("takes e-mode's part out with the wstETH, however little leaves", () => {
+    // $15,000 at 95.5% and $10,000 at 78%: 22,125 behind $20,000.
+    expect(riskOf(withdraw(owing("20000"), "18.75"))).toEqual({
+      healthFactor: "1.1063",
+      ltv: "0.8",
+      verdict: allow,
+    });
+    // $1,000 of it leaves: 92,795 behind $80,000.
+    expect(riskOf(withdraw(owing("80000"), "0.25"))).toEqual({
+      healthFactor: "1.1599",
+      ltv: "0.8081",
+      verdict: allow,
+    });
+  });
+
+  it("never counts what stays for more than it surely makes", () => {
+    // The wstETH alone makes 85,950. The API doesn't say so: with the USDC
+    // counted in full, it makes at least 83,750 behind $80,000.
+    expect(riskOf(disable(owing("80000"), usdcTokenAddress))).toEqual({
+      healthFactor: "1.0469",
+      ltv: "0.8889",
+      verdict: allow,
+    });
+  });
+});
+
 describe("limits a withdrawal leaves an account in e-mode", () => {
   const usdeTokenAddress = "0x4c9EDD5852cd905f086C759E8383e09bff1E68B3";
   const summaryOf = <P>(preparation: BorrowActionPreparation<P>) =>
@@ -701,24 +802,14 @@ describe("limits a withdrawal leaves an account in e-mode", () => {
   });
 
   it("is Risk Unavailable rather than above any limit the rest can have", () => {
-    // $500 of WETH counts at 95% and $500 of USDe at its own 90%. Taking out
-    // the WETH at its base 60% would leave the USDe at more than 100%.
+    // $500 of WETH counts at 95% and $500 of USDe, which the API doesn't
+    // describe, at 90%. Taking out the WETH at its base 60% would leave the
+    // USDe at more than 100%.
     const market = makeBorrowMarket({
       collateralTokens: [
         makeBorrowCollateralTokenDto({
           liquidationThreshold: "0.6",
           maxLtv: "0.5",
-        }),
-        makeBorrowCollateralTokenDto({
-          liquidationThreshold: "0.9",
-          maxLtv: "0.88",
-          priceUsd: "1",
-          token: {
-            address: usdeTokenAddress,
-            decimals: 18,
-            name: "USDe",
-            symbol: "USDe",
-          },
         }),
       ],
     });

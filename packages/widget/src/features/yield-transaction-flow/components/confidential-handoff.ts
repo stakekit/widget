@@ -106,10 +106,20 @@ export const ReviewConversionPlan = Schema.Struct({
   gas: Schema.NullOr(Schema.String),
 });
 
+/** Leaves `fallback` for Review, whose price is advisory, and logs why. */
+const unpriced = <A>(fallback: A) =>
+  Effect.catch((cause: unknown) =>
+    Effect.logWarning("Review could not price the conversion.").pipe(
+      Effect.annotateLogs({ cause }),
+      Effect.as(fallback)
+    )
+  );
+
 /**
  * Plans and prices, for Review, the approve and wrap a confidential deposit
  * of the underlying token still needs: what this Review already sent is
- * left out. A plan or estimate that fails leaves the gas unknown.
+ * left out. A plan or estimate that fails leaves the gas unknown; only a
+ * failed plan leaves out the transactions.
  */
 export class PlanReviewConversion extends Command.Service<PlanReviewConversion>()(
   "@stakekit/widget/features/yield-transaction-flow/PlanReviewConversion",
@@ -143,16 +153,9 @@ export class PlanReviewConversion extends Command.Service<PlanReviewConversion>(
               preparation,
               pending,
               gasFeeToken
-            ),
+            ).pipe(unpriced(null)),
           };
-        }).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Review could not price the conversion.").pipe(
-              Effect.annotateLogs({ cause }),
-              Effect.as({ pending: [], gas: null })
-            )
-          )
-        );
+        }).pipe(unpriced({ pending: [], gas: null }));
     })
   );
 }

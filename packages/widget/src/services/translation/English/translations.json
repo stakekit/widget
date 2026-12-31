@@ -1483,6 +1483,7 @@
     "description_resumable": "Your transaction is in progress. If you leave now, you can finish the remaining steps later from Activity.",
     "description_open_request": "The request is still open in your wallet and can still be approved there. If you leave now, any steps after it won't be completed.",
     "description_open_request_resumable": "The request is still open in your wallet and can still be approved there. If you leave now, you can finish any steps after it later from Activity.",
+    "description_open_request_wrapped": "The request is still open in your wallet and can still be approved there. Your tokens are already wrapped as {{symbol}}. If you leave without approving it, choose {{symbol}} for your next deposit, or more tokens will be wrapped.",
     "stay": "Stay",
     "leave": "Leave"
   },

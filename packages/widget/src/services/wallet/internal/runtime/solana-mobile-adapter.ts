@@ -4,7 +4,10 @@ import {
   createDefaultWalletNotFoundHandler,
   SolanaMobileWalletAdapter,
 } from "@solana-mobile/wallet-adapter-mobile";
-import type { Adapter } from "@solana/wallet-adapter-base";
+import {
+  type Adapter,
+  WalletSignTransactionError,
+} from "@solana/wallet-adapter-base";
 import type {
   Cluster,
   Connection,
@@ -15,11 +18,7 @@ import type {
 import { Duration, Effect } from "effect";
 import { UserRejectedRequestError } from "viem";
 
-import { someWalletError } from "../../wallet-cancellation.ts";
-import {
-  WalletIntegrationError,
-  WalletOutcomeUnknownError,
-} from "../../wallet-errors.ts";
+import { WalletIntegrationError } from "../../wallet-errors.ts";
 import type { RunWalletEffect } from "./effect-runner.ts";
 
 /** What the SDK covers the page with while its app has a request. */
@@ -43,20 +42,6 @@ const overlayRemoved = Effect.callback<void>((resume) => {
   observer.observe(document.body, { childList: true });
   return Effect.sync(() => observer.disconnect());
 });
-
-/**
- * Whether the session ended while the app had a request. One that ended before
- * the app joined has the same code, and asked for nothing.
- */
-const isSessionDropped = (cause: unknown) =>
-  someWalletError(
-    cause,
-    ({ code, message, name }) =>
-      name === "SolanaMobileWalletAdapterError" &&
-      code === "ERROR_SESSION_CLOSED" &&
-      message !== undefined &&
-      message.includes("before a response was received")
-  );
 
 type AdapterOptions = Omit<
   ConstructorParameters<typeof SolanaMobileWalletAdapter>[0],
@@ -114,24 +99,29 @@ class DismissibleMobileWalletAdapter extends SolanaMobileWalletAdapter {
     connection: Connection,
     options?: SendOptions
   ) {
-    const dismissed = new WalletIntegrationError({
-      message: "The Mobile Wallet Adapter was dismissed",
-      operation: "solana-send-transaction",
-    });
     return this.untilDismissed(
       super.sendTransaction(transaction, connection, options),
-      Effect.fail(dismissed)
-    ).catch((cause: unknown) => {
-      if (cause !== dismissed && !isSessionDropped(cause)) throw cause;
-      // The app had the request, and can have sent it unless it only signs.
-      return this.authorizations.get().then((authorization) => {
+      Effect.fail(
+        new WalletIntegrationError({
+          message: "The Mobile Wallet Adapter was dismissed",
+          operation: "solana-send-transaction",
+        })
+      )
+    ).catch((cause: unknown) =>
+      this.authorizations.get().then((authorization) => {
         const onlySigns =
           authorization !== undefined &&
           "capabilities" in authorization &&
           !authorization.capabilities.supports_sign_and_send_transactions;
-        throw onlySigns ? cause : new WalletOutcomeUnknownError({ cause });
-      });
-    });
+        // Only this tells the signer that no send can have come before it.
+        throw onlySigns
+          ? new WalletSignTransactionError(
+              cause instanceof Error ? cause.message : undefined,
+              cause
+            )
+          : cause;
+      })
+    );
   }
 }
 

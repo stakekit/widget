@@ -109,8 +109,12 @@ export const rewardDetails = (
     yieldDto: selected,
   });
   const { rewardToken } = entry;
+  // An Unchecked Yield's balance isn't known, so nothing is projected from it.
   const holdings =
-    entry.connected && positions && AsyncResult.isSuccess(positions)
+    entry.connected &&
+    positions &&
+    AsyncResult.isSuccess(positions) &&
+    !positions.value.uncheckedYieldIds.includes(selected.id)
       ? positions.value.items
       : null;
   const position = holdings?.find((item) => item.yieldId === selected.id);

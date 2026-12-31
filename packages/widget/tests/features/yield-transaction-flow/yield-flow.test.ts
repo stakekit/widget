@@ -8,7 +8,7 @@ import { DateTime, Effect, Layer, Ref, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
-import { Story, TestHost } from "effect/ui/testing";
+import { Locator, Story, TestHost } from "effect/ui/testing";
 
 import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
 import {
@@ -26,6 +26,7 @@ import {
   YieldFlowRoute,
 } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
 import { workflowInputOf } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
+import { GasTokenBalances } from "../../../src/queries/gas-token-balances/gas-token-balances.ts";
 import { ValidatorsAtAddresses } from "../../../src/queries/validator-directory/validator-directory.ts";
 import { YieldProviders } from "../../../src/queries/yield-provider/yield-provider.ts";
 import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
@@ -470,6 +471,51 @@ describe("Yield flow", () => {
           yield* play.click(confirm);
           yield* play.expect(steps).toHaveCount(1);
           assert.deepStrictEqual(names, [address]);
+        })
+      )
+  );
+
+  it.effect(
+    "waits five seconds at most for the gas balance, then warns and goes on",
+    () =>
+      scenarioOver(
+        GasTokenBalances.toLayer(Effect.succeed(() => Effect.never))
+      )(() =>
+        Effect.gen(function* () {
+          const seed = yield* instanceSeed({ apiKey: "key" });
+          const play = yield* HtmlPlay.make(
+            app(
+              PreviewYieldAction.toLayer(() =>
+                Effect.map(DateTime.now, (previewedAt) => ({
+                  _tag: "Previewed" as const,
+                  action,
+                  previewedAt,
+                }))
+              ),
+              seed
+            ),
+            Router.props(YieldFlowRoute)
+          );
+          const page = Locator.testId("yield-review");
+          yield* play.click(stakeButton);
+          yield* TestHost.settle;
+          yield* TestClock.adjust("4 seconds");
+          yield* play.click(confirm);
+          yield* play.expectIgnored();
+          yield* play.expect(steps).toBeAbsent();
+
+          yield* TestClock.adjust("1 second");
+          yield* play
+            .expect(page)
+            .toHaveText(/couldn’t check whether you have enough funds for gas/);
+
+          // Retrying asks once more, and waits as long again.
+          yield* play.click(HtmlLocator.role("button", { name: "Try again" }));
+          yield* play.click(confirm);
+          yield* play.expectIgnored();
+          yield* TestClock.adjust("5 seconds");
+          yield* play.click(confirm);
+          yield* play.expect(steps).toHaveCount(1);
         })
       )
   );

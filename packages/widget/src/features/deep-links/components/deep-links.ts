@@ -6,7 +6,7 @@
  * Layout's Router, at most once per mount: a pending action to its Review
  * with the Manage intake in its search, or to its position's page with the
  * validator selection open; a position-only link to its position's page
- * once a wallet is connected.
+ * once the wallet is on its yield's network.
  */
 import { Effect, Option, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
@@ -126,8 +126,9 @@ const DeepLinksNoDeps = Html.component({
     opportunity: {
       query: YieldOpportunity,
       args: ({ props }) => {
-        const { pendingaction, yieldId } = props.link;
-        return pendingaction === null || yieldId === null
+        const { balanceId, pendingaction, yieldId } = props.link;
+        return yieldId === null ||
+          (balanceId === null && pendingaction === null)
           ? undefined
           : { yieldId };
       },
@@ -191,6 +192,7 @@ const DeepLinksNoDeps = Html.component({
     const observation = deepLinkObservation({
       initParams,
       maintenance: isUnderMaintenance(queries.health),
+      opportunity: queries.opportunity,
       pendingAction:
         target === null || wallet === null
           ? null

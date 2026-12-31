@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { TransactionStatus } from "@safe-global/safe-apps-sdk";
 import { Effect, Fiber, Schedule } from "effect";
+import { TestClock } from "effect/testing";
 import { zeroAddress } from "viem";
 
 import { MemoryStorage } from "../../../src/services/persistence/page-storage.ts";
@@ -40,11 +41,20 @@ const pending = { txStatus: TransactionStatus.AWAITING_CONFIRMATIONS } as const;
 const failed = { txStatus: TransactionStatus.FAILED } as const;
 const broadcast = { broadcasted: true, signedTx: "0xsafe-hash" };
 
+const quickPolling = {
+  confirmationRetries: 3,
+  confirmationSchedule: Schedule.spaced("1 millis"),
+};
+
 /**
  * A page's signer over what `storage` kept of earlier ones, for a Safe that
  * answers each status read with the next of `statuses`.
  */
-const openPage = (storage: Storage, ...statuses: ReadonlyArray<object>) => {
+const openPageWith = (
+  polling: Partial<typeof quickPolling>,
+  storage: Storage,
+  ...statuses: ReadonlyArray<object>
+) => {
   const remaining = [...statuses];
   let proposed = 0;
   const send = vi.fn<SafeTransactions["send"]>(async () => {
@@ -60,14 +70,15 @@ const openPage = (storage: Storage, ...statuses: ReadonlyArray<object>) => {
     }
   );
   const signer = makeSafeSigner({
-    confirmationRetries: 3,
-    confirmationSchedule: Schedule.spaced("1 millis"),
+    ...polling,
     getProvider: () => Promise.reject(new Error("unused")),
     storage: () => storage,
     transactions: { getBySafeTxHash, send },
   });
   return { getBySafeTxHash, send, signer };
 };
+const openPage = (storage: Storage, ...statuses: ReadonlyArray<object>) =>
+  openPageWith(quickPolling, storage, ...statuses);
 const makeSafe = (...statuses: ReadonlyArray<object>) =>
   openPage(new MemoryStorage(), ...statuses);
 
@@ -170,21 +181,149 @@ describe("Safe wallet signer", () => {
     })
   );
 
-  it.live.each([TransactionStatus.FAILED, TransactionStatus.CANCELLED])(
-    "proposes again when the user confirms again after %s",
-    (txStatus) =>
-      Effect.gen(function* () {
-        const safe = makeSafe({ txStatus }, { txStatus }, executed);
+  it.live("proposes again when the user confirms again after it failed", () =>
+    Effect.gen(function* () {
+      const safe = makeSafe(failed, failed, executed);
 
-        yield* Effect.flip(safe.signer.signTransaction(input));
+      yield* Effect.flip(safe.signer.signTransaction(input));
 
-        expect(yield* safe.signer.signTransaction(confirmedAgain)).toEqual(
-          broadcast
-        );
-        expect(safe.send).toHaveBeenCalledTimes(2);
-        expect(safe.getBySafeTxHash).toHaveBeenLastCalledWith("safe-2");
-      })
+      expect(yield* safe.signer.signTransaction(confirmedAgain)).toEqual(
+        broadcast
+      );
+      expect(safe.send).toHaveBeenCalledTimes(2);
+      expect(safe.getBySafeTxHash).toHaveBeenLastCalledWith("safe-2");
+    })
   );
+
+  // A Safe says so of a transaction it executed until its indexer saw that.
+  describe("while the Safe reads CANCELLED", () => {
+    const cancelled = { txStatus: TransactionStatus.CANCELLED } as const;
+    const settle = Effect.repeat(Effect.yieldNow, { times: 5 });
+    /** Lets `count` more status reads pass, at the widget's own pace. */
+    const poll = (count: number) =>
+      Effect.repeat(
+        TestClock.adjust("7 seconds").pipe(Effect.andThen(settle)),
+        { times: count - 1 }
+      );
+    /** A page whose Safe answers `first`, then what the test sets. */
+    const openSlowPage = (storage: Storage, first: object) => {
+      const page = openPageWith({}, storage, first);
+      return {
+        ...page,
+        answer: (status: object) =>
+          page.getBySafeTxHash.mockImplementation(async () => {
+            if (status instanceof Error) throw status;
+            return status;
+          }),
+        sign: (signing: typeof input) =>
+          page.signer
+            .signTransaction(signing)
+            .pipe(
+              Effect.forkChild({ startImmediately: true }),
+              Effect.tap(settle)
+            ),
+      };
+    };
+    /** Storage with a proposal an earlier page left waiting. */
+    const leftWaiting = Effect.gen(function* () {
+      const storage = new MemoryStorage();
+      yield* openSlowPage(storage, pending)
+        .sign(input)
+        .pipe(Effect.flatMap(Fiber.interrupt));
+      return storage;
+    });
+
+    it.effect("waits for the hash of one just executed", () =>
+      Effect.gen(function* () {
+        const page = openSlowPage(new MemoryStorage(), pending);
+        const signing = yield* page.sign(input);
+        page.answer(cancelled);
+        yield* poll(10);
+        page.answer(executed);
+        yield* poll(1);
+
+        expect(yield* Fiber.join(signing)).toEqual(broadcast);
+        expect(page.send).toHaveBeenCalledOnce();
+      })
+    );
+
+    it.effect("follows it when the user continues meanwhile", () =>
+      Effect.gen(function* () {
+        const page = openSlowPage(yield* leftWaiting, cancelled);
+        const signing = yield* page.sign(confirmedAgain);
+        yield* poll(3);
+        page.answer(executed);
+        yield* poll(1);
+
+        expect(yield* Fiber.join(signing)).toEqual(broadcast);
+        expect(page.send).not.toHaveBeenCalled();
+      })
+    );
+
+    it.effect("proposes again on Retry only once it did for two minutes", () =>
+      Effect.gen(function* () {
+        const page = openSlowPage(yield* leftWaiting, cancelled);
+        const signing = yield* page.sign(confirmedAgain);
+        yield* poll(17);
+        expect(signing.pollUnsafe()).toBeUndefined();
+        yield* poll(1);
+        expect((yield* Effect.flip(Fiber.join(signing)))._tag).toBe(
+          "WalletBroadcastError"
+        );
+        expect(page.send).not.toHaveBeenCalled();
+
+        page.answer(executed);
+        expect(
+          yield* page.sign(confirmedAgain).pipe(Effect.flatMap(Fiber.join))
+        ).toEqual(broadcast);
+        expect(page.send).toHaveBeenCalledOnce();
+      })
+    );
+
+    it.effect.each([
+      ["another status", pending],
+      ["a read that failed", new Error("Gateway timeout")],
+    ] as const)("counts the two minutes anew after %s", ([, interruption]) =>
+      Effect.gen(function* () {
+        const page = openSlowPage(new MemoryStorage(), cancelled);
+        const signing = yield* page.sign(input);
+        yield* poll(15);
+        page.answer(interruption);
+        yield* poll(1);
+        page.answer(cancelled);
+        yield* poll(15);
+        expect(signing.pollUnsafe()).toBeUndefined();
+
+        page.answer(executed);
+        yield* poll(1);
+        expect(yield* Fiber.join(signing)).toEqual(broadcast);
+      })
+    );
+
+    it.effect(
+      "repeats the failure to its own Execution, and asks for one confirmed later",
+      () =>
+        Effect.gen(function* () {
+          const page = openSlowPage(new MemoryStorage(), cancelled);
+          const signing = yield* page.sign(input);
+          yield* poll(18);
+          yield* Effect.flip(Fiber.join(signing));
+          page.getBySafeTxHash.mockImplementation(async (safeTxHash) =>
+            safeTxHash === "safe-2" ? executed : cancelled
+          );
+
+          const retried = yield* page.sign(input);
+          expect((yield* Effect.flip(Fiber.join(retried)))._tag).toBe(
+            "WalletBroadcastError"
+          );
+          expect(page.send).toHaveBeenCalledOnce();
+
+          const confirmed = yield* page.sign(confirmedAgain);
+          expect(yield* Fiber.join(confirmed)).toEqual(broadcast);
+          expect(page.send).toHaveBeenCalledTimes(2);
+        })
+    );
+  });
 
   it.live(
     "proposes again on the Retry of an Execution that only followed a proposal its owners rejected",
@@ -380,24 +519,22 @@ describe("Safe wallet signer", () => {
       })
     );
 
-    it.live.each([TransactionStatus.FAILED, TransactionStatus.CANCELLED])(
-      "proposes again once the proposal is %s, and follows the new one",
-      (txStatus) =>
-        Effect.gen(function* () {
-          const storage = new MemoryStorage();
-          yield* Effect.flip(
-            openPage(storage, pending).signer.signTransaction(input)
-          );
-          const page = openPage(storage, { txStatus }, pending);
-          page.send.mockResolvedValueOnce({ safeTxHash: "safe-2" });
-          yield* Effect.flip(page.signer.signTransaction(confirmedAgain));
-          expect(page.send).toHaveBeenCalledOnce();
+    it.live("proposes again once the proposal failed, and follows it", () =>
+      Effect.gen(function* () {
+        const storage = new MemoryStorage();
+        yield* Effect.flip(
+          openPage(storage, pending).signer.signTransaction(input)
+        );
+        const page = openPage(storage, failed, pending);
+        page.send.mockResolvedValueOnce({ safeTxHash: "safe-2" });
+        yield* Effect.flip(page.signer.signTransaction(confirmedAgain));
+        expect(page.send).toHaveBeenCalledOnce();
 
-          const next = openPage(storage, executed);
-          expect(yield* next.signer.signTransaction(input)).toEqual(broadcast);
-          expect(next.send).not.toHaveBeenCalled();
-          expect(next.getBySafeTxHash).toHaveBeenLastCalledWith("safe-2");
-        })
+        const next = openPage(storage, executed);
+        expect(yield* next.signer.signTransaction(input)).toEqual(broadcast);
+        expect(next.send).not.toHaveBeenCalled();
+        expect(next.getBySafeTxHash).toHaveBeenLastCalledWith("safe-2");
+      })
     );
 
     it.live("keeps another network's Safe apart", () =>

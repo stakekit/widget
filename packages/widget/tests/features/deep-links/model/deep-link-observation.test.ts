@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
 import { EarnBalance } from "../../../../src/domain/earn/balance.ts";
@@ -174,12 +175,14 @@ describe("pendingActionTarget", () => {
 describe("deepLinkObservation", () => {
   const yieldId = Schema.decodeSync(YieldId)("yield-1");
   const balanceId = Schema.decodeSync(BalanceDataKey)("default");
+  const opportunity = AsyncResult.success({ network: walletScope.network });
 
   it("names a position-only link's position", () => {
     expect(
       deepLinkObservation({
         initParams: { ...link, yieldId, balanceId },
         maintenance: false,
+        opportunity,
         pendingAction: null,
         ready: true,
         wallet: walletScope,
@@ -204,6 +207,7 @@ describe("deepLinkObservation", () => {
           pendingaction: "CLAIM_REWARDS",
         },
         maintenance: false,
+        opportunity,
         pendingAction: null,
         ready: true,
         wallet: walletScope,

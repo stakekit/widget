@@ -752,8 +752,11 @@ const solanaConnector = (
 /** A Wallet Standard extension, over the SDK's own adapter. */
 export const solanaStandardWallet = ({
   broadcasts,
+  accountBroadcasts = broadcasts,
 }: {
   readonly broadcasts: boolean;
+  /** Whether the wallet also sends for the connected account. */
+  readonly accountBroadcasts?: boolean;
 }): MakeSignerWallet =>
   Effect.gen(function* () {
     const answer = makeAnswer();
@@ -763,7 +766,10 @@ export const solanaStandardWallet = ({
       address,
       publicKey: new PublicKey(address).toBytes(),
       chains: ["solana:mainnet"],
-      features: [...(broadcasts ? [signAndSendFeature] : []), signFeature],
+      features: [
+        ...(accountBroadcasts ? [signAndSendFeature] : []),
+        signFeature,
+      ],
     });
     let accounts = [account(solanaAddress)];
     const wallet = {
@@ -814,7 +820,7 @@ export const solanaStandardWallet = ({
     };
     return {
       ...solanaWallet,
-      ...(broadcasts ? {} : { signed: solanaSignedOnly }),
+      ...(accountBroadcasts ? {} : { signed: solanaSignedOnly }),
       connector: solanaConnector(adapter, "standard"),
       decline: answer.decline,
       requests: answer.requests,

@@ -85,13 +85,24 @@ export const resolveActivityPageWalletStatus = ({
   return connectionStatus === "connected" ? "connected" : "connect-wallet";
 };
 
+/**
+ * The filter that shows: the one chosen while it lists anything, else All.
+ * Pending goes by the requests themselves, which no count of the API's tells
+ * of.
+ */
 export const resolveActivityPageFilter = <E>({
   filterOptionsResult,
+  pendingCount = null,
   selectedFilter,
 }: {
   readonly filterOptionsResult: ActivityFilterOptionsResult<E>;
+  /** How many actions are pending; null while that isn't known. */
+  readonly pendingCount?: number | null;
   readonly selectedFilter: ActivityFilter;
 }): ActivityFilter => {
+  if (selectedFilter === "pending") {
+    return pendingCount === 0 ? "all" : "pending";
+  }
   const options = toPresentable(filterOptionsResult);
   if (
     selectedFilter === "all" ||
@@ -209,8 +220,8 @@ export const projectActivityPageView = <E, F>({
   readonly actionsResult: ActivityActionsResult<E>;
   readonly filterOptionsResult: ActivityFilterOptionsResult<F>;
   /**
-   * What the Pending filter shows, all at once as ExternalRequests holds
-   * them; null while their rows' facts load.
+   * What the Pending filter shows: the actions ExternalRequests holds whose
+   * rows' facts are known; null while none can show yet.
    */
   readonly pendingActions: ReadonlyArray<ActivityActionItem> | null;
   readonly selectedFilter: ActivityFilter;

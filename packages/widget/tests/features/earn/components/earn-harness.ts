@@ -122,6 +122,8 @@ export type EarnReads = {
   kyc?: Read<KycStatus>;
   /** USD prices by token symbol. */
   prices: Readonly<Record<string, number>>;
+  /** The wallet's positions; none by default. */
+  positions?: ReturnType<typeof walletPositions>;
   /** How revealing a confidential token's balance ends. */
   reveal?: (token: Token) => Effect.Effect<"revealed" | "declined">;
 };
@@ -233,7 +235,11 @@ const queriesOf = (reads: EarnReads) =>
         Effect.sync(() => pricesOf(reads.prices, tokenList as Array<Token>))
       )
     ),
-    YieldPositions.toLayer(answering(walletPositions([]))),
+    YieldPositions.toLayer(
+      Effect.succeed(() =>
+        Effect.sync(() => reads.positions ?? walletPositions([]))
+      )
+    ),
     YieldProviders.toLayer(answering(new Map())),
     ProjectCampaigns.toLayer(answering([])),
     PreferredValidators.toLayer(

@@ -135,7 +135,9 @@ const makePresentation = Effect.gen(function* () {
 
 /**
  * The WalletConnect pairing link the wallet picker shows itself, on a page
- * where AppKit cannot show it.
+ * where AppKit cannot show it, whatever started the pairing: a wallet chosen
+ * in the picker, or a network switch the connected wallet approves anew. The
+ * attempt belongs to the picker's opening either way, open or not.
  */
 type WalletModalPairingLink = Readonly<{
   readonly changes: Stream.Stream<string | undefined>;

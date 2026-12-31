@@ -467,7 +467,8 @@ export const enrichedEntry = (
  * rows need are known, so a new page never shows rows half-enriched and
  * never hides the pages already shown. An action newer than the first page
  * shifts the feed, so a later page can repeat a row: it shows once. A failed
- * load of more rows reads as a failed refresh over the rows shown.
+ * load of more rows reads as a failed refresh over the rows shown. Whether
+ * more follow is the last page's to say: a failed refresh reports no more.
  */
 export const enrichedFeed = (
   queries: ListedQueries,
@@ -511,7 +512,7 @@ export const enrichedFeed = (
   }
   const enriching = batches.length < pages.length;
   const value: ActivityActionsValue = {
-    done: more._tag === "End" && !enriching,
+    done: pages.at(-1)?.next === null && !enriching,
     items: batches,
   };
   if (more._tag === "Failed" && !enriching) {

@@ -39,6 +39,29 @@ describe("the Layout's frame", () => {
     );
   });
 
+  it.each([
+    { parent: "flex row", css: "display: flex; justify-content: center" },
+    {
+      parent: "flex column",
+      css: "align-items: center; display: flex; flex-direction: column",
+    },
+    { parent: "grid", css: "display: grid; place-items: center" },
+    { parent: "box sized to its content", css: "float: left" },
+  ])(
+    "takes its width in a centering or shrinking $parent, as far as it fits",
+    async ({ css }) => {
+      const container = document.createElement("div");
+      container.style.cssText = `${css}; max-width: 700px`;
+      document.body.append(container);
+      const widget = await mountYieldWidget({ apiKey: "key" }, { container });
+      const width = () => widget.frame()?.getBoundingClientRect().width;
+
+      await expect.poll(width).toBe(400);
+      container.style.maxWidth = "320px";
+      await expect.poll(width).toBe(320);
+    }
+  );
+
   it("reports the mount animation once, when the frame is open", async () => {
     const widget = await mountYieldWidget({ apiKey: "key" });
 

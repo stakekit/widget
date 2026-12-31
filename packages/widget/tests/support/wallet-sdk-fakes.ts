@@ -121,8 +121,12 @@ export const tonConnect = {
   },
 };
 
-/** Stands in for `TonConnect`, whose session the UI sends requests through. */
+/**
+ * Stands in for `TonConnect`, whose session the UI sends requests through. It
+ * has none stored.
+ */
 export class FakeTonConnect {
+  async restoreConnection() {}
   sendTransaction(_request: object, _options?: unknown) {
     return tonConnect.answer.give({ boc: "te6cckEBAQEAAgAAAEysuc0=" });
   }
@@ -135,7 +139,6 @@ export class FakeTonConnectUi {
     this.connector = options.connector;
   }
   readonly modalState = { status: "closed" };
-  readonly connectionRestored = Promise.resolve(false);
   readonly openModal = async () => {
     // The wallet answers after the connector waits for it.
     setTimeout(() => {

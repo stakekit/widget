@@ -49,6 +49,8 @@ type LeaveQuestion<M> = Readonly<{
   open: boolean;
   /** Leaving lets the Execution be continued from Activity. */
   resumable: boolean;
+  /** The Confidential Token the action's tokens are already wrapped into. */
+  wrappedToken?: string | null | undefined;
   onLeave: M;
   onStay: M;
 }>;

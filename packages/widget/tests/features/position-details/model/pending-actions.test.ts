@@ -133,6 +133,7 @@ describe("Position pending actions", () => {
           pendingActionDecision({
             integration: selectedYield,
             offer,
+            upToDate: true,
             validators: null,
             wallet,
           })._tag
@@ -149,6 +150,7 @@ describe("Position pending actions", () => {
       pendingActionDecision({
         integration: selectedYield,
         offer: offersOf([balance], inRange)[1],
+        upToDate: true,
         validators: null,
         wallet,
       })
@@ -192,6 +194,7 @@ describe("Position pending actions", () => {
       pendingActionDecision({
         integration: selectedYield,
         offer,
+        upToDate: true,
         validators: null,
         wallet,
       })
@@ -268,7 +271,7 @@ describe("Position pending actions", () => {
     expect(offers.map((offer) => offer.amountUsd?.toString(10))).toEqual(["5"]);
   });
 
-  it("starts nothing for an action the position no longer offers, or without a wallet", () => {
+  it("starts nothing for an action the position no longer offers, from a position as last read, or without a wallet", () => {
     const [offer] = offersOf([
       balanceOf({
         pendingActions: [
@@ -287,6 +290,7 @@ describe("Position pending actions", () => {
       pendingActionDecision({
         integration: selectedYield,
         offer: undefined,
+        upToDate: true,
         validators: null,
         wallet,
       })
@@ -295,6 +299,16 @@ describe("Position pending actions", () => {
       pendingActionDecision({
         integration: selectedYield,
         offer,
+        upToDate: false,
+        validators: null,
+        wallet,
+      })
+    ).toEqual({ _tag: "Unavailable" });
+    expect(
+      pendingActionDecision({
+        integration: selectedYield,
+        offer,
+        upToDate: true,
         validators: null,
         wallet: null,
       })
@@ -312,6 +326,7 @@ describe("Pending action validator selection", () => {
       const decision = pendingActionDecision({
         integration: selectedYield,
         offer,
+        upToDate: true,
         validators: null,
         wallet,
       });
@@ -324,6 +339,7 @@ describe("Pending action validator selection", () => {
         pendingActionDecision({
           integration: selectedYield,
           offer,
+          upToDate: true,
           validators: [],
           wallet,
         })
@@ -344,6 +360,7 @@ describe("Pending action validator selection", () => {
         pendingActionDecision({
           integration: tronStaking,
           offer,
+          upToDate: true,
           validators: Array.from(
             { length: count },
             (_, index) => validatorOf(`super-representative-${index}`).address
@@ -367,6 +384,7 @@ describe("Pending action validator selection", () => {
     const opened = pendingActionDecision({
       integration: selectedYield,
       offer,
+      upToDate: true,
       validators: null,
       wallet,
     });
@@ -390,6 +408,7 @@ describe("Pending action validator selection", () => {
       pendingActionDecision({
         integration: selectedYield,
         offer,
+        upToDate: true,
         validators: onlyB.chosen.map(({ address }) => address),
         wallet,
       })
@@ -422,6 +441,7 @@ describe("Pending action validator selection", () => {
     const opened = pendingActionDecision({
       integration: selectedYield,
       offer,
+      upToDate: true,
       validators: null,
       wallet,
     });
@@ -443,6 +463,7 @@ describe("Pending action validator selection", () => {
       pendingActionDecision({
         integration: selectedYield,
         offer,
+        upToDate: true,
         validators: [destination.address],
         wallet,
       })

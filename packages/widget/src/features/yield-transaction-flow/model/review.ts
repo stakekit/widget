@@ -106,23 +106,19 @@ export const intakeOwner = (flow: YieldFlowIntake): WalletScopeOwner => ({
 
 /**
  * The validators that run the action, as every page and the host wallet name
- * them: an entry's or exit's, from its command; else those the exited
- * position, or a pending action's balance, is staked with. A Redelegation is
- * run by the ones it leaves, never by those it moves to.
+ * them: the ones its command names, such as those a vote chooses; else those
+ * the exited position, or a pending action's balance, is staked with. A
+ * Redelegation is run by the ones it leaves, never by those it moves to,
+ * which its command names.
  */
 export const intakeValidators = (flow: YieldFlowIntake): ActionValidators => {
-  switch (flow._tag) {
-    case "Enter":
-      return commandValidators(flow.intake.request);
-    case "Exit": {
-      const named = commandValidators(flow.intake.request);
-      return named.addresses.length > 0
-        ? named
-        : { addresses: flow.intake.validatorAddresses };
-    }
-    case "Manage":
-      return { addresses: flow.intake.validatorAddresses };
+  if (flow._tag === "Manage" && flow.intake.redelegatesTo.length > 0) {
+    return { addresses: flow.intake.validatorAddresses };
   }
+  const named = commandValidators(flow.intake.request);
+  return flow._tag === "Enter" || named.addresses.length > 0
+    ? named
+    : { addresses: flow.intake.validatorAddresses };
 };
 
 /** What the API previews for an intake. */

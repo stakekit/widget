@@ -45,6 +45,15 @@ function safe(parameters: { shimDisconnect?: boolean } = {}) {
       return provider_;
     };
 
+    const signer = makeSafeSigner({
+      getProvider: async () => {
+        const provider = await getProvider();
+        if (!provider) throw new ProviderNotFoundError();
+        return provider;
+      },
+      transactions: sdk.txs,
+    });
+
     return {
       id: configMeta.id,
       name: configMeta.name,
@@ -119,15 +128,10 @@ function safe(parameters: { shimDisconnect?: boolean } = {}) {
         config.emitter.emit("disconnect");
       },
       $filteredChains: filteredChains.changes,
+      executedProposals: signer.executedProposals,
+      followProposal: signer.followProposal,
       ...asWidgetConnector({
-        signer: makeSafeSigner({
-          getProvider: async () => {
-            const provider = await getProvider();
-            if (!provider) throw new ProviderNotFoundError();
-            return provider;
-          },
-          transactions: sdk.txs,
-        }),
+        signer,
         releaseListeners: () => {
           if (disconnect) provider_?.removeListener("disconnect", disconnect);
           disconnect = undefined;

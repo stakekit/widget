@@ -52,7 +52,13 @@ const tonConnect = vi.hoisted(() => {
   };
   return {
     /** Carries requests to the wallet's app. */
-    bridge: { delivered: Promise.resolve() },
+    bridge: {
+      /** Whether TonConnect's UI has a wallet to pass requests on to. */
+      connected: true,
+      delivered: Promise.resolve(),
+      /** Settles once the stored session is restored. */
+      restored: Promise.resolve(),
+    },
     dialogs,
     emitModal,
     /** The wallet refuses to connect. */
@@ -99,6 +105,9 @@ const tonConnect = vi.hoisted(() => {
 vi.mock("@tonconnect/ui", () => ({
   TonConnect: class {
     constructor(readonly options: unknown) {}
+    restoreConnection() {
+      return tonConnect.bridge.restored;
+    }
     /** An aborted request no longer reaches the wallet. */
     async sendTransaction(
       request: unknown,
@@ -116,11 +125,14 @@ vi.mock("@tonconnect/ui", () => ({
     get modalState() {
       return tonConnect.dialogs.wallets;
     }
-    readonly connectionRestored = Promise.resolve(false);
     readonly openModal = tonConnect.openModal;
     /** As the SDK does, closing its request dialog ends the UI's wait. */
     sendTransaction(request: unknown) {
       return new Promise((resolve, reject) => {
+        if (!tonConnect.bridge.connected) {
+          reject(new Error("Connect wallet to send a transaction."));
+          return;
+        }
         const abort = new AbortController();
         tonConnect.dialogs.closeRequest = () => {
           abort.abort();
@@ -536,6 +548,57 @@ describe("TonConnect connector", () => {
       const result = yield* Effect.promise(() => connecting);
       expect(result.accounts).toEqual(["friendly:ton-address"]);
     }).pipe(Effect.provide(WalletModal.layer))
+  );
+
+  it.live("answers for a stored session only once it is restored", () =>
+    Effect.gen(function* () {
+      const restored = Promise.withResolvers<void>();
+      tonConnect.bridge.restored = restored.promise;
+      const { connector } = yield* makeConnector;
+
+      const authorized = connector.isAuthorized();
+      yield* Effect.sleep("10 millis");
+      tonConnect.emitStatus(tonWallet("ton-address"));
+      restored.resolve();
+
+      expect(yield* Effect.promise(() => authorized)).toBe(true);
+    }).pipe(Effect.provide(WalletModal.layer))
+  );
+
+  it.effect.each<[string, () => void]>([
+    [
+      "TonConnect's UI has no wallet",
+      () => {
+        tonConnect.bridge.connected = false;
+      },
+    ],
+    [
+      "TonConnect has no session",
+      () => {
+        tonConnect.sendTransaction.mockRejectedValueOnce(
+          new Error(
+            "[TON_CONNECT_SDK_ERROR] TonConnectError\nTrying to send bridge request without session"
+          )
+        );
+      },
+    ],
+  ])("can be asked again when %s to send the request to", ([, refuse]) =>
+    Effect.gen(function* () {
+      const { connector } = yield* makeConnector;
+      tonConnect.emitStatus(tonWallet("ton-address"));
+      refuse();
+
+      expect(
+        yield* Effect.flip(sign(connector, tonInternalMessage))
+      ).toMatchObject({ _tag: "WalletBroadcastError" });
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          tonConnect.bridge.connected = true;
+        })
+      ),
+      Effect.provide(WalletModal.layer)
+    )
   );
 
   it.effect("refuses a testnet wallet and asks for another one next", () =>

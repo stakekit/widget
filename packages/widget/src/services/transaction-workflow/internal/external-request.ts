@@ -35,6 +35,7 @@ import {
   requireCurrentWorkflow,
 } from "./current.ts";
 import {
+  adoptSentTransaction,
   getCurrentTransactionWorkflowTransactionFor,
   getTransactionWorkflowId,
   updateCurrentTransactionWorkflowTransaction,
@@ -190,8 +191,9 @@ export const isCurrentStepExpired = (
  * Only the first step of an action Review just created is signed unread,
  * unless its payload expired meanwhile.
  * The step is signed only while Yield still offers it, with the same payload, to
- * the same wallet; a request another session registered for it is awaited
- * instead, or ends the action if its host already ended it.
+ * the same wallet; one another session sent is confirmed instead, and a
+ * request another session registered for it is awaited, or ends the action if
+ * its host already ended it.
  * A read that fails only stops this attempt: retrying reads again.
  */
 export const makeCheckNextStep = Effect.gen(function* () {
@@ -285,6 +287,12 @@ export const makeCheckNextStep = Effect.gen(function* () {
         outcome: recorded.external.outcome,
       } as const;
     }
+    // A host still holds a pending one: there is no hash to confirm.
+    const sent =
+      recorded && recorded.external?._tag !== "Pending"
+        ? adoptSentTransaction(context, recorded)
+        : null;
+    if (sent) return { _tag: "Continue", context: sent } as const;
 
     // The read took a while: a deadline may have passed since.
     const readAt = yield* DateTime.now;

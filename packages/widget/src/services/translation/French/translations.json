@@ -923,6 +923,7 @@
     "description_resumable": "Votre transaction est en cours. Si vous quittez maintenant, vous pourrez terminer les étapes restantes plus tard depuis Activité.",
     "description_open_request": "La demande est toujours ouverte dans votre portefeuille et peut encore y être approuvée. Si vous quittez maintenant, les étapes suivantes ne seront pas effectuées.",
     "description_open_request_resumable": "La demande est toujours ouverte dans votre portefeuille et peut encore y être approuvée. Si vous quittez maintenant, vous pourrez terminer les étapes suivantes plus tard depuis Activité.",
+    "description_open_request_wrapped": "La demande est toujours ouverte dans votre portefeuille et peut encore y être approuvée. Vos jetons sont déjà enveloppés en {{symbol}}. Si vous quittez sans l'approuver, choisissez {{symbol}} pour votre prochain dépôt, sinon d'autres jetons seront enveloppés.",
     "stay": "Rester",
     "leave": "Quitter"
   },

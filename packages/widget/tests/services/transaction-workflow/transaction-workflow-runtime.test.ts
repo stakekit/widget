@@ -2050,38 +2050,48 @@ describe("a step after the first", () => {
       walletScope: yieldWalletScope,
     });
 
-  it.effect(
-    "is not signed when it was sent elsewhere since Activity listed it",
-    () =>
+  it.effect.each(["BROADCASTED", "CONFIRMED"] as const)(
+    "is confirmed, never signed, once sent elsewhere, and the next one follows: %s",
+    (status) =>
       Effect.gen(function* () {
-        const signTransaction = vi.fn(() => Effect.die("asked to sign"));
-        const machine = yield* makeWorkflowFromService({
-          capabilities: makeCapabilities({
-            wallet: { signTransaction },
+        const claim = yieldTransaction("claim", { stepIndex: 2 });
+        const sent = { hash: transactionHash, status };
+        const signed: Array<string> = [];
+        let reads = 0;
+        const { finalState } = yield* runToCompletion(
+          continued([approved, deposit(), claim]),
+          makeCapabilities({
+            wallet: {
+              signTransaction: ({ txMeta }) =>
+                Effect.sync(() => {
+                  signed.push(txMeta.txId);
+                  return {
+                    broadcasted: false as const,
+                    signedTx: signedPayload,
+                  };
+                }),
+            },
             yieldResources: {
               getActivityAction: () =>
-                Effect.succeed(
+                Effect.sync(() =>
                   Option.some(
-                    actionOf(
-                      [approved, deposit({ status: "BROADCASTED" })],
-                      "PROCESSING"
-                    )
+                    ++reads === 1
+                      ? actionOf([approved, deposit(sent), claim], "PROCESSING")
+                      : actionOf([
+                          approved,
+                          deposit({ ...sent, status: "CONFIRMED" }),
+                          claim,
+                        ])
                   )
                 ),
             },
-          }),
-          key: continued([approved, deposit()]),
-        });
-        const failed = yield* waitForState(
-          machine,
-          (state) => state._tag === "SignFailed"
-        ).pipe(Effect.flatMap(Fiber.join), Effect.map(Option.getOrThrow));
+          })
+        );
 
-        expect(projectTransactionExecution(failed)).toMatchObject({
-          failure: { _tag: "NextStepInvalid" },
-          retryable: false,
-        });
-        expect(signTransaction).not.toHaveBeenCalled();
+        expect(signed).toEqual(["claim"]);
+        expect(
+          projectTransactionExecution(finalState).transactions[1]
+        ).toMatchObject({ done: true, hash: transactionHash, id: "deposit" });
       })
   );
 
@@ -2691,7 +2701,7 @@ describe("two Executions of one action", () => {
   );
 
   it.effect(
-    "register a request left behind that the background gave up on, never asking the wallet again",
+    "register a request left behind while the background still tries to, never asking the wallet again",
     () =>
       Effect.gen(function* () {
         let reports = 0;
@@ -2719,14 +2729,14 @@ describe("two Executions of one action", () => {
         );
         yield* settle;
         yield* TestClock.adjust("1 minute");
-        expect(reports).toBe(5);
+        expect(reports).toBe(6);
 
         offline = false;
         const { transactions } = yield* (yield* wallet.start).reach(
           "AwaitingExternal"
         );
         expect(transactions[0]?.external?.registered).toBe(true);
-        expect(reports).toBe(6);
+        expect(reports).toBe(7);
         expect(wallet.executions).toHaveLength(1);
       })
   );

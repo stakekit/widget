@@ -154,9 +154,13 @@ const reviewConversion = (
     : conversion;
 };
 
-/** A balance from a previous read isn't the answer while its refresh is pending. */
+/**
+ * A balance from a previous read isn't the answer while its refresh is
+ * pending. One that is `overdue` counts as failed until it answers.
+ */
 const gasCheck = (
-  result: Query.Result<typeof GasTokenBalances> | undefined
+  result: Query.Result<typeof GasTokenBalances> | undefined,
+  overdue: boolean
 ) => ({
   gasBalances:
     result === undefined || result.waiting
@@ -164,9 +168,9 @@ const gasCheck = (
       : Option.getOrNull(AsyncResult.value(result)),
   gasUnavailable:
     result !== undefined &&
-    AsyncResult.isFailure(result) &&
-    !result.waiting &&
-    Option.isNone(result.previousSuccess),
+    (result.waiting
+      ? overdue
+      : AsyncResult.isFailure(result) && Option.isNone(result.previousSuccess)),
 });
 
 const PreviewFailed = Schema.TaggedStruct("Failed", {
@@ -398,6 +402,8 @@ export const ReviewMessage = UiSchema.TaggedEnum({
   PressedRetry: { target: Schema.Literals(["yield", "preview", "gas"]) },
   /** Its validators took too long to read: Review goes on without them. */
   GaveUpOnValidators: {},
+  /** The gas balance took too long to read: Confirm goes on without it. */
+  GaveUpOnGasBalance: {},
   ChangedStatus: { status: Schema.Array(ReviewStatusKey) },
 });
 
@@ -451,6 +457,8 @@ const ReviewModel = Schema.Struct({
   feeTip: Schema.NullOr(Schema.String),
   /** Validators not read yet are known by address: their read took too long. */
   validatorsOverdue: Schema.Boolean,
+  /** The gas balance counts as unread: its read took too long. */
+  gasOverdue: Schema.Boolean,
 });
 
 /** How often the presentation clock ticks. */
@@ -458,6 +466,9 @@ const clockInterval = "1 minute";
 
 /** How long Confirm waits for the first read of who runs the action. */
 const validatorsWait = "5 seconds";
+
+/** How long Confirm waits for the gas balance, which only warns. */
+const gasBalanceWait = "5 seconds";
 
 const trackedPages = {
   Enter: "Stake review",
@@ -627,7 +638,7 @@ const checksOf = (
       state.conversion
     ),
     kyc: reviewKyc.resolve(current, yieldDto),
-    ...gasCheck(queries.gasBalances),
+    ...gasCheck(queries.gasBalances, state.gasOverdue),
   };
 };
 
@@ -785,6 +796,7 @@ export const ReviewPage = Html.component({
     now: null,
     feeTip: null,
     validatorsOverdue: false,
+    gasOverdue: false,
   }),
   update: ($, message) => {
     const yieldDto = checkedYield($.queries.opportunity);
@@ -820,7 +832,7 @@ export const ReviewPage = Html.component({
         kyc: gate,
         preview: shown.preview,
         conversion: reviewConversion(preparation, shown.conversion),
-        ...gasCheck($.queries.gasBalances),
+        ...gasCheck($.queries.gasBalances, $.model.gasOverdue),
       });
       return { decision, preparation, validators, yieldDto: reviewed };
     };
@@ -946,7 +958,7 @@ export const ReviewPage = Html.component({
         if (message._tag === "PressedRetry" && message.target === "gas") {
           return yieldDto === null
             ? $.model
-            : $.run(
+            : $.evolve({ gasOverdue: false }).run(
                 RetryReviewRead.make({
                   read: walletScopeGasTokenBalancesArgs(
                     $.props.owner,
@@ -1009,6 +1021,8 @@ export const ReviewPage = Html.component({
       }
       case "GaveUpOnValidators":
         return $.evolve({ validatorsOverdue: true });
+      case "GaveUpOnGasBalance":
+        return $.evolve({ gasOverdue: true });
       case "ChangedStatus":
         return $.emit(ReviewEvents.ChangedStatus({ status: message.status }));
       case "PressedTerms":
@@ -1038,6 +1052,13 @@ export const ReviewPage = Html.component({
         Subscription.make("validators-wait", validatorsWait, (wait) =>
           Stream.fromEffect(
             Effect.as(Effect.sleep(wait), ReviewMessage.GaveUpOnValidators())
+          )
+        ),
+      queries.gasBalances?.waiting === true &&
+        !model.gasOverdue &&
+        Subscription.make("gas-balance-wait", gasBalanceWait, (wait) =>
+          Stream.fromEffect(
+            Effect.as(Effect.sleep(wait), ReviewMessage.GaveUpOnGasBalance())
           )
         ),
       entry !== null &&

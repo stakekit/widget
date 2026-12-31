@@ -413,6 +413,8 @@ export const selectionQueries = <Message>(onChange: () => Message) => ({
   tokenOffers: { query: EarnTokenOffers, args: tokenCatalogArgs, onChange },
   balancePrices: {
     query: TokenPrices,
+    // Another wallet's prices must not rank this one's tokens.
+    dropPrevious: true,
     args: (current: Current) => {
       const tokenList = reconciliation(current).evaluation?.balancePrices;
       return tokenList ? balancePricesArgs(tokenList) : undefined;

@@ -349,13 +349,14 @@ const positionActionsUpdate = positionActions.update(($, message) => {
     selection: ValidatorSelection | null,
     track: ReturnType<typeof trackEvent>
   ) => {
-    const { integration } = current.props.position;
+    const { integration, upToDate } = current.props.position;
     const wallet = connectedWallet(current.reads.wallet);
     const tracked = $.run(track);
     if (integration === null) return tracked;
     const decision = pendingActionDecision({
       integration,
       offer,
+      upToDate,
       validators: selection?.chosen.map(({ address }) => address) ?? null,
       wallet,
     });
@@ -752,6 +753,7 @@ const positionActionsView = (h: H, current: Current) => {
     pendingActionsView(h, {
       integration,
       offers,
+      upToDate: position.upToDate,
       openedOffer: model.openedOffer,
       translator,
       shrink: !configuration.disableResizingInputFontSize,
@@ -769,6 +771,7 @@ const positionActionsView = (h: H, current: Current) => {
       validatorSelectionView(h, {
         integration,
         selection,
+        upToDate: position.upToDate,
         controls: model,
         translator,
         listed: picker.resolve(current),
