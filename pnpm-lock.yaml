@@ -44,23 +44,23 @@ catalogs:
       specifier: jsr:2.8.0
       version: 2.8.0
     '@effect/openapi-generator':
-      specifier: 4.2.1
-      version: 4.2.1
+      specifier: 4.2.3
+      version: 4.2.3
     '@effect/platform-browser':
-      specifier: 4.2.1
-      version: 4.2.1
+      specifier: 4.2.3
+      version: 4.2.3
     '@effect/platform-node':
-      specifier: 4.2.1
-      version: 4.2.1
+      specifier: 4.2.3
+      version: 4.2.3
     '@effect/tsgo':
       specifier: 0.78.0
       version: 0.78.0
     '@effect/ui-devtools':
-      specifier: 4.2.1
-      version: 4.2.1
+      specifier: 4.2.3
+      version: 4.2.3
     '@effect/vitest':
-      specifier: 4.2.1
-      version: 4.2.1
+      specifier: 4.2.3
+      version: 4.2.3
     '@ledgerhq/wallet-api-client':
       specifier: ^1.19.1
       version: 1.19.1
@@ -197,8 +197,8 @@ catalogs:
       specifier: ^18.9.1
       version: 18.9.1
     effect:
-      specifier: 4.2.1
-      version: 4.2.1
+      specifier: 4.2.3
+      version: 4.2.3
     esbuild:
       specifier: ^0.28.2
       version: 0.28.2
@@ -440,19 +440,19 @@ importers:
         version: '@jsr/creit-tech__stellar-wallets-kit@2.8.0(@types/react@19.3.4)(bufferutil@4.1.0)(debug@4.4.3(supports-color@7.2.0))(near-api-js@5.1.1)(react@19.3.1)(supports-color@7.2.0)(tslib@2.9.1)(typescript@7.1.1-rc)(use-sync-external-store@1.7.0(react@19.3.1))(zod@4.6.7)'
       '@effect/openapi-generator':
         specifier: 'catalog:'
-        version: 4.2.1(@effect/platform-node@4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1))(effect@4.2.1)
+        version: 4.2.3(@effect/platform-node@4.2.3(bufferutil@4.1.0)(effect@4.2.3)(redis@6.3.1))(effect@4.2.3)
       '@effect/platform-browser':
         specifier: 'catalog:'
-        version: 4.2.1(effect@4.2.1)
+        version: 4.2.3(effect@4.2.3)
       '@effect/platform-node':
         specifier: 'catalog:'
-        version: 4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)
+        version: 4.2.3(bufferutil@4.1.0)(effect@4.2.3)(redis@6.3.1)
       '@effect/ui-devtools':
         specifier: 'catalog:'
-        version: 4.2.1(@effect/platform-node@4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1))(effect@4.2.1)
+        version: 4.2.3(@effect/platform-node@4.2.3(bufferutil@4.1.0)(effect@4.2.3)(redis@6.3.1))(effect@4.2.3)
       '@effect/vitest':
         specifier: 'catalog:'
-        version: 4.2.1(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(effect@4.2.1)(msw@3.0.11(@types/node@24.19.5)(supports-color@7.2.0)(typescript@7.1.1-rc)(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
+        version: 4.2.3(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(effect@4.2.3)(msw@3.0.11(@types/node@24.19.5)(supports-color@7.2.0)(typescript@7.1.1-rc)(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)
       '@ledgerhq/wallet-api-client':
         specifier: 'catalog:'
         version: 1.19.1(@ton/crypto@3.3.0)
@@ -590,7 +590,7 @@ importers:
         version: 18.9.1
       effect:
         specifier: 'catalog:'
-        version: 4.2.1
+        version: 4.2.3
       esbuild:
         specifier: 'catalog:'
         version: 0.28.2
@@ -1099,29 +1099,29 @@ packages:
   '@dual-bundle/import-meta-resolve@4.2.1':
     resolution: {integrity: sha512-id+7YRUgoUX6CgV0DtuhirQWodeeA7Lf4i2x71JS/vtA5pRb/hIGWlw+G6MeXvsM+MXrz0VAydTGElX1rAfgPg==}
 
-  '@effect/openapi-generator@4.2.1':
-    resolution: {integrity: sha512-idkEgN1e9IF7H5abrlPD1f3Tf6DJscTLKxMQY6OioOgvTMRnPEg20uCH5DJAn6Zh7ZwJAC0W5Wpg8TDwToxkOA==}
+  '@effect/openapi-generator@4.2.3':
+    resolution: {integrity: sha512-aOBnlrs/qPSElMscdZeDNnMw8tWL4Y7jV/w9EYSp2jR6sVF69MFblUFYkwILwrq/A9rmah3nRUglk0vvlC3/Tw==}
     hasBin: true
     peerDependencies:
-      '@effect/platform-node': ^4.2.1
-      effect: ^4.2.1
+      '@effect/platform-node': ^4.2.3
+      effect: ^4.2.3
 
-  '@effect/platform-browser@4.2.1':
-    resolution: {integrity: sha512-fb/98o5bprBBYPA1QmsQs8Ce4r/A0Atlz7p7Z2LqtJ8ZRqAMicGQWzgXOuV6y8Rt9hP8pE1NNanHbYhzBNRRbw==}
+  '@effect/platform-browser@4.2.3':
+    resolution: {integrity: sha512-oW4dDJ8B1Sv6vPv07vcLDZpp3sRriuNnDETJYWfggETOr9nt3BJeOzoCbiD3pXlW9GIBIoU0EDYavdLG36ML7g==}
     peerDependencies:
-      effect: ^4.2.1
+      effect: ^4.2.3
 
-  '@effect/platform-node-shared@4.2.1':
-    resolution: {integrity: sha512-c2dtjIuXQZ9O5NfizsFnV5ecIDGx/AekcS8dMXT1WVAf+hreBypVyYnpWYjkKqCxaJUqBfFkByJWsm8yruzsMQ==}
+  '@effect/platform-node-shared@4.2.3':
+    resolution: {integrity: sha512-fjg+9pUEB6X5c7LkWFNfah+g538nZa7t5dYcVCI4e/DGUn+MhARSEjx49lTtRDKzYn1RtvPZg0PG0vHxF86c+g==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: ^4.2.1
+      effect: ^4.2.3
 
-  '@effect/platform-node@4.2.1':
-    resolution: {integrity: sha512-CnhbuIoM8oxEzgsRznv7cCyaQtN8XBMoDuUtd7z/V759GlJOBZccu6L84Su5LQb+i1ywoZQ+K2laF8ZX9v7rHQ==}
+  '@effect/platform-node@4.2.3':
+    resolution: {integrity: sha512-mxcz+0JjZeK0NMuyRHO8LYeqAhq+F9OnoBxEWgNaDNIYPa3SxJPGFXIZXR9vQBtoVRkQj39zse/S89hPXxFafg==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
-      effect: ^4.2.1
+      effect: ^4.2.3
       redis: '>=5.1.0 <7.0.0'
 
   '@effect/tsgo-darwin-arm64@0.78.0':
@@ -1163,20 +1163,20 @@ packages:
     resolution: {integrity: sha512-GuUyBmwZoyxvcdW7QRQWM0d1PJ4+UXQfwA3+E69J1TTP1MWS4/cfCD20B+i39l9J6wiDRX8JLOQJMQ2NmN1fug==}
     hasBin: true
 
-  '@effect/ui-devtools@4.2.1':
-    resolution: {integrity: sha512-xiVobha7xTKz8WDRn3BK6tNOBsJynsbGFlo1VCbhpxxQ1vLa6ToBoWELySnMHvlNji1k6KRfg0BZkCJ/v0WuYA==}
+  '@effect/ui-devtools@4.2.3':
+    resolution: {integrity: sha512-AwBfEnPj3uiCs+RgOrbR7yXgWwO6OzPKvGlNLVbP4WL7ZqmDGVqctxbJ5EoVq0mAsbu0HnvHv7j/7cNgW1SQ2A==}
     hasBin: true
     peerDependencies:
-      '@effect/platform-node': ^4.2.1
-      effect: ^4.2.1
+      '@effect/platform-node': ^4.2.3
+      effect: ^4.2.3
     peerDependenciesMeta:
       '@effect/platform-node':
         optional: true
 
-  '@effect/vitest@4.2.1':
-    resolution: {integrity: sha512-7F/u/v1xbegPssiyTjGUzpFe2U0V/+jJ4I0KgPPjdc4HNHb35fDPJBWd57Ok8GdT2EDF9n8DIa6EHMcFCCFQfg==}
+  '@effect/vitest@4.2.3':
+    resolution: {integrity: sha512-+CUFXhWGzpPxSqjBW+crPtbHO8DhjcjJJQY98I7wySjGnd/utzj02K2NkyD6aEmjitvtPejDdv0FYTXkFLZ5pw==}
     peerDependencies:
-      effect: ^4.2.1
+      effect: ^4.2.3
       vitest: '>=5.0.0 <6.0.0'
 
   '@emnapi/core@2.0.0-alpha.6':
@@ -5598,8 +5598,8 @@ packages:
   eastasianwidth@0.2.0:
     resolution: {integrity: sha512-I88TYZWc9XiYHRQ4/3c5rjjfgkjhLyW2luGIheGERbNQ6OY7yTybanSpDXZa8y7VUP9YmDcYa+eyq4ca7iLqWA==}
 
-  effect@4.2.1:
-    resolution: {integrity: sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw==}
+  effect@4.2.3:
+    resolution: {integrity: sha512-2PnV/2Esh4NoB315HaDO9XCQDoSOkIXjfcUXbdLfM+or8GG0qfKZD34Kk15t10nbotUvYfj1dbz2RgvWFs/XiA==}
 
   electron-to-chromium@1.5.472:
     resolution: {integrity: sha512-s4+nfT29b0FKpVKoaIxl2pWsoNcn7A/nMPSrxayw4T3BsmPeV2lF9Y06BsAQeMGhCTQ4nYJ5XST7jkqe4ZEqFw==}
@@ -7154,6 +7154,7 @@ packages:
 
   rpc-websockets@9.3.9:
     resolution: {integrity: sha512-2iQDaTB4g5fDB2ihrTFSJSibCEuxaRi1q7qTW7ZO9/M5/TC+ToHA4D9/ffNLEbAoHNNrcdeP05oATNk44SKZXA==}
+    deprecated: This version is deprecated. Please upgrade to rpc-websockets@10.
 
   rxjs@7.8.1:
     resolution: {integrity: sha512-AA3TVj+0A2iuIoQkWEK/tqFjBq2j+6PO6Y0zJcvzLAFhEFIO3HL0vls9hWLncZbAAbK0mar7oZ4V079I/qPMxg==}
@@ -8839,31 +8840,31 @@ snapshots:
 
   '@dual-bundle/import-meta-resolve@4.2.1': {}
 
-  '@effect/openapi-generator@4.2.1(@effect/platform-node@4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1))(effect@4.2.1)':
+  '@effect/openapi-generator@4.2.3(@effect/platform-node@4.2.3(bufferutil@4.1.0)(effect@4.2.3)(redis@6.3.1))(effect@4.2.3)':
     dependencies:
-      '@effect/platform-node': 4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)
-      effect: 4.2.1
+      '@effect/platform-node': 4.2.3(bufferutil@4.1.0)(effect@4.2.3)(redis@6.3.1)
+      effect: 4.2.3
       swagger2openapi: 7.0.8
     transitivePeerDependencies:
       - encoding
 
-  '@effect/platform-browser@4.2.1(effect@4.2.1)':
+  '@effect/platform-browser@4.2.3(effect@4.2.3)':
     dependencies:
-      effect: 4.2.1
+      effect: 4.2.3
 
-  '@effect/platform-node-shared@4.2.1(bufferutil@4.1.0)(effect@4.2.1)':
+  '@effect/platform-node-shared@4.2.3(bufferutil@4.1.0)(effect@4.2.3)':
     dependencies:
       '@types/ws': 8.18.2
-      effect: 4.2.1
+      effect: 4.2.3
       ws: 8.23.4(bufferutil@4.1.0)(utf-8-validate@6.0.6)
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
 
-  '@effect/platform-node@4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)':
+  '@effect/platform-node@4.2.3(bufferutil@4.1.0)(effect@4.2.3)(redis@6.3.1)':
     dependencies:
-      '@effect/platform-node-shared': 4.2.1(bufferutil@4.1.0)(effect@4.2.1)
-      effect: 4.2.1
+      '@effect/platform-node-shared': 4.2.3(bufferutil@4.1.0)(effect@4.2.3)
+      effect: 4.2.3
       redis: 6.3.1
       undici: 8.14.1
     transitivePeerDependencies:
@@ -8901,15 +8902,15 @@ snapshots:
       '@effect/tsgo-win32-arm64': 0.78.0
       '@effect/tsgo-win32-x64': 0.78.0
 
-  '@effect/ui-devtools@4.2.1(@effect/platform-node@4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1))(effect@4.2.1)':
+  '@effect/ui-devtools@4.2.3(@effect/platform-node@4.2.3(bufferutil@4.1.0)(effect@4.2.3)(redis@6.3.1))(effect@4.2.3)':
     dependencies:
-      effect: 4.2.1
+      effect: 4.2.3
     optionalDependencies:
-      '@effect/platform-node': 4.2.1(bufferutil@4.1.0)(effect@4.2.1)(redis@6.3.1)
+      '@effect/platform-node': 4.2.3(bufferutil@4.1.0)(effect@4.2.3)(redis@6.3.1)
 
-  '@effect/vitest@4.2.1(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(effect@4.2.1)(msw@3.0.11(@types/node@24.19.5)(supports-color@7.2.0)(typescript@7.1.1-rc)(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)':
+  '@effect/vitest@4.2.3(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(effect@4.2.3)(msw@3.0.11(@types/node@24.19.5)(supports-color@7.2.0)(typescript@7.1.1-rc)(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.16)(yaml@2.9.1))(vitest@5.1.2)':
     dependencies:
-      effect: 4.2.1
+      effect: 4.2.3
       vitest: 5.1.2(@types/node@24.19.5)(@vitest/browser-playwright@5.1.2)(@vitest/ui@5.1.2)(msw@3.0.11(@types/node@24.19.5)(supports-color@7.2.0)(typescript@7.1.1-rc)(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.16)(yaml@2.9.1)))(vite@8.4.4(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.108.2)(sass@1.108.2)(tsx@4.23.16)(yaml@2.9.1))
     transitivePeerDependencies:
       - '@types/node'
@@ -13963,7 +13964,7 @@ snapshots:
 
   eastasianwidth@0.2.0: {}
 
-  effect@4.2.1: {}
+  effect@4.2.3: {}
 
   electron-to-chromium@1.5.472: {}
 

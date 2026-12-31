@@ -26,6 +26,27 @@ const violations = (host: Element, contrastExempt: boolean) =>
     )
   );
 
+/**
+ * Waits for a popup that is still entering: axe reads one at opacity 0 as
+ * absent, so it reports the page hidden behind it.
+ */
+const popupsEntered = (host: Element) =>
+  Effect.promise(async () => {
+    const entering = [
+      ...(host.shadowRoot?.querySelectorAll("[data-starting-style]") ?? []),
+    ];
+    if (entering.length === 0) return;
+    await expect
+      .poll(() =>
+        entering.every(
+          (popup) =>
+            !popup.hasAttribute("data-starting-style") &&
+            popup.getAnimations().length === 0
+        )
+      )
+      .toBe(true);
+  });
+
 describe.each(caseThemes)("Design System Cases in $name", (theme) => {
   for (const { part, name, case: c } of designSystemCases) {
     it.effect(
@@ -35,6 +56,7 @@ describe.each(caseThemes)("Design System Cases in $name", (theme) => {
           const consoleError = vi.spyOn(console, "error");
           const stage = yield* caseStage(theme.settings);
           yield* BrowserCase.mount(c, stage.root);
+          yield* popupsEntered(stage.host);
 
           expect(yield* violations(stage.host, theme.contrastExempt)).toEqual(
             []

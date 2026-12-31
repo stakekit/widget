@@ -62,7 +62,9 @@ describe("Borrow Review", () => {
         .toExist()
         .expect(Locator.text("cbBTC / USDC"))
         .toExist()
-        .expect(Locator.text(borrowReview.command.args.marketId))
+        .expect(
+          Locator.text(borrowReview.command.args.marketId, { exact: false })
+        )
         .toBeAbsent();
     })
   );
@@ -124,7 +126,7 @@ describe("Borrow Review", () => {
           .toExist()
           .expect(Locator.text("0.000002 → 0.000001 USDC"))
           .toExist()
-          .expect(Locator.text("$0.00"))
+          .expect(Locator.text("$0.00", { exact: false }))
           .toBeAbsent();
       })
   );
@@ -165,7 +167,7 @@ describe("Borrow Review", () => {
         .expect(
           Locator.and(
             Locator.attr("href", "https://docs.yield.xyz/docs/terms-of-use"),
-            Locator.text("Terms of Use")
+            Locator.text("Terms of Use", { exact: false })
           )
         )
         .toExist();
@@ -221,7 +223,11 @@ describe("Borrow Review", () => {
       });
       s.expect(Locator.text("Review warning"))
         .toExist()
-        .expect(Locator.text("exceeds the currently known borrow capacity"))
+        .expect(
+          Locator.text("exceeds the currently known borrow capacity", {
+            exact: false,
+          })
+        )
         .toExist()
         .expect(confirm)
         .toBeDisabled(false);
@@ -237,7 +243,10 @@ describe("Borrow Review", () => {
         ...borrowReview,
         riskVerdict: { _tag: "Block", reason },
       });
-      s.expect(Locator.text(copy)).toExist().expect(confirm).toBeDisabled();
+      s.expect(Locator.text(copy, { exact: false }))
+        .toExist()
+        .expect(confirm)
+        .toBeDisabled();
     })
   );
 

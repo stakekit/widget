@@ -81,7 +81,12 @@ describe("Borrow flow: prompting while the wallet signs", () => {
             .expect(prompt)
             .toHaveText(/Approve the Borrow transaction in your wallet/);
           yield* play
-            .expect(Locator.inside(prompt, Locator.text("External Provider")))
+            .expect(
+              Locator.inside(
+                prompt,
+                Locator.text("External Provider", { exact: false })
+              )
+            )
             .toBeAbsent();
           yield* play
             .expect(Locator.inside(prompt, HtmlLocator.role("img")))

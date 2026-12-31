@@ -123,10 +123,9 @@ const sheetTestIds = {
   search: "select-modal__search-input",
 };
 
-/** The token sheet over its rows; `h.lazy` keys it by `_key`. */
+/** The token sheet over its rows. */
 const tokenSheetView = (
   h: Html.H<typeof Msg.Type>,
-  _key: "token-sheet",
   open: boolean,
   search: string,
   options: ReturnType<typeof tokenSheetOptions>,
@@ -295,10 +294,9 @@ const yieldSheetOptions = identityMemo(
   }
 );
 
-/** The yield sheet with its sort; `h.lazy` keys it by `_key`. */
+/** The yield sheet with its sort. */
 const yieldSheetView = (
   h: Html.H<typeof Msg.Type>,
-  _key: "yield-sheet",
   open: boolean,
   search: string,
   sort: YieldSort,
@@ -414,7 +412,6 @@ export const catalogPickers = (
   const tokenSheet = () =>
     h.lazy(
       tokenSheetView,
-      "token-sheet",
       model.sheet === "token",
       model.tokenSearch,
       tokenSheetOptions(tokenSelection.filtered, configuration, translator),
@@ -424,7 +421,6 @@ export const catalogPickers = (
   const yieldSheet = (selected: EarnYieldWithProvider) =>
     h.lazy(
       yieldSheetView,
-      "yield-sheet",
       model.sheet === "yield",
       model.yieldSearch,
       model.sort,

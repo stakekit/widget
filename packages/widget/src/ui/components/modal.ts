@@ -36,38 +36,6 @@ export const WalletModalKey = Component.sharedKey({
   schema: Schema.Boolean,
 });
 
-const WalletModalWatchEvents = UiSchema.TaggedEnum({
-  Changed: { open: Schema.Boolean },
-});
-
-const WalletModalWatchMessage = UiSchema.TaggedEnum({
-  ChangedShare: { open: Schema.Boolean },
-});
-
-/**
- * Reports to its Modal whether a wallet SDK's modal is open
- * (`WalletModalKey`), when a provider shares it. A child of its own: a
- * component that both reads a share and takes slots overflows the type
- * checker at its call sites (effect 4.2.1).
- */
-const WalletModalWatch = Html.component({
-  name: "WalletModalWatch",
-  model: Schema.Null,
-  message: WalletModalWatchMessage,
-  events: WalletModalWatchEvents,
-  reads: {
-    walletModal: {
-      provider: WalletModalKey,
-      optional: true,
-      onChange: (open) => WalletModalWatchMessage.ChangedShare({ open }),
-    },
-  },
-}).make({
-  init: () => null,
-  update: ($, { open }) => $.emit(WalletModalWatchEvents.Changed({ open })),
-  view: () => View.text(""),
-});
-
 /** The one viewport width a Modal reads: a sheet below it, a dialog from it. */
 const dialogQuery = "(min-width: 520px)";
 
@@ -253,7 +221,7 @@ const ObserveBodyScroll = Mount.makeStream(
  * ruled off from it once it overflows) and `titleStatus` (right after the
  * title, such as a `Spinner` while work is pending).
  */
-const ModalComponent = Html.component({
+export const Modal = Html.component({
   name: "Modal",
   props: ModalProps,
   model: Schema.Struct({
@@ -266,6 +234,13 @@ const ModalComponent = Html.component({
   message: ModalMessage,
   events: ModalEvents,
   slots: ["body", "footer", "titleStatus"],
+  reads: {
+    walletModal: {
+      provider: WalletModalKey,
+      optional: true,
+      onChange: (open) => ModalMessage.ChangedWalletModal({ open }),
+    },
+  },
 }).make({
   init: () => ({
     wide: null,
@@ -293,13 +268,7 @@ const ModalComponent = Html.component({
       overlayEntry("modal", () => ModalMessage.PressedEscapeOverlay()),
   ],
   view: (h, model) => {
-    const watch = WalletModalWatch(h, {
-      onEmit: {
-        Changed: ({ open }) => ModalMessage.ChangedWalletModal({ open }),
-      },
-    });
-    if (model.wide === null)
-      return h.span.pipe(sx(styles.contents)).children(watch);
+    if (model.wide === null) return h.span.pipe(sx(styles.contents));
     const aside = steppedAside(h.props, model);
     // Stepped aside, the dialog stays open, so it keeps its opener, but
     // draws nothing and is not modal, so the surface over it takes focus and
@@ -330,7 +299,6 @@ const ModalComponent = Html.component({
             h.span
               .pipe(sx(styles.contents))
               .children(
-                watch,
                 dialog
                   .portal(h.div)
                   ?.children(
@@ -371,7 +339,6 @@ const ModalComponent = Html.component({
           onEmit: { ...onEmit, Snapped: () => undefined },
           view: (drawer) =>
             h.span.pipe(sx(styles.contents)).children(
-              watch,
               drawer.portal(h.div)?.children(
                 aside
                   ? null
@@ -419,40 +386,6 @@ const ModalComponent = Html.component({
         });
   },
 });
-
-type ModalEvent = typeof ModalEvents.Type;
-
-/** What a caller passes a `Modal`. */
-export type ModalOptions<M> = Readonly<{
-  /** Tells two Modals under one parent apart. */
-  key?: string;
-  props: ModalProps;
-  onEmit: Readonly<{
-    RequestedClose: (
-      event: Extract<ModalEvent, { _tag: "RequestedClose" }>
-    ) => M | undefined;
-    PressedBack: (
-      event: Extract<ModalEvent, { _tag: "PressedBack" }>
-    ) => M | undefined;
-  }>;
-  slots?: Readonly<{
-    body?: View.Input<M>;
-    footer?: View.Input<M>;
-    titleStatus?: View.Input<M>;
-  }>;
-}>;
-
-/**
- * The `Modal` component, called as any component is. Its call is typed by
- * hand: effect 4.2.1's inferred call type for a component that takes slots
- * and draws a kit popup overflows the type checker at every call site
- * (TS2589).
- */
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the component's own call, typed by hand (TS2589 above).
-export const Modal = ModalComponent as unknown as <M>(
-  h: Html.H<M>,
-  options: ModalOptions<M>
-) => View.Node<M>;
 
 /** Whether an open Modal hides for another surface over it. */
 const steppedAside = (

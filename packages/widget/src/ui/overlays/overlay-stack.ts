@@ -47,9 +47,8 @@ export const makeOverlayStack = (): OverlayStack => {
 
 /**
  * The Widget Instance's overlay stack; the element provides one per
- * instance. A reference with a default, not a requirement: Effect UI 4.2.1
- * cannot type a call to a component that takes slots and has a requirement
- * (TS2589), and `Modal` takes slots.
+ * instance. A reference with a default, not a requirement, so the views that
+ * draw a popup need no requirement of their own.
  */
 export const OverlayStack = Context.Reference<OverlayStack>(
   "@stakekit/widget/ui/OverlayStack",

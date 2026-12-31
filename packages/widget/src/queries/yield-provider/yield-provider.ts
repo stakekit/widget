@@ -21,7 +21,8 @@ export class YieldProviders extends Query.Service<YieldProviders>()(
   {
     success: ProvidersById,
     error: ApiReadError,
-    staleTime: "5 minutes",
+    // Read ahead: a function, so a failed prefetch is read again (conventions.ts).
+    staleTime: () => "5 minutes",
   }
 ) {
   static readonly layer = this.toLayer(

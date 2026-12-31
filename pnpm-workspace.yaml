@@ -45,15 +45,15 @@ catalog:
   "@commitlint/cli": ^21.3.0
   "@commitlint/config-conventional": ^21.3.0
   "@creit-tech/stellar-wallets-kit": jsr:2.8.0
-  "@effect/openapi-generator": 4.2.1
-  "@effect/platform-browser": 4.2.1
-  "@effect/platform-node": 4.2.1
+  "@effect/openapi-generator": 4.2.3
+  "@effect/platform-browser": 4.2.3
+  "@effect/platform-node": 4.2.3
   # Bundles the Effect-patched tsrs that runs type-aware lint and type checking
   # in one pass. Upgrade it together with oxlint and typescript: each release patches only
   # the versions its README lists.
   "@effect/tsgo": 0.78.0
-  "@effect/ui-devtools": 4.2.1
-  "@effect/vitest": 4.2.1
+  "@effect/ui-devtools": 4.2.3
+  "@effect/vitest": 4.2.3
   "@ledgerhq/wallet-api-client": ^1.19.1
   "@ledgerhq/wallet-api-core": ^2.6.0
   "@msw/playwright": ^0.7.0
@@ -116,7 +116,7 @@ catalog:
   cosmjs-types: ^0.11.0
   d3-shape: ^3.2.1
   dependency-cruiser: ^18.9.1
-  effect: 4.2.1
+  effect: 4.2.3
   esbuild: ^0.28.2
   husky: ^9.1.7
   i18next: ^27.2.15
@@ -153,6 +153,11 @@ catalogs:
     typescript: ~6.0.3
 
 minimumReleaseAge: 4320
+# Effect 4.2.3 (published 2026-12-30T02:52Z) carries Effect UI fixes the widget needs before
+# its three-day age; drop this exclusion once it is older.
+minimumReleaseAgeExclude:
+  - effect@4.2.3
+  - "@effect/*@4.2.3"
 
 overrides:
   "@reown/appkit": 1.8.24

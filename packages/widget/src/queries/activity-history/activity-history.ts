@@ -183,7 +183,8 @@ export class ActivityHistory extends Query.InfiniteService<ActivityHistory>()(
     error: ApiReadError,
     cursor: ActivityHistoryCursor,
     next: (lastPage) => Option.fromNullishOr(lastPage.next),
-    staleTime,
+    // Read ahead: a function, so a failed prefetch is read again (conventions.ts).
+    staleTime: () => staleTime,
     reactivityKeys,
   }
 ) {
