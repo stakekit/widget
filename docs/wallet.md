@@ -75,6 +75,27 @@ non-EVM WalletConnect connection runs in this order:
 4. The approved session is recorded for its namespace. Its account updates
    become a wagmi `change`; its deletion or expiry, a `disconnect`.
 
+**Another AppKit on the page.** A page has one `w3m-modal` element, which draws
+only the AppKit that defined it. Where that is the host's, the picker shows the
+pairing URI itself, as a link to copy (`WalletModal.pairingLink`), for EVM
+WalletConnect too. Back ends the attempt and offers the wallets again.
+
+**SDK dialogs.** SDKs draw their dialogs in the page body, where an open Widget
+dialog would cover them and take their presses. Every open one steps aside while
+an SDK's shows (`WalletModal.presentationOpen`):
+
+- AppKit and TON Connect report when their modal opens and closes. Once TON
+  Connect's opened to connect a wallet, the picker stays aside until that
+  attempt ends.
+- The SDKs of Tron Ledger, Solana Mobile and Coinbase report nothing, so
+  `connectBesideSdkDialogs` watches the page for their elements while they
+  connect. For Coinbase that is only the bar that offers to open a blocked popup
+  again. When such an SDK explains a failure in its own dialog, the picker
+  reports it once the user closed that.
+
+Tron Ledger's SDK loads on the first connect and takes one connect at a time: a
+second one joins the first.
+
 On a phone, the WalletConnect SDK opens the wallet app again for each request:
 the one picked in AppKit, or the MetaMask or Ledger row's own. Each session
 keeps its app, also when a connection reuses it without a QR. A deep link that
@@ -185,29 +206,44 @@ a rejected Promise is a failure, whatever its code.
   An Android app connected through the Mobile Wallet Adapter is asked to
   authorize the site again with each request; if it refuses, it disconnects.
   Closing the SDK's overlay, or losing the app's session, ends the request. Its
-  outcome is then unknown, unless the app only signs.
+  outcome is then unknown, unless the app only signs. Closing a dialog of the
+  SDK before the app was reached is a decline.
 - EVM: the wallet broadcasts. The WalletConnect SDK gives a request up after
   five minutes, and loses the answer if the page was suspended for longer, so
   the outcome is then unknown. So is any other failed send, or an answer without
   a hash, unless the user refused it or the error shows it never left. A step
-  with an unknown outcome is not offered again. The other WalletConnect families only sign:
-  nothing was sent, and Retry asks again.
+  with an unknown outcome is not offered again. The wallet's first refusal
+  decides. After some, viem would ask again with `wallet_sendTransaction` and
+  tell only that answer, so only a wallet that lacks `eth_sendTransaction` is
+  asked that way. The other WalletConnect families only sign: nothing was sent,
+  and Retry asks again.
 - TON: the wallet broadcasts. Closing TonConnect's dialog does not end the
   request: the signer waits until the wallet answers. TonConnect receives no
   answer while the page is hidden, so the wait ends only once the request
   expired, after five minutes, and the page was then shown for 30 seconds. Its
-  outcome is then unknown.
+  outcome is then unknown, as it is when no hash can be read from the answer.
+- Ledger Live: it signs and broadcasts in one request. A failure is unknown
+  unless the user refused it or it is one that surely came before the broadcast
+  (`wasNotSent` in `ledger/signer.ts`). Ledger Live builds a TON message body
+  itself, from the fields `ton-ledger-body.ts` reads: a comment, Tonstakers'
+  deposit or a jetton burn. Any other body fails before the wallet is asked, as
+  the pool would receive the amount without its instruction.
 - An unknown outcome (`WalletOutcomeUnknownError`) means the wallet may have
   sent the transaction and can no longer say. It offers no Retry, which could
   send a second one.
 - Safe: the signer keeps each proposal for the Widget Instance's life, so
-  signing the same transaction again waits instead of proposing twice. An
-  unreadable status is pending. Only a new confirmation by the user replaces a
-  failed or cancelled proposal; Retry repeats the failure. A message the Safe
-  would sign on-chain fails, and it signs no confidential-balance permit.
+  signing the same transaction again follows it instead of proposing twice. An
+  unreadable status is pending. The signer looks for about 14 minutes. A
+  proposal its owners have not approved by then is no failure
+  (`WalletProposalPendingError`): Steps says it waits for them, and Retry looks
+  again. Only a new confirmation by the user replaces a failed or cancelled
+  proposal; Retry repeats the failure. A message the Safe would sign on-chain
+  fails, and it signs no confidential-balance permit.
 - External Provider: the host broadcasts. It may accept a request to broadcast
   later only when the Transaction Workflow opts in
-  ([ADR 0017](adr/0017-external-transaction-requests.md)).
+  ([ADR 0017](adr/0017-external-transaction-requests.md)). A bare string is
+  followed as the hash. Any other answer to a send that can't be read has an
+  unknown outcome, except an `error` without a hash: nothing was sent.
 
 ## Persisted state
 

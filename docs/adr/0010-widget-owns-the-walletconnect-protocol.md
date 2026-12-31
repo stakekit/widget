@@ -51,3 +51,7 @@ inert `UniversalProvider`, because AppKit otherwise creates a default-prefix
 provider, observes and patches the provider it is given, and refuses to open
 while it believes it is connected. No protocol session ever passes through
 AppKit.
+
+A page has one AppKit modal element, which draws only the AppKit that defined
+it. Where that is the host's, the wallet picker presents the pairing URI itself,
+as a link to copy.

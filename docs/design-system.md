@@ -164,6 +164,13 @@ takes, rendered as `data-testid`. Neither is a host contract: hosts style only
 
 - `ScrollArea` and `VirtualList` fade an edge that cuts content off, so a
   clipped pane reads as scrolling. Reuse `scrollPaneStyles` for a new pane.
+- A pane that overflows keeps its scroll from chaining to the page. One that
+  fits leaves the wheel and touch to the page. `scrollPaneStyles.pane` tells
+  them apart by `data-has-overflow-y`, which a new pane must set while it
+  overflows.
+- The element stops the wheel and touch moves that scroll a pane, or are over
+  an open popup, at the shadow root (`src/app/element/scroll-guard.ts`). A host
+  dialog's scroll lock would otherwise cancel them. A pane needs no code for it.
 - A pane keeps its scrollbar's gutter whether or not it overflows, so content
   that grows never shifts. An element that scrolls with the browser's scrollbar
   applies `scrollStyles.stableGutter` beside its `overflow`. A `Modal` whose

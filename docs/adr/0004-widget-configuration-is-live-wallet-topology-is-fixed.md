@@ -24,6 +24,14 @@ previous provider. Other valid settings can still apply. By contrast,
 patch invalid by itself, is reported and discarded in full, and the rest of its
 batch is checked without it. Replace the element to change a fixed setting.
 
+**The host wallet never waits for a valid request.** The element checks a
+request whole: one invalid field keeps the last accepted configuration, and the
+request waits for a later write to complete it. The host's wallet is the
+exception, in a rejected request and in a discarded patch. A valid one applies
+at once. An invalid one disconnects the last, unless it stays on its account and
+chain. Keeping the last one would show, and ask to sign with, an account the
+host may have left.
+
 **The Layout** is live but never changes under a running Execution, whose
 Transaction Flow is mounted in it: replacing the Layout would end the
 Execution. From the moment the Transaction Workflow starts until the user
@@ -38,4 +46,6 @@ Write interdependent fields together.
 
 Instance services are built once, at mount; the wallet and Transaction Workflow
 services are built once per wallet start. Neither is rebuilt from a
-configuration change, and all are finalized when the element is removed.
+configuration change, and all are finalized when the element is removed. An
+element inserted again starts a new Widget Instance from its request or, when
+that is invalid, from the last accepted configuration.

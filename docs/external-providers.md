@@ -48,8 +48,11 @@ address to reconnect. Don't use `null` or `undefined` for the address.
 
 Replace `widget.externalProviders` with a new, complete snapshot whenever
 `currentAddress`, `currentChain`, `supportedChainIds` or callbacks change.
-These changes apply live. `initToken` is read only at mount, and only without
-a [`token` URL parameter](configuration.md#url-parameters).
+These changes apply live, even when another setting in the same update is
+invalid. A snapshot that is invalid itself, for example without a required
+callback, disconnects the last account unless its address and chain are the
+same. `initToken` is read only at mount, and only without a
+[`token` URL parameter](configuration.md#url-parameters).
 
 - Pass the actual `currentChain` as an integer, including an unknown ID. If omitted,
   the widget uses the first supported configured chain. On an unsupported
@@ -102,13 +105,40 @@ your widget version.
 While mounted, the widget still registers it. Omitting the hash can let the
 user sign and send the transaction twice. A rejected promise is a failure
 without a hash, not a cancellation. Convert a user decline from your SDK into
-the `cancelled` result. Error messages may be shown to the user. A bare hash
-or signature string fails the call and triggers `yield-config-error`.
+the `cancelled` result. Error messages may be shown to the user.
 
-Within one widget instance, leaving and reopening a transaction while a wallet
-request is in flight waits for that request. A retry after a decline, refusal
-or dropped transaction can call the wallet again. The widget checks a continued
-or later step against Yield before requesting another signature.
+The widget handles results that don't match the table like this:
+
+- **A bare string** from `sendTransaction` or `sendBorrowTransaction` triggers
+  `yield-config-error`, but the widget follows it as the hash. From
+  `signMessage` it triggers the event and fails the call. From `signTypedData`
+  or `signZamaPermit` it only fails the call.
+- **Any other send result the widget can't read** has an unknown outcome, as the
+  transaction may have been sent. Examples are `success` without a hash, or
+  `pending` when `txMeta.externalRequest` isn't true. The user is told to check
+  the wallet's history and can't retry. While it is mounted, the widget never
+  asks your wallet for that transaction again.
+- **An `error` without `txHash`** always counts as not sent, even if the rest
+  can't be read. The user can retry.
+
+### When the user leaves an open request
+
+A transaction counts as sent from the moment the widget calls your wallet. The
+steps then offer **Leave** instead of **Cancel**, and leaving doesn't end the
+request. Within one widget instance, what follows depends on where the user
+goes next:
+
+- **Review:** leaving returns to the page the user started from, not to Review.
+  Starting over creates another action with new `txId`s, so the widget calls
+  your wallet for it even while the first request is open. Only the Zama
+  approvals and conversions the widget builds return to Review. Confirming
+  there waits for the open request.
+- **Activity:** when Activity offers **Continue** for the action, continuing it
+  waits for the open request and doesn't call your wallet again.
+
+A retry after a decline, refusal or dropped transaction can call the wallet
+again. The widget checks a continued or later step against Yield before
+requesting another signature.
 
 ## External Transaction Requests
 
@@ -209,3 +239,14 @@ Wallet SDKs such as WalletConnect/AppKit and TON Connect can open dialogs in
 the page body, outside the widget. A host modal can block focus or presses
 there. Use a non-modal container or connect the wallet yourself through
 `externalProviders` so the widget doesn't open an SDK dialog.
+
+If the widget connects the wallet, also check these:
+
+- **Your own AppKit.** A page has one AppKit dialog. If your AppKit loaded
+  first, the widget can't show its pairing there. Its wallet picker then shows
+  the WalletConnect link for the user to copy into their wallet.
+- **Content Security Policy.** The widget itself needs no permission for inline
+  styles. The dialogs do: AppKit, TON Connect and Tron Ledger's SDK add
+  `<style>` elements to the page, which needs `'unsafe-inline'` in
+  `style-src-elem` (or `style-src`). AppKit's SVGs and some of its elements also
+  have `style` attributes, which `style-src-attr` covers.

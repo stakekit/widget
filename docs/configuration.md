@@ -39,6 +39,9 @@ widget.update({ language: "fr" });
   apply first, then a preassigned `config`, then individual properties.
 - Reading `config` returns a shallow snapshot of what you requested, not
   resolved defaults or proof that every value took effect.
+- Inserting a removed element again starts a new widget from everything you
+  last requested, changed fixed settings included. If that request is invalid,
+  it starts from the last accepted configuration instead.
 
 ### Which changes take effect?
 
@@ -55,24 +58,30 @@ fixed settings, even if wallet startup is still pending.
 
 `update()` accepts live fields only. Use `config` or properties to supply
 fixed settings initially. A successful settings change does not rerun
-initialization or reapply a deep link. A new `layout` keeps the user's page. In
-`compact`, which has no Borrow pages, Earn or Manage opens instead.
+initialization or reapply a deep link. A new `layout` keeps the user's page. A
+widget with `borrowEnabled` runs only in `dashboard`: it rejects an update to
+`layout: "compact"`.
 
 ### Errors and warnings
 
 - A rejected initial configuration shows an unavailable notice. A rejected
-  update leaves the last valid settings in effect. The widget remembers the
-  rejected request and reports `yield-config-error` again on each invalid
-  batch. Once you repair the invalid field, **all** pending values apply.
-  Restore any unwanted values explicitly. A patch invalid by itself (for
-  example `update({ language: "de" })` in JavaScript or a patch containing a
-  fixed field) is reported and discarded instead: the batch's other writes
-  apply as if you had never called it.
+  update leaves the last valid settings in effect, except for the host wallet.
+  The widget remembers the rejected request and reports `yield-config-error`
+  again on each invalid batch. Once you repair the invalid field, **all**
+  pending values apply. Restore any unwanted values explicitly. A patch invalid
+  by itself (for example `update({ language: "de" })` in JavaScript or a patch
+  containing a fixed field) is reported and discarded instead: the batch's
+  other writes apply without it.
+- The host wallet doesn't wait for the other settings, because the user may
+  have left the account the widget still shows. A valid `externalProviders` in
+  a rejected update or a discarded patch applies at once. An invalid one
+  disconnects the last account, unless it names the same `currentAddress` and
+  `currentChain`: then the last valid wallet stays.
 - `yield-config-error` does **not** always mean the entire update was rejected.
   Adding or removing `externalProviders` restores the previous provider but
   other valid fields can apply. A wallet with no supported chain still replaces
-  the previous wallet, with signing disabled. The event can also report an
-  invalid wallet callback result.
+  the previous wallet, with signing disabled. The event also reports a wallet
+  callback that [returned a bare string](external-providers.md#signing-and-broadcasting).
 - `yield-config-warning` reports an ignored change or a dropped value. Valid
   siblings still apply. Examples include an invalid color, an unknown chain ID
   in `supportedChainIds`, or invalid entries in `validatorsConfig`,
@@ -284,3 +293,18 @@ declare module "vue" {
   }
 }
 ```
+
+### Unset values in Vue and Preact
+
+When a bound value becomes `undefined`, Preact sets the property to `""`. Vue
+sets it to `""` over a string and to `0` over a number. For settings that have
+an [attribute](#properties-and-attributes), the property reads them like this:
+
+- `""` unsets a string or number setting, and `0` unsets `initialChain`.
+- `""` unsets a boolean that is set. On one that is not, it means `true`, as in
+  Vue's `<yield-widget hideGasFee>`. Bind booleans to `true` or `false`.
+
+Object and function settings such as `appearance` have no attribute and reject
+`""`. In Preact, bind one `config` object and leave out what you don't need.
+Inside `config` and `update()`, `""` and `0` are ordinary values: use
+`undefined` to unset a setting there.

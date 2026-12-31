@@ -147,7 +147,8 @@ begins. A started command retains it even if current Wallet State changes.
 for non-EVM sessions. Each session belongs to one namespace and one topic.
 
 **WalletConnect Presentation**: The display of a pending pairing URI as a QR
-code, wallet explorer, or wallet deep link. It never owns protocol sessions.
+code, wallet explorer, wallet deep link, or link to copy. It never owns protocol
+sessions.
 
 **Wallet Signer**: How a connected wallet signs for the Widget, including
 recognizing its own **Cancelled Wallet Request**. A signing method it lacks is a
