@@ -231,14 +231,16 @@ a rejected Promise is a failure, whatever its code.
 - An unknown outcome (`WalletOutcomeUnknownError`) means the wallet may have
   sent the transaction and can no longer say. It offers no Retry, which could
   send a second one.
-- Safe: the signer keeps each proposal for the Widget Instance's life, so
-  signing the same transaction again follows it instead of proposing twice. An
+- Safe: the signer keeps each proposal in storage, so signing the same
+  transaction again follows it instead of proposing twice, also after a reload.
+  A Direct Transaction's proposal it keeps only for the Widget Instance's life:
+  its key says what it does, so an old approval could stand in for a new one. An
   unreadable status is pending. The signer looks for about 14 minutes. A
   proposal its owners have not approved by then is no failure
   (`WalletProposalPendingError`): Steps says it waits for them, and Retry looks
-  again. Only a new confirmation by the user replaces a failed or cancelled
-  proposal; Retry repeats the failure. A message the Safe would sign on-chain
-  fails, and it signs no confidential-balance permit.
+  again. A failed or cancelled proposal is replaced for any Execution but the one
+  that made it, whose Retry repeats the failure. A message the Safe would sign
+  on-chain fails, and it signs no confidential-balance permit.
 - External Provider: the host broadcasts. It may accept a request to broadcast
   later only when the Transaction Workflow opts in
   ([ADR 0017](adr/0017-external-transaction-requests.md)). A bare string is
