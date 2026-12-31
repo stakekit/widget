@@ -1295,6 +1295,7 @@
     "borrow_unchecked_count_other": "Nous n'avons pas pu vérifier {{count}} fournisseurs d'emprunt",
     "borrow_unchecked_body": "Vos positions y sont peut-être absentes ou pas à jour.",
     "market_closed": "Ce marché est fermé",
+    "market_closed_repay_first": "Ce marché est fermé. Remboursez votre dette pour retirer ce montant.",
     "market_unreadable": "Détails du marché indisponibles"
   },
   "yield_types": {

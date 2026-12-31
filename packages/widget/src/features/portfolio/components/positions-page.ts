@@ -9,6 +9,7 @@ import { DateTime, Effect, Schedule, Schema, Stream } from "effect";
 import { Command, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { BorrowReview } from "../../../domain/borrow-flow/review-intake.ts";
 import { MarketId } from "../../../domain/borrow/ids.ts";
 import { YieldId } from "../../../domain/identity/identifiers.ts";
 import { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
@@ -60,6 +61,11 @@ export const PositionsPageMessage = UiSchema.TaggedEnum({
     visit: PositionsVisit,
   },
   PressedBorrowPosition: { marketId: MarketId, visit: PositionsVisit },
+  /** Repays or withdraws the whole of a balance in a closed market. */
+  PressedClosedMarketExit: {
+    review: Schema.toType(BorrowReview),
+    visit: PositionsVisit,
+  },
 });
 
 const PositionsPageEvents = UiSchema.TaggedEnum({
@@ -164,6 +170,13 @@ export const positionsPageUpdate = positionsPage.update({
       navigation.BorrowPosition.push({ params: { marketId } }).pipe(
         Command.asNoop
       )
+    ),
+  PressedClosedMarketExit: ($, { review, visit }) =>
+    $.emit(PositionsPageEvents.OpenedPosition({ visit })).run(
+      navigation.BorrowPositionReview.push({
+        params: { marketId: review.command.args.marketId },
+        search: { intake: review },
+      }).pipe(Command.asNoop)
     ),
 });
 

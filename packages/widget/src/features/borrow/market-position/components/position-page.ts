@@ -3,6 +3,8 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Route, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { prepareClosedMarketExit } from "../../../../domain/borrow-flow/closed-market-exit.ts";
+import type { UnmanagedBalance } from "../../../../domain/borrow/borrow-positions.ts";
 import { MarketId, TokenAddress } from "../../../../domain/borrow/ids.ts";
 import type { MarketPosition } from "../../../../domain/borrow/market-position.ts";
 import { BorrowPositionActionKey } from "../../../../domain/borrow/position-action-key.ts";
@@ -36,6 +38,7 @@ import {
   EmptyState,
   ErrorState,
   LoadingRegion,
+  Notice,
   PaneTransition,
   SplitView,
   Stack,
@@ -47,7 +50,10 @@ import {
   BorrowFlow,
   BorrowFlowRoute,
 } from "../../../borrow-transaction-flow/views.ts";
-import { PositionPageHeader } from "../../../portfolio/views.ts";
+import {
+  PositionPageHeader,
+  UnmanagedBalanceListItem,
+} from "../../../portfolio/views.ts";
 import { trackPage } from "../../../tracking/views.ts";
 import type { WalletShare } from "../../../wallet/index.ts";
 import { WalletKey } from "../../../wallet/views.ts";
@@ -163,6 +169,21 @@ const positionOf = (reads: Reads, queries: Results, marketId: MarketId) =>
       currentBorrowPositions(ownerOf(reads), borrowPositionsOf(queries)),
       marketId
     )
+  );
+
+/** What the wallet still has in the market while the API has it closed. */
+const closedBalancesOf = (reads: Reads, queries: Results, marketId: MarketId) =>
+  Option.match(
+    AsyncResult.value(
+      currentBorrowPositions(ownerOf(reads), borrowPositionsOf(queries))
+    ),
+    {
+      onNone: () => [],
+      onSome: ({ unmanagedBalances }) =>
+        unmanagedBalances.filter(
+          ({ balance }) => balance.marketId === marketId
+        ),
+    }
   );
 
 /** An open position, the wallet's scope and owner it belongs to. */
@@ -293,7 +314,9 @@ const BorrowPositionPageModel = Schema.Struct({
  * intent belongs to the market position entry's owner, which the page sends
  * each change; the chosen action is the page's. A link to an action chooses
  * it whenever the link changes. A flow's Review, Steps or Complete runs in
- * the left column while the right keeps the position. The header with the
+ * the left column while the right keeps the position. A closed market has no
+ * position: only a flow leaving it shows here, beside what is still there.
+ * The header with the
  * actions, and the position's column, load in a Loading Region each, per
  * market and wallet owner.
  */
@@ -635,9 +658,20 @@ export const BorrowPositionPageNoDeps = Html.component({
         return { actions: null, info: loadFailed };
       }
       if (held === null) {
+        const closed = closedBalancesOf(h.reads, h.queries, marketId);
         return {
           actions: null,
-          info: EmptyState(h, { title: t("borrow.position_details.empty") }),
+          info:
+            closed.length > 0 && scope !== null
+              ? closedMarketInfo(h, {
+                  address: scope.address,
+                  closed,
+                  configuration,
+                  onReview: flow?._tag === "BorrowPositionReview",
+                  tokenBalances: tokenBalancesOf(h.queries),
+                  translator,
+                })
+              : EmptyState(h, { title: t("borrow.position_details.empty") }),
         };
       }
       const { position } = held;
@@ -708,6 +742,43 @@ export const BorrowPositionPageNoDeps = Html.component({
     });
   },
 });
+
+/**
+ * What is still in a closed market. Review came without the wallet's
+ * balances, so its warning about them shows here.
+ */
+const closedMarketInfo = (
+  h: Html.H<BorrowPositionPageMessage>,
+  {
+    address,
+    closed,
+    configuration,
+    onReview,
+    tokenBalances,
+    translator: { t, language: locale },
+  }: Readonly<{
+    address: WalletScopeKey["address"];
+    closed: ReadonlyArray<UnmanagedBalance>;
+    configuration: WidgetConfig;
+    onReview: boolean;
+    tokenBalances: ReturnType<typeof tokenBalancesOf>;
+    translator: Translator;
+  }>
+) =>
+  closed.flatMap((unmanaged) => [
+    UnmanagedBalanceListItem(h, { t, locale, configuration }, unmanaged),
+    ...(onReview
+      ? (prepareClosedMarketExit({ address, tokenBalances, unmanaged })?.summary
+          .warnings ?? [])
+      : []
+    ).map((warning) =>
+      Notice(h, {
+        tone: "warning",
+        title: t("borrow.review_page.warning_title"),
+        body: t(`borrow.review_page.warnings.${warning}`),
+      })
+    ),
+  ]);
 
 /**
  * The position's summary, its risk alert and its details, under a notice
