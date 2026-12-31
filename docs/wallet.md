@@ -249,14 +249,15 @@ a rejected Promise is a failure, whatever its code.
 
 ## Persisted state
 
-| Key / prefix                                     | Owner                       | Purpose                                                                                                  |
-| ------------------------------------------------ | --------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `wc@2:*:stakekit-walletconnect`                  | WalletConnectProtocol       | Non-EVM sessions and pairings                                                                            |
-| `wc@2:*:stakekit-appkit-presentation`            | WalletConnectPresentation   | AppKit's inert provider; never a session                                                                 |
-| `wc@2:*:stakekit-evm-walletconnect`              | EVM WalletConnect connector | EVM sessions                                                                                             |
-| `sk-widget@1//walletConnectSessionOwner/<topic>` | WalletConnectProtocol       | The session's namespace and expiry, a key per topic so tabs don't collide; without any, no SDK is loaded |
-| `sk-widget@1//walletConnectApp/<session>`        | `walletAppChoice`           | The wallet app that session's requests open; `eip155` names the EVM session                              |
-| `sk-widget@1//wagmi.*`                           | wagmi and family connectors | Recent connector, `loggedOut`, connection and disconnect markers, TonConnect (`tonconnect:*`)            |
+| Key / prefix                                     | Owner                       | Purpose                                                                                                                                       |
+| ------------------------------------------------ | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wc@2:*:stakekit-walletconnect`                  | WalletConnectProtocol       | Non-EVM sessions and pairings                                                                                                                 |
+| `wc@2:*:stakekit-appkit-presentation`            | WalletConnectPresentation   | AppKit's inert provider; never a session                                                                                                      |
+| `wc@2:*:stakekit-evm-walletconnect`              | EVM WalletConnect connector | EVM sessions                                                                                                                                  |
+| `sk-widget@1//walletConnectSessionOwner/<topic>` | WalletConnectProtocol       | The session's namespace and expiry, a key per topic so tabs don't collide; without any, no SDK is loaded                                      |
+| `sk-widget@1//walletConnectApp/<session>`        | `walletAppChoice`           | The wallet app that session's requests open; `eip155` names the EVM session                                                                   |
+| `sk-widget@1//wagmi.*`                           | wagmi and family connectors | Recent connector, `loggedOut`, connection and disconnect markers, TonConnect (`tonconnect:*`)                                                 |
+| `sk-widget@1//safeProposals/<network>:<address>` | Safe signer                 | A Safe's proposals by transaction. Dropped once failed or cancelled, or seven days after last seen executed; at most 100, executed ones first |
 
 The `wc@2` entries live in the IndexedDB database that every WalletConnect
 client on the origin shares, the rest in localStorage. Without usable storage,
