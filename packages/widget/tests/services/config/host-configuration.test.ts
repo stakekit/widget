@@ -430,8 +430,11 @@ describe("HostConfigurationStore with a host wallet in an invalid request", () =
     });
   });
 
-  it("keeps the account an invalid wallet stays on", () => {
-    const invalid = { ...provider, initToken: "ether" };
+  it.each([
+    ["the same address", "0xabc"],
+    ["the same EVM address in other casing", "0xABC"],
+  ])("keeps the account of an invalid wallet on %s", (_, currentAddress) => {
+    const invalid = { ...provider, currentAddress, initToken: "ether" };
     const written = mountedStore({ externalProviders: provider });
     written.write("externalProviders", invalid);
     expect(written.flush()).toMatchObject({
@@ -444,6 +447,21 @@ describe("HostConfigurationStore with a host wallet in an invalid request", () =
     expect(patched.flush()).toMatchObject({
       _tag: "Accepted",
       configuration: { externalProviders: { currentAddress: "0xabc" } },
+      errors: [{ path: "externalProviders.initToken" }],
+    });
+  });
+
+  it("disconnects for an invalid wallet whose non-EVM address differs in casing", () => {
+    const solana = { ...provider, currentAddress: "7xKXtg", currentChain: 501 };
+    const store = mountedStore({ externalProviders: solana });
+    store.write("externalProviders", {
+      ...solana,
+      currentAddress: "7XKXTG",
+      initToken: "ether",
+    });
+    expect(store.flush()).toMatchObject({
+      _tag: "Accepted",
+      configuration: { externalProviders: { currentAddress: "" } },
       errors: [{ path: "externalProviders.initToken" }],
     });
   });

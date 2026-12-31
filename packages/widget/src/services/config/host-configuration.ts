@@ -1,4 +1,4 @@
-import { Equal, Predicate, Result, Struct } from "effect";
+import { Equal, Option, Predicate, Result, Struct } from "effect";
 import { dedupe } from "effect/Array";
 
 import {
@@ -7,8 +7,10 @@ import {
   type YieldWidgetConfiguration,
 } from "../../domain/configuration/contract.ts";
 import type { ConfigurationIssue } from "../../domain/host-events/contract.ts";
+import { addressIdentity } from "../../domain/identity/identifiers.ts";
 import {
   decodeHostConfiguration,
+  decodeWalletAccount,
   type HostConfigurationWarning,
   type InvalidHostConfiguration,
   type InvalidHostConfigurationIssue,
@@ -379,21 +381,35 @@ export const rejectedPresentation = (
 type AppliedConfiguration = MountedConfiguration &
   Readonly<{ applied: WidgetConfig }>;
 
-/** Whether an invalid host wallet names the account and chain of the last. */
-const staysOnAccount = (
-  wallet: unknown,
-  last: Readonly<{ currentAddress?: unknown; currentChain?: unknown }>
-): boolean =>
-  Predicate.isObject(wallet) &&
-  wallet.currentAddress === last.currentAddress &&
-  wallet.currentChain === last.currentChain;
+/**
+ * The last host wallet once an invalid one replaces it: disconnected, as the
+ * host may have left its account, unless the invalid one still names that
+ * account and chain. EVM addresses compare case-insensitively, others exactly.
+ */
+const afterInvalidWallet = <Wallet extends object>(
+  last: Wallet,
+  invalid: unknown
+): Wallet => {
+  const stays = Option.exists(
+    decodeWalletAccount(last),
+    (from) =>
+      from.currentAddress === "" ||
+      Option.exists(
+        decodeWalletAccount(invalid),
+        (to) =>
+          addressIdentity(to.currentAddress) ===
+            addressIdentity(from.currentAddress) &&
+          to.currentChain === from.currentChain
+      )
+  );
+  return stays ? last : { ...last, currentAddress: "" };
+};
 
 /**
  * The last accepted configuration with the host wallet of an invalid request,
  * or `undefined` when that changes nothing. The wallet never waits for the
  * other fields: keeping the last one would show, and ask to sign with, an
- * account the host may have left. For the same reason a wallet that is invalid
- * itself disconnects the last one, unless it stays on its account.
+ * account the host may have left.
  */
 const checkWalletAlone = (
   wallet: unknown,
@@ -415,10 +431,8 @@ const checkWalletAlone = (
       ? undefined
       : check;
   }
-  if (last.currentAddress === "" || staysOnAccount(wallet, last)) {
-    return undefined;
-  }
-  const externalProviders = { ...last, currentAddress: "" };
+  const externalProviders = afterInvalidWallet(last, wallet);
+  if (externalProviders === last) return undefined;
   return {
     _tag: "Accepted",
     configuration: { ...applied, externalProviders },
@@ -502,10 +516,7 @@ export class HostConfigurationStore {
     this.#requested = { ...this.#requested, ...written };
   }
 
-  /**
-   * The host wallet of a discarded patch: the host may have left the account
-   * of the one before it, which an invalid wallet therefore disconnects.
-   */
+  /** A discarded patch's host wallet still replaces the one before it. */
   #keepPatchWallet(wallet: unknown): void {
     if (wallet === undefined) return;
     const issues = ownIssuesOf({ externalProviders: wallet });
@@ -515,8 +526,8 @@ export class HostConfigurationStore {
     }
     this.#discard(issues);
     const last = this.#requested.externalProviders;
-    if (Predicate.isObject(last) && !staysOnAccount(wallet, last)) {
-      this.write("externalProviders", { ...last, currentAddress: "" });
+    if (Predicate.isObject(last)) {
+      this.write("externalProviders", afterInvalidWallet(last, wallet));
     }
   }
 
