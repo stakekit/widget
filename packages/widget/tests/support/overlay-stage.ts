@@ -1,3 +1,4 @@
+import { expect } from "@effect/vitest";
 import { Effect } from "effect";
 import { BrowserCase } from "effect/ui/html/testing";
 import type { Case } from "effect/ui/testing";
@@ -6,6 +7,7 @@ import { shadowSheet } from "../../src/app/element/stylesheets.ts";
 import { escapeGuard } from "../../src/app/element/yield-widget-element.ts";
 import { caseThemeRoot } from "../../src/ui/cases.ts";
 import { makeOverlayStack, OverlayStack } from "../../src/ui/composition.ts";
+import { frames } from "./list-rows.ts";
 import { defaultTheme } from "./mount-view.ts";
 
 /**
@@ -46,6 +48,20 @@ export const mountOverlayCase = (
   });
 
 export { focusedElement } from "../journeys/support/focus.ts";
+
+// The first frame schedules the entrance, so getAnimations() alone can be
+// empty before it starts. Await the actual transition, not a polling deadline.
+export const waitForEntrance = (popup: Element) =>
+  Effect.promise(async (signal) => {
+    while (popup.isConnected && popup.hasAttribute("data-starting-style")) {
+      signal.throwIfAborted();
+      await frames(1);
+    }
+    await Promise.all(
+      popup.getAnimations().map((animation) => animation.finished)
+    );
+    expect(popup.isConnected).toBe(true);
+  });
 
 /** A browser step, such as a user event or a polled assertion, as an Effect. */
 export const step = <A>(run: () => Promise<A>) => Effect.promise(run);
