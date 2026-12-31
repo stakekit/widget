@@ -1483,6 +1483,38 @@ describe("Earn selection", () => {
       }
     );
 
+    describe("once the funded tokens change", () => {
+      const ethOnly = api({ eth: "0.01", usdc: "0", ...priced });
+      const mostlyUsdc = api({ eth: "0.01", usdc: "100", ...priced });
+      const tokensShown = (views: ReadonlyArray<EarnSelectionView>) =>
+        views.flatMap(({ selection }) => selection.token?.token.symbol ?? []);
+
+      it("ranks another wallet's by their own prices from the start", () => {
+        const earn = earnReads();
+        expect(earn.resolve(ethOnly).view.selection.token?.token.symbol).toBe(
+          "ETH"
+        );
+        earn.connect(
+          connectedWallet({
+            address: "0x2222222222222222222222222222222222222222",
+          })
+        );
+
+        const { views } = earn.resolve(mostlyUsdc);
+
+        expect([...new Set(tokensShown(views))]).toEqual(["USDC"]);
+      });
+
+      it("keeps the same wallet's token on screen while the prices load", () => {
+        const earn = earnReads();
+        earn.resolve(ethOnly);
+
+        const { views } = earn.resolve(mostlyUsdc);
+
+        expect(tokensShown(views)).toEqual(views.map(() => "ETH"));
+      });
+    });
+
     it("skips a KYC-gated yield and a minimum above the balance", () => {
       const { view } = earnReads().resolve(
         holding([kycYield, largeMinimumYield, secondYield], {

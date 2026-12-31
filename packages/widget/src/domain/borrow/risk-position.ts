@@ -494,8 +494,40 @@ const projectAtDisplayPrices = (
     return null;
   }
 
+  const isConsistent = moves.every(({ definition }) => definition.consistent);
+  const limitsMatch =
+    isConsistent && limitsMatchHoldings({ ...account, holdings });
   const isWhole =
     enabled.length === 1 || holdingsMakeTotal(collateralUsd, holdings);
+  /**
+   * The most that surely stays once `leaves` is gone, `known` being what the
+   * holdings make at their own limits. An account's limits can be above them,
+   * as in e-mode, and don't show which holding that is for: what leaves takes
+   * all of it, as far as its value allows.
+   */
+  const surelyStays = (
+    now: BigNumber,
+    known: BigNumber,
+    leaves: BigNumber,
+    weightOf: (definition: CollateralDefinition) => BigNumber
+  ) => {
+    const above = BigNumber.maximum(now.minus(known), 0);
+    const aboveLeaves = sumExact(
+      moves.map((move) =>
+        BigNumber.minimum(
+          above,
+          weightOf(move.definition)
+            .negated()
+            .plus(1)
+            .multipliedBy(move.holding?.valueUsd ?? 0)
+        ).multipliedBy(move.leaves)
+      )
+    );
+    return known
+      .minus(leaves)
+      .plus(above)
+      .minus(BigNumber.minimum(aboveLeaves, above));
+  };
   const moved = (
     now: BigNumber,
     whole: BigNumber,
@@ -530,7 +562,12 @@ const projectAtDisplayPrices = (
     );
     const base = isWhole ? known : BigNumber.maximum(whole, known);
     if (base.isZero()) return now.plus(joins);
-    return now.multipliedBy(base.minus(leaves)).dividedBy(base).plus(joins);
+    const share = now.multipliedBy(base.minus(leaves)).dividedBy(base);
+    const stays =
+      limitsMatch || !isWhole
+        ? share
+        : BigNumber.minimum(share, surelyStays(now, known, leaves, weightOf));
+    return stays.plus(joins);
   };
 
   const valuedWith = (
@@ -558,9 +595,6 @@ const projectAtDisplayPrices = (
   });
   const after = valuedWith(() => false);
 
-  const isConsistent = moves.every(({ definition }) => definition.consistent);
-  const limitsMatch =
-    isConsistent && limitsMatchHoldings({ ...account, holdings });
   const isExact =
     limitsMatch ||
     moves.length === 0 ||

@@ -738,6 +738,57 @@ describe("PositionActions view", () => {
   );
 
   it.effect(
+    "waits for a current balance to run a pending action or fill Max",
+    () =>
+      Effect.gen(function* () {
+        const exitOnly = {
+          ...stakingYield,
+          status: { ...stakingYield.status, enter: false },
+        };
+        const restakable = Schema.decodeSync(EarnPosition)({
+          balances: [
+            yieldBalanceFixture({ amount: "2", token, type: "active" }),
+            yieldBalanceFixture({
+              amount: "0.1",
+              token,
+              type: "claimable",
+              pendingActions: (
+                ["CLAIM_REWARDS", "RESTAKE_REWARDS"] as const
+              ).map((type) => ({ intent: "manage", passthrough: type, type })),
+            }),
+          ],
+          outputTokenBalance: null,
+          yieldId: stakingYield.id,
+        });
+        const current = actionProps(props, exitOnly, restakable);
+        const waiting = button("Waiting for your balance");
+        const s = yield* view(props, exitOnly, restakable);
+        s.expect(waiting)
+          .toBeAbsent()
+          .expect(button("Max"))
+          .toBeEnabled()
+          .props({
+            ...current,
+            position: { ...current.position, upToDate: false },
+          })
+          // One button says it for both.
+          .expect(waiting)
+          .toHaveCount(1)
+          .expect(waiting)
+          .toBeDisabled()
+          .expect(button("Claim"))
+          .toBeAbsent()
+          .expect(button("Max"))
+          .toBeDisabled()
+          .props(current)
+          .expect(waiting)
+          .toBeAbsent()
+          .expect(button("Claim"))
+          .toExist();
+      })
+  );
+
+  it.effect(
     "asks to decrypt an encrypted position before withdrawing, and says a reveal failed",
     () =>
       Effect.gen(function* () {

@@ -139,8 +139,8 @@ export const PositionDetailsLoadFailed = <M>(
   });
 
 /**
- * Says the position is as last read, since its yield couldn't be checked
- * again; nothing for one read now.
+ * Says the position is as last read, since it couldn't be checked again;
+ * nothing for one read now.
  */
 export const PositionNotUpToDate = <M>(
   h: Html.H<M>,

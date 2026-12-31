@@ -232,7 +232,7 @@ describe("Deep links flow", () => {
       setUrl,
     } = await setup(worker);
     setCurrentChainId(1);
-    const approveSwitch = holdSwitch();
+    const answerSwitch = holdSwitch();
     setUrl({ accountId: account, yieldId: avaxLiquidStaking.id });
 
     const app = await mountWidget({}, { wallets: customConnectors });
@@ -249,7 +249,7 @@ describe("Deep links flow", () => {
       .toBeInTheDocument();
     await expect.element(app.getByTestId("number-input")).toBeInTheDocument();
 
-    approveSwitch();
+    answerSwitch("approved");
 
     // The balance on the link's network.
     await expect
@@ -262,5 +262,85 @@ describe("Deep links flow", () => {
       .toBeInTheDocument();
 
     await app.unmount();
+  });
+
+  describe("a link to a position on another network than the wallet's", () => {
+    /** The page while the wallet still asks to switch from Ethereum. */
+    const askingToSwitch = async (
+      worker: Parameters<typeof setup>[0],
+      layout: "compact" | "dashboard"
+    ) => {
+      const {
+        account,
+        avaxLiquidStaking,
+        customConnectors,
+        holdSwitch,
+        requestFn,
+        setCurrentChainId,
+        setUrl,
+      } = await setup(worker);
+      setCurrentChainId(1);
+      const answerSwitch = holdSwitch();
+      setUrl({
+        accountId: account,
+        balanceId: "default",
+        yieldId: avaxLiquidStaking.id,
+      });
+      const app = await mountWidget({ layout }, { wallets: customConnectors });
+      await expect
+        .poll(() => requestFn, { timeout: 1000 * 5 })
+        .toHaveBeenCalledWith(
+          expect.objectContaining({ method: "wallet_switchEthereumChain" }),
+          undefined
+        );
+      await expect.element(app.getByTestId("number-input")).toBeInTheDocument();
+      return {
+        answerSwitch,
+        app,
+        position: app.getByTestId("pending-action-card-claimable"),
+        requestFn,
+      };
+    };
+
+    it.for(["compact", "dashboard"] as const)(
+      "opens the position once the wallet has switched, in the %s layout",
+      async (layout, { worker }) => {
+        const { answerSwitch, app, position } = await askingToSwitch(
+          worker,
+          layout
+        );
+        await expect.element(position).not.toBeInTheDocument();
+
+        answerSwitch("approved");
+
+        await expect.element(position).toBeVisible();
+        await app.unmount();
+      }
+    );
+
+    it("stays on Earn when the switch is declined", async ({ worker }) => {
+      const { answerSwitch, app, position, requestFn } = await askingToSwitch(
+        worker,
+        "compact"
+      );
+
+      answerSwitch("declined");
+      const { mock } = requestFn;
+      await expect
+        .poll(() =>
+          mock.calls.some(
+            ([{ method }], call) =>
+              method === "wallet_switchEthereumChain" &&
+              mock.settledResults[call]?.type === "rejected"
+          )
+        )
+        .toBe(true);
+
+      await expect
+        .element(app.getByRole("tab", { name: "Earn", selected: true }))
+        .toBeInTheDocument();
+      await expect.element(position).not.toBeInTheDocument();
+      await app.unmount();
+    });
   });
 });

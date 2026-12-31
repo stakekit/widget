@@ -234,22 +234,27 @@ type PendingActionWallet = Readonly<{
  * What running a pending action does: open its validator selection when it
  * needs one chosen and none was, start it once its command is prepared, or
  * nothing when the position no longer offers it as it stands (an amount out
- * of range included), more validators are chosen than its network takes, or no
- * wallet is connected.
+ * of range included) or is only as last read, more validators are chosen than
+ * its network takes, or no wallet is connected.
  */
 export const pendingActionDecision = ({
   integration,
   offer,
+  upToDate,
   validators,
   wallet,
 }: {
   readonly integration: EarnYieldWithProvider;
   readonly offer: PositionPendingAction | undefined;
+  /** False when the position is as last read: it may have run since. */
+  readonly upToDate: boolean;
   /** The validators chosen in its selection; null when none was opened. */
   readonly validators: ReadonlyArray<ValidatorAddress> | null;
   readonly wallet: PendingActionWallet | null;
 }) => {
-  if (!offer || offer.validation) return { _tag: "Unavailable" } as const;
+  if (!offer || offer.validation || !upToDate) {
+    return { _tag: "Unavailable" } as const;
+  }
   if (
     validators === null &&
     pendingActionNeedsValidatorSelection(offer.pendingAction)

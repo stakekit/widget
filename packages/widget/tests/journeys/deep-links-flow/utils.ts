@@ -1,5 +1,6 @@
 export const setUrl = ({
   accountId,
+  balanceId,
   yieldId,
   pendingaction,
   network,
@@ -7,6 +8,7 @@ export const setUrl = ({
   | {
       yieldId?: string;
       accountId?: string;
+      balanceId?: string;
       pendingaction?: string;
       network?: never;
     }
@@ -14,6 +16,7 @@ export const setUrl = ({
       network: string;
       yieldId?: never;
       accountId?: never;
+      balanceId?: never;
       pendingaction?: never;
     }) => {
   const searchParams = new URLSearchParams();
@@ -26,6 +29,9 @@ export const setUrl = ({
   }
   if (accountId) {
     searchParams.set("accountId", accountId);
+  }
+  if (balanceId) {
+    searchParams.set("balanceId", balanceId);
   }
   if (pendingaction) {
     searchParams.set("pendingaction", pendingaction);

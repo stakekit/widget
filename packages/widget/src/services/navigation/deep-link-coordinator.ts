@@ -26,7 +26,8 @@ type PendingActionIntent = Readonly<{
  * What the Widget Instance shows when the coordinator looks: whether the
  * API is under maintenance, whether the mount animation is done (`ready`),
  * the connected wallet, the pending action a deep link resolved to and the
- * position a position-only link names. `Target` is where each leads.
+ * position a position-only link leads to, once the wallet can hold it.
+ * `Target` is where each leads.
  */
 export type DeepLinkObservation<Target> = Readonly<{
   maintenance: boolean;

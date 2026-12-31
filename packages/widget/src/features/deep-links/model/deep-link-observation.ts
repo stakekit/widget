@@ -1,4 +1,5 @@
-import { Result } from "effect";
+import { Option, Result } from "effect";
+import { AsyncResult } from "effect/reactivity";
 
 import {
   preparePendingActionCommand,
@@ -6,13 +7,17 @@ import {
 } from "../../../domain/action/action-command.ts";
 import type { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
 import type { EarnBalance } from "../../../domain/earn/balance.ts";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import type {
+  EarnYield,
+  EarnYieldWithProvider,
+} from "../../../domain/earn/yield-schema.ts";
 import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import {
   type BalanceDataKey,
   getPositionBalanceDataKey,
 } from "../../../domain/portfolio/positions.ts";
 import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
+import type { ApiReadError } from "../../../queries/conventions.ts";
 import type { InitParams } from "../../../services/config/init-params.ts";
 
 /** The init params a deep link is made of. */
@@ -112,21 +117,44 @@ export const pendingActionTarget = ({
     : null;
 };
 
+type LinkedYield = AsyncResult.AsyncResult<
+  Pick<EarnYield, "network">,
+  ApiReadError
+>;
+
+/**
+ * Whether the wallet can hold the position a link names: it is on the
+ * yield's network. A yield that can't be read holds no link back, as its
+ * position's page offers to read it again.
+ */
+const isOnYieldNetwork = (
+  opportunity: LinkedYield,
+  wallet: WalletScopeKey | null
+) =>
+  Option.match(AsyncResult.value(opportunity), {
+    onNone: () => AsyncResult.isFailure(opportunity),
+    onSome: ({ network }) => network === wallet?.network,
+  });
+
 /**
  * What the coordinator observes (spec §7): maintenance, the mount
  * animation's end, the connected wallet, a position-only link
- * (`yieldId` + `balanceId` without `pendingaction`) and the pending action
- * a pending-action link resolved to, for the wallet it resolved for.
+ * (`yieldId` + `balanceId` without `pendingaction`) once the wallet is on its
+ * yield's network, and the pending action a pending-action link resolved to,
+ * for the wallet it resolved for.
  */
 export const deepLinkObservation = ({
   initParams,
   maintenance,
+  opportunity,
   pendingAction,
   ready,
   wallet,
 }: {
   readonly initParams: LinkParams;
   readonly maintenance: boolean;
+  /** The yield the link names, as far as it was read. */
+  readonly opportunity: LinkedYield;
   /** The resolved pending action, with the wallet it resolved for. */
   readonly pendingAction: Readonly<{
     target: DeepLinkTarget;
@@ -141,7 +169,10 @@ export const deepLinkObservation = ({
     ready,
     wallet,
     position:
-      yieldId !== null && balanceId !== null && pendingaction === null
+      yieldId !== null &&
+      balanceId !== null &&
+      pendingaction === null &&
+      isOnYieldNetwork(opportunity, wallet)
         ? {
             balanceId,
             yieldId,

@@ -393,7 +393,8 @@ export const WidgetFrame = <
      * page in one centred column no wider than the `md` container size, the
      * stacked split view's; `full` fills the width it is given. `narrow` and
      * `wide` keep a least height, so short pages and states don't shrink the
-     * Widget.
+     * Widget, and ask for their width, as far as there is room, in a parent
+     * that sizes them to their content, such as a centering flex or grid.
      */
     width?: FrameWidth;
     /**
@@ -436,61 +437,63 @@ export const WidgetFrame = <
     props: { pageKey: pageKey ?? null, restoreScroll, reveal },
     onEmit: { Revealed: () => onRevealed },
     view: (widgetFrame) =>
-      widgetFrame
-        .frame(h.div)
-        .attrs({
-          part: "frame",
-          "data-sk-frame": "",
-          "data-layout": layout,
-          "data-sk-keyboard": widgetFrame.inset === null ? undefined : "",
-        })
-        .pipe(
-          sx([
-            styles.root,
-            widthStyles[width],
-            widgetFrame.closed && styles.closed,
-            widgetFrame.inset !== null && styles.keyboard(widgetFrame.inset),
-            splitMarker,
-          ])
-        )
-        .children(
-          h.div
-            .pipe(
-              sx([
-                styles.content,
-                minHeightStyles[width],
-                widgetFrame.measured && styles.measured,
-              ])
-            )
-            .children(
-              header !== undefined &&
+      h.div.pipe(sx(askedWidthStyles[width])).children(
+        widgetFrame
+          .frame(h.div)
+          .attrs({
+            part: "frame",
+            "data-sk-frame": "",
+            "data-layout": layout,
+            "data-sk-keyboard": widgetFrame.inset === null ? undefined : "",
+          })
+          .pipe(
+            sx([
+              styles.root,
+              widthStyles[width],
+              widgetFrame.closed && styles.closed,
+              widgetFrame.inset !== null && styles.keyboard(widgetFrame.inset),
+              splitMarker,
+            ])
+          )
+          .children(
+            h.div
+              .pipe(
+                sx([
+                  styles.content,
+                  minHeightStyles[width],
+                  widgetFrame.measured && styles.measured,
+                ])
+              )
+              .children(
+                header !== undefined &&
+                  h.div
+                    .pipe(sx([styles.header, columnStyles[width]]))
+                    .children(header),
                 h.div
-                  .pipe(sx([styles.header, columnStyles[width]]))
-                  .children(header),
-              h.div
-                .attrs({
-                  "data-final-focus": finalFocusOf,
-                  tabindex: finalFocusOf === undefined ? undefined : "-1",
-                })
-                .pipe(sx([styles.page, columnStyles[width]]))
-                .children(page),
-              // Not a `footer`: the host page owns its contentinfo landmark.
-              h.div.pipe(sx(styles.footer)).children(
-                Stack(h, {
-                  direction: "row",
-                  align: "center",
-                  justify: "center",
-                  gap: 4,
-                }).children(
-                  Text(h, { variant: "caption", tone: "muted" }).children(
-                    `${poweredByLabel} `,
-                    TextStrong(h).children(brandName)
-                  ),
-                  Logo(h, { size: "sm" })
+                  .attrs({
+                    "data-final-focus": finalFocusOf,
+                    tabindex: finalFocusOf === undefined ? undefined : "-1",
+                  })
+                  .pipe(sx([styles.page, columnStyles[width]]))
+                  .children(page),
+                // Not a `footer`: the host page owns its contentinfo landmark.
+                h.div.pipe(sx(styles.footer)).children(
+                  Stack(h, {
+                    direction: "row",
+                    align: "center",
+                    justify: "center",
+                    gap: 4,
+                  }).children(
+                    Text(h, { variant: "caption", tone: "muted" }).children(
+                      `${poweredByLabel} `,
+                      TextStrong(h).children(brandName)
+                    ),
+                    Logo(h, { size: "sm" })
+                  )
                 )
               )
-            )
-        ),
+          )
+      ),
   });
 
 const styles = stylex.create({
@@ -561,6 +564,28 @@ const widthStyles = stylex.create({
   narrow: { maxWidth: containerWidth.sm, width: "100%" },
   wide: { maxWidth: frameMaxWidth.wide, width: "100%" },
   full: { width: "100%" },
+});
+
+// Around the frame, not on it: a size container's content says nothing of the
+// width it needs, so a parent that sizes the Widget to its content would give
+// it none. A track from nothing to the frame's width asks for that width and
+// gives way to a narrower parent, which a set width would overflow.
+const askedWidthStyles = stylex.create({
+  narrow: {
+    "::before": {
+      content: '""',
+      display: "grid",
+      gridTemplateColumns: `minmax(0, ${containerWidth.sm})`,
+    },
+  },
+  wide: {
+    "::before": {
+      content: '""',
+      display: "grid",
+      gridTemplateColumns: `minmax(0, ${frameMaxWidth.wide})`,
+    },
+  },
+  full: {},
 });
 
 // The header and the page share one column: until the frame splits a `wide`

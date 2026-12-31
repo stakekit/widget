@@ -286,7 +286,7 @@ const activityPage = Html.component({
           queries: ListedQueries;
         }>) => [
         ...feedEntries(queries),
-        ...pendingOf({ queries, reads }, model).map((action) => ({
+        ...(pendingOf({ queries, reads }, model) ?? []).map((action) => ({
           _tag: "yield" as const,
           action,
         })),
@@ -511,15 +511,22 @@ type PageInput = SourceReads &
 /** The presentation clock the page holds. */
 type PageState = Readonly<{ now: DateTime.Utc | null }>;
 
-/** The actions the Pending filter lists. */
+/**
+ * The actions the Pending filter lists; null until the requests are read and
+ * the clock, which expires them, ticked.
+ */
 const pendingOf = (
   { queries, reads }: SourceReads & Readonly<{ queries: ListedQueries }>,
   { now }: PageState
-) => {
+): ReadonlyArray<YieldAction> | null => {
   const external = pendingExternalOf(queries.external);
   const owner = walletScope(reads.wallet);
-  return external === null || owner === null || now === null
-    ? []
+  // Without a wallet, or a host that tracks its requests, none is read.
+  if (owner === null || (external === null && !queries.external.waiting)) {
+    return [];
+  }
+  return external === null || now === null
+    ? null
     : pendingExternalActions(
         { ...external, actions: discoveredActions(queries) },
         owner,
@@ -531,7 +538,7 @@ type PageProjection = Readonly<{
   actionsResult: ActivityActionsResult<unknown>;
   filterOptionsResult: ActivityFilterOptionsResult<unknown>;
   listKey: string;
-  pending: ReadonlyArray<YieldAction>;
+  pending: ReadonlyArray<YieldAction> | null;
   selectedFilter: ActivityFilter;
 }>;
 
@@ -549,11 +556,12 @@ const pageProjection = (input: PageInput, state: PageState): PageProjection => {
           onSome: totalActivity,
         }),
         options,
-        pendingCount: pending.length,
+        pendingCount: pending?.length ?? 0,
       })
   );
   const selectedFilter = resolveActivityPageFilter({
     filterOptionsResult,
+    pendingCount: pending?.length ?? null,
     selectedFilter: reads.filter,
   });
   return {
@@ -566,8 +574,8 @@ const pageProjection = (input: PageInput, state: PageState): PageProjection => {
 };
 
 /**
- * The Pending filter's rows, once the facts they need are known; null
- * until then.
+ * The Pending filter's rows, each once the facts it needs are known, so a new
+ * request never hides the rows already shown; null while none can show yet.
  */
 const pendingRows = (
   input: PageInput,
@@ -575,13 +583,11 @@ const pendingRows = (
 ): ReadonlyArray<ActivityActionItem> | null => {
   const scope = walletScope(input.reads.wallet);
   if (scope === null) return [];
-  const rows: Array<ActivityActionItem> = [];
-  for (const action of pending) {
+  const rows = pending.flatMap((action) => {
     const row = enrichedEntry({ _tag: "yield", action }, scope, input.queries);
-    if (row === null) return null;
-    rows.push(row);
-  }
-  return rows;
+    return row === null ? [] : [row];
+  });
+  return rows.length === 0 && pending.length > 0 ? null : rows;
 };
 
 /** What the page shows, from its reads and queries. */
@@ -599,7 +605,9 @@ const pageView = (
     actionsResult,
     filterOptionsResult,
     pendingActions:
-      selectedFilter === "pending" ? pendingRows(input, pending) : null,
+      selectedFilter === "pending" && pending !== null
+        ? pendingRows(input, pending)
+        : null,
     selectedFilter,
     walletStatus: resolveActivityPageWalletStatus({
       connectionStatus: wallet.connection.status,

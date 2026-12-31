@@ -15,8 +15,10 @@ import {
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
+import { positionIn } from "../../../support/earn-reads.ts";
 import { unreachable } from "../../../support/queries.ts";
 import { decodeValidator } from "../../../support/validators.ts";
+import { walletPositions } from "../../../support/wallet-positions.ts";
 import {
   connectedWallet,
   mockConnector,
@@ -105,6 +107,36 @@ describe("The value of an amount", () => {
         yield* play.type(amountInput, "1.5");
         yield* play.expect(usd).toBeAbsent();
       })
+    )
+  );
+});
+
+describe("The balance an amount would add to", () => {
+  const estimate = Locator.text("Est. active balance");
+  const held = [positionIn(stake.id, stake.token, "50")];
+
+  it.effect("shows with the amount added", () =>
+    earnPlay({ ...loaded(), positions: walletPositions(held) }, ({ play }) =>
+      Effect.gen(function* () {
+        yield* play.type(amountInput, "1");
+        yield* play.expect(estimate).toExist();
+        yield* play.expect(Locator.text("50 → 51 ETH")).toExist();
+      })
+    )
+  );
+
+  it.effect.each([
+    { name: "held before", unchecked: { kept: held } },
+    { name: "never seen", unchecked: { unseen: [stake.id] } },
+  ])("stays out for a yield the API couldn't check, $name", ({ unchecked }) =>
+    earnPlay(
+      { ...loaded(), positions: walletPositions([], unchecked) },
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.type(amountInput, "1");
+          yield* play.expect(amountSection).toHaveText(/\$2,000\.00/);
+          yield* play.expect(estimate).toBeAbsent();
+        })
     )
   );
 });

@@ -36,6 +36,7 @@ import {
   confidentialYieldFixture,
   yieldApiActionFixture,
   yieldApiTransactionFixture,
+  yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
 import { childOf } from "../../../support/child-locator.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
@@ -164,6 +165,28 @@ describe("Activity page", () => {
         owner: { address: scope.address, network: scope.network },
       });
       s.resolve(ReloadActivity, Component.noop);
+    })
+  );
+
+  it.effect("offers to load the older actions after a refresh failed", () =>
+    Effect.gen(function* () {
+      const s = yield* activity();
+      s.loaded("allCount", { yield: 2, borrow: 0 })
+        .keepPending("categoryCounts")
+        .loaded("feed", [page(["a1"], "more", 2)])
+        .loaded("yields", { yieldId: stake.id }, stake)
+        .loadFailed("feed", unreachable("activity"))
+        .expect(rows)
+        .toHaveCount(1)
+        .click(
+          Locator.inside(
+            Locator.testId("activity-load-more-error"),
+            HtmlLocator.role("button", { name: "Try again" })
+          )
+        )
+        .loadedMore("feed", page(["a2"], null, 2))
+        .expect(rows)
+        .toHaveCount(2);
     })
   );
 
@@ -610,7 +633,7 @@ describe("Activity page with External Requests", () => {
       })
   );
 
-  it.effect("drops from Pending a request the feed saw end", () =>
+  it.effect("shows all the activity once the feed saw the request end", () =>
     Effect.gen(function* () {
       const s = yield* tracked(
         "pending",
@@ -620,7 +643,7 @@ describe("Activity page with External Requests", () => {
         )
       );
       s.expect(rows)
-        .toBeAbsent()
+        .toHaveText(/Request rejected/)
         .expect(HtmlLocator.role("button", { name: /Pending/ }))
         .toBeAbsent();
     })
@@ -730,6 +753,30 @@ describe("Activity page's newest action", () => {
     })
   );
 
+  it.effect("stays while the yield of a newer request loads", () =>
+    Effect.gen(function* () {
+      const other = yieldApiYieldFixture({ id: "other-yield" });
+      const newer = {
+        ...held("newer", DateTime.add(createdAt, { minutes: 5 })),
+        yieldId: other.id,
+      };
+      const s = yield* listing("pending");
+      newestAfter(s, readProviders, ...readFeed(held("request")), tick(now));
+      assert.deepStrictEqual(
+        newestAfter(s, (listed) =>
+          listed.loaded("external", discovered(held("request"), newer))
+        ),
+        yieldTarget("request")
+      );
+      assert.deepStrictEqual(
+        newestAfter(s, (listed) =>
+          listed.loaded("yields", { yieldId: other.id }, other)
+        ),
+        yieldTarget("newer")
+      );
+    })
+  );
+
   it.effect("moves on as the clock expires the first pending one", () =>
     Effect.gen(function* () {
       const expiring = waiting(
@@ -750,23 +797,12 @@ describe("Activity page's newest action", () => {
     })
   );
 
-  it.effect("leaves Pending once the counts show nothing is pending", () =>
+  it.effect("leaves Pending once nothing is, whatever the counts do", () =>
     Effect.gen(function* () {
       const s = yield* listing("pending");
-      // The counts of the categories are the last to load.
-      assert.isNull(newestAfter(s, readProviders, ...readFeed(), tick(now)));
-
-      const newest = newestAfter(s, (listed) =>
-        listed.loadedMany(
-          "categoryCounts",
-          (["stake", "defi", "rwa", "borrow"] as const).map((filter) => ({
-            args: feedArgs(scope, filter, false, true)!,
-            value: { yield: filter === "stake" ? 1 : 0, borrow: 0 },
-          }))
-        )
-      );
-      assert.deepStrictEqual(newest, yieldTarget("a1"));
-      s.resolve(PrefetchFeeds, Component.noop);
+      // Only the clock tells what still waits.
+      assert.isNull(newestAfter(s, readProviders, ...readFeed()));
+      assert.deepStrictEqual(newestAfter(s, tick(now)), yieldTarget("a1"));
     })
   );
 

@@ -31,6 +31,7 @@ import {
   defaultTokenCandidates,
   findInitToken,
   isDefaultTokenChoice,
+  isDirectoryOf,
   tokenYieldsRead,
 } from "./token.ts";
 import {
@@ -212,8 +213,29 @@ const positiveBalanceTokens = identityMemo(
       : []
 );
 
+/** Whether the wallet holds some of the token whose directory is on screen. */
+const holdsShownToken = (
+  {
+    balances,
+    catalog,
+  }: Readonly<{
+    balances: ReadonlyMap<string, BigNumber> | null;
+    catalog: ReadonlyArray<CatalogToken>;
+  }>,
+  shownDirectory: YieldCatalogRead | null
+) =>
+  shownDirectory !== null &&
+  catalog.some(
+    (listed) =>
+      isDirectoryOf(shownDirectory, listed) &&
+      balances?.get(tokenString(listed.token))?.isGreaterThan(0)
+  );
+
 /** The balances as Earn reads them: a failed scan with nothing to show reads as none. */
-const tokenPricing = (observed: EarnObserved) => {
+const tokenPricing = (
+  observed: EarnObserved,
+  shownDirectory: YieldCatalogRead | null
+) => {
   const { balances } = observed;
   const merged = AsyncResult.all({
     balances:
@@ -232,7 +254,8 @@ const tokenPricing = (observed: EarnObserved) => {
   const tokenList = tokens?.length ? tokens : undefined;
   return {
     tokenList,
-    // Wait for the first ranking's prices; later rankings keep the last prices.
+    // Wait for the prices that pick a token. One on screen that the wallet
+    // still holds stays while the balances rank anew, unpriced meanwhile.
     get options(): EarnResourceResult<ReadonlyArray<EarnTokenOption>> {
       // Nothing to rank: the balances' next scan leaves it empty.
       if (loadedCatalog?.length === 0) {
@@ -241,7 +264,8 @@ const tokenPricing = (observed: EarnObserved) => {
       if (
         AsyncResult.isSuccess(merged) &&
         tokenList !== undefined &&
-        AsyncResult.isInitial(observed.balancePrices)
+        AsyncResult.isInitial(observed.balancePrices) &&
+        !holdsShownToken(merged.value, shownDirectory)
       ) {
         return loading();
       }
@@ -641,7 +665,9 @@ export const evaluateSelection = (
       ? undefined
       : { network, category: categoryView.selection.category };
 
-  const pricing = lazy(() => (tokenCatalog ? tokenPricing(observed) : null));
+  const pricing = lazy(() =>
+    tokenCatalog ? tokenPricing(observed, shownDirectory) : null
+  );
   const token = lazy(() => {
     const prices = pricing();
     if (!prices) return null;

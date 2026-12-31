@@ -16,12 +16,18 @@ import {
   WalletScopeKey,
   WalletScopeKeySchema,
 } from "../../../../src/domain/wallet/wallet-scope.ts";
-import { DeepLinks } from "../../../../src/features/deep-links/views.ts";
+import {
+  DeepLinks,
+  type DeepLinksProps,
+} from "../../../../src/features/deep-links/views.ts";
 import { WalletShareSchema } from "../../../../src/features/wallet/components/wallet-key.ts";
 import type { WalletShare } from "../../../../src/features/wallet/index.ts";
 import { WalletKey } from "../../../../src/features/wallet/views.ts";
 import { YieldFlowRoute } from "../../../../src/features/yield-transaction-flow/views.ts";
-import type { WalletScopeOwnerArgs } from "../../../../src/queries/conventions.ts";
+import type {
+  ApiReadError,
+  WalletScopeOwnerArgs,
+} from "../../../../src/queries/conventions.ts";
 import { SingleYieldBalances } from "../../../../src/queries/single-yield-balances/single-yield-balances.ts";
 import { WidgetHealth } from "../../../../src/queries/widget-health/widget-health.ts";
 import { YieldOpportunity } from "../../../../src/queries/yield-opportunity/yield-opportunity.ts";
@@ -32,7 +38,11 @@ import {
   yieldApiYieldFixture,
   yieldBalanceFixture,
 } from "../../../fixtures/index.ts";
-import { flush, queryTestLayer } from "../../../support/queries.ts";
+import {
+  flush,
+  queryTestLayer,
+  unreachable,
+} from "../../../support/queries.ts";
 import { testRouterLayer } from "../../../support/router.ts";
 import {
   ledgerLiveTron,
@@ -88,7 +98,7 @@ const Wallet = (wallet: WalletShare) =>
 /** What the links read: a yield and the wallet's `balances` in it. */
 const services = (
   history: ReturnType<typeof Router.memoryHistory>,
-  yieldDto: typeof integration,
+  opportunity: Effect.Effect<typeof integration, ApiReadError>,
   balances: (owner: WalletScopeOwnerArgs) => Effect.Effect<EarnPosition>
 ) =>
   Layer.mergeAll(
@@ -104,9 +114,7 @@ const services = (
           )
         ),
         YieldProviders.toLayer(Effect.succeed(() => Effect.succeed(new Map()))),
-        YieldOpportunity.toLayer(
-          Effect.succeed(() => Effect.succeed(yieldDto))
-        ),
+        YieldOpportunity.toLayer(Effect.succeed(() => opportunity)),
         SingleYieldBalances.toLayer(
           Effect.succeed(({ owner }) => balances(owner))
         )
@@ -115,60 +123,124 @@ const services = (
     TestMediaQueries.layer
   ).pipe(Layer.provideMerge(TestHost.layer()));
 
-/** A Layout following a link to claim rewards, for the account chosen. */
-const Layout = Html.component({
-  name: "Layout",
-  model: Schema.Struct({ wallet: WalletScopeKeySchema }),
-  message: UiSchema.TaggedEnum({ SwitchedAccount: {} }),
-}).make({
-  init: () => ({ wallet: first }),
-  update: { SwitchedAccount: () => ({ wallet: second }) },
-  view: (h, { wallet }) =>
-    DeepLinks(h, {
-      key: "deep-links",
-      props: {
-        link: {
+/**
+ * The pages a link leads to while the Layout shows wallet `from`, then once it
+ * shows `to`.
+ */
+const ledBySwitching = (
+  link: DeepLinksProps["link"],
+  { from, to }: Readonly<{ from: WalletScopeKey; to: WalletScopeKey }>,
+  opportunity: Effect.Effect<typeof integration, ApiReadError>,
+  balances: (owner: WalletScopeOwnerArgs) => Effect.Effect<EarnPosition>
+) => {
+  const history = Router.memoryHistory("/");
+  const Layout = Html.component({
+    name: "Layout",
+    model: Schema.Struct({ wallet: WalletScopeKeySchema }),
+    message: UiSchema.TaggedEnum({ SwitchedWallet: {} }),
+  }).make({
+    init: () => ({ wallet: from }),
+    update: { SwitchedWallet: () => ({ wallet: to }) },
+    view: (h, { wallet }) =>
+      DeepLinks(h, {
+        key: "deep-links",
+        props: { link, wallet, ready: true },
+        slots: {
+          pages: h.button
+            .on("click", { _tag: "SwitchedWallet" })
+            .children("Switch wallet"),
+        },
+      }),
+  });
+  return Effect.gen(function* () {
+    const play = yield* HtmlPlay.make(
+      Component.provide(
+        Component.provide(Layout, [Wallet(walletShare(connectedWallet()))]),
+        DeepLinkCoordinator.layer
+      ),
+      {}
+    );
+    yield* flush;
+    const before = history.entries().slice(1);
+    yield* play.click(HtmlLocator.role("button", { name: "Switch wallet" }));
+    yield* flush;
+    return { before, after: history.entries().slice(1) };
+  }).pipe(
+    Effect.provide(services(history, opportunity, balances)),
+    Effect.scoped
+  );
+};
+
+describe("DeepLinks", () => {
+  it.effect("waits for the new account's own balances", () =>
+    Effect.gen(function* () {
+      const { before, after } = yield* ledBySwitching(
+        {
           yieldId: integration.id,
           balanceId: null,
           pendingaction: "CLAIM_REWARDS",
           validator: null,
         },
-        wallet,
-        ready: true,
-      },
-      slots: {
-        pages: h.button
-          .on("click", { _tag: "SwitchedAccount" })
-          .children("Switch account"),
-      },
-    }),
-});
-
-describe("DeepLinks", () => {
-  it.effect("waits for the new account's own balances", () => {
-    const history = Router.memoryHistory("/");
-    return Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(
-        Component.provide(
-          Component.provide(Layout, [Wallet(walletShare(connectedWallet()))]),
-          DeepLinkCoordinator.layer
-        ),
-        {}
-      );
-      yield* flush;
-      assert.strictEqual(history.entries().length, 2);
-      assert.include(history.entries()[1], "/pending-action/review");
-
-      yield* play.click(HtmlLocator.role("button", { name: "Switch account" }));
-      yield* flush;
-      assert.strictEqual(history.entries().length, 2);
-    }).pipe(
-      Effect.provide(
-        services(history, integration, ({ address }) =>
+        { from: first, to: second },
+        Effect.succeed(integration),
+        ({ address }) =>
           address === first.address ? Effect.succeed(claimable) : Effect.never
-        )
-      ),
-      Effect.scoped
+      );
+      assert.strictEqual(before.length, 1);
+      assert.include(before[0], "/pending-action/review");
+      assert.deepStrictEqual(after, before);
+    })
+  );
+
+  describe("on a link to a position", () => {
+    const position = `/positions/${integration.id}/default`;
+    /** The wallet starts on another network than the yield's. */
+    const switchingNetwork = (
+      opportunity: Effect.Effect<typeof integration, ApiReadError>
+    ) =>
+      ledBySwitching(
+        {
+          yieldId: integration.id,
+          balanceId: "default",
+          pendingaction: null,
+          validator: null,
+        },
+        {
+          from: new WalletScopeKey({
+            address: first.address,
+            network: "polygon",
+          }),
+          to: first,
+        },
+        opportunity,
+        () => Effect.never
+      );
+
+    it.effect("waits for the wallet to be on the yield's network", () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(
+          yield* switchingNetwork(Effect.succeed(integration)),
+          { before: [], after: [position] }
+        );
+      })
+    );
+
+    it.effect("waits while the yield loads", () =>
+      Effect.gen(function* () {
+        assert.deepStrictEqual(yield* switchingNetwork(Effect.never), {
+          before: [],
+          after: [],
+        });
+      })
+    );
+
+    it.effect("leads to the position when the yield can't be read", () =>
+      Effect.gen(function* () {
+        const { before } = yield* switchingNetwork(
+          Effect.fail(unreachable("yield"))
+        );
+        assert.deepStrictEqual(before, [position]);
+      })
     );
   });
 
@@ -213,7 +285,7 @@ describe("DeepLinks", () => {
       return history.entries().slice(1);
     }).pipe(
       Effect.provide(
-        services(history, tronStaking, () =>
+        services(history, Effect.succeed(tronStaking), () =>
           Effect.succeed(
             tronPosition([votedBalance, withdrawableBalance, rewardsBalance])
           )

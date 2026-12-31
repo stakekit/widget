@@ -80,9 +80,9 @@ export const tokenYieldsRead = (
 });
 
 /** Whether `directory` lists this token's yields of the same category. */
-const isDirectoryOf = (
+export const isDirectoryOf = (
   directory: YieldCatalogRead,
-  option: EarnTokenOption
+  option: Pick<EarnTokenOption, "token" | "availableYields">
 ) => {
   const read = tokenYieldsRead(option);
   return (
