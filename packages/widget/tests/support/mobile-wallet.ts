@@ -50,13 +50,28 @@ const cipher = (sequence: Bytes, iv: Bytes) => ({
   tagLength: 128,
 });
 
-/** The document's body, as far as the SDK shows its overlay there. */
+/** The document's body, as far as the SDK shows its dialogs there. */
 const installOverlay = () => {
-  type Overlay = {
-    readonly localName: string;
+  class Overlay {
     onDismiss?: (event: Event) => void;
-    readonly remove: () => void;
-  };
+    /** Goes on to the app, in the dialog after the local network permission. */
+    onConnect?: () => void;
+    constructor(readonly localName: string) {}
+    get isConnected() {
+      return shown === this;
+    }
+    matches(selector: string) {
+      return selector.split(",").includes(this.localName);
+    }
+    querySelectorAll() {
+      return [];
+    }
+    remove() {
+      if (shown !== this) return;
+      shown = undefined;
+      report({ addedNodes: [], removedNodes: [this] });
+    }
+  }
   type Changes = Readonly<
     Record<"addedNodes" | "removedNodes", ReadonlyArray<Overlay>>
   >;
@@ -81,28 +96,23 @@ const installOverlay = () => {
     }
   );
   vi.stubGlobal("customElements", { get: () => true });
+  vi.stubGlobal("Element", Overlay);
   Object.assign(document, {
+    referrer: "",
     body: {
       appendChild: (overlay: Overlay) => {
         shown = overlay;
         report({ addedNodes: [overlay], removedNodes: [] });
       },
     },
-    createElement: (localName: string): Overlay => {
-      const overlay: Overlay = {
-        localName,
-        remove: () => {
-          if (shown !== overlay) return;
-          shown = undefined;
-          report({ addedNodes: [], removedNodes: [overlay] });
-        },
-      };
-      return overlay;
-    },
+    createElement: (localName: string) => new Overlay(localName),
   });
   return {
-    /** The user taps beside the SDK's spinner. */
+    /** The user taps beside the SDK's dialog or spinner. */
     dismiss: () => shown?.onDismiss?.(new Event("click")),
+    connect: () => shown?.onConnect?.(),
+    /** The tag of the SDK's dialog in the page. */
+    shown: () => shown?.localName,
     /** How many observers still watch the body. */
     observers: () => observers.size,
   };
@@ -227,16 +237,23 @@ export const installMobileWallet = ({
     }
   }
 
+  /** The browser's permission to reach the app on the local network. */
+  const localNetwork: {
+    state: PermissionState;
+    onchange: (() => void) | null;
+  } = { state: "granted", onchange: null };
+
   vi.stubGlobal("WebSocket", WalletSocket);
   vi.stubGlobal("navigator", {
     userAgent: "Mozilla/5.0 (Linux; Android 16) Chrome/140.0.0.0 Mobile",
-    permissions: { query: async () => ({ state: "granted" }) },
+    permissions: { query: async () => localNetwork },
   });
   const overlay = installOverlay();
   Object.assign(window, {
     isSecureContext: true,
     // Where the SDK keeps the authorization.
     localStorage: new MemoryStorage(),
+    matchMedia: () => ({ matches: false }),
     setTimeout,
     clearTimeout,
     location: {
@@ -257,6 +274,15 @@ export const installMobileWallet = ({
     answer,
     dismissOverlay: overlay.dismiss,
     overlayObservers: overlay.observers,
+    /** The tag of the SDK's dialog in the page. */
+    shownDialog: overlay.shown,
+    /** Goes on to the app from the SDK's dialog. */
+    openApp: overlay.connect,
+    /** The browser's local network permission; a change while asked is told. */
+    setLocalNetwork: (state: PermissionState) => {
+      localNetwork.state = state;
+      localNetwork.onchange?.();
+    },
     /** The app is killed, which drops its session with the page. */
     dropSession: () => dropSession(),
     /** The app only signs, and leaves sending to the page. */

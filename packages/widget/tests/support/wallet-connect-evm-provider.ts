@@ -12,6 +12,7 @@ import type { WalletConnectPresentation } from "../../src/services/wallet/intern
 import type { RunWalletEffect } from "../../src/services/wallet/internal/runtime/effect-runner.ts";
 import { connectorsForWallets } from "../../src/services/wallet/wallet-descriptors.ts";
 import { runWalletEffect } from "./run-wallet-effect.ts";
+import { stubWalletModal } from "./wallet-modal.ts";
 
 type Events = WalletConnectEvmProviderEvents;
 type Listeners = {
@@ -131,6 +132,7 @@ export const mountEvmWallets = (
     },
     runWalletEffect: options.runWalletEffect ?? runWalletEffect,
     walletConnectProvider: evmProvider,
+    walletModal: stubWalletModal(),
   });
   return acquireWagmiConfig({
     chains,

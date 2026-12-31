@@ -17,9 +17,11 @@ import { afterAll, beforeAll, beforeEach, vi } from "vitest";
 import { getConfig } from "../../../src/services/wallet/internal/adapters/evm/config.ts";
 import { wagmiOperations } from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
 import { connectorsForWallets } from "../../../src/services/wallet/wallet-descriptors.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { makeFakeExtension, makePage } from "../../support/fake-extension.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 import { makeFakeEvmProvider } from "../../support/wallet-connect-evm-provider.ts";
+import { StillPageObserver } from "../../support/wallet-sdk-fakes.ts";
 
 const account = "0x0000000000000000000000000000000000000001";
 
@@ -48,6 +50,8 @@ vi.mock("@wagmi/connectors", async (original) => ({
 
 beforeAll(() => {
   vi.stubGlobal("window", { location: { origin: "https://host.test" } });
+  vi.stubGlobal("document", { body: {} });
+  vi.stubGlobal("MutationObserver", StillPageObserver);
 });
 afterAll(() => {
   vi.unstubAllGlobals();
@@ -58,38 +62,40 @@ beforeEach(() => {
 });
 
 /** A page load with the default EVM wallets and what `page` stored. */
-const startOn = Effect.fnUntraced(function* (page = makePage()) {
-  const session = makeFakeEvmProvider({ accounts: [account] });
-  yield* Effect.promise(() =>
-    session.connect({ optionalChains: [mainnet.id] })
-  );
-  const { connector } = yield* getConfig({
-    enabledNetworks: new Set(["ethereum"]),
-    institutionalWallets: false,
-    runWalletEffect,
-    walletCatalogue: "default",
-    walletConnectPresentation: {
-      connect: ({ connection }) => connection.effect,
-    },
-    walletConnectProvider: async () => {
-      loads.walletConnect += 1;
-      return session;
-    },
-  });
-  if (!connector) return yield* Effect.die("No EVM wallets");
-  const config = createConfig({
-    chains: [mainnet],
-    connectors: connectorsForWallets([connector], {
-      appName: "Yield",
-      projectId: "project-id",
-    }),
-    multiInjectedProviderDiscovery: false,
-    storage: page.storage,
-    transports: { [mainnet.id]: http() },
-  });
-  yield* wagmiOperations.restore(config, Effect.void);
-  return config;
-});
+const startOn = (page = makePage()) =>
+  Effect.gen(function* () {
+    const session = makeFakeEvmProvider({ accounts: [account] });
+    yield* Effect.promise(() =>
+      session.connect({ optionalChains: [mainnet.id] })
+    );
+    const { connector } = yield* getConfig({
+      enabledNetworks: new Set(["ethereum"]),
+      institutionalWallets: false,
+      runWalletEffect,
+      walletCatalogue: "default",
+      walletConnectPresentation: {
+        connect: ({ connection }) => connection.effect,
+      },
+      walletConnectProvider: async () => {
+        loads.walletConnect += 1;
+        return session;
+      },
+      walletModal: yield* WalletModal,
+    });
+    if (!connector) return yield* Effect.die("No EVM wallets");
+    const config = createConfig({
+      chains: [mainnet],
+      connectors: connectorsForWallets([connector], {
+        appName: "Yield",
+        projectId: "project-id",
+      }),
+      multiInjectedProviderDiscovery: false,
+      storage: page.storage,
+      transports: { [mainnet.id]: http() },
+    });
+    yield* wagmiOperations.restore(config, Effect.void);
+    return config;
+  }).pipe(Effect.provide(WalletModal.layer));
 
 describe("The EVM wallet SDKs a start loads", () => {
   it.effect("are none without a wallet to restore", () =>

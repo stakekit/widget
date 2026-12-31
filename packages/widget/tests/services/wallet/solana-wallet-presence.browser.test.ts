@@ -11,6 +11,7 @@ import {
 import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
+import { stubWalletModal } from "../../support/wallet-modal.ts";
 
 /** Phantom's injected Solana provider, as the extension exposes it. */
 const injectPhantom = () =>
@@ -62,7 +63,9 @@ describe("Solana provider presence", () => {
         const phantom = getSolanaConnectors({
           wallets,
           connection: runtime.connection,
+          runWalletEffect,
           walletCatalogue: "default",
+          walletModal: stubWalletModal(),
         })
           .wallets.map((createWallet) => createWallet({} as never))
           .find((wallet) => wallet.id === "Phantom");

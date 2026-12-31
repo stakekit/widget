@@ -10,11 +10,15 @@ import { WalletService } from "../../../services/wallet/wallet-service.ts";
 import { opaque } from "../../../shared/effect/held-schema.ts";
 import {
   Badge,
+  Card,
   ChipGroup,
+  CopyButton,
   ListGroup,
   Modal,
+  Notice,
   Spinner,
   Stack,
+  Text,
   VisuallyHidden,
 } from "../../../ui/index.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
@@ -56,7 +60,9 @@ export const ConnectDialogMessage = UiSchema.TaggedEnum({
   ChangedOpen: { open: Schema.Boolean },
   ChangedPicker: { picker: PickerSchema },
   ChangedAttempt: { attempt: ConnectionAttempt },
+  ChangedPairingLink: { link: Schema.NullOr(Schema.String) },
   RequestedClose: {},
+  PressedBack: {},
   ChangedEcosystems: { ids: Schema.Array(Schema.String) },
   PressedWallet: { id: Schema.String },
 });
@@ -69,6 +75,15 @@ export class CloseConnectDialog extends Command.Service<CloseConnectDialog>()(
 ) {
   static readonly layer = this.toLayer(
     Effect.map(WalletModal, (modal) => () => modal.connectOpen.set(false))
+  );
+}
+
+/** Opens the picker anew; the connection attempt under way ends. */
+export class ReopenConnectDialog extends Command.Service<ReopenConnectDialog>()(
+  "@stakekit/widget/features/wallet/ReopenConnectDialog"
+) {
+  static readonly layer = this.toLayer(
+    Effect.map(WalletModal, (modal) => () => modal.openConnect)
   );
 }
 
@@ -119,7 +134,9 @@ const groupNameKeys: Readonly<
  * list to one ecosystem. The wallet modal service opens it; each open asks
  * the wallet service to detect injected wallets again, and its rows update
  * in place as results settle. It steps aside while a wallet SDK's own modal
- * shows, such as AppKit's.
+ * shows, such as AppKit's. Where AppKit cannot show a WalletConnect pairing,
+ * the picker shows its link to copy in place of the wallets, until the
+ * attempt ends.
  */
 const ConnectDialogNoDeps = Html.component({
   name: "ConnectDialog",
@@ -129,6 +146,8 @@ const ConnectDialogNoDeps = Html.component({
     ecosystemId: Schema.NullOr(Schema.String),
     picker: PickerSchema,
     attempt: ConnectionAttempt,
+    /** The pairing link to copy into a wallet, while one is waiting. */
+    pairingLink: Schema.NullOr(Schema.String),
   }),
   message: ConnectDialogMessage,
   reads: { instance: WidgetInstanceKey },
@@ -138,6 +157,7 @@ const ConnectDialogNoDeps = Html.component({
     ecosystemId: null,
     picker: closedPicker,
     attempt: "Idle" as const,
+    pairingLink: null,
   }),
   update: {
     // Each open starts on every ecosystem; a closing picker keeps its
@@ -148,7 +168,9 @@ const ConnectDialogNoDeps = Html.component({
         : $.evolve({ open }),
     ChangedPicker: ($, { picker }) => $.evolve({ picker }),
     ChangedAttempt: ($, { attempt }) => $.evolve({ attempt }),
+    ChangedPairingLink: ($, { link }) => $.evolve({ pairingLink: link }),
     RequestedClose: ($) => $.run(CloseConnectDialog.make()),
+    PressedBack: ($) => $.run(ReopenConnectDialog.make()),
     ChangedEcosystems: ($, { ids }) => {
       const filter = $.model.ecosystemId ?? allEcosystems;
       const chosen = ids.find((id) => id !== filter) ?? filter;
@@ -208,6 +230,16 @@ const ConnectDialogNoDeps = Html.component({
         )
       )
     ),
+    Subscription.make(
+      "pairing-link",
+      Stream.unwrap(
+        WalletModal.useSync((modal) => modal.pairingLink.changes)
+      ).pipe(
+        Stream.map((link) =>
+          ConnectDialogMessage.ChangedPairingLink({ link: link ?? null })
+        )
+      )
+    ),
   ],
   view: (h, model) => {
     const { translator } = h.reads.instance;
@@ -231,45 +263,80 @@ const ConnectDialogNoDeps = Html.component({
         closeLabel: t("wallet_modal.close"),
         testId: "wallet-connect-dialog",
         bodyTestId: "wallet-connect-list",
+        back:
+          model.pairingLink === null
+            ? undefined
+            : { label: t("shared.back"), testId: "wallet-connect-back" },
       },
       onEmit: {
         RequestedClose: () => ConnectDialogMessage.RequestedClose(),
-        PressedBack: () => undefined,
+        PressedBack: () => ConnectDialogMessage.PressedBack(),
       },
       slots: {
         titleStatus: model.attempt === "Pending" && Spinner(h, { size: "sm" }),
-        body: Stack(h, { gap: 16 }).children(
-          ecosystems.length > 1 &&
-            ChipGroup(h, {
-              label: t("wallet_modal.ecosystems"),
-              options: [
-                {
-                  value: allEcosystems,
-                  label: t("wallet_modal.all_ecosystems"),
-                },
-                ...ecosystems.map(({ chainGroup }) => ({
-                  value: chainGroup.id,
-                  label: chainGroup.title,
-                })),
-              ],
-              value: [filter],
-              onChange: (ids) =>
-                ConnectDialogMessage.ChangedEcosystems({ ids }),
-            }),
-          model.attempt === "Failed" &&
-            WalletAlert(h, t("wallet_modal.connection_error")),
-          model.attempt === "WalletNotAvailable" &&
-            WalletAlert(h, t("wallet_modal.wallet_not_available")),
-          model.attempt === "TestnetWallet" &&
-            WalletAlert(h, t("wallet_modal.testnet_wallet")),
-          walletSections(h, translator, sections)
-        ),
+        body:
+          model.pairingLink === null
+            ? Stack(h, { gap: 16 }).children(
+                ecosystems.length > 1 &&
+                  ChipGroup(h, {
+                    label: t("wallet_modal.ecosystems"),
+                    options: [
+                      {
+                        value: allEcosystems,
+                        label: t("wallet_modal.all_ecosystems"),
+                      },
+                      ...ecosystems.map(({ chainGroup }) => ({
+                        value: chainGroup.id,
+                        label: chainGroup.title,
+                      })),
+                    ],
+                    value: [filter],
+                    onChange: (ids) =>
+                      ConnectDialogMessage.ChangedEcosystems({ ids }),
+                  }),
+                model.attempt === "Failed" &&
+                  WalletAlert(h, t("wallet_modal.connection_error")),
+                model.attempt === "WalletNotAvailable" &&
+                  WalletAlert(h, t("wallet_modal.wallet_not_available")),
+                model.attempt === "TestnetWallet" &&
+                  WalletAlert(h, t("wallet_modal.testnet_wallet")),
+                walletSections(h, translator, sections)
+              )
+            : pairingBody(h, translator, model.pairingLink),
       },
     });
   },
 });
 
 type H = Html.H<ConnectDialogMessage>;
+
+/** The WalletConnect pairing link, to copy into a wallet. */
+const pairingBody = (h: H, { t }: Translator, link: string) =>
+  Stack(h, { gap: 16 }).children(
+    Notice(h, {
+      tone: "neutral",
+      role: "status",
+      body: t("wallet_modal.pairing_link"),
+    }),
+    Card(h, { variant: "outline", padding: 12 }).children(
+      Stack(h, { direction: "row", align: "center", gap: 12 }).children(
+        Stack(h, { grow: true }).children(
+          Text(h, { tone: "muted", truncate: true })
+            .attr("data-testid", "wallet-connect-pairing-link")
+            .children(link)
+        ),
+        CopyButton(h, {
+          key: "copy-pairing-link",
+          props: {
+            value: link,
+            label: t("wallet_modal.copy_link"),
+            copiedLabel: t("wallet_modal.copied"),
+            size: "sm",
+          },
+        })
+      )
+    )
+  );
 
 const sectionTitle = (
   { t }: Translator,
@@ -348,5 +415,9 @@ const walletSections = (
 
 export const ConnectDialog = Component.provide(
   ConnectDialogNoDeps,
-  Layer.mergeAll(CloseConnectDialog.layer, ConnectWallet.layer)
+  Layer.mergeAll(
+    CloseConnectDialog.layer,
+    ReopenConnectDialog.layer,
+    ConnectWallet.layer
+  )
 );

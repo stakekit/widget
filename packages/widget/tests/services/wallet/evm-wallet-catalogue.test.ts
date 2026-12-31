@@ -14,6 +14,7 @@ import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-err
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 import { makeFakeEvmProvider } from "../../support/wallet-connect-evm-provider.ts";
+import { stubWalletModal } from "../../support/wallet-modal.ts";
 
 const makeCatalogue = Effect.gen(function* () {
   const platform = yield* WalletConnectPresentationPlatform;
@@ -25,6 +26,7 @@ const makeCatalogue = Effect.gen(function* () {
     walletConnectPresentation,
     runWalletEffect,
     walletConnectProvider: async () => makeFakeEvmProvider({ accounts: [] }),
+    walletModal: stubWalletModal(),
   });
   if (!catalogue.connector) return yield* Effect.die("EVM catalogue missing");
 

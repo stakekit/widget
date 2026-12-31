@@ -22,9 +22,10 @@ import { dialogStyles } from "./dialog-styles.ts";
 import { IconButton } from "./icon-button.ts";
 
 /**
- * Whether a wallet SDK's own modal is open (AppKit, TonConnect, the Solana
- * and Stellar pickers), which the wallet services report (spec §6). Every
- * open `Modal` steps aside while it is: it hides, and shows again after.
+ * Whether a wallet SDK's own dialog is on the page (AppKit's, TonConnect's,
+ * and those of the Tron Ledger, Solana Mobile and Coinbase SDKs), which the
+ * wallet services report (spec §6). Every open `Modal` steps aside while one
+ * is: it hides, and shows again after.
  */
 export const WalletModalKey = Component.sharedKey({
   name: "WalletModal",

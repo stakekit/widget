@@ -9,7 +9,7 @@ import {
 } from "../injected-availability.ts";
 import { injectedConnector } from "../injected-connector.ts";
 import { passCorrectChainsToWallet } from "../utils.ts";
-import { coinbaseWallet, type EvmWallets, injectedWallet } from "../wallets.ts";
+import { type EvmWallets, injectedWallet } from "../wallets.ts";
 import bitGoIcon from "./custom-wallet-icons/bitgo.svg";
 import { cactusIcon } from "./custom-wallet-icons/cactus-icon.ts";
 import finoaIcon from "./custom-wallet-icons/finoa.svg";
@@ -194,7 +194,7 @@ export const createFineryWallets = (
   const otherWallets: WalletList[number]["wallets"] = [
     wallets.metaMaskWallet,
     wallets.walletConnectWallet,
-    coinbaseWallet,
+    wallets.coinbaseWallet,
     injectedWallet,
   ].map((w) => passCorrectChainsToWallet(w, evmChains));
 

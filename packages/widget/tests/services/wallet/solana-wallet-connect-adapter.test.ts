@@ -126,7 +126,9 @@ const makeFixture = Effect.fn("makeSolanaWalletConnectFixture")(function* (
       },
     ],
     connection: new Connection("https://solana.test"),
+    runWalletEffect,
     walletCatalogue: "default",
+    walletModal: yield* WalletModal,
   }).wallets[0]?.({} as never);
   if (!wallet) return yield* Effect.die("Solana WalletConnect wallet missing");
   const connector = wallet.createConnector({} as never)({

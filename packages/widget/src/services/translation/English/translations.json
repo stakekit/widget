@@ -304,6 +304,8 @@
     "connect_wallet": "Connect wallet",
     "ecosystems": "Ecosystems",
     "all_ecosystems": "All",
+    "pairing_link": "WalletConnect can't open its window on this page. Copy this link and paste it in your wallet to connect.",
+    "copy_link": "Copy link",
     "connection_error": "Couldn't connect to the wallet. Try again.",
     "wallet_not_available": "This wallet is no longer available. Enable or install its extension and try again.",
     "testnet_wallet": "This wallet is on a test network. Switch it to mainnet and try again.",

@@ -304,6 +304,8 @@
     "connect_wallet": "Connectez un portefeuille",
     "ecosystems": "Écosystèmes",
     "all_ecosystems": "Tous",
+    "pairing_link": "WalletConnect ne peut pas ouvrir sa fenêtre sur cette page. Copiez ce lien et collez-le dans votre portefeuille pour vous connecter.",
+    "copy_link": "Copier le lien",
     "connection_error": "Impossible de connecter le portefeuille. Réessayez.",
     "wallet_not_available": "Ce portefeuille n'est plus disponible. Activez ou installez son extension, puis réessayez.",
     "testnet_wallet": "Ce portefeuille est sur un réseau de test. Passez-le sur le réseau principal, puis réessayez.",

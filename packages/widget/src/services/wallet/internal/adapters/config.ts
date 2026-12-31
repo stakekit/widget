@@ -71,7 +71,11 @@ export const getConfig = Effect.fn("getMiscWalletConfig")(function* (
           buildConnectors && chainsMap.tron !== undefined,
           () => import("./tron/tron-connector.ts"),
           (module) =>
-            module.getTronConnectors({ walletConnectProtocol, runWalletEffect })
+            module.getTronConnectors({
+              walletConnectProtocol,
+              runWalletEffect,
+              walletModal,
+            })
         ),
         buildConnectors &&
         chainsMap.solana !== undefined &&
@@ -88,7 +92,12 @@ export const getConfig = Effect.fn("getMiscWalletConfig")(function* (
               { concurrency: "unbounded" }
             ).pipe(
               Effect.map(([module, wallets]) =>
-                module.getSolanaConnectors({ ...wallets, walletCatalogue })
+                module.getSolanaConnectors({
+                  ...wallets,
+                  runWalletEffect,
+                  walletCatalogue,
+                  walletModal,
+                })
               )
             )
           : Effect.succeed(null),

@@ -5,9 +5,13 @@ import { WalletModal } from "../../src/services/wallet/wallet-modal.ts";
 const unexpectedModalOperation = (operation: string) =>
   Effect.die(`stubWalletModal: unexpected call to ${operation}`);
 
+const unexpectedState = (name: string) => ({
+  changes: Stream.fromEffect(unexpectedModalOperation(`${name}.changes`)),
+  current: unexpectedModalOperation(`${name}.current`),
+});
+
 const unexpectedOpenState = (modal: string) => ({
-  changes: Stream.fromEffect(unexpectedModalOperation(`${modal}.changes`)),
-  current: unexpectedModalOperation(`${modal}.current`),
+  ...unexpectedState(modal),
   opening: unexpectedModalOperation(`${modal}.opening`),
   set: (_open: boolean) => unexpectedModalOperation(`${modal}.set`),
 });
@@ -22,6 +26,13 @@ export const stubWalletModal = (
     closeChain: unexpectedModalOperation("closeChain"),
     connectOpen: unexpectedOpenState("connectOpen"),
     openConnect: unexpectedModalOperation("openConnect"),
-    presentationOpen: unexpectedOpenState("presentationOpen"),
+    pairingLink: {
+      ...unexpectedState("pairingLink"),
+      show: () => unexpectedModalOperation("pairingLink.show"),
+    },
+    presentationOpen: {
+      ...unexpectedState("presentationOpen"),
+      hold: unexpectedModalOperation("presentationOpen.hold"),
+    },
     ...overrides,
   });

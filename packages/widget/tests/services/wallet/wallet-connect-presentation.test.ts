@@ -1,5 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Exit, Fiber, Layer, Option, Queue, Scope } from "effect";
+import {
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Predicate,
+  Queue,
+  Scope,
+  Stream,
+} from "effect";
 import { afterEach, vi } from "vitest";
 
 import { pageStorage } from "../../../src/services/persistence/page-storage.ts";
@@ -137,38 +147,142 @@ describe("The page's AppKit", () => {
     vi.unstubAllGlobals();
   });
 
+  /**
+   * The presentation over a fake of the page's AppKit. `defined` is whether
+   * the page has a modal element before it, `draws` whether that element
+   * shows this AppKit once it is open.
+   */
+  const presentOnPage = Effect.fnUntraced(function* ({
+    defined,
+    draws,
+  }: {
+    readonly defined: boolean;
+    readonly draws: boolean;
+  }) {
+    const opened = yield* Queue.unbounded<string>();
+    const listeners = new Set<(state: unknown) => void>();
+    const state = { closes: 0 };
+    const report = (open: boolean) =>
+      listeners.forEach((listener) => listener({ open }));
+    const appKit = {
+      getCaipNetwork: () => undefined,
+      open: async (options: { readonly uri: string }) => {
+        report(true);
+        Queue.offerUnsafe(opened, options.uri);
+      },
+      close: async () => {
+        state.closes += 1;
+        report(false);
+      },
+      // As AppKit's own, which forgets the wallet picked last.
+      resetWcConnection: () => pageStorage().removeItem(choiceKey),
+      subscribeState: (listener: (state: unknown) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    vi.spyOn(walletConnectPageClients, "appKit").mockResolvedValue(
+      appKit as never
+    );
+    vi.stubGlobal("customElements", {
+      get: () => (defined ? Object : undefined),
+    });
+    vi.stubGlobal("document", {
+      querySelector: () => ({
+        classList: { contains: () => draws },
+        isConnected: true,
+        style: {},
+      }),
+    });
+    const presentation = yield* WalletConnectPresentationPlatform.pipe(
+      Effect.flatMap(({ make }) => make),
+      Effect.provide(
+        yield* Layer.build(WalletConnectPresentationPlatform.layer)
+      )
+    );
+    return { opened, presentation, report, state };
+  });
+
+  it.live.each([
+    ["defined the modal first", { defined: true, draws: false }, 0],
+    [
+      "defined the modal while the widget's loaded",
+      { defined: false, draws: false },
+      1,
+    ],
+  ] as const)(
+    "shows the pairing link in the open picker when the host's AppKit %s",
+    ([, page, closes]) =>
+      Effect.gen(function* () {
+        const walletModal = yield* WalletModal;
+        yield* walletModal.openConnect;
+        const { presentation, state } = yield* presentOnPage(page);
+        const approval = Promise.withResolvers<string>();
+        const connecting = yield* presentation
+          .connect({
+            connection: makeWalletConnectConnection(
+              Effect.promise(() => approval.promise)
+            ),
+            subscribeUri: (publish) => Effect.sync(() => publish(uri)),
+          })
+          .pipe(Effect.forkScoped({ startImmediately: true }));
+
+        expect(
+          yield* walletModal.pairingLink.changes.pipe(
+            Stream.filter(Predicate.isNotUndefined),
+            Stream.runHead
+          )
+        ).toEqual(Option.some(uri));
+        // What AppKit reports of a modal nobody sees hides nothing.
+        yield* Effect.sleep(10);
+        expect(yield* walletModal.presentationOpen.current).toBe(false);
+        expect(yield* walletModal.connectOpen.current).toBe(true);
+
+        approval.resolve("approved");
+        expect(yield* Fiber.join(connecting)).toBe("approved");
+        expect(yield* walletModal.pairingLink.current).toBeUndefined();
+        // AppKit's own close loads its elements into the host's page.
+        expect(state.closes).toBe(closes);
+      }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("takes the pairing link back when the picker opens anew", () =>
+    Effect.gen(function* () {
+      const walletModal = yield* WalletModal;
+      yield* walletModal.openConnect;
+      const { presentation } = yield* presentOnPage({
+        defined: true,
+        draws: false,
+      });
+      const connecting = yield* presentation
+        .connect({
+          connection: makeWalletConnectConnection(Effect.never),
+          subscribeUri: (publish) => Effect.sync(() => publish(uri)),
+        })
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+      yield* walletModal.pairingLink.changes.pipe(
+        Stream.filter(Predicate.isNotUndefined),
+        Stream.runHead
+      );
+
+      yield* walletModal.openConnect;
+
+      expect(yield* Effect.flip(Fiber.join(connecting))).toMatchObject({
+        operation: "wallet-connect-cancelled",
+        cause: { code: 4001 },
+      });
+      expect(yield* walletModal.pairingLink.current).toBeUndefined();
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
   it.live(
     "keeps the connected wallet's app when the first pairing after a reload is cancelled",
     () =>
       Effect.gen(function* () {
-        const opened = yield* Queue.unbounded<string>();
-        const listeners = new Set<(state: unknown) => void>();
-        const report = (open: boolean) =>
-          listeners.forEach((listener) => listener({ open }));
-        const appKit = {
-          getCaipNetwork: () => undefined,
-          open: async (options: { readonly uri: string }) => {
-            report(true);
-            Queue.offerUnsafe(opened, options.uri);
-          },
-          close: async () => report(false),
-          // As AppKit's own, which forgets the wallet picked last.
-          resetWcConnection: () => pageStorage().removeItem(choiceKey),
-          subscribeState: (listener: (state: unknown) => void) => {
-            listeners.add(listener);
-            return () => listeners.delete(listener);
-          },
-        };
-        vi.spyOn(walletConnectPageClients, "appKit").mockResolvedValue(
-          appKit as never
-        );
-        vi.stubGlobal("document", { querySelector: () => null });
-        const presentation = yield* WalletConnectPresentationPlatform.pipe(
-          Effect.flatMap(({ make }) => make),
-          Effect.provide(
-            yield* Layer.build(WalletConnectPresentationPlatform.layer)
-          )
-        );
+        const { opened, presentation, report } = yield* presentOnPage({
+          defined: false,
+          draws: true,
+        });
         pageStorage().setItem(choiceKey, "the connected wallet's app");
 
         const connecting = yield* presentation

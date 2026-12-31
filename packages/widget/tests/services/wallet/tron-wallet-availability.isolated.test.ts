@@ -8,8 +8,11 @@ import { afterEach, vi } from "vitest";
 import { getTronConnectors } from "../../../src/services/wallet/internal/adapters/tron/tron-connector.ts";
 import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors.ts";
 import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
+import { stubWalletModal } from "../../support/wallet-modal.ts";
+import { StillPageObserver } from "../../support/wallet-sdk-fakes.ts";
 
 const tronAddress = "TJRabPrwbZy45sbavfcjinPJC18kjpRTv8";
 
@@ -73,11 +76,12 @@ vi.mock(
   sdk.fakeAdapterModule("tronLedger", "LedgerAdapter")
 );
 
-const descriptors = () => {
+const descriptors = (walletModal = stubWalletModal()) => {
   sdk.adapters.clear();
   const wallets = getTronConnectors({
     walletConnectProtocol: unusedWalletConnectProtocol,
     runWalletEffect,
+    walletModal,
   }).wallets.map((createWallet) => createWallet({} as never));
   const byId = (id: string): WalletDescriptor => {
     const wallet = wallets.find((candidate) => candidate.id === id);
@@ -111,6 +115,7 @@ const inject = (id: keyof typeof injectedGlobals) => {
 };
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   sdk.injected.clear();
   for (const key of ["tron", "tronLink", "isBitKeep", "bitkeep"]) {
     Reflect.deleteProperty(globalThis, key);
@@ -208,7 +213,9 @@ describe("Tron wallet availability", () => {
 
   it.effect("loads the Ledger SDK only when the Ledger wallet connects", () =>
     Effect.gen(function* () {
-      const { byId } = descriptors();
+      vi.stubGlobal("document", { body: {} });
+      vi.stubGlobal("MutationObserver", StillPageObserver);
+      const { byId } = descriptors(yield* WalletModal);
       const connector = byId("tronLedger").createConnector({} as never)({
         emitter: { emit: vi.fn() },
         storage: null,
@@ -225,6 +232,6 @@ describe("Tron wallet availability", () => {
 
       expect(sdk.evaluated.get("tronLedger")).toBe(1);
       expect(accounts).toEqual([tronAddress]);
-    })
+    }).pipe(Effect.provide(WalletModal.layer))
   );
 });
