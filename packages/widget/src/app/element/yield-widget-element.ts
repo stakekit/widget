@@ -50,6 +50,7 @@ import {
 import { unavailableNotice } from "../shell-notice.ts";
 import { type InstanceSeed, unexpectedFailure } from "../widget-instance.ts";
 import { attributes } from "./attributes.ts";
+import { guardScroll } from "./scroll-guard.ts";
 import { installPageCss, shadowSheet } from "./stylesheets.ts";
 import { version } from "./version.ts";
 
@@ -278,6 +279,7 @@ export class YieldWidgetElement extends ElementBase {
   constructor() {
     super();
     this.#container = this.ownerDocument.createElement("div");
+    guardScroll(this.#container);
     this.attachShadow({ mode: "open" }).append(this.#container);
   }
 

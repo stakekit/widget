@@ -579,6 +579,9 @@ export const VirtualList = <M, T>(
         sticky || list.atStart ? 0 : 24,
         list.atEnd ? 0 : 24
       );
+      // At both its ends at once, the list fits. Marked as the kit marks a
+      // `ScrollArea`, which `scrollPaneStyles.pane` reads.
+      const overflowMark = list.atStart && list.atEnd ? undefined : "";
       const regionStyles = sx([
         scrollPaneStyles.pane,
         styles.root,
@@ -738,6 +741,7 @@ export const VirtualList = <M, T>(
       return listbox
         ? h.div
             .attr("tabindex", "-1")
+            .attr("data-has-overflow-y", overflowMark)
             .pipe(regionStyles)
             .children(pinnedTitle, listElement, actionLayer, loadingRow)
         : list
@@ -745,6 +749,7 @@ export const VirtualList = <M, T>(
             // Always a tab stop, so the keyboard reaches it before it is
             // measured to overflow.
             .attr("tabindex", "0")
+            .attr("data-has-overflow-y", overflowMark)
             .pipe(regionStyles)
             .children(pinnedTitle, listElement, loadingRow);
     },

@@ -114,7 +114,9 @@ const rootStyles = stylex.create({
  * properties and the Presentation Setting attributes components read
  * through `presentationMarker`. A preset that fixes the color scheme
  * overrides the requested one. The host's Appearance is set over the scheme
- * and preset themes as inline custom properties.
+ * and preset themes as inline custom properties, which `BrowserHost` writes
+ * through the CSSOM: a host's Content Security Policy that allows no inline
+ * styles would drop the same `style` set with `setAttribute`.
  */
 export const themeRootAttributes = ({
   appearance,
