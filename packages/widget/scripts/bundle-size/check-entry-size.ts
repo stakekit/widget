@@ -37,9 +37,10 @@ import { entryLoadFiles, readManifest } from "./entry-load.ts";
 // models) and the buffer/crypto/stream polyfills Solana, Ledger Live and TON
 // need (0.008 MB). Raised on 2026-12-10 from 0.750 MB, measured at
 // 0.769 MB: Activity and the continuation (24), position actions and the
-// deep-link coordinator (23), and the Borrow flow (27). Still under the
-// 0.95 MB cutover gate (spec §8).
-const budget = { entry: "src/define.ts", maxGzipBytes: 790_000 } as const;
+// deep-link coordinator (23), and the Borrow flow (27). Raised on 2026-12-31
+// from 0.790 MB, measured at 0.793 MB: Effect 4.2.3's kit and runtime. Still
+// under the 0.95 MB cutover gate (spec §8).
+const budget = { entry: "src/define.ts", maxGzipBytes: 800_000 } as const;
 
 const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(3)} MB`;
 const read = (file: string) => readFile(join(packageRoot, "dist", file));

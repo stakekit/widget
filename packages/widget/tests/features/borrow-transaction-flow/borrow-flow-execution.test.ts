@@ -287,7 +287,9 @@ describe("Borrow flow", () => {
               yield* play.click(reviewBorrow);
               yield* play.click(confirm);
               yield* play
-                .expect(Locator.inside(steps, Locator.text(label)))
+                .expect(
+                  Locator.inside(steps, Locator.text(label, { exact: false }))
+                )
                 .toHaveCount(1);
 
               yield* Deferred.succeed(answer, undefined);

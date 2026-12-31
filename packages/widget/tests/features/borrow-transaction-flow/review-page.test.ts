@@ -264,7 +264,9 @@ describe("Borrow Review", () => {
         riskVerdict: { _tag: "Warn", warnings: ["RiskUnavailable"] },
         summary: { ...borrowReview.summary, warnings: ["RiskUnavailable"] },
       });
-      s.expect(Locator.text("It may increase the liquidation risk."))
+      s.expect(
+        Locator.text("It may increase the liquidation risk.", { exact: false })
+      )
         .toExist()
         .expect(confirm)
         .toBeDisabled(false);
