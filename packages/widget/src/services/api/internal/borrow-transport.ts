@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 
-import { BorrowFeatureDisabled } from "../../../domain/borrow/availability";
-import { MissingBorrowApiConfig } from "../resource-sources";
+import { BorrowFeatureDisabled } from "../../../domain/borrow/availability.ts";
+import { MissingBorrowApiConfig } from "../resource-sources.ts";
 
 export const requireBorrowTransport = <A>(
   borrow: A | null,

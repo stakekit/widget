@@ -1,25 +1,28 @@
+import type { Connector, CreateConnectorFn } from "@wagmi/core";
+import { createConnector } from "@wagmi/core";
 import { Array as EArray, Option } from "effect";
-import type { Connector, CreateConnectorFn } from "wagmi";
-import { createConnector } from "wagmi";
-import type { Chain } from "wagmi/chains";
+import type { Chain } from "viem/chains";
 
-import { config } from "../../../../../shared/config/widget-defaults";
-import type { ExternalProviderSnapshot } from "../../../../config/external-provider-snapshot";
-import { type CurrentRef, ExternalProvider } from "../../../external-provider";
+import { config } from "../../../../../shared/config/widget-defaults.ts";
+import type { ExternalProviderSnapshot } from "../../../../config/external-provider-snapshot.ts";
 import {
   externalProviderConnectorId,
   isHostExternalProvider,
-} from "../../../external-provider-connector-id";
-import type { ConnectorWithFilteredChains } from "../../../wallet-connectors";
-import type { WalletList } from "../../../wallet-descriptors";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
+} from "../../../external-provider-connector-id.ts";
+import {
+  type CurrentRef,
+  ExternalProvider,
+} from "../../../external-provider.ts";
+import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
+import type { WalletList } from "../../../wallet-descriptors.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import {
   parseWalletRoutingId,
   toWagmiAccounts,
   toWagmiChainId,
-} from "../../wagmi-seam";
-import { makeCurrentValueStream } from "../current-value-stream";
-import { wagmiConnectResult } from "../wagmi-connect-result";
+} from "../../wagmi-seam.ts";
+import { makeCurrentValueStream } from "../current-value-stream.ts";
+import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 
 const configMeta = {
   id: externalProviderConnectorId,

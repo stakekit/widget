@@ -1,13 +1,13 @@
 import BigNumber from "bignumber.js";
 import { Option } from "effect";
 
-import { exactDecimal, exactZero } from "../finance/exact";
+import { exactDecimal, exactZero } from "../finance/exact.ts";
 import type {
   BorrowAccountSnapshot,
   IsolatedRiskSnapshot,
-} from "./borrow-account-snapshot";
-import type { MarketId, TokenId } from "./ids";
-import type { Market } from "./market";
+} from "./borrow-account-snapshot.ts";
+import type { MarketId, TokenId } from "./ids.ts";
+import type { Market } from "./market.ts";
 import {
   type AvailableRiskProjection,
   type CollateralDefinition,
@@ -22,7 +22,7 @@ import {
   type RiskUnavailableReason,
   type RiskValuation,
   unavailable,
-} from "./risk-model";
+} from "./risk-model.ts";
 
 type ExactRiskTotals = {
   readonly borrowCapacityUsd: BigNumber;

@@ -7,7 +7,6 @@
     "experimentalDecorators": true,
     "importHelpers": true,
     "noImplicitOverride": true,
-    "noImplicitReturns": true,
     "tsBuildInfoFile": "dist/.tsbuildinfo/tsconfig.tsbuildinfo"
   },
   "angularCompilerOptions": {

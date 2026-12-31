@@ -1,3 +1,5 @@
+import { dedupe } from "effect/Array";
+
 /**
  * Wallet list rules, by wallet ID: the `id` passed to `mapWalletFn`, or the
  * EIP-6963 reverse-DNS ID for injected wallets.
@@ -54,10 +56,10 @@ export const applyWalletPolicy = <Wallet extends WalletIdentity>(
 ): ReadonlyArray<WalletPolicyGroup<Wallet>> => {
   const allow = policy.allow ? new Set(policy.allow) : undefined;
   const deny = new Set(policy.deny);
-  const groupNames = [
+  const groupNames = dedupe([
     ...available.map(({ groupName }) => groupName),
     ...Object.values(policy.groups ?? {}),
-  ].filter((groupName, index, names) => names.indexOf(groupName) === index);
+  ]);
   const grouped = new Map<string, Array<Wallet>>(
     groupNames.map((groupName) => [groupName, []])
   );

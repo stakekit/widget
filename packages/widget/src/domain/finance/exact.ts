@@ -1,6 +1,6 @@
 import BigNumber from "bignumber.js";
 
-import "./config";
+import "./config.ts";
 
 export const exactDecimal = (value: string | number | BigNumber): BigNumber =>
   BigNumber.isBigNumber(value) ? value : new BigNumber(value);

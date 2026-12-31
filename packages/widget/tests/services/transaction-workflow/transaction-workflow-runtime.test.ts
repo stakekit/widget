@@ -18,54 +18,54 @@ import {
 } from "effect/http";
 import { TestClock } from "effect/testing";
 
-import { Action } from "../../../src/domain/borrow/action";
-import { Transaction } from "../../../src/domain/borrow/transaction";
-import type { ActionTransaction } from "../../../src/domain/earn/action-models";
+import { Action } from "../../../src/domain/borrow/action.ts";
+import { Transaction } from "../../../src/domain/borrow/transaction.ts";
+import type { ActionTransaction } from "../../../src/domain/earn/action-models.ts";
 import {
   SignedTransactionPayload,
   TransactionHash,
   WalletAddress,
   WalletSignature,
   YieldId,
-} from "../../../src/domain/identity/identifiers";
+} from "../../../src/domain/identity/identifiers.ts";
 import {
   WalletScopeKey,
   walletScopeOwnerKey,
-} from "../../../src/domain/wallet/wallet-scope";
-import { BorrowApiError } from "../../../src/generated/api/borrow-client";
-import { makeBorrowOperations } from "../../../src/services/api/internal/borrow-operations";
+} from "../../../src/domain/wallet/wallet-scope.ts";
+import { BorrowApiError } from "../../../src/generated/api/borrow-client.ts";
+import { makeBorrowOperations } from "../../../src/services/api/internal/borrow-operations.ts";
 import type {
   BorrowOperations,
   YieldOperations,
-} from "../../../src/services/api/operations";
-import { ApiRequestError } from "../../../src/services/api/resource-sources";
+} from "../../../src/services/api/operations.ts";
+import { ApiRequestError } from "../../../src/services/api/resource-sources.ts";
+import { projectTransactionExecution } from "../../../src/services/transaction-workflow/internal/execution.ts";
+import type { TransactionWorkflowState } from "../../../src/services/transaction-workflow/internal/state.ts";
 import {
   BorrowTransactionWorkflowInput,
-  type TransactionWorkflowState,
   YieldTransactionWorkflowInput,
-} from "../../../src/services/transaction-workflow/transaction-workflow-model";
+} from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
   type TransactionWorkflowHandle,
   TransactionWorkflowService,
-} from "../../../src/services/transaction-workflow/transaction-workflow-service";
+} from "../../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import {
   WalletOwnerMismatchError,
   WalletSigningError,
-} from "../../../src/services/wallet/wallet-errors";
-import type { WalletState } from "../../../src/services/wallet/wallet-state";
+} from "../../../src/services/wallet/wallet-errors.ts";
+import type { WalletState } from "../../../src/services/wallet/wallet-state.ts";
 import type {
   WalletBroadcastResult,
   WalletSignedPayloadResult,
   YieldActionMeta,
-} from "../../../src/services/wallet/wallet-transactions";
-import { yieldApiTransactionFixture } from "../../fixtures";
-import { makeConnectedWalletState } from "../../fixtures/wallet-state";
-import type { TestWalletBehaviorOptions } from "../../utils/services/wallet-service";
-import { projectTransactionExecution } from "../../utils/transaction-execution";
+} from "../../../src/services/wallet/wallet-transactions.ts";
+import { yieldApiTransactionFixture } from "../../fixtures/index.ts";
+import { makeConnectedWalletState } from "../../fixtures/wallet-state.ts";
+import type { TestWalletBehaviorOptions } from "../../support/services/wallet-service.ts";
 import {
   makeTransactionWorkflowTestKit,
   type TransactionWorkflowTestKitOptions,
-} from "../../utils/transaction-workflow-test-kit";
+} from "../../support/transaction-workflow-test-kit.ts";
 
 const address = Schema.decodeSync(WalletAddress)(
   "0x0000000000000000000000000000000000000001"
@@ -805,7 +805,7 @@ describe("transaction workflow runtime", () => {
   );
 
   it.effect(
-    "confirms a transaction the API reports broadcast, keeping the hash and link it was created with",
+    "confirms a transaction the API reports broadcast, keeping the link it was created with",
     () =>
       Effect.gen(function* () {
         const signTransaction = vi.fn(() => Effect.die("asked to sign"));
@@ -815,7 +815,6 @@ describe("transaction workflow runtime", () => {
             transactions: [
               yieldTransaction("broadcast", {
                 explorerUrl: "https://explorer.test/created",
-                hash: transactionHash,
                 status: "BROADCASTED",
               }),
             ],
@@ -840,14 +839,13 @@ describe("transaction workflow runtime", () => {
         ).toMatchObject({
           done: true,
           explorerUrl: "https://explorer.test/created",
-          hash: transactionHash,
           sent: true,
         });
       })
   );
 
   it.effect(
-    "does not count a signed payload the API accepted without a hash as sent",
+    "counts a signed payload the API accepted as sent though it returned no hash",
     () =>
       Effect.gen(function* () {
         const confirmed = yield* Deferred.make<void>();
@@ -881,12 +879,12 @@ describe("transaction workflow runtime", () => {
         expect(confirming.transactions[0]).toMatchObject({
           done: false,
           hash: null,
-          sent: false,
+          sent: true,
         });
         expect(completed.transactions[0]).toMatchObject({
           done: true,
           hash: null,
-          sent: false,
+          sent: true,
         });
       })
   );
@@ -921,9 +919,10 @@ describe("transaction workflow runtime", () => {
       );
 
       expect(signTransaction).not.toHaveBeenCalled();
-      const { transactions } = projectTransactionExecution(finalState);
+      const { borrowResult, transactions } =
+        projectTransactionExecution(finalState);
       expect(transactions[0]?.done).toBe(true);
-      expect(finalState.context.submissions).toEqual([]);
+      expect(borrowResult?.transactions).toEqual([]);
     })
   );
 
@@ -1150,7 +1149,10 @@ describe("transaction workflow runtime", () => {
     "never signs a batch transaction the first poll reports finished",
     () =>
       Effect.gen(function* () {
-        for (const remoteStatus of ["CONFIRMED", "SKIPPED"] as const) {
+        for (const [remoteStatus, sent] of [
+          ["CONFIRMED", true],
+          ["SKIPPED", false],
+        ] as const) {
           const first = borrowAction({
             transactions: [
               borrowTransaction("borrow-1"),
@@ -1201,12 +1203,7 @@ describe("transaction workflow runtime", () => {
           );
           expect(
             projectTransactionExecution(result.finalState).transactions[1]
-          ).toMatchObject({
-            done: true,
-            explorerUrl: null,
-            hash: null,
-            sent: false,
-          });
+          ).toMatchObject({ done: true, explorerUrl: null, hash: null, sent });
           expect(
             second?.source._tag === "Borrow" && second.source.transaction.status
           ).toBe(remoteStatus);
@@ -1527,6 +1524,76 @@ describe("transaction workflow leave guard", () => {
   );
 });
 
+describe("live transaction workflows", () => {
+  const signing = new YieldTransactionWorkflowInput({
+    actionMeta,
+    transactions: [yieldTransaction("live")],
+    walletScope: yieldWalletScope,
+    yieldId,
+  });
+  const liveWorkflows = Effect.gen(function* () {
+    const kit = yield* makeTransactionWorkflowTestKit(
+      makeCapabilities({ wallet: { signTransaction: () => Effect.never } })
+    );
+    const workflows = yield* TransactionWorkflowService.pipe(
+      Effect.provide(yield* Layer.build(kit.layer))
+    );
+    return {
+      make: workflows.make,
+      isLive: Stream.runHead(workflows.live).pipe(
+        Effect.map(Option.getOrThrow)
+      ),
+    };
+  });
+
+  it.effect("is live as soon as it is made, until its Scope closes", () =>
+    Effect.gen(function* () {
+      const { make, isLive } = yield* liveWorkflows;
+      expect(yield* isLive).toBe(false);
+
+      const scope = yield* Scope.make();
+      yield* make(signing).pipe(Effect.provideService(Scope.Scope, scope));
+      expect(yield* isLive).toBe(true);
+
+      yield* Scope.close(scope, Exit.void);
+      expect(yield* isLive).toBe(false);
+    })
+  );
+
+  it.effect("is never live with an input it refuses", () =>
+    Effect.gen(function* () {
+      const { make, isLive } = yield* liveWorkflows;
+      const refused = yield* make(
+        new YieldTransactionWorkflowInput({
+          actionMeta: { ...actionMeta, address: otherAddress },
+          transactions: signing.transactions,
+          walletScope: yieldWalletScope,
+          yieldId,
+        })
+      ).pipe(Effect.exit);
+
+      expect(Exit.isFailure(refused)).toBe(true);
+      expect(yield* isLive).toBe(false);
+    })
+  );
+
+  it.effect("is not live once interrupted while it is made", () =>
+    Effect.gen(function* () {
+      const { make, isLive } = yield* liveWorkflows;
+      for (let steps = 0; steps < 20; steps += 1) {
+        const making = yield* make(signing).pipe(
+          Effect.andThen(Effect.never),
+          Effect.scoped,
+          Effect.forkChild
+        );
+        for (let step = 0; step < steps; step += 1) yield* Effect.yieldNow;
+        yield* Fiber.interrupt(making);
+        expect(yield* isLive).toBe(false);
+      }
+    })
+  );
+});
+
 describe("held broadcast hash registration", () => {
   const hashRequest = HttpClientRequest.post(
     "https://borrow.test/v1/transactions/borrow-1/submit"
@@ -1774,8 +1841,8 @@ describe("held broadcast hash registration", () => {
             }),
             // The wallet has broadcast; the workflow is still reporting it.
             tracking: {
-              trackEvent: (event) =>
-                event === "txSigned"
+              trackEvent: ({ event }) =>
+                event === "Transaction signed"
                   ? Deferred.succeed(reportingSignature, undefined).pipe(
                       Effect.andThen(Effect.never)
                     )

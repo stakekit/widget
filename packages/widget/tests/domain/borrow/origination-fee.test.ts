@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveBorrowOrigination } from "../../../src/domain/borrow/origination-fee";
-import { exactDecimal } from "../../../src/domain/finance/exact";
+import { resolveBorrowOrigination } from "../../../src/domain/borrow/origination-fee.ts";
+import { exactDecimal } from "../../../src/domain/finance/exact.ts";
 import {
   makeBorrowCollateralTokenDto,
   makeBorrowMarket,
-} from "../../fixtures/borrow";
+} from "../../fixtures/borrow.ts";
 
 const wrapper = "0x3C778911B9e36eA8CE53dBF211a203e3300939b6";
 

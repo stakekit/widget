@@ -1,9 +1,9 @@
-import { exactZero, sumExact } from "../finance/exact";
+import { exactZero, sumExact } from "../finance/exact.ts";
 import type {
   BorrowAccountSnapshot,
   DebtBalance,
   SupplyBalance,
-} from "./borrow-account-snapshot";
+} from "./borrow-account-snapshot.ts";
 import {
   deriveOracleRiskAnchor,
   getAccountDebtUsd,
@@ -11,9 +11,9 @@ import {
   getDebtUsd,
   getDefinitions,
   getIsolatedPositionState,
-} from "./collateral-state";
-import type { Market } from "./market";
-import { deriveMarketRiskLimits } from "./market-risk";
+} from "./collateral-state.ts";
+import { deriveMarketRiskLimits } from "./market-risk.ts";
+import type { Market } from "./market.ts";
 import {
   collateralTotalMatchesSnapshot,
   makeAuthoritativeAccountCurrent,
@@ -22,8 +22,8 @@ import {
   makeRiskPosition,
   projectState,
   type RiskPositionContract,
-} from "./risk-assessment";
-import { type RiskValuation, unavailable } from "./risk-model";
+} from "./risk-assessment.ts";
+import { type RiskValuation, unavailable } from "./risk-model.ts";
 
 export type RiskPosition = RiskPositionContract;
 

@@ -1,8 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 
-import { focusRing, selectionRing } from "../tokens/border.stylex";
-import { color } from "../tokens/color.stylex";
-import { motion } from "../tokens/motion.stylex";
+import { focusRing, selectionRing } from "../tokens/border.stylex.ts";
+import { color } from "../tokens/color.stylex.ts";
+import { motion } from "../tokens/motion.stylex.ts";
 
 /**
  * Shared by surfaces a user can press (cards and rows rendered as a button or

@@ -5,13 +5,13 @@ import type {
   EarnBalance,
   EarnPosition,
   YieldBalanceType,
-} from "../earn/balance";
-import { getBalanceShares, type TokenAmount } from "../earn/denomination";
-import type { YieldRewardRate } from "../earn/reward-rate";
-import { type EarnValidator, EarnValidatorKey } from "../earn/validator";
-import { exactDecimal, exactZero } from "../finance/exact";
-import type { CampaignId, YieldId } from "../identity/identifiers";
-import { type TokenString, tokenString } from "../token/token";
+} from "../earn/balance.ts";
+import { getBalanceShares, type TokenAmount } from "../earn/denomination.ts";
+import type { YieldRewardRate } from "../earn/reward-rate.ts";
+import { type EarnValidator, EarnValidatorKey } from "../earn/validator.ts";
+import { exactDecimal, exactZero } from "../finance/exact.ts";
+import type { CampaignId, YieldId } from "../identity/identifiers.ts";
+import { type TokenString, tokenString } from "../token/token.ts";
 
 export type PositionBalancesByType = Map<
   YieldBalanceType,

@@ -1,8 +1,8 @@
 import type { ICruiseResult } from "dependency-cruiser";
 import { describe, expect, it } from "vitest";
 
-import { findModuleCycles } from "../../scripts/architecture/module-cycle-policy";
-import { resolveModule } from "../../scripts/architecture/module-map";
+import { findModuleCycles } from "../../scripts/architecture/module-cycle-policy.ts";
+import { resolveModule } from "../../scripts/architecture/module-map.ts";
 
 const module = (source: string, dependencies: ReadonlyArray<string>) =>
   ({
@@ -12,7 +12,7 @@ const module = (source: string, dependencies: ReadonlyArray<string>) =>
 
 describe("Module map", () => {
   it("assigns a collection child its own Module and the collection's root files to the collection", () => {
-    expect(resolveModule("src/features/borrow/entry/state/entry.ts")).toBe(
+    expect(resolveModule("src/features/borrow/entry/model/entry.ts")).toBe(
       "src/features/borrow/entry"
     );
     expect(resolveModule("src/features/borrow/index.ts")).toBe(
@@ -27,12 +27,16 @@ describe("Module map", () => {
     expect(resolveModule("src/services/geoblocking.ts")).toBe(
       "src/services/geoblocking.ts"
     );
-    expect(resolveModule("src/app/runtime/deep-link-runtime.ts")).toBe(
+    expect(resolveModule("src/queries/yields/yields.ts")).toBe(
+      "src/queries/yields"
+    );
+    expect(resolveModule("src/app/element/yield-widget-element.ts")).toBe(
       "src/app"
     );
-    expect(resolveModule("src/runtime/app-runtime.ts")).toBe("src/runtime");
-    expect(resolveModule("src/App.tsx")).toBe("src/App.tsx");
-    expect(resolveModule("../../node_modules/react/index.js")).toBeNull();
+    expect(resolveModule("src/layouts/compact/shell.ts")).toBe("src/layouts");
+    expect(resolveModule("src/ui/parts/button.ts")).toBe("src/ui");
+    expect(resolveModule("src/index.ts")).toBe("src/index.ts");
+    expect(resolveModule("../examples/with-vite/src/main.ts")).toBeNull();
   });
 });
 
@@ -53,15 +57,17 @@ describe("Module cycles", () => {
   it("finds cycles through layers that are one Module", () => {
     const cycles = findModuleCycles({
       modules: [
-        module("src/features/alpha/state/a.ts", ["src/runtime/app-runtime.ts"]),
-        module("src/runtime/wallet-runtime.ts", [
-          "src/features/alpha/index.ts",
+        module("src/features/alpha/components/a.ts", [
+          "src/layouts/compact/shell.ts",
+        ]),
+        module("src/layouts/dashboard/shell.ts", [
+          "src/features/alpha/pages.ts",
         ]),
       ],
     });
 
     expect(cycles.map((cycle) => cycle.path)).toEqual([
-      ["src/features/alpha", "src/runtime", "src/features/alpha"],
+      ["src/features/alpha", "src/layouts", "src/features/alpha"],
     ]);
   });
 
@@ -70,7 +76,7 @@ describe("Module cycles", () => {
       findModuleCycles({
         modules: [
           module("src/features/alpha/a.ts", ["src/features/beta/index.ts"]),
-          module("src/features/beta/b.ts", ["src/runtime/app-runtime.ts"]),
+          module("src/features/beta/b.ts", ["src/services/wallet/index.ts"]),
         ],
       })
     ).toEqual([]);

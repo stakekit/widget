@@ -2,7 +2,14 @@ import { describe, expect, it } from "@effect/vitest";
 import BigNumber from "bignumber.js";
 import { DateTime, Schema } from "effect";
 
-import { ConfidentialHandle } from "../../src/domain/earn/balance";
+import { ConfidentialHandle } from "../../src/domain/earn/balance.ts";
+import {
+  fillConfidentialBalance,
+  getCancellingHandles,
+  isCancellingBalance,
+  isUserRevealableBalance,
+} from "../../src/domain/earn/confidential-balance.ts";
+import { getConfidentialIncentivesUrl } from "../../src/domain/earn/confidential-incentives.ts";
 import {
   type ConfidentialEncryption,
   getConfidentialConversion,
@@ -13,21 +20,14 @@ import {
   isConfidentialYield,
   planConfidentialEncryption,
   toConfidentialArguments,
-} from "../../src/domain/earn/confidential";
-import {
-  fillConfidentialBalance,
-  getCancellingHandles,
-  isCancellingBalance,
-  isUserRevealableBalance,
-} from "../../src/domain/earn/confidential-balance";
-import { getConfidentialIncentivesUrl } from "../../src/domain/earn/confidential-incentives";
-import { Token } from "../../src/domain/token/token";
+} from "../../src/domain/earn/confidential.ts";
+import { Token } from "../../src/domain/token/token.ts";
 import {
   confidentialFixture,
   confidentialYieldFixture,
   yieldApiActionFixture,
   yieldApiYieldFixture,
-} from "../fixtures";
+} from "../fixtures/index.ts";
 
 const { cShare, cUsdc, depositBatcher, redeemBatcher, router, usdc } =
   confidentialFixture;

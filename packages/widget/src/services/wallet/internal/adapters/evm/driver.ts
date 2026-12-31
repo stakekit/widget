@@ -1,14 +1,14 @@
+import type { Connector } from "@wagmi/core";
 import { Effect, Struct } from "effect";
 import type { Address } from "viem";
-import type { Connector } from "wagmi";
 
-import { WalletDecodeError } from "../../../wallet-errors";
-import type { WalletEvmTransactionInput } from "../../../wallet-transactions";
-import type { WagmiActions } from "../../runtime/wagmi-actions";
+import { WalletDecodeError } from "../../../wallet-errors.ts";
+import type { WalletEvmTransactionInput } from "../../../wallet-transactions.ts";
+import type { WagmiActions } from "../../runtime/wagmi-actions.ts";
 import {
   decodeUnsignedEvmTransactionJson,
   type unsignedEVMTransactionCodec,
-} from "./transaction";
+} from "./transaction.ts";
 
 const prepareEvmTransaction = (
   decodedTx: typeof unsignedEVMTransactionCodec.Type

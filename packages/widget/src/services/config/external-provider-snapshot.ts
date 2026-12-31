@@ -1,14 +1,14 @@
 import type {
   SKBorrowExternalProviders,
   SKExternalProviders,
-} from "../../public-api/types";
+} from "../../domain/wallet/contract.ts";
 
 /**
  * Host external provider captured at the configuration boundary. `borrow` is
  * decided there from `borrowEnabled`, never from host-provided flags.
  */
 export type ExternalProviderSnapshot =
-  | (Readonly<Omit<SKExternalProviders, "provider">> & {
+  | (Omit<SKBorrowExternalProviders, "provider"> & {
       readonly borrow: false;
       readonly provider:
         | SKExternalProviders["provider"]

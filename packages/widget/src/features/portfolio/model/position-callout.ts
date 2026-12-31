@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 
-import type { PositionCallout } from "../../../domain/portfolio/position-callout";
+import type { PositionCallout } from "../../../domain/portfolio/position-callout.ts";
 
 /**
  * How each status a position calls out reads, wherever it shows: its row in

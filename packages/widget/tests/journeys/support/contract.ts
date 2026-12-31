@@ -1,0 +1,49 @@
+import type { HostEventDetails } from "../../../src/domain/host-events/contract.ts";
+/**
+ * The `<yield-widget>` public contract the journeys are written against
+ * (spec §2): Host Configuration properties, `yield-*` events, slots and
+ * methods.
+ */
+import type { YieldWidgetConfiguration } from "../../../src/public-api/types.ts";
+
+export type {
+  SKBorrowSignatureResult,
+  SKBorrowTx,
+  SKBorrowTxMeta,
+  SKBorrowTxResult,
+  SKBorrowWallet,
+  SKEip712TypedData,
+} from "../../../src/public-api/types.ts";
+
+/** The Host Configuration properties. */
+export type WidgetConfig = YieldWidgetConfiguration;
+
+/**
+ * Properties a host writes: any of them, `undefined` unsetting one, as a
+ * property assignment does.
+ */
+export type WidgetConfigChanges = {
+  readonly [Field in keyof WidgetConfig]?: WidgetConfig[Field] | undefined;
+};
+
+/** `detail` of each event the element dispatches (04's host events). */
+export type WidgetEventDetail = HostEventDetails;
+
+type WidgetEventName = keyof WidgetEventDetail;
+
+/** Listeners attached before the element connects, so none misses an event. */
+export type WidgetListeners = {
+  readonly [Name in WidgetEventName]?: (
+    event: CustomEvent<WidgetEventDetail[Name]>
+  ) => void;
+};
+
+/** Host content for the element's named slots. */
+export type WidgetSlots = {
+  /** Below the frame. */
+  readonly footer?: Node;
+  /** In the wallet header; the built-in network picker is its fallback. */
+  readonly "chain-picker"?: Node;
+};
+
+export type HelpTopic = "getInTouch" | "whatIsStakeKit";

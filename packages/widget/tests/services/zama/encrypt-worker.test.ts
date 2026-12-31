@@ -7,7 +7,7 @@ import {
   HttpClientResponse,
 } from "effect/http";
 
-import { isEncryptWorkerServed } from "../../../src/services/zama/encrypt-worker";
+import { isEncryptWorkerServed } from "../../../src/services/zama/encrypt-worker.ts";
 
 const workerUrl = "https://host.example/assets/encrypt.worker-abc.js";
 

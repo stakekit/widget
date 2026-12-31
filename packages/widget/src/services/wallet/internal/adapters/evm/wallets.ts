@@ -1,33 +1,38 @@
-import { Effect, Exit, Option, Schema } from "effect";
-import type { Address } from "viem";
-import type { Connector, CreateConnectorFn } from "wagmi";
 import {
   coinbaseWallet as createCoinbaseConnector,
   injected,
-  walletConnect,
-} from "wagmi/connectors";
+} from "@wagmi/connectors";
+import type { Connector, CreateConnectorFn } from "@wagmi/core";
+import { Effect, Exit, Option, Schema } from "effect";
+import type { Address } from "viem";
 
-import { evmChainGroup } from "../../../../../services/wallet/evm-chain-group";
-import { isMobileWalletEnvironment } from "../../../browser-environment";
+import { evmChainGroup } from "../../../../../services/wallet/evm-chain-group.ts";
+import { isMobileWalletEnvironment } from "../../../browser-environment.ts";
 import type {
   CreateWalletDescriptor,
   CreateWalletOptions,
   WalletDescriptor,
-} from "../../../wallet-descriptors";
-import { WalletIntegrationError } from "../../../wallet-errors";
+} from "../../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
 import {
   makeWalletConnectConnection,
   type WalletConnectConnection,
   type WalletConnectPresentation,
-} from "../../platform/wallet-connect-presentation";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import { wagmiConnectResult } from "../wagmi-connect-result";
+} from "../../platform/wallet-connect-presentation.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import coinbaseWalletIcon from "./icons/coinbase-wallet.svg";
 import injectedWalletIcon from "./icons/injected-wallet.svg";
 import ledgerWalletIcon from "./icons/ledger-wallet.svg";
 import metaMaskWalletIcon from "./icons/meta-mask.svg";
 import walletConnectIcon from "./icons/wallet-connect.svg";
-import { failWhenProviderMissing } from "./injected-availability";
+import { failWhenProviderMissing } from "./injected-availability.ts";
+import {
+  type ReleasableListeners,
+  type WalletConnectConnectorFn,
+  type WalletConnectConnectorParameters,
+  walletConnectConnector,
+} from "./wallet-connect-connector.ts";
 
 const withWalletDetails = (
   connector: CreateConnectorFn,
@@ -41,6 +46,8 @@ const withWalletDetails = (
 export type EvmWalletPresentationOptions = {
   readonly walletConnectPresentation: WalletConnectPresentation;
   readonly runWalletEffect: RunWalletEffect;
+  /** The page's WalletConnect provider (`walletConnectPageClients`). */
+  readonly walletConnectProvider: WalletConnectConnectorParameters["provider"];
 };
 
 export type EvmWallets = {
@@ -49,7 +56,6 @@ export type EvmWallets = {
   readonly walletConnectWallet: CreateWalletDescriptor;
 };
 
-type WalletConnectFactory = ReturnType<typeof walletConnect>;
 type WalletConnectRequest = {
   readonly connector: Pick<Connector, "connect" | "disconnect">;
   readonly emitter: Parameters<CreateConnectorFn>[0]["emitter"];
@@ -64,7 +70,7 @@ type SharedWalletConnectConnection = {
   }>;
 };
 type SharedWalletConnectFactory = {
-  readonly factory: WalletConnectFactory;
+  readonly factory: WalletConnectConnectorFn;
   readonly getConnection: (
     request: WalletConnectRequest
   ) => SharedWalletConnectConnection["connection"];
@@ -82,13 +88,10 @@ export const createEvmWallets = (
     if (sharedFactory) return sharedFactory;
     let sharedConnection: SharedWalletConnectConnection | undefined;
     let activeRequest: WalletConnectRequest | undefined;
-    const factory = walletConnect({
-      ...options.walletConnectParameters,
-      // EVM approvals share one provider, separate from other protocols.
-      customStoragePrefix:
-        options.walletConnectParameters?.customStoragePrefix ?? "clientTwo",
+    const factory = walletConnectConnector({
+      metadata: options.walletConnectParameters?.metadata,
       projectId: options.projectId,
-      showQrModal: false,
+      provider: presentation.walletConnectProvider,
     });
     sharedFactory = {
       factory: (config) => {
@@ -167,8 +170,10 @@ const createWalletConnectConnector =
     details: Parameters<WalletDescriptor["createConnector"]>[0],
     presentation: EvmWalletPresentationOptions,
     getFactory: GetWalletConnectFactory
-  ): CreateConnectorFn =>
-  (config) => {
+  ) =>
+  (
+    config: Parameters<CreateConnectorFn>[0]
+  ): ReturnType<CreateConnectorFn> & ReleasableListeners => {
     const { walletConnectPresentation, runWalletEffect } = presentation;
     const sharedFactory = getFactory(options);
     const connector = sharedFactory.factory(config);
@@ -405,6 +410,7 @@ const createMetaMaskWallet =
           activeConnector.onAccountsChanged(accounts),
         onChainChanged: (chainId) => activeConnector.onChainChanged(chainId),
         onDisconnect: (error) => activeConnector.onDisconnect(error),
+        releaseListeners: remoteConnector.releaseListeners,
       };
     },
     iconBackground: "#fff",

@@ -4,9 +4,12 @@ import {
   getKycProviderName,
   getKycUrl,
   mapKycStatusToGate,
-} from "../../../src/domain/earn/kyc";
-import type { EarnYieldWithProvider } from "../../../src/domain/earn/yield-schema";
-import { yieldApiProviderFixture, yieldApiYieldFixture } from "../../fixtures";
+} from "../../../src/domain/earn/kyc.ts";
+import type { EarnYieldWithProvider } from "../../../src/domain/earn/yield-schema.ts";
+import {
+  yieldApiProviderFixture,
+  yieldApiYieldFixture,
+} from "../../fixtures/index.ts";
 
 const createYield = (
   overrides?: Partial<EarnYieldWithProvider>

@@ -1,34 +1,31 @@
 import type { DateTime } from "effect";
 import type { TFunction } from "i18next";
 
-import { isConfidentialYield } from "../../../domain/earn/confidential";
-import type { SelectedValidators } from "../../../domain/earn/reward-rate";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
+import type { SelectedValidators } from "../../../domain/earn/reward-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
-  getYieldCooldownPeriod,
-  getYieldLockupPeriod,
   getYieldRiskDisplay,
   getYieldWarmupPeriod,
   isMakinaYield,
   type YieldRiskDisplay,
-} from "../../../domain/earn/yield";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import type { Token } from "../../../domain/token/token";
+} from "../../../domain/earn/yield.ts";
+import type { Token } from "../../../domain/token/token.ts";
 import {
   formatNetworkName,
   humanizeEnumValue,
-} from "../../../shared/lib/formatters";
+} from "../../../shared/lib/formatters.ts";
 import {
   formatRoundedPercent,
   formatTokenAmountWithSymbol,
-} from "../../../shared/lib/number-format";
+} from "../../../shared/lib/number-format.ts";
 import {
   formatDailyBatch,
   formatNextBatchLabel,
   formatNextBatchTiming,
-} from "./next-batch";
-import { getYieldRiskSourceLabel } from "./risk-rating";
+} from "./next-batch.ts";
+import { getYieldRiskSourceLabel } from "./risk-rating.ts";
 import {
-  formatCooldownDays,
   formatMeaningfulCompactUsd,
   formatMinStake,
   formatMinStakeLabel,
@@ -39,9 +36,9 @@ import {
   formatRequirementStatus,
   formatRewardClaiming,
   formatRewardTokenLabel,
-} from "./yield-details-formatters";
-import { getYieldFigures } from "./yield-figures";
-import { getYieldTypeLabels } from "./yield-type-labels";
+} from "./yield-details-formatters.ts";
+import { getYieldFigures } from "./yield-figures.ts";
+import { getYieldTypeLabels } from "./yield-type-labels.ts";
 
 export type YieldFactId =
   | "reward-rate"
@@ -131,7 +128,8 @@ export const getYieldFacts = ({
   const risk = getYieldRiskDisplay(yieldDto);
   const minStake = formatMinStake(yieldDto, t, locale);
   const pricePerShare = formatPricePerShare(yieldDto, locale);
-  const lockup = formatOptionalDays(getYieldLockupPeriod(yieldDto)?.days, t);
+  const lockup = formatYieldWait(yieldDto.mechanics.lockupPeriod?.seconds, t);
+  const cooldown = getWithdrawalTiming({ now, t, yieldDto });
   const averagePosition = formatMeaningfulCompactUsd(
     yieldDto.statistics?.averagePositionSizeUsd,
     locale
@@ -178,7 +176,14 @@ export const getYieldFacts = ({
           value: minStake.value,
         }
       : null,
-    getCooldownFact({ now, t, yieldDto }),
+    cooldown
+      ? {
+          id: "cooldown",
+          label: t("earn_details.cooldown"),
+          notable: cooldown.kind !== "none",
+          value: cooldown.value,
+        }
+      : null,
     getWarmupFact({ t, yieldDto }),
     lockup
       ? {
@@ -362,13 +367,26 @@ const getFeeFacts = ({
     ];
   });
 
+/** Keep sub-day waits visible and never round a lockup down. */
+export const formatYieldWait = (seconds: number | undefined, t: TFunction) => {
+  if (!seconds || seconds < 0) return null;
+  if (seconds % 86400 === 0)
+    return t("position_details.duration.days", { count: seconds / 86400 });
+  if (seconds % 3600 === 0)
+    return t("position_details.duration.hours", { count: seconds / 3600 });
+  if (seconds < 60) return t("position_details.duration.less_than_minute");
+  return t("position_details.duration.minutes", {
+    count: Math.ceil(seconds / 60),
+  });
+};
+
 /**
  * When withdrawals pay out: a batched vault's next batch with presentation
  * time, else its daily batch, else the yield's cooldown. A confidential vault
  * states only its published next batch: its balances settle in the batch the
  * API assigns.
  */
-const getCooldownFact = ({
+export const getWithdrawalTiming = ({
   now,
   t,
   yieldDto,
@@ -376,32 +394,20 @@ const getCooldownFact = ({
   readonly now: DateTime.Utc | null;
   readonly t: TFunction;
   readonly yieldDto: EarnYieldWithProvider;
-}): YieldFact | null => {
-  const label = t("earn_details.cooldown");
-  const nextBatch = formatNextBatchTiming({
-    now,
-    side: "redemption",
-    t,
-    yieldDto,
-  });
-  if (nextBatch) {
-    return {
-      id: "cooldown",
-      label,
-      notable: true,
-      value: formatNextBatchLabel(nextBatch, t),
-    };
-  }
+}) => {
+  if (!yieldDto.status.exit) return null;
+  const batch = { now, side: "redemption" as const, t, yieldDto };
+  const next = formatNextBatchTiming(batch);
+  if (next)
+    return { kind: "batch", value: formatNextBatchLabel(next, t) } as const;
   if (isConfidentialYield(yieldDto)) return null;
-  const dailyBatch = formatDailyBatch({ side: "redemption", t, yieldDto });
-  const days = getYieldCooldownPeriod(yieldDto)?.days ?? 0;
-
-  return {
-    id: "cooldown",
-    label,
-    notable: !!dailyBatch || days > 0,
-    value: dailyBatch ?? formatCooldownDays(days, t),
-  };
+  const daily = formatDailyBatch(batch);
+  if (daily) return { kind: "batch", value: daily } as const;
+  const seconds = yieldDto.mechanics.cooldownPeriod?.seconds;
+  if (seconds === 0)
+    return { kind: "none", value: t("earn_details.no_cooldown") } as const;
+  const value = formatYieldWait(seconds, t);
+  return value ? ({ kind: "duration", value } as const) : null;
 };
 
 const getWarmupFact = ({

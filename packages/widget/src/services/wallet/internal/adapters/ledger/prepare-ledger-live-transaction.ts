@@ -15,23 +15,23 @@ import {
   exactDecimal,
   exactZero,
   toSafeIntegerCount,
-} from "../../../../../domain/finance/exact";
-import type { Network } from "../../../../../domain/network/network";
+} from "../../../../../domain/finance/exact.ts";
+import type { Network } from "../../../../../domain/network/network.ts";
 import {
   isCosmosWalletNetwork,
   isEvmWalletNetwork,
   type WalletEvmNetwork,
-} from "../../../../../domain/wallet/network";
-import type { YieldTransactionMeta } from "../../../wallet-transactions";
-import { decodeWalletPayload } from "../decode-wallet-payload";
-import { unsignedEVMTransactionCodec } from "../evm/transaction";
-import { substratePayloadCodec } from "../substrate/transaction";
+} from "../../../../../domain/wallet/network.ts";
+import type { YieldTransactionMeta } from "../../../wallet-transactions.ts";
+import { decodeWalletPayload } from "../decode-wallet-payload.ts";
+import { unsignedEVMTransactionCodec } from "../evm/transaction.ts";
+import { substratePayloadCodec } from "../substrate/transaction.ts";
 import {
   normalizeTonTransactionToRaw,
   unsignedTonTransactionCodec,
-} from "../ton/transaction";
-import { unsignedTronTransactionCodec } from "../tron/transaction";
-import type { BuildPolkadotLedgerTransaction } from "./polkadot-ledger-transaction";
+} from "../ton/transaction.ts";
+import { unsignedTronTransactionCodec } from "../tron/transaction.ts";
+import type { BuildPolkadotLedgerTransaction } from "./polkadot-ledger-transaction.ts";
 
 type PrepareLedgerLiveTransactionParams = {
   family: "borrow" | "yield";
@@ -93,7 +93,7 @@ export const makePrepareLedgerLiveTransaction: Effect.Effect<PrepareLedgerLiveTr
     const loadPolkadotBuilder = yield* Effect.cached(
       Effect.tryPromise({
         try: () =>
-          import("./polkadot-ledger-transaction").then(
+          import("./polkadot-ledger-transaction.ts").then(
             (module) => module.buildPolkadotLedgerTransaction
           ),
         catch: () =>

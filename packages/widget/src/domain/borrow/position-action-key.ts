@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { TokenAddress } from "../identity/identifiers";
+import { TokenAddress } from "../identity/identifiers.ts";
 
 const TokenScopedPositionActionKey = Schema.TemplateLiteral([
   Schema.Literals(["repay", "enableCollateral", "disableCollateral"]),

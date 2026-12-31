@@ -1,8 +1,8 @@
 import { Schema, Struct } from "effect";
 
-import * as BorrowApi from "../../generated/api/borrow";
-import { TolerantArray } from "../decoding/response-schema";
-import { IntegrationId } from "./ids";
+import * as BorrowApi from "../../generated/api/borrow.ts";
+import { TolerantArray } from "../decoding/response-schema.ts";
+import { IntegrationId } from "./ids.ts";
 
 // Advertised `actions` are unread, and a network the client does not know only
 // removes that network, so new backend capabilities keep the integration.

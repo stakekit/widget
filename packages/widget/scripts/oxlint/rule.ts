@@ -1,7 +1,7 @@
 /**
- * Shared types, file scoping and AST helpers for the widget's oxlint plugins
- * (`design-system-plugin.ts`, `effect-plugin.ts`, `widget-plugin.ts`,
- * `layout-plugin.ts`).
+ * Shared types, file scoping and AST helpers for the widget's oxlint
+ * plugins (`design-system-plugin.ts`, `effect-plugin.ts`,
+ * `effect-ui-plugin.ts`, `layout-plugin.ts`, `widget-plugin.ts`).
  *
  * oxlint exports no plugin types, so they are derived from `RuleTester`.
  * Each rule carries its own file scope, so its tests pin where it applies.
@@ -23,20 +23,21 @@ export type FileScope = Readonly<{
   ignores?: ReadonlyArray<string>;
 }>;
 
-const widgetMarker = "/packages/widget/";
+const packageMarker = "/packages/widget/";
 
 /** The file's path inside `packages/widget` with `/` separators, if it is one. */
-const widgetPath = (filename: string): string | undefined => {
+const packagePath = (filename: string): string | undefined => {
   const normalized = filename.split(path.sep).join("/");
-  const at = normalized.lastIndexOf(widgetMarker);
-  return at === -1 ? undefined : normalized.slice(at + widgetMarker.length);
+  const at = normalized.lastIndexOf(packageMarker);
+  return at === -1 ? undefined : normalized.slice(at + packageMarker.length);
 };
 
 const matchesAny = (file: string, globs: ReadonlyArray<string>) =>
   globs.some((glob) => path.matchesGlob(file, glob));
 
-const inScope = (filename: string, scope: FileScope): boolean => {
-  const file = widgetPath(filename);
+/** Whether `filename` is a `packages/widget` file in `scope`. */
+export const inScope = (filename: string, scope: FileScope): boolean => {
+  const file = packagePath(filename);
   return (
     file !== undefined &&
     matchesAny(file, scope.files) &&
@@ -55,14 +56,14 @@ export const scopedRule = (
 
 /** `src` TypeScript outside the generated API clients. */
 export const sourceFiles: FileScope = {
-  files: ["src/**/*.ts", "src/**/*.tsx"],
+  files: ["src/**/*.ts"],
   ignores: ["src/generated/**"],
 };
 
 /** `src` and `tests` TypeScript outside generated code. */
 export const sourceAndTestFiles: FileScope = {
-  files: [...sourceFiles.files, "tests/**/*.ts", "tests/**/*.tsx"],
-  ignores: ["src/generated/**", "tests/generated/**"],
+  files: [...sourceFiles.files, "tests/**/*.ts"],
+  ignores: ["src/generated/**"],
 };
 
 /** `scope` without the files matching `ignores`. */

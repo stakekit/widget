@@ -1,4 +1,4 @@
-import type { Connector } from "wagmi";
+import type { Connector } from "@wagmi/core";
 
 /** The id of the connector through which the host's External Provider signs. */
 export const externalProviderConnectorId = "externalProviderConnector";

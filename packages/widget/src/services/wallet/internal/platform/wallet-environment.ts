@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from "effect";
 
-import { isMobileWalletEnvironment } from "../../browser-environment";
+import { isMobileWalletEnvironment } from "../../browser-environment.ts";
 
 type WalletEnvironmentService = {
   readonly href: Effect.Effect<string>;

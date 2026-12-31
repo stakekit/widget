@@ -1,9 +1,8 @@
-// A flow's transactions on its Steps page, and the legal line over its
-// Review's confirm button, worded the same in every flow.
-
-export type {
-  TransactionStep,
-  TransactionStepsDetail,
-} from "./ui/transaction-steps";
-export { TransactionSteps } from "./ui/transaction-steps";
-export { TransactionTerms } from "./ui/transaction-terms";
+// A flow's transactions on its Steps page, worded the same in every flow.
+export {
+  type TransactionStep,
+  TransactionSteps,
+  type TransactionStepsDetail,
+  type TransactionStepsWallet,
+} from "./components/transaction-steps.ts";
+export { slowStepSubscription } from "./components/slow-step.ts";

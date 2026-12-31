@@ -5,11 +5,11 @@ import { type Address, type Hex, isHex } from "viem";
 import {
   type ConfidentialChainId,
   getConfidentialNetwork,
-} from "../../../domain/earn/confidential";
-import type { WalletAddress } from "../../../domain/identity/identifiers";
-import type { Eip712TypedData } from "../../wallet/wallet-commands";
-import { WalletService } from "../../wallet/wallet-service";
-import { ZamaError } from "./zama-error";
+} from "../../../domain/earn/confidential.ts";
+import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
+import type { Eip712TypedData } from "../../wallet/wallet-commands.ts";
+import { WalletService } from "../../wallet/wallet-service.ts";
+import { ZamaError } from "./zama-error.ts";
 
 const PermitTypedData = Schema.Struct({
   domain: Schema.Struct({

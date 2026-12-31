@@ -1,21 +1,21 @@
 import type BigNumber from "bignumber.js";
 import { Schema } from "effect";
 
-import { sumExact } from "../finance/exact";
+import { sumExact } from "../finance/exact.ts";
 import type {
   BorrowAccountSnapshot,
   SupplyBalance,
-} from "./borrow-account-snapshot";
-import { IntegrationId, type MarketId, type TokenAddress } from "./ids";
-import type { Integration } from "./integration";
-import type { Market } from "./market";
-import { type MarketPosition, makeMarketPosition } from "./market-position";
-import { BorrowNetwork } from "./network";
+} from "./borrow-account-snapshot.ts";
+import { IntegrationId, type MarketId, type TokenAddress } from "./ids.ts";
+import type { Integration } from "./integration.ts";
+import { type MarketPosition, makeMarketPosition } from "./market-position.ts";
+import type { Market } from "./market.ts";
+import { BorrowNetwork } from "./network.ts";
 import {
   makeAccountRiskPosition,
   makeMarketRiskPosition,
   type RiskPosition,
-} from "./risk-position";
+} from "./risk-position.ts";
 
 type IntegrationAccountSnapshot = {
   readonly accountSnapshot: BorrowAccountSnapshot;

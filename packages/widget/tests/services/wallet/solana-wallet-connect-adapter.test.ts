@@ -16,16 +16,16 @@ import base58 from "bs58";
 import { Effect, Fiber, FiberSet, Queue, Schema } from "effect";
 import { vi } from "vitest";
 
-import { getSolanaConnectors } from "../../../src/services/wallet/internal/adapters/solana/solana-connector";
-import { makeWalletConnectConnection } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation";
-import { WalletConnectSolanaAdapter } from "../../../src/services/wallet/internal/runtime/solana-wallet-connect-adapter";
-import { WalletModal } from "../../../src/services/wallet/wallet-modal";
+import { getSolanaConnectors } from "../../../src/services/wallet/internal/adapters/solana/solana-connector.ts";
+import { makeWalletConnectConnection } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";
+import { WalletConnectSolanaAdapter } from "../../../src/services/wallet/internal/runtime/solana-wallet-connect-adapter.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import {
   type FakeSignClient,
   makeFakeSignClient,
   makeTestWalletConnect,
   walletConnectSession,
-} from "../../utils/wallet-connect";
+} from "../../support/wallet-connect.ts";
 
 // The adapter reports itself unsupported outside a browser, where `window` is missing.
 beforeAll(() => {

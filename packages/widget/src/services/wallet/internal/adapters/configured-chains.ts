@@ -3,9 +3,9 @@ import {
   getWalletRoutingId,
   type WalletMiscNetwork,
   type WalletProtocolFamily,
-} from "../../../../domain/wallet/network";
-import { getTokenLogo } from "../../network-assets";
-import type { Chain } from "../../wallet-descriptors";
+} from "../../../../domain/wallet/network.ts";
+import { getTokenLogo } from "../../network-assets.ts";
+import type { Chain } from "../../wallet-descriptors.ts";
 
 export type MiscChainsMap = {
   [Key in WalletMiscNetwork]: {

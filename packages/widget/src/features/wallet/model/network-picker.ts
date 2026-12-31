@@ -1,4 +1,4 @@
-import type { Chain } from "../../../services/wallet/wallet-descriptors";
+import type { Chain } from "../../../services/wallet/wallet-descriptors.ts";
 
 /**
  * A titled run of the network picker: the connected network, the networks

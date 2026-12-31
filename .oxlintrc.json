@@ -4,15 +4,7 @@
     "typeAware": true,
     "reportUnusedDisableDirectives": "error"
   },
-  "plugins": [
-    "typescript",
-    "unicorn",
-    "oxc",
-    "react",
-    "jsx-a11y",
-    "vitest",
-    "import"
-  ],
+  "plugins": ["typescript", "unicorn", "oxc", "vitest", "import"],
   "categories": {
     "correctness": "error"
   },
@@ -21,17 +13,10 @@
   },
   "rules": {
     "default-param-last": "error",
-    // Button labels sit in nested spans (button > span > span > text).
-    "jsx-a11y/control-has-associated-label": ["error", { "depth": 3 }],
-    // The Design System draws charts, live regions and custom listboxes that
-    // keep their ARIA role; no native element renders them.
-    "jsx-a11y/prefer-tag-over-role": "off",
     "no-else-return": "error",
     "no-nested-ternary": "error",
     "no-param-reassign": "error",
     "one-var": ["error", "never"],
-    "react/rules-of-hooks": "error",
-    "react/self-closing-comp": "error",
     "typescript/consistent-type-exports": "error",
     "typescript/no-floating-promises": "error",
     "typescript/no-inferrable-types": "error",
@@ -73,6 +58,15 @@
   },
   "overrides": [
     {
+      // The React example hosts; the widget itself has no React.
+      "files": ["packages/examples/{with-vite,with-nextjs}/**"],
+      "plugins": ["react", "jsx-a11y"],
+      "rules": {
+        "react/rules-of-hooks": "error",
+        "react/self-closing-comp": "error"
+      }
+    },
+    {
       "files": ["packages/examples/with-nextjs/**"],
       "plugins": ["nextjs"]
     }
@@ -85,8 +79,6 @@
     "**/.angular",
     "**/.vitest",
     ".repos",
-    ".pnpm-store",
-    "**/storybook-static",
-    "**/region-iso-3166-codes.ts"
+    ".pnpm-store"
   ]
 }

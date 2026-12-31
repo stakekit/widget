@@ -1,20 +1,20 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
-import type { Address } from "viem";
-import { mainnet } from "viem/chains";
+import { mock } from "@wagmi/connectors";
 import {
   type CreateConnectorFn,
   createConfig,
   createConnector,
   http,
-} from "wagmi";
-import { getConnection } from "wagmi/actions";
-import { mock } from "wagmi/connectors";
+} from "@wagmi/core";
+import { getConnection } from "@wagmi/core/actions";
+import { Effect, Fiber } from "effect";
+import type { Address } from "viem";
+import { mainnet } from "viem/chains";
 
 import {
   ownWagmiConnections,
   wagmiOperations,
-} from "../../../src/services/wallet/internal/platform/wagmi-operations";
+} from "../../../src/services/wallet/internal/platform/wagmi-operations.ts";
 
 const firstAddress = "0x0000000000000000000000000000000000000001";
 const secondAddress = "0x0000000000000000000000000000000000000002";

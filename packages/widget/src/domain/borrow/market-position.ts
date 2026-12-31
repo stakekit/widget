@@ -1,13 +1,13 @@
 import type BigNumber from "bignumber.js";
 import { Array as EArray, Result } from "effect";
 
-import { exactZero, sumExact } from "../finance/exact";
-import type { DebtBalance, SupplyBalance } from "./borrow-account-snapshot";
-import type { MarketId } from "./ids";
-import type { Integration } from "./integration";
-import type { Market } from "./market";
-import type { PendingAction } from "./pending-action";
-import type { RiskPosition } from "./risk-position";
+import { exactZero, sumExact } from "../finance/exact.ts";
+import type { DebtBalance, SupplyBalance } from "./borrow-account-snapshot.ts";
+import type { MarketId } from "./ids.ts";
+import type { Integration } from "./integration.ts";
+import type { Market } from "./market.ts";
+import type { PendingAction } from "./pending-action.ts";
+import type { RiskPosition } from "./risk-position.ts";
 
 export type MarketPosition = {
   readonly actions: {

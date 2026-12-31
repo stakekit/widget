@@ -1,9 +1,9 @@
 import type { SignerPayloadJSON } from "@polkadot/types/types";
+import type { Connector } from "@wagmi/core";
 import type { Effect } from "effect";
-import type { Connector } from "wagmi";
 
-import type { ConnectorWithFilteredChains } from "../../../wallet-connectors";
-import { WalletIntegrationError } from "../../../wallet-errors";
+import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
 
 export const configMeta = { type: "substrateProvider" };
 

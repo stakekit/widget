@@ -5,7 +5,7 @@ import { Schema } from "effect";
 import {
   ConfidentialHandle,
   type EarnBalance,
-} from "../../src/domain/earn/balance";
+} from "../../src/domain/earn/balance.ts";
 import {
   getBalanceShares,
   getExitAmountToken,
@@ -13,14 +13,14 @@ import {
   getPendingActionAmount,
   getPendingActionReturn,
   getPositionShares,
-} from "../../src/domain/earn/denomination";
-import { Token } from "../../src/domain/token/token";
+} from "../../src/domain/earn/denomination.ts";
+import { Token } from "../../src/domain/token/token.ts";
 import {
   confidentialFixture,
   confidentialYieldFixture,
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
-} from "../fixtures";
+} from "../fixtures/index.ts";
 
 const decodeToken = Schema.decodeSync(Token);
 const usdc = decodeToken(confidentialFixture.usdc);

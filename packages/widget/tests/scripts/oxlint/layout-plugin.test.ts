@@ -1,10 +1,10 @@
-import plugin from "../../../scripts/oxlint/layout-plugin";
-import { ruleRunner, tester, widget } from "./rule-tester";
+import plugin from "../../../scripts/oxlint/layout-plugin.ts";
+import { root, ruleRunner, tester } from "./rule-tester.ts";
 
 const run = ruleRunner(plugin.rules);
 
 run("no-host-variant-comparison", {
-  filename: `${widget}src/features/earn/ui/page.tsx`,
+  filename: `${root}src/features/earn/components/page.ts`,
   message:
     "Read a Host Profile capability from Widget Configuration instead of comparing the host variant with a string literal. Only the configuration Module may branch on variant names.",
   valid: [
@@ -29,14 +29,14 @@ run("no-host-variant-comparison", {
     "src/generated/api/yield.ts",
   ].map((file) => ({
     code: 'const tos = variant === "utila"',
-    filename: `${widget}${file}`,
+    filename: `${root}${file}`,
   })),
 });
 
 run("no-layout-name-in-logic", {
-  filename: `${widget}src/features/earn/model/details.ts`,
+  filename: `${root}src/features/earn/model/details.ts`,
   message:
-    "Logic is Layout-agnostic. Name what the code models, not the Layout that shows it; Layout names belong to the application composition and Feature `ui/compact` or `ui/dashboard`.",
+    "Logic is Layout-agnostic. Name what the code models, not the Layout that shows it; Layout names belong to `layouts/` and Feature `components/compact` or `components/dashboard`.",
   valid: [
     'const layout: WidgetLayout = "Dashboard"',
     'const grouped = layout === "Compact"',
@@ -57,30 +57,30 @@ run("no-layout-name-in-logic", {
     "export const shouldShowActivityDashboardSplit = () => false",
   ],
   outOfScope: [
-    "src/services/config/widget-config-boundary.ts",
-    "src/features/earn/ui/details.ts",
-    "src/domain/earn/details.tsx",
+    "src/features/earn/components/details.ts",
+    "src/layouts/compact/shell.ts",
+    "src/app/root.ts",
   ].map((file) => ({
     code: "const isCompact = true",
-    filename: `${widget}${file}`,
+    filename: `${root}${file}`,
   })),
 });
 
 run("no-layout-path-outside-layout-ui", {
-  filename: `${widget}src/features/earn/dashboard-details.ts`,
+  filename: `${root}src/features/earn/dashboard-details.ts`,
   message:
-    "A path naming a Layout belongs under a `ui/compact` or `ui/dashboard` directory or `src/app/layouts`. Elsewhere, name the file or directory after what it holds, not the Layout.",
+    "A path naming a Layout belongs under a Feature's `components/compact` or `components/dashboard` directory or `src/layouts`. Elsewhere, name the file or directory after what it holds, not the Layout.",
   valid: [],
   invalid: ["export const value = 1"],
   outOfScope: [
     "src/features/earn/details.ts",
-    "src/features/earn/ui/dashboard/details.tsx",
-    "src/features/earn/ui/compact-details.tsx",
-    "src/app/layouts/dashboard/tabs.tsx",
+    "src/features/earn/components/dashboard/details.ts",
+    "src/features/earn/components/compact-details.ts",
+    "src/layouts/dashboard/tabs.ts",
     "tests/features/dashboard/details.test.ts",
   ].map((file) => ({
     code: "export const value = 1",
-    filename: `${widget}${file}`,
+    filename: `${root}${file}`,
   })),
 });
 
@@ -90,70 +90,57 @@ tester.run(
   {
     valid: [],
     invalid: [
-      "src/features/Compact/state/details.ts",
-      "src/shared/dashboardParts/row.tsx",
+      "src/features/Compact/model/details.ts",
+      "src/shared/dashboardParts/row.ts",
+      "src/app/compact-root.ts",
+      "src/ui/dashboard-gutter.ts",
     ].map((file) => ({
       code: "export const value = 1",
-      filename: `${widget}${file}`,
+      filename: `${root}${file}`,
       errors: 1,
     })),
   }
 );
 
 run("no-layout-read-in-features", {
-  filename: `${widget}src/features/earn/ui/page.tsx`,
+  filename: `${root}src/features/earn/components/page.ts`,
   message:
-    "Features are Layout-agnostic; the application composes each Layout. Put a Layout-specific screen under `ui/compact` or `ui/dashboard`, or take a prop the Layout composition supplies.",
+    "Features are Layout-agnostic; the root mounts each Layout. Put a Layout-specific screen under `components/compact` or `components/dashboard`, or take a value the Layout supplies.",
   valid: [
-    'const variant = useWidgetConfig("variant")',
-    'const { earnPresentation } = useWidgetConfig("hostProfile")',
-    "const shown = useMountAnimation().state.layout",
-    "const { state } = useMountAnimation(); const ready = state.layout",
-    "const grouping = get(widgetConfigAtom).yieldGrouping",
-    "const { locale } = useWidgetPresentation()",
-    'const element = <motion.div layout="position" />',
+    "const variant = config.variant",
+    "const { earnPresentation } = config.hostProfile",
+    "const shown = mountAnimation.layout",
+    "const grouping = widgetConfig.yieldGrouping",
     "const { layout } = props",
   ],
   invalid: [
-    'const layout = useWidgetConfig("layout")',
-    "const layout = useWidgetConfig('layout')",
-    'const dashboard = config.layout === "Dashboard"',
-    "const layout = get(widgetConfigAtom).layout",
-    "const layout = context(widgetConfigAtom).layout",
-    "const layout = registry.get(widgetConfigAtom).layout",
-    "const { layout } = get(widgetConfigAtom)",
-    "const { layout: current } = context.get(widgetConfigAtom)",
-    "const attribute = useWidgetPresentation().layout",
-    "const { layout } = useWidgetPresentation()",
+    'const dashboard = config.layout === "dashboard"',
+    "const layout = widgetConfig.layout",
+    "const layout = settings.layout",
+    "const { layout } = config",
+    "const { layout: current } = widgetConfig",
   ],
   outOfScope: [
-    "src/App.tsx",
-    "src/app/layouts/dashboard/tabs.tsx",
+    "src/app/root.ts",
+    "src/layouts/dashboard/tabs.ts",
     "src/services/config/widget-config.ts",
-    "src/runtime/widget-config.ts",
   ].map((file) => ({
-    code: 'const layout = useWidgetConfig("layout")',
-    filename: `${widget}${file}`,
+    code: "const { layout } = config",
+    filename: `${root}${file}`,
   })),
 });
 
 run("no-raw-widget-path", {
-  filename: `${widget}src/features/earn/ui/page.tsx`,
+  filename: `${root}src/features/earn/components/page.ts`,
   message:
-    "Build Widget paths, route patterns, and route matchers from the route registry (`services/navigation/widget-routes.ts`) instead of string literals. Only relative `..` redirects and `*` catch-alls may stay literal.",
+    "Define routes and build Widget paths and matchers from the route registry (`services/navigation`) instead of string literals. Only relative `..` redirects and `*` catch-alls may stay literal.",
   valid: [
     "navigate(widgetRoutes.activity.build())",
     "navigation.push(widgetRoutes.positions.build())",
     "router.navigate(-1)",
+    'navigate("..")',
+    'navigate("../..")',
     "const match = useWidgetRouteMatch(widgetRoutes.positionDetails)",
-    'const element = <Navigate replace to=".." />',
-    'const element = <Navigate replace to="../.." />',
-    'const element = <Navigate replace relative="path" to=".." />',
-    "const element = <WidgetNavigate replace to={widgetRoutes.earn.build()} />",
-    'const element = <Route path="*" element={<Fallback />} />',
-    "const element = <Route path={widgetRoutes.activity.pattern} element={<Page />} />",
-    "const element = <Route index element={<Page />} />",
-    'const element = <Input path="/positions" />',
     'const hex = value.startsWith("0x")',
     "const scoped = account.startsWith(`${chainId}:`)",
     'const root = segment === "/"',
@@ -165,22 +152,18 @@ run("no-raw-widget-path", {
     'router.navigate("/positions", { replace: true })',
     'const match = useMatch("/activity/:actionId/steps")',
     'const match = matchPath("positions/:integrationId/:balanceId", pathname)',
-    'const element = <Navigate to="/" replace />',
-    "const element = <Navigate replace to={`/positions/${id}`} />",
-    'const element = <WidgetLink to="/positions">Positions</WidgetLink>',
-    'const element = <SKLink relative="path" to={`../positions/borrow/${id}`}>Market</SKLink>',
-    'const element = <Route path="positions" element={<Page />} />',
-    'const element = <Route path=":integrationId/:balanceId">{children}</Route>',
     'const activity = location.pathname.startsWith("/activity")',
     'const borrow = Match.when(startsWith("/borrow"), () => "borrow")',
     'const earn = location.pathname === "/"',
     'const other = "/positions" !== pathname',
+    'const earn = Route.make("/earn")',
+    "const details = Route.make(path)",
   ],
   outOfScope: [
-    "src/services/navigation/widget-routes.ts",
+    "src/services/navigation/routes.ts",
     "src/generated/api/routes.ts",
   ].map((file) => ({
     code: 'navigate("/activity")',
-    filename: `${widget}${file}`,
+    filename: `${root}${file}`,
   })),
 });

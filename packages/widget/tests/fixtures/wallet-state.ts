@@ -1,13 +1,13 @@
-import type { WalletScopeKey } from "../../src/domain/wallet/wallet-scope";
+import type { WalletScopeKey } from "../../src/domain/wallet/wallet-scope.ts";
 import type {
   LedgerConnectorState,
   NormalizedWalletState,
   WalletState,
-} from "../../src/services/wallet/wallet-state";
+} from "../../src/services/wallet/wallet-state.ts";
 import {
   disconnectedLedgerConnectorState,
   disconnectedNormalizedWalletState,
-} from "../../src/services/wallet/wallet-state";
+} from "../../src/services/wallet/wallet-state.ts";
 
 type ConnectedWalletConnection = Extract<
   NormalizedWalletState,

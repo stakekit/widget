@@ -4,8 +4,8 @@ import { HttpResponse, http } from "msw";
 import type {
   ActionCommand,
   ManageActionCommand,
-} from "../../src/domain/earn/action-models";
-import type { Token } from "../../src/domain/token/token";
+} from "../../src/domain/earn/action-models.ts";
+import type { Token } from "../../src/domain/token/token.ts";
 import {
   yieldApiActionDtoFixture,
   yieldApiProviderFixture,
@@ -14,10 +14,10 @@ import {
   yieldApiYieldDtoFixture,
   yieldBalanceFixture,
   yieldRiskSummaryFixture,
-} from "../fixtures";
-import type { YieldRewardsSummaryResponseDto } from "../generated/yield-api-types";
-import { yieldApiRoute } from "./api-routes";
-import { mockDelay } from "./delay";
+} from "../fixtures/index.ts";
+import type { YieldRewardsSummaryResponseDto } from "../generated/yield-api-types.ts";
+import { yieldApiRoute } from "./api-routes.ts";
+import { mockDelay } from "./delay.ts";
 
 const defaultToken: Token = {
   name: "Ethereum",
@@ -286,13 +286,15 @@ export const getYieldApiMock = () => [
         from: isoAt(0),
         to: isoAt(2 * 24 * 60 * 60 * 1000),
         items: [
-          { timestamp: isoAt(0), tvlUsd: "12000000" },
+          { timestamp: isoAt(0), tvl: "4800", tvlUsd: "12000000" },
           {
             timestamp: isoAt(24 * 60 * 60 * 1000),
+            tvl: "5000",
             tvlUsd: "12500000",
           },
           {
             timestamp: isoAt(2 * 24 * 60 * 60 * 1000),
+            tvl: "5240",
             tvlUsd: "13100000",
           },
         ],

@@ -1,21 +1,33 @@
-# StakeKit Widget
+# Yield Widget
 
-An embeddable widget that lets a wallet owner discover yields, enter and manage
-yield positions, and borrow against collateral. Use these names in code, tests,
+An embeddable widget, the `<yield-widget>` custom element, that lets a wallet
+owner discover yields, enter and manage yield positions, and borrow against
+collateral. Use these names in code, tests,
 issues, and discussions; this file defines vocabulary, not implementation.
 
 ## Language
 
 ### Embedding
 
-**Widget Instance**: A mounted StakeKit Widget within a browser document. The
-Widget is designed for one instance at a time, though concurrent mounts are not
-blocked at runtime; sequential instances are fully supported.
+**Widget Instance**: The Widget running in one connected `<yield-widget>`
+element. One Widget Instance runs per browser document: a second element
+connected meanwhile shows a refusal notice instead. Sequential instances are
+fully supported.
 
 **Application Runtime Generation**: The continuous application-state lifetime
-from a Widget Instance's mount through its unmount.
+of a Widget Instance, from the element's connection through its removal.
 
-**Host Configuration**: The typed values supplied by the embedding host.
+**Host Configuration**: The typed values the embedding host sets on the
+element, as properties or attributes.
+
+**Host Event**: A `yield-*` DOM event the element dispatches to tell the host
+something: a tracked action or page, a chain state, a configuration error or
+warning, a failure.
+_Avoid_: callback, tracking callback
+
+**Host Slot**: A named slot of the element where the host places its own
+content: `footer` below the frame, `chain-picker` in place of the network
+picker.
 
 **Widget Configuration**: The normalized, authoritative current configuration
 derived from Host Configuration. Application API Identity and Borrow enablement

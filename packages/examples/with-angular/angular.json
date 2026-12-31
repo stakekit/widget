@@ -20,16 +20,17 @@
           "options": {
             "browser": "src/main.ts",
             "outputPath": "dist",
-            "tsConfig": "tsconfig.json",
-            "styles": ["src/styles.css"]
+            "tsConfig": "tsconfig.json"
           },
           "configurations": {
             "production": {
               "budgets": [
+                // The widget is nearly all of the initial bundle (2.45 MB raw with its
+                // Features, 2026-12): the budget catches a jump, not the widget itself.
                 {
                   "type": "initial",
-                  "maximumWarning": "6MB",
-                  "maximumError": "10MB"
+                  "maximumWarning": "2.6MB",
+                  "maximumError": "3MB"
                 }
               ],
               "outputHashing": "all"
@@ -44,11 +45,6 @@
         },
         "serve": {
           "builder": "@angular/build:dev-server",
-          "options": {
-            "prebundle": {
-              "exclude": ["@stakekit/widget"]
-            }
-          },
           "configurations": {
             "production": {
               "buildTarget": "app:build:production"

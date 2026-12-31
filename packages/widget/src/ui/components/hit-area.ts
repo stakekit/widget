@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex";
 
-import { pointer } from "../tokens/pointer.stylex";
-import { hitArea } from "../tokens/size.stylex";
+import { pointer } from "../tokens/pointer.stylex.ts";
+import { hitArea } from "../tokens/size.stylex.ts";
 
 // How far the hit area reaches past each edge: half of what the control
 // lacks of `hitArea.coarse` along that axis, and nothing where it is already

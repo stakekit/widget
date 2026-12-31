@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { toKeplrChainInfo } from "../../../scripts/cosmos-chains/keplr-chain-info";
+import { toKeplrChainInfo } from "../../../scripts/cosmos-chains/keplr-chain-info.ts";
 import type {
   RegistryAsset,
   RegistryChain,
-} from "../../../scripts/cosmos-chains/registry-chain";
+} from "../../../scripts/cosmos-chains/registry-chain.ts";
 
 const asset = (
   base: string,

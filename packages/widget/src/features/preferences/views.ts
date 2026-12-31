@@ -1,2 +1,11 @@
-export { HelpModal } from "./ui/help-modal";
-export { TosModal } from "./ui/tos-modal";
+export {
+  HelpContent,
+  HelpDialog,
+  helpTitles,
+} from "./components/help-dialog.ts";
+export {
+  AcknowledgeTerms,
+  TermsDialog,
+  termsAcknowledgement,
+} from "./components/terms-dialog.ts";
+export { PendingApprovalsNotice } from "./components/pending-approvals-notice.ts";

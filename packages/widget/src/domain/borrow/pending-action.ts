@@ -1,8 +1,8 @@
 import { Schema } from "effect";
 
-import { TolerantArray } from "../decoding/response-schema";
-import { ExactBaseUnitAmount } from "../finance/scalars";
-import { MarketId, TokenAddress } from "./ids";
+import { TolerantArray } from "../decoding/response-schema.ts";
+import { ExactBaseUnitAmount } from "../finance/scalars.ts";
+import { MarketId, TokenAddress } from "./ids.ts";
 
 export const WithdrawPendingAction = Schema.Struct({
   type: Schema.Literal("withdraw"),

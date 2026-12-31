@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Yield widget · CDN</title>
+  </head>
+  <body>
+    <main>
+      <label>
+        Wallet network
+        <select id="wallet-network"></select>
+      </label>
+      <yield-widget api-key="__YOUR_API_KEY__" layout="dashboard">
+        <button slot="footer" type="button" id="contact-support">
+          Contact support
+        </button>
+      </yield-widget>
+    </main>
+    <!-- Runs first: properties set before the widget is defined are applied
+    when it upgrades, so it mounts with the wallet (adding one later is a
+    yield-config-error). Event listeners also catch the first events. -->
+    <script type="module">
+      const widget = document.querySelector("yield-widget");
+      const networks = document.querySelector("#wallet-network");
+      const support = document.querySelector("#contact-support");
+
+      const reject = () =>
+        Promise.reject(new Error("The demo wallet does not sign."));
+
+      // A read-only host wallet on Ethereum (1) and Optimism (10): the widget
+      // shows it as the connected wallet and asks it to switch chains, and it
+      // follows. Replace it with your wallet's adapter.
+      const connectWallet = (currentChain) => {
+        widget.externalProviders = {
+          type: "generic",
+          currentAddress: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+          currentChain,
+          supportedChainIds: [1, 10],
+          provider: {
+            switchChain: async (chainId) => connectWallet(chainId),
+            signMessage: reject,
+            sendTransaction: reject,
+          },
+        };
+      };
+
+      widget.appearance = { colorScheme: "dark" };
+      connectWallet(1);
+
+      widget.addEventListener("yield-chain-state", ({ detail }) => {
+        networks.replaceChildren(
+          ...detail.chainIds.map(
+            (chainId) =>
+              new Option(
+                String(chainId),
+                String(chainId),
+                false,
+                chainId === detail.selectedChainId
+              )
+          )
+        );
+      });
+      widget.addEventListener("yield-track", ({ detail }) => {
+        console.log("track", detail);
+      });
+      widget.addEventListener("yield-page-view", ({ detail }) => {
+        console.log("page view", detail);
+      });
+
+      networks.addEventListener("change", () => {
+        widget.switchChain(Number(networks.value));
+      });
+      support.addEventListener("click", () => {
+        widget.openHelp("getInTouch");
+      });
+    </script>
+    <!-- Defines <yield-widget>; its chunks load from beside it. -->
+    <script
+      type="module"
+      src="https://unpkg.com/@stakekit/widget@1/dist/yield-widget.js"
+    ></script>
+  </body>
+</html>

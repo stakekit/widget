@@ -17,14 +17,19 @@ import {
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { UserRejectedRequestError } from "viem";
 
-import { config } from "../../../../shared/config/widget-defaults";
-import { WalletIntegrationError } from "../../wallet-errors";
+import { config } from "../../../../shared/config/widget-defaults.ts";
+import { WalletIntegrationError } from "../../wallet-errors.ts";
+import { memoizeForPage } from "./wallet-connect-page-clients.ts";
 import {
   makeWalletConnectConnection,
   type WalletConnectConnection,
   type WalletConnectPresentation,
   WalletConnectPresentationPlatform,
-} from "./wallet-connect-presentation";
+} from "./wallet-connect-presentation.ts";
+import {
+  walletConnectStorage,
+  walletConnectStoragePrefixes,
+} from "./wallet-storage.ts";
 
 export const WalletConnectNamespaceSchema = Schema.Literals([
   "solana",
@@ -589,20 +594,10 @@ export const makeWalletConnectProtocol = Effect.fn("makeWalletConnectProtocol")(
 export const sharedSignClients = (
   init: (storagePrefix: string) => Promise<WalletConnectSignClient>
 ) => {
-  const clients = new Map<string, Promise<WalletConnectSignClient>>();
+  const load = memoizeForPage((storagePrefix: string) => storagePrefix, init);
   return (storagePrefix: string) =>
     Effect.tryPromise({
-      try: () => {
-        const existing = clients.get(storagePrefix);
-        if (existing) return existing;
-        const loading = init(storagePrefix);
-        clients.set(storagePrefix, loading);
-        loading.catch(() => {
-          if (clients.get(storagePrefix) === loading)
-            clients.delete(storagePrefix);
-        });
-        return loading;
-      },
+      try: () => load(storagePrefix),
       catch: (cause) => protocolError("wallet-connect-load", cause),
     });
 };
@@ -614,6 +609,7 @@ const initSignClient = async (
   const { SignClient } = await import("@walletconnect/sign-client");
   const client = await SignClient.init({
     customStoragePrefix: storagePrefix,
+    storage: walletConnectStorage(storagePrefix),
     metadata: {
       description: `${config.appName} wallet connection`,
       icons: config.appIcon ? [config.appIcon] : [],
@@ -664,7 +660,7 @@ const initSignClient = async (
 };
 
 const loadSignClient = sharedSignClients(initSignClient)(
-  "stakekit-walletconnect"
+  walletConnectStoragePrefixes.protocol
 );
 
 export class WalletConnectProtocolPlatform extends Context.Service<

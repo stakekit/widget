@@ -1,6 +1,6 @@
 import BigNumber from "bignumber.js";
 
-import type { Market } from "./market";
+import type { Market } from "./market.ts";
 
 type MarketRiskLimits = {
   readonly liquidationPenalty: BigNumber | null;

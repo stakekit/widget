@@ -1,15 +1,15 @@
 import * as stylex from "@stylexjs/stylex";
 
-import { color } from "../tokens/color.stylex";
-import { motion } from "../tokens/motion.stylex";
-import { radius } from "../tokens/radius.stylex";
-import { space } from "../tokens/space.stylex";
+import { color } from "../tokens/color.stylex.ts";
+import { motion } from "../tokens/motion.stylex.ts";
+import { radius } from "../tokens/radius.stylex.ts";
+import { space } from "../tokens/space.stylex.ts";
 import {
   font,
   fontSize,
   fontWeight,
   lineHeight,
-} from "../tokens/typography.stylex";
+} from "../tokens/typography.stylex.ts";
 
 const enteringOrLeaving = ":is([data-starting-style], [data-ending-style])";
 

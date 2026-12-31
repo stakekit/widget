@@ -1,38 +1,41 @@
+/**
+ * What a finished Yield flow reports on Complete (spec §5): an exit's
+ * amount, payout and unlock, and the position the flow leads to. Copied from
+ * the old package's `completion.ts`, over the Review intakes.
+ */
 import type BigNumber from "bignumber.js";
 import { DateTime } from "effect";
 
-import type { ExitReceiveToken } from "../../../domain/action/rules";
-import type { EarnBalance } from "../../../domain/earn/balance";
-import { getConfidentialActionKind } from "../../../domain/earn/confidential";
-import type { EarnValidator } from "../../../domain/earn/validator";
-import { getYieldCooldownDuration } from "../../../domain/earn/yield";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import { exactDecimal } from "../../../domain/finance/exact";
-import type { BalanceDataKey } from "../../../domain/portfolio/positions";
-import type { Token } from "../../../domain/token/token";
-import type {
-  ExitYieldTransactionFlowIntake,
-  YieldTransactionFlowIntake,
-} from "./intake";
-import type { YieldFlowSession } from "./session";
+import type { EarnBalance } from "../../../domain/earn/balance.ts";
+import { getConfidentialActionKind } from "../../../domain/earn/confidential.ts";
+import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getYieldCooldownDuration } from "../../../domain/earn/yield.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import type { BalanceDataKey } from "../../../domain/portfolio/positions.ts";
+import type { Token } from "../../../domain/token/token.ts";
+import type { YieldFlowIntake } from "./review.ts";
 
-export type YieldFlowExitCompletion = Readonly<{
-  readonly amount: BigNumber;
+type ExitFlow = Extract<YieldFlowIntake, { _tag: "Exit" }>;
+
+export type ExitCompletion = Readonly<{
+  amount: BigNumber;
   /** The exit only joined the next redemption batch. */
-  readonly batched: boolean;
-  /** The Exit Receive Token Review showed, if any. */
-  readonly receiveToken: ExitReceiveToken | null;
+  batched: boolean;
+  /** What the exit pays out in, when it is not the default. */
+  receiveToken: ExitFlow["intake"]["receiveToken"];
   /** The Exit Unit's token, which the amount is in. */
-  readonly token: Token;
+  token: Token;
 }>;
 
 /** What a finished exit reports: what Review showed. */
-export const getYieldFlowExitCompletion = (
-  intake: ExitYieldTransactionFlowIntake
-): YieldFlowExitCompletion => ({
+export const exitCompletion = (
+  { intake }: ExitFlow,
+  yieldDto: EarnYieldWithProvider
+): ExitCompletion => ({
   amount: exactDecimal(intake.request.arguments?.amount ?? 0),
   batched:
-    getConfidentialActionKind(intake.integration, {
+    getConfidentialActionKind(yieldDto, {
       intent: "exit",
       rawArguments: intake.request.arguments ?? null,
       type: "UNSTAKE",
@@ -42,54 +45,23 @@ export const getYieldFlowExitCompletion = (
 });
 
 /**
- * The exit a flow makes, from a position or continued from Activity: its
- * yield, and whether it only joined the next redemption batch. Null for any
- * other flow.
- */
-export const getYieldFlowExit = ({
-  intake,
-}: YieldFlowSession): Readonly<{
-  readonly batched: boolean;
-  readonly yieldDto: EarnYieldWithProvider;
-}> | null => {
-  if (intake._tag === "Exit") {
-    return {
-      batched: getYieldFlowExitCompletion(intake).batched,
-      yieldDto: intake.integration,
-    };
-  }
-  if (
-    intake._tag === "YieldActionContinuation" &&
-    intake.action.intent === "exit"
-  ) {
-    return {
-      batched:
-        getConfidentialActionKind(intake.selectedYield, intake.action) ===
-        "privateExit",
-      yieldDto: intake.selectedYield,
-    };
-  }
-  return null;
-};
-
-/**
  * When an exit's funds unlock: the latest date the API gives the position's
  * exiting balances after the exit completed, else the completion plus the
  * yield's cooldown. Null for a batched exit, whose batch says when instead,
  * or one without a cooldown.
  */
-export const getYieldFlowExitUnlockDate = ({
+export const exitUnlockDate = ({
   balances,
   batched,
   completedAt,
   yieldDto,
-}: {
-  readonly balances: ReadonlyArray<Pick<EarnBalance, "date" | "type">>;
-  readonly batched: boolean;
+}: Readonly<{
+  balances: ReadonlyArray<Pick<EarnBalance, "date" | "type">>;
+  batched: boolean;
   /** When the exit's workflow completed, so the date does not drift. */
-  readonly completedAt: DateTime.Utc;
-  readonly yieldDto: EarnYieldWithProvider;
-}): DateTime.Utc | null => {
+  completedAt: DateTime.Utc;
+  yieldDto: EarnYieldWithProvider;
+}>): DateTime.Utc | null => {
   if (batched) return null;
   const apiDate = balances.reduce<DateTime.Utc | null>(
     (latest, { date, type }) =>
@@ -106,21 +78,7 @@ export const getYieldFlowExitUnlockDate = ({
   return cooldown ? DateTime.addDuration(completedAt, cooldown) : null;
 };
 
-const getIntakeValidators = (
-  intake: YieldTransactionFlowIntake
-): ReadonlyArray<EarnValidator> => {
-  switch (intake._tag) {
-    case "Enter":
-      return [...intake.selectedValidators.values()];
-    case "YieldActionContinuation":
-      return intake.selectedValidators;
-    case "Exit":
-    case "Manage":
-      return [];
-  }
-};
-
-const getValidatorsBalanceId = (
+const validatorsBalanceId = (
   validators: ReadonlyArray<EarnValidator>
 ): BalanceDataKey => {
   const [only, ...others] = validators;
@@ -130,20 +88,26 @@ const getValidatorsBalanceId = (
 
 /**
  * The position balance a finished flow leads to, among the balances the
- * portfolio holds for its yield: a position page's own balance, or the one
- * the flow's validators stake into. A flow without validators falls back to
- * the yield's only balance; a flow with validators to the only balance one of
- * them holds, never another validator's. Null without one.
+ * portfolio holds for its yield: a position page's own balance (`position`),
+ * or the one the flow's validators stake into. A flow without validators
+ * falls back to the yield's only balance; a flow with validators to the only
+ * balance one of them holds, never another validator's. Null without one.
  */
-export const getYieldFlowPositionBalanceId = (
-  { intake, mount }: YieldFlowSession,
+export const positionBalanceIdOf = (
+  {
+    position,
+    validators,
+  }: Readonly<{
+    /** The balance of the position page the flow started from; null from Earn. */
+    position: BalanceDataKey | null;
+    validators: ReadonlyArray<EarnValidator>;
+  }>,
   balanceIds: ReadonlyArray<BalanceDataKey>
 ): BalanceDataKey | null => {
-  if (mount._tag !== "Earn" && mount._tag !== "YieldActionContinuation") {
-    return balanceIds.includes(mount.balanceId) ? mount.balanceId : null;
+  if (position !== null) {
+    return balanceIds.includes(position) ? position : null;
   }
-  const validators = getIntakeValidators(intake);
-  const preferred = getValidatorsBalanceId(validators);
+  const preferred = validatorsBalanceId(validators);
   if (balanceIds.includes(preferred)) return preferred;
   const validatorBalanceIds = new Set(
     validators.map((validator): BalanceDataKey => `validator::${validator.key}`)

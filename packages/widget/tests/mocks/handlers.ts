@@ -1,8 +1,8 @@
 import { HttpResponse, http, passthrough } from "msw";
 
-import { getExternalApiMock } from "./external-api-handlers";
-import { getLegacyApiMock } from "./legacy-api-handlers";
-import { getYieldApiMock } from "./yield-api-handlers";
+import { getExternalApiMock } from "./external-api-handlers.ts";
+import { getLegacyApiMock } from "./legacy-api-handlers.ts";
+import { getYieldApiMock } from "./yield-api-handlers.ts";
 
 // Fails every unmocked request except the app's own non-API assets. The app
 // origin comes from `appOrigin`: the test page, or a smoke-test host server.

@@ -22,10 +22,12 @@ never reached wagmi. Owning the protocol costs a few hundred lines of adapter
 code per family. It makes session isolation, restoration, and cancellation one
 implementation instead of one per library.
 
-EVM WalletConnect stays on wagmi's `walletConnect` connector with the
+EVM WalletConnect stays on wagmi's `walletConnect` connector logic with the
 `clientTwo` prefix. It already handles chain switching and EIP-1193 events, and
-keeping the prefix preserves existing sessions. Move EVM onto the owned client
-only if that connector becomes a source of defects.
+keeping the prefix preserves existing sessions. The widget keeps a copy of
+that connector which takes its `EthereumProvider` rather than initializing
+one, so every mount on a page shares one provider. Move EVM onto the owned
+client only if that connector becomes a source of defects.
 
 Reown AppKit is only the WalletConnect presentation: it shows the pairing URI
 and wallet explorer through manual WalletConnect control. It receives its own

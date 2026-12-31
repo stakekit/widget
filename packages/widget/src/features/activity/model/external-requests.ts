@@ -8,9 +8,9 @@ import { DateTime } from "effect";
 import {
   isContinuableYieldAction,
   nextYieldStep,
-} from "../../../domain/activity/action-capabilities";
-import type { YieldAction } from "../../../domain/earn/action-models";
-import type { ExternalRequestsSnapshot } from "../../../services/external-requests/external-requests";
+} from "../../../domain/activity/action-capabilities.ts";
+import type { YieldAction } from "../../../domain/earn/action-models.ts";
+import type { ExternalRequestsSnapshot } from "../../../services/external-requests/external-requests.ts";
 
 /** The host's progress on its requests, by Yield transaction id. */
 export type ExternalProgressById = ExternalRequestsSnapshot["progress"];
@@ -71,16 +71,10 @@ export const pendingExternalActions = (
     );
 
 /** How many of the wallet's actions wait in the host, and how many can continue. */
-export type ExternalRequestsCount = Readonly<{
-  readonly pending: number;
-  readonly ready: number;
-  readonly total: number;
-}>;
-
 export const countExternalRequests = (
   snapshot: ExternalRequestsSnapshot,
   now: DateTime.Utc
-): ExternalRequestsCount => {
+) => {
   let pending = 0;
   let ready = 0;
   for (const action of snapshot.actions) {

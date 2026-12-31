@@ -1,8 +1,8 @@
 import type { SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import { Effect, Option, Predicate, Schema } from "effect";
 
-import { WalletIntegrationError } from "../../../wallet-errors";
-import { makeWalletConnectAttempts } from "../../platform/wallet-connect-attempts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import { makeWalletConnectAttempts } from "../../platform/wallet-connect-attempts.ts";
 import {
   type CaipChainId,
   caipAddresses,
@@ -10,9 +10,10 @@ import {
   type WalletConnectProtocol,
   type WalletConnectSession,
   type WalletConnectTopic,
-} from "../../platform/wallet-connect-protocol";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import type { CosmosChain } from "./chains";
+} from "../../platform/wallet-connect-protocol.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import type { CosmosChain } from "./chains.ts";
+import type { CosmosChainWallet } from "./cosmos-connector-meta.ts";
 import {
   type CosmosConnectorStorage,
   type CosmosWallet,
@@ -20,8 +21,7 @@ import {
   CosmosWalletConnectRecord,
   type CosmosWalletSession,
   cosmosWalletConnectStorageKey,
-} from "./cosmos-connector";
-import type { CosmosChainWallet } from "./cosmos-connector-meta";
+} from "./cosmos-connector.ts";
 
 const requiredMethods = [
   "cosmos_getAccounts",

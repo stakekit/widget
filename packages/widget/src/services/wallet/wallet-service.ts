@@ -7,46 +7,45 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
+import type { Client, Transport } from "viem";
 
+import type { EvmChainIds } from "../../domain/wallet/chain-ids.ts";
 import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
-} from "../../domain/wallet/wallet-scope";
-import { makeScopedSerialOperations } from "../../shared/effect/scoped-serial-operations";
-import { WidgetConfigService } from "../config/widget-config";
-import { WidgetPersistence } from "../persistence/widget-persistence";
-import { ExternalProviderError } from "./external-provider";
-import { areExternalProviderChainsEnabled } from "./internal/adapters/external-provider";
-import { isLedgerLiveConnector } from "./internal/adapters/ledger/ledger-live-connector-meta";
-import { SolanaPlatform } from "./internal/platform/solana-platform";
-import { WagmiPlatform } from "./internal/platform/wagmi-platform";
-import { WalletConnectPresentationPlatform } from "./internal/platform/wallet-connect-presentation";
-import { WalletConnectProtocolPlatform } from "./internal/platform/wallet-connect-protocol";
-import { WalletEnvironment } from "./internal/platform/wallet-environment";
+} from "../../domain/wallet/wallet-scope.ts";
+import { makeScopedSerialOperations } from "../../shared/effect/scoped-serial-operations.ts";
+import { WidgetConfigService } from "../config/widget-config.ts";
+import { WidgetPersistence } from "../persistence/widget-persistence.ts";
+import { ExternalProviderError } from "./external-provider.ts";
+import { areExternalProviderChainsEnabled } from "./internal/adapters/external-provider/index.ts";
+import { SolanaPlatform } from "./internal/platform/solana-platform.ts";
+import { WagmiPlatform } from "./internal/platform/wagmi-platform.ts";
+import { WalletConnectPresentationPlatform } from "./internal/platform/wallet-connect-presentation.ts";
+import { WalletConnectProtocolPlatform } from "./internal/platform/wallet-connect-protocol.ts";
+import { WalletEnvironment } from "./internal/platform/wallet-environment.ts";
 import {
   bootstrapWallet,
   WalletBootstrapError,
-} from "./internal/runtime/bootstrap";
-import { installExternalProviderSynchronization } from "./internal/runtime/external-provider-sync";
-import { makeWalletLifecyclePolicy } from "./internal/runtime/lifecycle";
-import type { WalletRoutingContext } from "./internal/runtime/router";
+} from "./internal/runtime/bootstrap.ts";
+import { installExternalProviderSynchronization } from "./internal/runtime/external-provider-sync.ts";
+import { makeWalletLifecyclePolicy } from "./internal/runtime/lifecycle.ts";
+import { makeNetworkSelection } from "./internal/runtime/network-selection.ts";
+import type { WalletRoutingContext } from "./internal/runtime/router.ts";
 import {
   canRouteWalletPermit,
   routeWalletAccountSwitch,
-  routeWalletLedgerAccountRequest,
   routeWalletMessage,
   routeWalletPermit,
   routeWalletTransaction,
   routeWalletTypedData,
-} from "./internal/runtime/router";
-import { makeWalletStateRuntime } from "./internal/runtime/state";
-import { WalletStorageCleanup } from "./internal/runtime/wallet-storage-cleanup";
-import { isWalletCancellation, isWalletRejection } from "./wallet-cancellation";
+} from "./internal/runtime/router.ts";
+import { makeWalletStateRuntime } from "./internal/runtime/state.ts";
+import { WalletStorageCleanup } from "./internal/runtime/wallet-storage-cleanup.ts";
 import {
-  sameWalletCommandIdentity,
-  type WalletCommandIdentity,
-  walletCommandIdentity,
-} from "./wallet-command-identity";
+  isWalletCancellation,
+  isWalletRejection,
+} from "./wallet-cancellation.ts";
 import type {
   WalletConnectInput,
   WalletOwnerCheckedInput,
@@ -54,33 +53,28 @@ import type {
   WalletSignMessageInput,
   WalletSignPermitInput,
   WalletSwitchAccountInput,
-  WalletSwitchChainInput,
-} from "./wallet-commands";
+} from "./wallet-commands.ts";
+import { isConnectorWithFilteredChains } from "./wallet-connectors.ts";
 import {
   type Chain,
   type ConnectorWithWalletDetails,
   walletAvailabilityKey,
-} from "./wallet-descriptors";
+} from "./wallet-descriptors.ts";
 import {
   WalletBroadcastError,
-  type WalletIntegrationError,
+  WalletIntegrationError,
   WalletNotAvailableError,
   WalletOwnerMismatchError,
   WalletRequestCancelledError,
-  type WalletRuntimeInvariantError,
   WalletSigningError,
-} from "./wallet-errors";
-import { WalletModal, type WalletModalOpening } from "./wallet-modal";
-import type { WalletSignTransactionInput } from "./wallet-transactions";
+} from "./wallet-errors.ts";
+import { WalletModal, type WalletModalOpening } from "./wallet-modal.ts";
+import type { WalletSignTransactionInput } from "./wallet-transactions.ts";
 
-type AddLedgerAccountInput = Readonly<{
-  readonly expected: WalletCommandIdentity;
-  readonly targetChain?: Chain;
+type ConnectRequest = Readonly<{
+  readonly connector: ConnectorWithWalletDetails;
+  readonly initialChain?: number | undefined;
 }>;
-
-type AddLedgerAccountOutcome =
-  | Readonly<{ readonly _tag: "Added" }>
-  | Readonly<{ readonly _tag: "RejectedStale" }>;
 
 /** Picker outcome of a failed connect: dismissal, missing wallet or failure. */
 const connectionFailure = (cause: unknown) => {
@@ -109,7 +103,6 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
   const modal = yield* WalletModal;
   const persistence = yield* WidgetPersistence;
   const storageCleanup = yield* WalletStorageCleanup;
-  const accountOperations = yield* makeScopedSerialOperations();
   const connectionOperations = yield* makeScopedSerialOperations();
   const connectionAttempt = yield* SubscriptionRef.make<
     Readonly<{
@@ -229,61 +222,42 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
       Effect.mapError(classifySigningFailure(operation))
     );
   });
+  // Once the wallet is disconnected the cleanup runs to its end: the
+  // disconnect unmounts the views whose commands started the logout.
   const logout = yield* Effect.cachedWithTTL(
-    withContext((routing) => routing.actions.disconnect()).pipe(
-      Effect.andThen(
-        storageCleanup.clearOwnedStorage.pipe(Effect.ensuring(modal.closeChain))
+    Effect.uninterruptibleMask((restore) =>
+      restore(withContext((routing) => routing.actions.disconnect())).pipe(
+        Effect.andThen(
+          storageCleanup.clearOwnedStorage.pipe(
+            Effect.ensuring(modal.closeChain)
+          )
+        )
       )
     ),
     Duration.zero
   );
 
+  // Request the host's initial chain only when supported. Family connectors
+  // publish their own routing choices; otherwise use the enabled EVM chains.
+  const connectionInput = Effect.fn("connectionInput")(function* ({
+    connector,
+    initialChain,
+  }: ConnectRequest): Effect.fn.Return<WalletConnectInput> {
+    if (initialChain === undefined) return { connector };
+    const chains = isConnectorWithFilteredChains(connector)
+      ? yield* Stream.runHead(connector.$filteredChains).pipe(
+          Effect.map(Option.getOrUndefined)
+        )
+      : bootstrap.controller.evmConfig.evmChains;
+    return chains?.some(({ id }) => id === initialChain)
+      ? { connector, chainId: initialChain }
+      : { connector };
+  });
+
   return {
-    addLedgerAccount: Effect.fn("addLedgerAccount")(function* (
-      input: AddLedgerAccountInput
-    ): Effect.fn.Return<
-      AddLedgerAccountOutcome,
-      WalletIntegrationError | WalletRuntimeInvariantError
-    > {
-      return yield* accountOperations.run(
-        Effect.gen(function* () {
-          const before = yield* state.context;
-          const connection = before.state.connection;
-          if (
-            !sameWalletCommandIdentity(
-              input.expected,
-              walletCommandIdentity(connection)
-            ) ||
-            connection.status !== "connected" ||
-            !isLedgerLiveConnector(connection.connector)
-          ) {
-            return { _tag: "RejectedStale" } as const;
-          }
-
-          const connectorUid = connection.connector.uid;
-          const outcome = yield* routeWalletLedgerAccountRequest(
-            before.routing,
-            input.targetChain
-          );
-          if (outcome._tag === "RejectedUnavailable") {
-            return { _tag: "RejectedStale" } as const;
-          }
-
-          const after = yield* state.context;
-          if (
-            after.state.connection.status !== "connected" ||
-            !isLedgerLiveConnector(after.state.connection.connector) ||
-            after.state.connection.connector.uid !== connectorUid
-          ) {
-            return { _tag: "RejectedStale" } as const;
-          }
-
-          yield* modal.closeChain;
-          return { _tag: "Added" } as const;
-        })
-      );
-    }),
-    connect: Effect.fn("connect")(function* (input: WalletConnectInput) {
+    ...(yield* makeNetworkSelection(state)),
+    connect: Effect.fn("connect")(function* (request: ConnectRequest) {
+      const input = yield* connectionInput(request);
       const opening = yield* modal.connectOpen.opening;
       const previous = yield* SubscriptionRef.get(connectionAttempt);
       if (previous._tag === "Pending" && previous.opening === opening) return;
@@ -401,14 +375,23 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
         routeWalletAccountSwitch(routing, input)
       );
     }),
-    switchChain: Effect.fn("switchChain")(function* (
-      input: WalletSwitchChainInput
-    ) {
-      return yield* withContext((routing) =>
-        routing.actions.switchChain(input)
-      );
-    }),
-    wagmiConfig: bootstrap.controller.wagmiConfig,
+    /** The Wallet Runtime's chain metadata, independent of the connected account. */
+    getEvmChain: (chainId: EvmChainIds) =>
+      bootstrap.controller.wagmiConfig.chains.find(({ id }) => id === chainId),
+    /** The configured RPC transport, not the connected wallet's signer. */
+    getEvmClient: (
+      chainId: EvmChainIds
+    ): Effect.Effect<Client<Transport, Chain>, WalletIntegrationError> =>
+      Effect.try({
+        try: () =>
+          bootstrap.controller.wagmiConfig.getClient<number>({ chainId }),
+        catch: (cause) =>
+          new WalletIntegrationError({
+            cause,
+            message: `Could not get the RPC client for chain ${chainId}`,
+            operation: "evm-client",
+          }),
+      }),
   } as const;
 });
 

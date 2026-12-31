@@ -61,7 +61,7 @@ const tonMessageError = (message: string) => TonMessageError.make({ message });
  * codec loads with the first TON message rather than the initial download.
  */
 const tonMessageCodec = Effect.tryPromise({
-  try: () => import("./message-codec"),
+  try: () => import("./message-codec.ts"),
   catch: () => tonMessageError("Could not load TON message support"),
 });
 

@@ -1,7 +1,7 @@
+import type { Connector } from "@wagmi/core";
 import type { Effect } from "effect";
-import type { Connector } from "wagmi";
 
-import type { ConnectorWithFilteredChains } from "../../../wallet-connectors";
+import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
 
 export const configMeta = {
   type: "tonWallet",
@@ -15,6 +15,8 @@ type TonConnector = Connector & ExtraProps;
 
 export type StorageItem = {
   "ton.disconnected": boolean;
+  /** TonConnect's own session items, by the SDK's key. */
+  [key: `tonconnect:${string}`]: string;
 };
 
 export const isTonConnector = (

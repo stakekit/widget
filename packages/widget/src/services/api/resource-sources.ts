@@ -1,71 +1,74 @@
 import { Context, Data, type Effect, type Option, Schema } from "effect";
 
-import type { ActivityActionsPage } from "../../domain/activity/models";
-import type { ActivityActionsQuery } from "../../domain/activity/query";
-import type { BorrowFeatureDisabled } from "../../domain/borrow/availability";
+import type { ActivityActionsPage } from "../../domain/activity/models.ts";
+import type { ActivityActionsQuery } from "../../domain/activity/query.ts";
+import type { BorrowFeatureDisabled } from "../../domain/borrow/availability.ts";
 import type {
   ActionId as BorrowActionId,
   IntegrationId as BorrowIntegrationId,
-} from "../../domain/borrow/ids";
-import type { Integration } from "../../domain/borrow/integration";
-import type { BorrowMarketsScope } from "../../domain/borrow/market";
-import type { BorrowNetwork } from "../../domain/borrow/network";
+} from "../../domain/borrow/ids.ts";
+import type { Integration } from "../../domain/borrow/integration.ts";
+import type { BorrowMarketsScope } from "../../domain/borrow/market.ts";
+import type { BorrowNetwork } from "../../domain/borrow/network.ts";
 import type {
   BorrowActionsPage,
   BorrowActivityAction,
   BorrowIntegrationPositionsResponse,
   BorrowIntegrationsResponse,
   BorrowMarketsResponse,
-} from "../../domain/borrow/responses";
+} from "../../domain/borrow/responses.ts";
 import type {
   ActionCommand,
   ActionSimulation,
   YieldAction,
-} from "../../domain/earn/action-models";
-import type {
-  YieldCampaign,
-  YieldCampaignPage,
-} from "../../domain/earn/campaign";
+} from "../../domain/earn/action-models.ts";
 import type {
   CampaignPayoutPage,
   WalletCampaignRewardsPage,
-} from "../../domain/earn/campaign-rewards";
-import type { KycStatus } from "../../domain/earn/kyc";
-import type { EarnProviderPage } from "../../domain/earn/provider";
+} from "../../domain/earn/campaign-rewards.ts";
+import type {
+  YieldCampaign,
+  YieldCampaignPage,
+} from "../../domain/earn/campaign.ts";
+import type { KycStatus } from "../../domain/earn/kyc.ts";
+import type { EarnProviderPage } from "../../domain/earn/provider.ts";
 import type {
   EarnLegacyTokenOptionsResponse,
   EarnPositionsResponse,
   EarnValidatorPage,
   EarnYieldBalancesResponse,
   EarnYieldPage,
-} from "../../domain/earn/responses";
-import type { KnownApiYieldType } from "../../domain/earn/yield";
-import type { EarnYield } from "../../domain/earn/yield-schema";
+} from "../../domain/earn/responses.ts";
+import type { EarnYield } from "../../domain/earn/yield-schema.ts";
+import type { KnownApiYieldType } from "../../domain/earn/yield.ts";
 import type {
   GasBalancesCommand,
   GasTokenBalancesResponse,
   TokenBalanceScanCommand,
   TokenBalancesResponse,
   YieldBalancesCommand,
-} from "../../domain/finance/models";
-import type { PriceRequest, PriceResponse } from "../../domain/finance/prices";
-import type { HealthStatus } from "../../domain/health/models";
+} from "../../domain/finance/models.ts";
+import type {
+  PriceRequest,
+  PriceResponse,
+} from "../../domain/finance/prices.ts";
+import type { HealthStatus } from "../../domain/health/models.ts";
 import type {
   ActionId,
   CampaignId,
   WalletAddress,
   YieldId,
-} from "../../domain/identity/identifiers";
-import type { Network } from "../../domain/network/network";
+} from "../../domain/identity/identifiers.ts";
+import type { Network } from "../../domain/network/network.ts";
 import type {
   HistoryPeriod,
   RewardRateHistoryResponse,
   TvlHistoryResponse,
   YieldRewardsSummary,
-} from "../../domain/portfolio/models";
-import type { EnabledWalletNetworks } from "../../domain/wallet/models";
-import type * as BorrowApi from "../../generated/api/borrow";
-import { RichError } from "../errors/rich-error";
+} from "../../domain/portfolio/models.ts";
+import type { EnabledWalletNetworks } from "../../domain/wallet/models.ts";
+import type * as BorrowApi from "../../generated/api/borrow.ts";
+import { RichError } from "../errors/rich-error.ts";
 
 /** An enter or exit to estimate without creating it. */
 export type ActionSimulationRequest = {

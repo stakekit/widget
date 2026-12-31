@@ -1,37 +1,40 @@
 import { Effect, Match, Predicate, Queue, Ref, SubscriptionRef } from "effect";
 
 import {
-  flattenTransactionWorkflowTransactions,
-  getCurrentTransactionWorkflowBatch,
-  getCurrentTransactionWorkflowTransaction,
-  isFinalizePending,
-  isTransactionDone,
   makeDirectTransactionLedger,
   type TransactionSignError,
-  type TransactionWorkflowContext,
   type TransactionWorkflowInput,
   TransactionWorkflowInvariantError,
-  type TransactionWorkflowState,
-} from "../transaction-workflow-model";
-import { makeAdvanceBatch } from "./advancement";
-import { makeCheckApproval } from "./approval-check";
-import { makeConfirmCurrent } from "./confirmation";
+} from "../transaction-workflow-model.ts";
+import { makeAdvanceBatch } from "./advancement.ts";
+import { makeCheckApproval } from "./approval-check.ts";
+import { makeConfirmCurrent } from "./confirmation.ts";
 import {
   makeAwaitExternalOutcome,
   makeCheckNextStep,
+  settleExternalRequest,
   withExternalProgress,
-} from "./external-request";
-import type { HeldHashRegistration } from "./held-hash-registration";
+} from "./external-request.ts";
+import type { HeldHashRegistration } from "./held-hash-registration.ts";
 import {
   getNextTransactionWorkflowStage,
   getTransactionWorkflowId,
   makeExternalRequestEndedError,
   type TransactionWorkflowStage,
   updateCurrentTransactionWorkflowTransaction,
-} from "./model";
-import { makePrepareAction } from "./preparation";
-import { makePrepareAndSign, withSignedTransaction } from "./signing";
-import { makeSubmitCurrent } from "./submission";
+} from "./model.ts";
+import { makePrepareAction } from "./preparation.ts";
+import { makePrepareAndSign, withSignedTransaction } from "./signing.ts";
+import {
+  findTransaction,
+  getCurrentTransactionWorkflowBatch,
+  getCurrentTransactionWorkflowTransaction,
+  isFinalizePending,
+  isTransactionDone,
+  type TransactionWorkflowContext,
+  type TransactionWorkflowState,
+} from "./state.ts";
+import { makeSubmitCurrent } from "./submission.ts";
 
 export const makeTransactionWorkflowProcessor = Effect.fn(
   "makeTransactionWorkflowProcessor"
@@ -43,7 +46,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
   const confirmCurrent = yield* makeConfirmCurrent;
   const { finalizeUnwrap, prepareAction } = yield* makePrepareAction;
   const prepareAndSign = yield* makePrepareAndSign(heldHashes);
-  const submitCurrent = yield* makeSubmitCurrent(heldHashes);
+  const submitCurrent = yield* makeSubmitCurrent;
 
   return ({
     input,
@@ -82,9 +85,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
     ) =>
       SubscriptionRef.set(stateRef, state).pipe(
         Effect.andThen(
-          flattenTransactionWorkflowTransactions(state.context).some(
-            isTransactionDone
-          ) ||
+          findTransaction(state.context, isTransactionDone) ||
             (state.context.domain._tag === "Borrow" &&
               state.context.domain.action.transactions.some(
                 (transaction) => transaction.status === "CONFIRMED"
@@ -157,22 +158,8 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
       });
     };
 
-    const sign = (context: TransactionWorkflowContext): Effect.Effect<void> => {
-      // What the wallet accepted before the user left is only registered: the
-      // step may have expired since, but the host still holds it.
-      const current = getCurrentTransactionWorkflowTransaction(context);
-      const held =
-        current?.source._tag === "Yield"
-          ? heldHashes.acceptedRequest(
-              input.walletScope,
-              current.source.transaction.id
-            )
-          : null;
-      if (held) {
-        return run({ _tag: "Submit" }, withSignedTransaction(context, held));
-      }
-
-      return runStage({
+    const sign = (context: TransactionWorkflowContext): Effect.Effect<void> =>
+      runStage({
         active: { _tag: "Signing", context },
         operation: checkNextStep({
           context,
@@ -252,16 +239,11 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
           return run({ _tag: "Submit" }, signed);
         },
       });
-    };
 
     const submit = (context: TransactionWorkflowContext): Effect.Effect<void> =>
       runStage({
         active: { _tag: "Submitting", context },
-        operation: submitCurrent({
-          context,
-          expectedOwner: input.walletScope,
-          ledger,
-        }),
+        operation: submitCurrent({ context, ledger }),
         onFailure: (error) =>
           SubscriptionRef.set(stateRef, {
             _tag: "SubmissionFailed",
@@ -304,14 +286,24 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
           )
         ),
         onFailure: Effect.die,
-        onSuccess: (settled) =>
-          settled._tag === "Broadcast"
+        onSuccess: (receipt) => {
+          const settled = settleExternalRequest(context, receipt);
+          if (settled === null) {
+            return Effect.die(
+              new TransactionWorkflowInvariantError({
+                message: "An External Request settled with no outcome.",
+                workflowId: getTransactionWorkflowId(context.domain),
+              })
+            );
+          }
+          return settled._tag === "Broadcast"
             ? run({ _tag: "Confirm" }, settled.context)
             : settleFailed({
                 _tag: "ExternalEnded",
                 context,
                 error: makeExternalRequestEndedError(context, settled.outcome),
-              }),
+              });
+        },
       });
 
     const confirm = (
@@ -367,9 +359,11 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
                           ...result.context,
                           finalize: {
                             done: false,
-                            position: flattenTransactionWorkflowTransactions(
-                              result.context
-                            ).length,
+                            position: result.context.batches.reduce(
+                              (count, batch) =>
+                                count + batch.transactions.length,
+                              0
+                            ),
                           },
                         }
                       )

@@ -1,5 +1,5 @@
-import type { WalletCosmosNetwork } from "../../../../../domain/wallet/network";
-import type { Chain } from "../../../wallet-descriptors";
+import type { WalletCosmosNetwork } from "../../../../../domain/wallet/network.ts";
+import type { Chain } from "../../../wallet-descriptors.ts";
 
 /** A Cosmos chain the wallets connect on, generated from the chain registry by `pnpm gen:cosmos-chains`. */
 export type CosmosChain = Readonly<{

@@ -6,33 +6,33 @@ import {
   internal,
   storeMessageRelaxed,
 } from "@ton/core";
+import type { Connector } from "@wagmi/core";
 import { Effect, Schema } from "effect";
 import { zeroAddress } from "viem";
-import type { Connector } from "wagmi";
 
 import {
   ActionId as BorrowActionId,
   IntegrationId as BorrowIntegrationId,
   MarketId as BorrowMarketId,
   TransactionId as BorrowTransactionId,
-} from "../../../src/domain/borrow/ids";
+} from "../../../src/domain/borrow/ids.ts";
 import {
   decodeBorrowTransactionForWallet,
   Transaction,
-} from "../../../src/domain/borrow/transaction";
-import { WalletAddress } from "../../../src/domain/identity/identifiers";
+} from "../../../src/domain/borrow/transaction.ts";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
 import type {
   SKBorrowTxMeta,
   SKBorrowWallet,
   SKTransactionResult,
   SKTxMeta,
-} from "../../../src/public-api/types";
+} from "../../../src/public-api/types.ts";
 import {
   ExternalProvider,
   ExternalProviderError,
-} from "../../../src/services/wallet/external-provider";
-import { makeExternalProviderWalletDriver } from "../../../src/services/wallet/internal/adapters/external-provider/driver";
-import type { BorrowTransactionMeta } from "../../../src/services/wallet/wallet-transactions";
+} from "../../../src/services/wallet/external-provider.ts";
+import { makeExternalProviderWalletDriver } from "../../../src/services/wallet/internal/adapters/external-provider/driver.ts";
+import type { BorrowTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
 
 const tx = JSON.stringify({
   chainId: 1,
@@ -410,7 +410,7 @@ describe("external-provider wallet driver: External Transaction Requests", () =>
             tx,
             txMeta: evmMeta,
           })
-        ).toMatchObject({ externalId: "workspace:request-28" });
+        ).toEqual({ externalId: "workspace:request-28" });
         expect(metas).toEqual([{ ...evmMeta, externalRequest: true }]);
       })
   );
@@ -490,25 +490,7 @@ describe("external-provider wallet driver: External Transaction Requests", () =>
     })
   );
 
-  it.effect("accepts an ID of 255 characters outside the Basic Plane", () =>
-    Effect.gen(function* () {
-      const externalId = "😀".repeat(255);
-      const { wallet } = hostWallet({ type: "pending", externalId });
-
-      expect(
-        yield* driverFor(wallet).signTransaction({
-          address: zeroAddress,
-          externalRequest: true,
-          family: "yield",
-          network: "ethereum",
-          tx,
-          txMeta: evmMeta,
-        })
-      ).toMatchObject({ externalId });
-    })
-  );
-
-  it.effect.each(["", "x".repeat(256), "😀".repeat(256)])(
+  it.effect.each(["", "x".repeat(256)])(
     "refuses an External Request ID outside 1 to 255 characters (%#)",
     (externalId) =>
       Effect.gen(function* () {

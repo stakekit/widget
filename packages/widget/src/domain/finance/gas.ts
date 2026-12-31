@@ -1,7 +1,7 @@
 import type BigNumber from "bignumber.js";
 
-import { equalTokens, type Token } from "../token/token";
-import type { TokenBalance } from "./models";
+import { equalTokens, type Token } from "../token/token.ts";
+import type { TokenBalance } from "./models.ts";
 
 type ComparableToken = Pick<Token, "symbol" | "network" | "address">;
 
@@ -17,7 +17,7 @@ export const checkGasAmount = ({
   gasTokenBalance: TokenBalance | undefined;
   gasEstimate: BigNumber;
 } & CheckGasAmountIfStake) => {
-  if (!gasTokenBalance) return true;
+  if (!gasTokenBalance) return null;
 
   const amount =
     rest.isStake && equalTokens(gasTokenBalance.token, rest.stakeToken)

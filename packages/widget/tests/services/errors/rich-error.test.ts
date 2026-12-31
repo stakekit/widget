@@ -1,7 +1,7 @@
 import { Option, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { RichError } from "../../../src/services/errors/rich-error";
+import { RichError } from "../../../src/services/errors/rich-error.ts";
 
 describe("RichError", () => {
   it("trims the message and reason while preserving interpolation details", () => {

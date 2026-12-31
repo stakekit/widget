@@ -1,26 +1,26 @@
 import { Effect, Schema } from "effect";
 
-import type { ActionId } from "../../../domain/borrow/ids";
-import type { Integration } from "../../../domain/borrow/integration";
-import type { BorrowMarketsScope } from "../../../domain/borrow/market";
-import type { BorrowNetwork } from "../../../domain/borrow/network";
+import type { ActionId } from "../../../domain/borrow/ids.ts";
+import type { Integration } from "../../../domain/borrow/integration.ts";
+import type { BorrowMarketsScope } from "../../../domain/borrow/market.ts";
+import type { BorrowNetwork } from "../../../domain/borrow/network.ts";
 import {
   BorrowActionsPage,
   BorrowActivityAction,
   BorrowIntegrationPositionsResponse,
   BorrowIntegrationsResponse,
   BorrowMarketsResponse,
-} from "../../../domain/borrow/responses";
-import type { WalletAddress } from "../../../domain/identity/identifiers";
-import type * as BorrowApi from "../../../generated/api/borrow-client";
-import type { BorrowActionsRequest } from "../resource-sources";
+} from "../../../domain/borrow/responses.ts";
+import type { WalletAddress } from "../../../domain/identity/identifiers.ts";
+import type * as BorrowApi from "../../../generated/api/borrow-client.ts";
+import type { BorrowActionsRequest } from "../resource-sources.ts";
 import {
   decodeApiResponse,
   decodeOptionalApiResponse,
   withApiRequestError,
   withResponseDecodeError,
-} from "./api-operation";
-import { requireBorrowTransport } from "./borrow-transport";
+} from "./api-operation.ts";
+import { requireBorrowTransport } from "./borrow-transport.ts";
 
 export const makeBorrowResourceSource = (
   borrow: BorrowApi.BorrowApi | null,

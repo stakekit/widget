@@ -1,8 +1,8 @@
 import { Schema, SchemaTransformation, Struct } from "effect";
 
-import * as LegacyApi from "../../generated/api/legacy-schema";
-import * as YieldApi from "../../generated/api/yield-schema";
-import { addressIdentity, TokenAddress } from "../identity/identifiers";
+import * as LegacyApi from "../../generated/api/legacy-schema.ts";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
+import { addressIdentity, TokenAddress } from "../identity/identifiers.ts";
 
 // Host wallets receive the whole token as `SKToken`, so every field it
 // publishes is picked.

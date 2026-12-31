@@ -1,8 +1,8 @@
 import type BigNumber from "bignumber.js";
 
-import type { Token } from "../token/token";
-import { exactZero } from "./exact";
-import type { Prices } from "./prices";
+import type { Token } from "../token/token.ts";
+import { exactZero } from "./exact.ts";
+import type { Prices } from "./prices.ts";
 
 type PriceLookupToken = Pick<Token, "network" | "address">;
 

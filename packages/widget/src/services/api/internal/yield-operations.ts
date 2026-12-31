@@ -9,17 +9,17 @@ import {
   type SubmitTransactionHashCommand,
   type TransactionStatusCommand,
   YieldAction,
-} from "../../../domain/earn/action-models";
-import type * as YieldApi from "../../../generated/api/yield";
-import type { RichErrorService } from "../../errors/rich-error-service";
-import type { ActionPreviewRequest } from "../operations";
+} from "../../../domain/earn/action-models.ts";
+import type * as YieldApi from "../../../generated/api/yield.ts";
+import type { RichErrorService } from "../../errors/rich-error-service.ts";
+import type { ActionPreviewRequest } from "../operations.ts";
 import {
   decodeApiResponse,
   encodeApiRequest,
   presentApiRequestError,
-} from "./api-operation";
-import type { ApiClients } from "./transport";
-import { makeYieldResourceSource } from "./yield-resource-source";
+} from "./api-operation.ts";
+import type { ApiClients } from "./transport.ts";
+import { makeYieldResourceSource } from "./yield-resource-source.ts";
 
 export const makeYieldOperations = (
   yieldApi: ApiClients<YieldApi.YieldApi>,

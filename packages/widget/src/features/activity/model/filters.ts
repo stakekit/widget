@@ -1,10 +1,17 @@
-import type { ActivityActionsQuery } from "../../../domain/activity/query";
-import type { YieldCategory } from "../../../domain/earn/contract";
+import { ActionStatus } from "../../../domain/action/rules.ts";
+import { getActivityActionCapabilities } from "../../../domain/activity/action-capabilities.ts";
+import type { ActivityActionsQuery } from "../../../domain/activity/query.ts";
+import type { YieldCategory } from "../../../domain/earn/contract.ts";
 import {
   getApiYieldTypesForYieldCategory,
   getYieldCategory,
-} from "../../../domain/earn/yield";
-import type { ActivityActionItem } from "./activity-action";
+} from "../../../domain/earn/yield.ts";
+import type { ActivityActionItem } from "./activity-action.ts";
+
+/** The statuses the Activity feed shows. */
+export const feedStatuses = Object.values(ActionStatus).filter(
+  (status) => getActivityActionCapabilities(status).visibleInFeed
+);
 
 export type ActivityFilterCategory = YieldCategory | "borrow";
 

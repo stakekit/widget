@@ -20,9 +20,9 @@ import {
   waitForTransactionReceipt,
 } from "viem/actions";
 
-import type { Erc20Approval } from "../../domain/action/direct-transaction";
-import type { EvmChainIds } from "../../domain/wallet/chain-ids";
-import { WalletService } from "../wallet/wallet-service";
+import type { Erc20Approval } from "../../domain/action/direct-transaction.ts";
+import type { EvmChainIds } from "../../domain/wallet/chain-ids.ts";
+import { WalletService } from "../wallet/wallet-service.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -121,13 +121,17 @@ export class EvmRpc extends Context.Service<EvmRpc, EvmRpcApi>()(
   static readonly layer = Layer.effect(
     EvmRpc,
     Effect.gen(function* () {
-      const { wagmiConfig } = yield* WalletService;
-      // Wagmi types one client per configured chain; a number reads the common client.
-      const clientFor = (chainId: number) =>
-        Effect.try({
-          try: () => wagmiConfig.getClient({ chainId }),
-          catch: (cause) => new EvmRpcError({ cause, operation: "client" }),
-        });
+      const wallet = yield* WalletService;
+      const clientFor = (chainId: EvmChainIds) =>
+        wallet.getEvmClient(chainId).pipe(
+          Effect.mapError(
+            (error) =>
+              new EvmRpcError({
+                cause: error.cause ?? error,
+                operation: "client",
+              })
+          )
+        );
 
       return {
         readAllowance: ({ chainId, owner, spender, token }) =>
@@ -203,10 +207,7 @@ export class EvmRpc extends Context.Service<EvmRpc, EvmRpcApi>()(
             );
           }),
         explorerUrl: ({ chainId, hash }) =>
-          explorerPageUrl(
-            wagmiConfig.chains.find(({ id }) => id === chainId),
-            `tx/${hash}`
-          ),
+          explorerPageUrl(wallet.getEvmChain(chainId), `tx/${hash}`),
         prepare: ({ chainId, data, from, to }) =>
           Effect.gen(function* () {
             const client = yield* clientFor(chainId);

@@ -5,18 +5,18 @@ import {
   WalletReadyState,
 } from "@solana/wallet-adapter-base";
 import { Connection } from "@solana/web3.js";
+import { createConfig, createConnector, http } from "@wagmi/core";
+import { connect, disconnect, watchConnectors } from "@wagmi/core/actions";
 import { Effect, Stream, SubscriptionRef } from "effect";
 import type { Address } from "viem";
-import { createConfig, createConnector, http } from "wagmi";
-import { connect, disconnect, watchConnectors } from "wagmi/actions";
 
-import { solana } from "../../../src/services/wallet/internal/adapters/configured-chains";
-import type { SolanaRuntime } from "../../../src/services/wallet/internal/platform/solana-platform";
-import { installSolanaConnectorMembership } from "../../../src/services/wallet/internal/runtime/solana-connector-membership";
+import { solana } from "../../../src/services/wallet/internal/adapters/configured-chains.ts";
+import type { SolanaRuntime } from "../../../src/services/wallet/internal/platform/solana-platform.ts";
+import { installSolanaConnectorMembership } from "../../../src/services/wallet/internal/runtime/solana-connector-membership.ts";
 import type {
   SolanaWalletDescriptor,
   SolanaWalletSnapshot,
-} from "../../../src/services/wallet/internal/runtime/solana-runtime";
+} from "../../../src/services/wallet/internal/runtime/solana-runtime.ts";
 
 const account = "0x0000000000000000000000000000000000000501" as Address;
 

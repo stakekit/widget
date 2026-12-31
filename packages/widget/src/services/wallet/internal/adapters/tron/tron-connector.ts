@@ -5,34 +5,34 @@ import {
 } from "@tronweb3/tronwallet-abstract-adapter";
 import { BitKeepAdapter } from "@tronweb3/tronwallet-adapter-bitkeep";
 import { TronLinkAdapter } from "@tronweb3/tronwallet-adapter-tronlink";
+import { createConnector } from "@wagmi/core";
 import { Effect, Schema, Stream } from "effect";
-import { createConnector } from "wagmi";
 
 import type {
   Chain,
   WalletChainGroup,
   WalletDetailsParams,
   WalletList,
-} from "../../../wallet-descriptors";
-import { WalletNotAvailableError } from "../../../wallet-errors";
-import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol";
+} from "../../../wallet-descriptors.ts";
+import { WalletNotAvailableError } from "../../../wallet-errors.ts";
+import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol.ts";
 import {
   getWalletNetworkLogo,
   getWalletTokenLogo,
   walletImages,
-} from "../../runtime/assets";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import { toWagmiAccount } from "../../wagmi-seam";
-import { tron } from "../configured-chains";
-import { wagmiConnectResult } from "../wagmi-connect-result";
-import { makeWagmiConnectorEvents } from "../wagmi-connector-events";
+} from "../../runtime/assets.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import { toWagmiAccount } from "../../wagmi-seam.ts";
+import { tron } from "../configured-chains.ts";
+import { wagmiConnectResult } from "../wagmi-connect-result.ts";
+import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
 import type {
   ExtraProps,
   StorageItem,
   TronWallet,
-} from "./tron-connector-meta";
-import { configMeta } from "./tron-connector-meta";
-import { makeTronWalletConnect } from "./tron-wallet-connect";
+} from "./tron-connector-meta.ts";
+import { configMeta } from "./tron-connector-meta.ts";
+import { makeTronWalletConnect } from "./tron-wallet-connect.ts";
 
 type TronAdapter = Pick<
   Adapter,

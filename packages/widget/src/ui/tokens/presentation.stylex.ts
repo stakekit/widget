@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 
-import { controlHeight } from "./size.stylex";
+import { controlHeight } from "./size.stylex.ts";
 
 // Presentation Settings carried as values, one variable group per setting so
 // the theme root applies one theme per setting's value and they compose: a

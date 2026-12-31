@@ -1,16 +1,16 @@
 import { Context, type Effect, Option } from "effect";
 
-import type { Action as BorrowAction } from "../../domain/borrow/action";
-import type { ActionCommand as BorrowActionCommand } from "../../domain/borrow/action-command";
-import type { BorrowFeatureDisabled } from "../../domain/borrow/availability";
+import type { ActionCommand as BorrowActionCommand } from "../../domain/borrow/action-command.ts";
+import type { Action as BorrowAction } from "../../domain/borrow/action.ts";
+import type { BorrowFeatureDisabled } from "../../domain/borrow/availability.ts";
 import type {
   ActionId as BorrowActionId,
   TransactionId as BorrowTransactionId,
-} from "../../domain/borrow/ids";
+} from "../../domain/borrow/ids.ts";
 import type {
   SubmitTransactionCommand as BorrowSubmitTransactionCommand,
   SubmitTransactionResult as BorrowSubmitTransactionResult,
-} from "../../domain/borrow/transaction";
+} from "../../domain/borrow/transaction.ts";
 import type {
   ActionCommand,
   ActionTransactionReceipt,
@@ -20,16 +20,19 @@ import type {
   SubmitTransactionHashCommand,
   TransactionStatusCommand,
   YieldAction,
-} from "../../domain/earn/action-models";
-import type { EarnYieldBalancesResponse } from "../../domain/earn/responses";
-import type { WalletAddress, YieldId } from "../../domain/identity/identifiers";
+} from "../../domain/earn/action-models.ts";
+import type { EarnYieldBalancesResponse } from "../../domain/earn/responses.ts";
+import type {
+  WalletAddress,
+  YieldId,
+} from "../../domain/identity/identifiers.ts";
 import {
   ApiFailure,
   type ApiRequestError,
   type InputValidationError,
   type MissingBorrowApiConfig,
   type ResponseDecodeError,
-} from "./resource-sources";
+} from "./resource-sources.ts";
 
 export type ActionPreviewRequest =
   | {

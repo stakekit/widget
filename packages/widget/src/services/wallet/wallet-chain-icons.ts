@@ -11,7 +11,7 @@ import monad from "./internal/adapters/evm/icons/chains/monad.svg";
 import optimism from "./internal/adapters/evm/icons/chains/optimism.svg";
 import polygon from "./internal/adapters/evm/icons/chains/polygon.svg";
 import unichain from "./internal/adapters/evm/icons/chains/unichain.svg";
-import type { Chain } from "./wallet-descriptors";
+import type { Chain } from "./wallet-descriptors.ts";
 
 type ChainIcon = Pick<Chain, "iconUrl" | "iconBackground">;
 

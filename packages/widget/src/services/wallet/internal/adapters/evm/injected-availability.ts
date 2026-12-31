@@ -1,10 +1,10 @@
+import { type CreateConnectorFn, ProviderNotFoundError } from "@wagmi/core";
 import { Effect } from "effect";
 import type { Store } from "mipd";
-import { type CreateConnectorFn, ProviderNotFoundError } from "wagmi";
 
-import type { WalletAvailability } from "../../../wallet-descriptors";
-import { WalletNotAvailableError } from "../../../wallet-errors";
-import { wagmiConnectResult } from "../wagmi-connect-result";
+import type { WalletAvailability } from "../../../wallet-descriptors.ts";
+import { WalletNotAvailableError } from "../../../wallet-errors.ts";
+import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 
 /** An injected wallet detected while its EIP-6963 provider is announced. */
 export const announcedWalletAvailability = ({

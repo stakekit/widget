@@ -20,7 +20,7 @@ import {
   type SKZamaPermitMeta,
   SubstrateChainIds,
   type SupportedSKChainIds,
-} from "../../src/public-api/types";
+} from "../../src/public-api/types.ts";
 
 export type WalletRequest =
   | {

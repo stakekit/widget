@@ -1,5 +1,11 @@
-export { AccountModal } from "./ui/account-modal";
-export { ChainModal, WalletChainPicker } from "./ui/chain-modal";
-export { ConnectButton, ConnectWalletState } from "./ui/connect-button";
-export { WalletModalsProvider } from "./ui/connect-modal";
-export { ZerionChainModal } from "./ui/zerion-chain-modal";
+export { WalletKey } from "./components/wallet-key.ts";
+export { ChainPickerSlot } from "./components/chain-picker-slot.ts";
+export {
+  SelectChainHere,
+  WalletChainPicker,
+} from "./components/chain-dialog.ts";
+export {
+  ConnectButton,
+  ConnectWalletState,
+} from "./components/connect-button.ts";
+export { DisconnectButton, WalletHeader } from "./components/wallet-header.ts";

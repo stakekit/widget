@@ -23,28 +23,16 @@ export const iconSize = stylex.defineConsts({
   xl: "32px",
 });
 
-/** A `Steps` marker: the circle that shows a step's status. */
-export const stepMarkerSize = stylex.defineConsts({
-  md: "24px",
-});
-
 /**
- * Checkbox and switch boxes. The switch thumb travels the track's width less
- * its height.
+ * A picker trigger's height: `md` a touch-sized pill around a `control`
+ * avatar; `sm` a wallet header's pill around an `sm` avatar, as tall as a
+ * small control. `tabs` is a role, not a step: as tall as a `Tabs` list, on
+ * the 4px grid, so the tabs and the pills beside them share one row height.
  */
-export const selectionControlSize = stylex.defineConsts({
-  checkbox: "20px",
-  switchWidth: "36px",
-  switchHeight: "20px",
-  switchThumb: "16px",
-});
-
-/**
- * A list row's least height: `condensed`, a condensed row with a `sm` avatar,
- * which a virtualized list of them also takes as a row's expected height.
- */
-export const listRowHeight = stylex.defineConsts({
-  condensed: "40px",
+export const pickerTriggerHeight = stylex.defineConsts({
+  sm: "32px",
+  tabs: "40px",
+  md: "44px",
 });
 
 /** Height caps a scroll area can take; unset, it fills its parent. */
@@ -57,6 +45,61 @@ export const scrollAreaMaxHeight = stylex.defineConsts({
 /** A time-series chart's height, axes included. */
 export const chartHeight = stylex.defineConsts({
   md: "160px",
+});
+
+/** Named widths, one per container size. */
+export const containerWidth = stylex.defineConsts({
+  sm: "400px",
+  md: "520px",
+  split: "960px",
+});
+
+/** The widest a `WidgetFrame` grows: a frame that lays out a split view. */
+export const frameMaxWidth = stylex.defineConsts({
+  wide: "1000px",
+});
+
+/**
+ * The least height of the Widget's frame, per frame width, so the frame
+ * keeps its height between pages and states: a short page, such as an empty
+ * list or an error, centers in it instead of shrinking the Widget.
+ */
+export const frameMinHeight = stylex.defineConsts({
+  narrow: "640px",
+  wide: "720px",
+});
+
+/**
+ * Grid tracks: the narrowest metric before metrics wrap, and the aside of the
+ * split view.
+ */
+export const gridTrack = stylex.defineConsts({
+  metricMin: "120px",
+  splitAside: "380px",
+});
+
+/**
+ * The least height of a split view's secondary pane, which otherwise takes
+ * the primary pane's height and scrolls what overflows it.
+ */
+export const splitPaneMinHeight = stylex.defineConsts({
+  secondary: "620px",
+});
+
+/** The one-pixel box that keeps visually hidden content readable. */
+export const visuallyHiddenBox = stylex.defineConsts({
+  size: "1px",
+  margin: "-1px",
+});
+
+/**
+ * A `Spot`'s disc: `md` heads a message in a page section, `lg` a dialog or a
+ * notice that fills the Widget, inside a `halo` ring.
+ */
+export const spotSize = stylex.defineConsts({
+  md: "48px",
+  lg: "64px",
+  halo: "96px",
 });
 
 /**
@@ -94,75 +137,41 @@ export const avatarBadgeSize = stylex.defineConsts({
   xl: "32px",
 });
 
-/**
- * A picker trigger's height: `md` a touch-sized pill around a `control`
- * avatar; `sm` a wallet header's pill around an `sm` avatar, as tall as a
- * small control. `tabs` is a role, not a step: as tall as a `Tabs` list, on
- * the 4px grid, so the tabs and the pills beside them share one row height.
- */
-export const pickerTriggerHeight = stylex.defineConsts({
-  sm: "32px",
-  tabs: "40px",
-  md: "44px",
-});
-
-/** Named widths, one per container size. */
-export const containerWidth = stylex.defineConsts({
-  sm: "400px",
-  md: "520px",
-  split: "960px",
-});
-
-/** The widest a `WidgetFrame` grows: a frame that lays out a split view. */
-export const frameMaxWidth = stylex.defineConsts({
-  wide: "1000px",
-});
-
-/**
- * Grid tracks: the narrowest metric before metrics wrap, and the aside of the
- * split view.
- */
-export const gridTrack = stylex.defineConsts({
-  metricMin: "120px",
-  splitAside: "380px",
-});
-
-/**
- * The least height of a split view's secondary pane, which otherwise takes
- * the primary pane's height and scrolls what overflows it.
- */
-export const splitPaneMinHeight = stylex.defineConsts({
-  secondary: "620px",
-});
-
-/** The one-pixel box that keeps visually hidden content readable. */
-export const visuallyHiddenBox = stylex.defineConsts({
-  size: "1px",
-  margin: "-1px",
-});
-
-/**
- * A `Spot`'s disc: `md` heads a message in a page section, `lg` a dialog or a
- * notice that fills the Widget, inside a `halo` ring.
- */
-export const spotSize = stylex.defineConsts({
-  md: "48px",
-  lg: "64px",
-  halo: "96px",
-});
-
-/**
- * The least height of the Widget's frame, per frame width, so the frame
- * keeps its height between pages and states: a short page, such as an empty
- * list or an error, centers in it instead of shrinking the Widget.
- */
-export const frameMinHeight = stylex.defineConsts({
-  narrow: "640px",
-  wide: "720px",
-});
-
 /** Stand-in heights for blocks taller than a control, such as an amount panel. */
 export const skeletonHeight = stylex.defineConsts({
   panel: "112px",
   section: "160px",
+});
+
+/**
+ * Stand-in widths for a header pill, such as a wallet's network (`sm`) or
+ * account (`md`), as wide as a typical label makes the pill.
+ */
+export const skeletonPillWidth = stylex.defineConsts({
+  sm: "120px",
+  md: "136px",
+});
+
+/**
+ * Checkbox and switch boxes. The switch thumb travels the track's width less
+ * its height.
+ */
+export const selectionControlSize = stylex.defineConsts({
+  checkbox: "20px",
+  switchWidth: "36px",
+  switchHeight: "20px",
+  switchThumb: "16px",
+});
+
+/**
+ * A list row's least height: `condensed`, a condensed row with a `sm` avatar,
+ * which a virtualized list of them also takes as a row's expected height.
+ */
+export const listRowHeight = stylex.defineConsts({
+  condensed: "40px",
+});
+
+/** A `Steps` marker: the circle that shows a step's status. */
+export const stepMarkerSize = stylex.defineConsts({
+  md: "24px",
 });

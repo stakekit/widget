@@ -1,7 +1,8 @@
+import type { Connector, CreateConnectorFn } from "@wagmi/core";
 import { type Effect, Struct } from "effect";
 import type { Chain as ViemChain } from "viem";
-import type { Connector, CreateConnectorFn } from "wagmi";
-import type { WalletConnectParameters } from "wagmi/connectors";
+
+import type { WalletConnectMetadata } from "./internal/platform/wallet-connect-page-clients.ts";
 
 export type Chain = ViemChain & {
   readonly iconBackground?: string;
@@ -58,7 +59,9 @@ export type CreateWalletOptions = {
   readonly appIcon?: string;
   readonly appName: string;
   readonly projectId: string;
-  readonly walletConnectParameters?: StakeKitWalletConnectParameters;
+  readonly walletConnectParameters?: {
+    readonly metadata: WalletConnectMetadata;
+  };
 };
 
 export type CreateWalletDescriptor = (
@@ -69,11 +72,6 @@ export type WalletList = ReadonlyArray<{
   readonly groupName: string;
   readonly wallets: ReadonlyArray<CreateWalletDescriptor>;
 }>;
-
-type StakeKitWalletConnectParameters = Omit<
-  WalletConnectParameters,
-  "projectId" | "showQrModal"
->;
 
 export type ConnectorWithWalletDetails = Connector & {
   readonly walletDetails?: WalletConnectorDetails;

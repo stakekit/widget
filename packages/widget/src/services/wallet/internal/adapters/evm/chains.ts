@@ -26,9 +26,9 @@ import {
 import {
   getWalletRoutingId,
   type WalletEvmNetwork,
-} from "../../../../../domain/wallet/network";
-import { getNetworkLogo } from "../../../network-assets";
-import type { Chain } from "../../../wallet-descriptors";
+} from "../../../../../domain/wallet/network.ts";
+import { getNetworkLogo } from "../../../network-assets.ts";
+import type { Chain } from "../../../wallet-descriptors.ts";
 
 type EvmChainEntry<Key extends WalletEvmNetwork> = {
   type: "evm";

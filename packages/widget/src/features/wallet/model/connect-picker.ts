@@ -1,15 +1,12 @@
-import { Effect, Option, Stream } from "effect";
-import type { Connector } from "wagmi";
+import { Predicate, Stream } from "effect";
 
-import { EvmChainIds } from "../../../domain/wallet/chain-ids";
-import { evmChainGroup } from "../../../services/wallet/evm-chain-group";
-import { isConnectorWithFilteredChains } from "../../../services/wallet/wallet-connectors";
+import { evmChainGroup } from "../../../services/wallet/evm-chain-group.ts";
 import {
   type ConnectorWithWalletDetails,
   type WalletAvailability,
   type WalletChainGroup,
   walletAvailabilityKey,
-} from "../../../services/wallet/wallet-descriptors";
+} from "../../../services/wallet/wallet-descriptors.ts";
 
 type ConnectPickerWalletAction =
   | Readonly<{ _tag: "Connect" }>
@@ -17,7 +14,7 @@ type ConnectPickerWalletAction =
   /** Its extension is still being detected; neither action is offered yet. */
   | Readonly<{ _tag: "Checking" }>;
 
-export type ConnectPickerWallet = Readonly<{
+type ConnectPickerWallet = Readonly<{
   action: ConnectPickerWalletAction;
   connector: ConnectorWithWalletDetails;
   iconUrl: string | (() => Promise<string>) | undefined;
@@ -215,7 +212,7 @@ const toCandidate = (
 const projectEcosystems = (
   candidates: ReadonlyArray<Candidate | undefined>
 ): ReadonlyArray<ConnectPickerEcosystem> => {
-  const visible = candidates.filter((candidate) => candidate !== undefined);
+  const visible = candidates.filter(Predicate.isNotUndefined);
   const preferred = new Map<string, Candidate>();
 
   for (const candidate of visible) {
@@ -356,34 +353,3 @@ export const connectPickerSessions = <A, E, R>(
       }
     )
   );
-
-const evmChainIds = new Set<number>(Object.values(EvmChainIds));
-
-/**
- * Chain to request when connecting `connector`: the host's initial chain when
- * the connector supports it, otherwise none so the wallet keeps its current
- * chain. Family connectors publish their chains; wagmi's EVM wallets support
- * the enabled EVM chains.
- */
-export const connectionChainId = Effect.fn("connectionChainId")(function* ({
-  connector,
-  enabledChains,
-  initialChain,
-}: {
-  readonly connector: Connector;
-  readonly enabledChains: ReadonlyArray<{ readonly id: number }>;
-  readonly initialChain: number | undefined;
-}) {
-  if (initialChain === undefined) return undefined;
-
-  const chains: ReadonlyArray<{ readonly id: number }> =
-    isConnectorWithFilteredChains(connector)
-      ? yield* Stream.runHead(connector.$filteredChains).pipe(
-          Effect.map(Option.getOrElse(() => []))
-        )
-      : enabledChains.filter((chain) => evmChainIds.has(chain.id));
-
-  return chains.some((chain) => chain.id === initialChain)
-    ? initialChain
-    : undefined;
-});

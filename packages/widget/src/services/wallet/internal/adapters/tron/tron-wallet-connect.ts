@@ -1,20 +1,20 @@
 import { Effect, Predicate, Schema, SchemaTransformation } from "effect";
 
-import { WalletIntegrationError } from "../../../wallet-errors";
-import { makeWalletConnectAttempts } from "../../platform/wallet-connect-attempts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import { makeWalletConnectAttempts } from "../../platform/wallet-connect-attempts.ts";
 import {
   CaipChainId,
   caipAddresses,
   type WalletConnectProtocol,
   type WalletConnectSession,
-} from "../../platform/wallet-connect-protocol";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
+} from "../../platform/wallet-connect-protocol.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import {
   type SignedTronTransaction,
   signedTronTransactionCodec,
   type UnsignedTronTransaction,
-} from "./transaction";
-import type { TronWallet } from "./tron-connector-meta";
+} from "./transaction.ts";
+import type { TronWallet } from "./tron-connector-meta.ts";
 
 /** CAIP-2 id of Tron mainnet, the only Tron network the widget configures. */
 const mainnet = Schema.decodeSync(CaipChainId)("tron:0x2b6653dc");

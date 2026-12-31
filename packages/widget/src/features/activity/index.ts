@@ -1,1 +1,1 @@
-export { activityTabResourcesPrefetchAtom } from "./state/activity-tab-prefetch";
+export { feedStatuses } from "./model/filters.ts";

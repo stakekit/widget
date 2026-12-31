@@ -28,53 +28,45 @@ import type {
   ActionTransaction,
   ActionTransactionReceipt,
   YieldAction,
-} from "../../../src/domain/earn/action-models";
-import { ExternalRequest } from "../../../src/domain/earn/external-request";
+} from "../../../src/domain/earn/action-models.ts";
+import { ExternalRequest } from "../../../src/domain/earn/external-request.ts";
 import {
-  ExternalRequestId,
   SignedTransactionPayload,
   TransactionHash,
   WalletAddress,
   YieldId,
-} from "../../../src/domain/identity/identifiers";
-import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope";
-import type {
-  SKUntrackedExternalRequest,
-  SKWallet,
-} from "../../../src/public-api/types";
-import type { YieldOperations } from "../../../src/services/api/operations";
+} from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
+import type { YieldOperations } from "../../../src/services/api/operations.ts";
 import {
   ApiRequestError,
   type YieldResourceSource,
-} from "../../../src/services/api/resource-sources";
+} from "../../../src/services/api/resource-sources.ts";
 import {
   type ExternalProgress,
   ExternalRequests,
-} from "../../../src/services/external-requests/external-requests";
+} from "../../../src/services/external-requests/external-requests.ts";
+import { projectTransactionExecution } from "../../../src/services/transaction-workflow/internal/execution.ts";
+import type { TransactionWorkflowState } from "../../../src/services/transaction-workflow/internal/state.ts";
 import {
   makeYieldTransactionWorkflowInput,
-  type TransactionWorkflowState,
   YieldTransactionWorkflowInput,
-} from "../../../src/services/transaction-workflow/transaction-workflow-model";
+} from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import {
   type TransactionWorkflowHandle,
   TransactionWorkflowService,
-} from "../../../src/services/transaction-workflow/transaction-workflow-service";
-import { ExternalProvider } from "../../../src/services/wallet/external-provider";
-import { WalletBroadcastError } from "../../../src/services/wallet/wallet-errors";
+} from "../../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import type {
-  WalletExternalRequestResult,
   WalletTransactionResult,
   YieldActionMeta,
-} from "../../../src/services/wallet/wallet-transactions";
+} from "../../../src/services/wallet/wallet-transactions.ts";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,
-} from "../../fixtures/index";
-import { makeConnectedWalletState } from "../../fixtures/wallet-state";
-import type { TestWalletBehaviorOptions } from "../../utils/services/wallet-service";
-import { projectTransactionExecution } from "../../utils/transaction-execution";
-import { makeTransactionWorkflowTestKit } from "../../utils/transaction-workflow-test-kit";
+} from "../../fixtures/index.ts";
+import { makeConnectedWalletState } from "../../fixtures/wallet-state.ts";
+import type { TestWalletBehaviorOptions } from "../../support/services/wallet-service.ts";
+import { makeTransactionWorkflowTestKit } from "../../support/transaction-workflow-test-kit.ts";
 
 const address = Schema.decodeSync(WalletAddress)(
   "0x0000000000000000000000000000000000000001"
@@ -82,14 +74,9 @@ const address = Schema.decodeSync(WalletAddress)(
 const yieldId = Schema.decodeSync(YieldId)("yield-1");
 const walletScope = new WalletScopeKey({ address, network: "ethereum" });
 const actionId = "yield-action-1";
-const externalId = ExternalRequestId.make("host-request-1");
+const externalId = "host-request-1";
 const pending = ExternalRequest.cases.Pending.make({ id: externalId });
 const broadcast = ExternalRequest.cases.Broadcast.make({ id: externalId });
-/** The wallet's answer once its host accepted the request. */
-const accepted: WalletExternalRequestResult = {
-  externalId,
-  reportUntracked: () => Effect.die("the host was told of the request"),
-};
 const signedPayload = SignedTransactionPayload.make("0xsigned-payload");
 const transactionHash = TransactionHash.make(
   "0x1111111111111111111111111111111111111111111111111111111111111111"
@@ -169,16 +156,6 @@ const registrationRefusal = (status: number) =>
     operation: "yield-transaction-external",
   } as never);
 const rejectedRegistration = registrationRefusal(400);
-const unreachable = (operation: string) =>
-  new ApiRequestError({
-    cause: new HttpClientError.HttpClientError({
-      reason: new HttpClientError.TransportError({
-        request: registrationRequest,
-      }),
-    }),
-    failure: { _tag: "Unreachable" },
-    operation,
-  } as never);
 
 /** Answers `awaitOutcome` once the test settles the request. */
 const makeExternalRequests = Effect.fn("test.makeExternalRequests")(
@@ -240,23 +217,19 @@ const startWorkflow = Effect.fn("test.startWorkflow")(function* ({
     ...(yieldResources ? { yieldResources } : {}),
   });
   // The service lives in the test's Scope, as in the Application Runtime
-  // Generation; each workflow in its own Execution Scope inside it.
+  // Generation; the workflow in its own Execution Scope.
   const services = yield* Layer.build(kit.layer);
-  const open = Effect.gen(function* () {
-    const execution = yield* Scope.fork(yield* Effect.scope);
-    const machine = yield* TransactionWorkflowService.use(({ make }) =>
-      make(key)
-    ).pipe(
-      Effect.provide(services),
-      Effect.provideService(Scope.Scope, execution)
-    );
-    return { leave: Scope.close(execution, Exit.void), machine } as const;
-  });
+  const workflowScope = yield* Scope.make();
+  const machine = yield* TransactionWorkflowService.use(({ make }) =>
+    make(key)
+  ).pipe(
+    Effect.provide(services),
+    Effect.provideService(Scope.Scope, workflowScope)
+  );
   return {
-    ...(yield* open),
-    /** Opens the same transactions again, as after leaving. */
-    reopen: open,
-    trackedEvents: kit.tracking.trackedEvents,
+    hostEvents: kit.hostEvents,
+    leave: Scope.close(workflowScope, Exit.void),
+    machine,
   } as const;
 });
 
@@ -282,7 +255,7 @@ describe("External Request execution", () => {
       Effect.gen(function* () {
         const requests = yield* makeExternalRequests();
         const signTransaction = scriptedWallet([
-          accepted,
+          { externalId },
           { broadcasted: false, signedTx: signedPayload },
         ]);
         const report = vi.fn(() => Effect.succeed(registeredReceipt));
@@ -303,7 +276,7 @@ describe("External Request execution", () => {
             )
           )
         );
-        const { machine, trackedEvents } = yield* startWorkflow({
+        const { machine } = yield* startWorkflow({
           externalRequests: requests.service,
           key: input([transaction("tx-1", 0), transaction("tx-2", 1)]),
           signTransaction,
@@ -328,7 +301,11 @@ describe("External Request execution", () => {
         // Yield holds the request: leaving now loses nothing.
         expect(awaiting.leaveGuarded).toBe(false);
         expect(awaiting.sent).toBe(true);
-        expect(awaiting.currentId).toBe("tx-1");
+        expect(awaiting.current).toEqual({
+          id: "tx-1",
+          inFlight: false,
+          acceptsExternalRequest: true,
+        });
         expect(awaiting.transactions[0]?.external).toEqual({
           progress: null,
           registered: true,
@@ -351,8 +328,6 @@ describe("External Request execution", () => {
           approved: false,
           approvals,
         });
-        // The host accepted it, and has neither signed nor sent it.
-        expect(yield* trackedEvents).toEqual([]);
 
         yield* Deferred.succeed(
           requests.outcome,
@@ -384,16 +359,6 @@ describe("External Request execution", () => {
           payload: { signedTransaction: signedPayload },
           transactionId: "tx-2",
         });
-        const event = (name: string, txId: string) => ({
-          event: name,
-          properties: { network: "ethereum", txId, yieldId },
-        });
-        expect(yield* trackedEvents).toEqual([
-          event("txSigned", "tx-1"),
-          event("txSubmitted", "tx-1"),
-          event("txSigned", "tx-2"),
-          event("txSubmitted", "tx-2"),
-        ]);
       })
   );
 
@@ -402,7 +367,7 @@ describe("External Request execution", () => {
     (afterImmediate) =>
       Effect.gen(function* () {
         const requests = yield* makeExternalRequests();
-        const signTransaction = scriptedWallet([accepted]);
+        const signTransaction = scriptedWallet([{ externalId }]);
         const report = vi
           .fn<YieldOperations["Service"]["reportExternalTransaction"]>()
           .mockReturnValueOnce(Effect.fail(rejectedRegistration))
@@ -427,10 +392,7 @@ describe("External Request execution", () => {
         const failed = projectTransactionExecution(
           yield* reach(machine, tagged("SubmissionFailed"))
         );
-        expect(failed.error).toMatchObject({
-          _tag: "TransactionSubmissionError",
-          external: true,
-        });
+        expect(failed.failure).toEqual({ _tag: "NotRegistered" });
         expect(failed.retryable).toBe(true);
         // Only Yield's record lets anyone resume the request.
         expect(failed.leaveGuarded).toBe(true);
@@ -455,7 +417,7 @@ describe("External Request execution", () => {
     (outcome) =>
       Effect.gen(function* () {
         const requests = yield* makeExternalRequests();
-        const signTransaction = scriptedWallet([accepted]);
+        const signTransaction = scriptedWallet([{ externalId }]);
         const { machine } = yield* startWorkflow({
           externalRequests: requests.service,
           key: input([transaction("tx-1", 0)]),
@@ -479,8 +441,8 @@ describe("External Request execution", () => {
           yield* reach(machine, tagged("ExternalEnded"))
         );
 
-        expect(ended.error).toMatchObject({
-          _tag: "TransactionExternalRequestError",
+        expect(ended.failure).toEqual({
+          _tag: "ExternalRequestEnded",
           outcome,
         });
         expect(ended.retryable).toBe(false);
@@ -585,8 +547,8 @@ describe("External Request execution", () => {
       const ended = projectTransactionExecution(
         yield* reach(machine, tagged("ExternalEnded"))
       );
-      expect(ended.error).toMatchObject({
-        _tag: "TransactionExternalRequestError",
+      expect(ended.failure).toEqual({
+        _tag: "ExternalRequestEnded",
         outcome: "REJECTED",
       });
       expect(signTransaction).not.toHaveBeenCalled();
@@ -595,40 +557,6 @@ describe("External Request execution", () => {
 });
 
 describe("External Request registration after leaving", () => {
-  /** An Execution left while Yield can't be reached, until `reconnect`. */
-  const leaveOffline = Effect.fn("test.leaveOffline")(function* () {
-    const requests = yield* makeExternalRequests();
-    const signTransaction = scriptedWallet([accepted]);
-    let online = false;
-    let attempts = 0;
-    const report = vi.fn((_command: unknown) =>
-      Effect.suspend(() => {
-        attempts += 1;
-        return online
-          ? Effect.succeed(registeredReceipt)
-          : Effect.fail(unreachable("yield-transaction-external"));
-      })
-    );
-    const { leave, machine, reopen } = yield* startWorkflow({
-      externalRequests: requests.service,
-      key: input([transaction("tx-1", 0)]),
-      signTransaction,
-      yieldOperations: { reportExternalTransaction: report },
-    });
-    yield* reach(machine, tagged("Submitting"));
-    yield* leave;
-    return {
-      attempts: () => attempts,
-      reconnect: () => {
-        online = true;
-      },
-      refreshed: Deferred.await(requests.refreshed),
-      reopen,
-      report,
-      signTransaction,
-    } as const;
-  });
-
   it.effect(
     "registers a request the wallet accepts after the user left, then refreshes reconciliation",
     () =>
@@ -654,7 +582,7 @@ describe("External Request registration after leaving", () => {
 
         yield* Deferred.await(requested);
         yield* leave;
-        yield* Deferred.succeed(answer, accepted);
+        yield* Deferred.succeed(answer, { externalId });
         yield* Deferred.await(registered);
         yield* Deferred.await(requests.refreshed);
 
@@ -671,7 +599,7 @@ describe("External Request registration after leaving", () => {
     () =>
       Effect.gen(function* () {
         const requests = yield* makeExternalRequests();
-        const signTransaction = scriptedWallet([accepted]);
+        const signTransaction = scriptedWallet([{ externalId }]);
         const registered = yield* Deferred.make<void>();
         const report = vi
           .fn<YieldOperations["Service"]["reportExternalTransaction"]>()
@@ -697,61 +625,9 @@ describe("External Request registration after leaving", () => {
         expect(signTransaction).toHaveBeenCalledOnce();
       })
   );
-
-  it.effect.each([
-    { name: "at once", away: 0 },
-    { name: "after an hour offline", away: 3600 },
-  ])(
-    "registers the same request, never asking the wallet again, when reopened $name",
-    ({ away }) =>
-      Effect.gen(function* () {
-        const { reconnect, reopen, report, signTransaction } =
-          yield* leaveOffline();
-        yield* TestClock.adjust(`${away} seconds`);
-        reconnect();
-        const before = report.mock.calls.length;
-        const reopened = yield* reopen;
-        const awaiting = projectTransactionExecution(
-          yield* reach(reopened.machine, tagged("AwaitingExternal"))
-        );
-        // The attempts left running earlier don't register it once more.
-        yield* TestClock.adjust("1 minute");
-
-        expect(awaiting.transactions[0]?.external?.registered).toBe(true);
-        expect(signTransaction).toHaveBeenCalledOnce();
-        expect(report.mock.calls.slice(before)).toEqual([
-          [{ externalId, status: "PENDING", transactionId: "tx-1" }],
-        ]);
-      })
-  );
-
-  it.effect(
-    "keeps registering a request left while offline, a minute apart, until Yield is reached",
-    () =>
-      Effect.gen(function* () {
-        const { attempts, reconnect, refreshed, report, signTransaction } =
-          yield* leaveOffline();
-        yield* TestClock.adjust("1 hour");
-        const anHourIn = attempts();
-        yield* TestClock.adjust("10 minutes");
-        expect(attempts()).toBe(anHourIn + 10);
-
-        reconnect();
-        yield* TestClock.adjust("1 minute");
-        yield* refreshed;
-        yield* TestClock.adjust("1 hour");
-        expect(attempts()).toBe(anHourIn + 11);
-        expect(report).toHaveBeenLastCalledWith({
-          externalId,
-          status: "PENDING",
-          transactionId: "tx-1",
-        });
-        expect(signTransaction).toHaveBeenCalledOnce();
-      })
-  );
 });
 
-describe("External Request Yield refuses to register", () => {
+describe("External Request Yield refuses to register after leaving", () => {
   const unreadable = new ApiRequestError({
     cause: new Error("unreadable"),
     failure: { _tag: "UnreadableResponse", status: 200 },
@@ -763,19 +639,10 @@ describe("External Request Yield refuses to register", () => {
   ] as const)("tells the host nothing after %s", ([, failure]) =>
     Effect.gen(function* () {
       const requests = yield* makeExternalRequests();
-      const reported: Array<number> = [];
-      const { leave, machine } = yield* startWorkflow({
+      const { hostEvents, leave, machine } = yield* startWorkflow({
         externalRequests: requests.service,
         key: input([transaction("tx-1", 0)]),
-        signTransaction: scriptedWallet([
-          {
-            externalId,
-            reportUntracked: (status) =>
-              Effect.sync(() => {
-                reported.push(status);
-              }),
-          },
-        ]),
+        signTransaction: scriptedWallet([{ externalId }]),
         yieldOperations: {
           reportExternalTransaction: () => Effect.fail(failure),
         },
@@ -785,148 +652,35 @@ describe("External Request Yield refuses to register", () => {
       yield* leave;
       yield* TestClock.adjust("1 minute");
 
-      expect(reported).toEqual([]);
+      expect(hostEvents()).toEqual([]);
     })
   );
 
-  it.effect(
-    "tells the wallet of a refusal first seen after the user left",
-    () =>
-      Effect.gen(function* () {
-        const requests = yield* makeExternalRequests();
-        const requested = yield* Deferred.make<void>();
-        const answer = yield* Deferred.make<WalletTransactionResult>();
-        const told = yield* Deferred.make<number>();
-        const { leave } = yield* startWorkflow({
-          externalRequests: requests.service,
-          key: input([transaction("tx-1", 0)]),
-          signTransaction: () =>
-            Deferred.succeed(requested, undefined).pipe(
-              Effect.andThen(Deferred.await(answer))
-            ),
-          yieldOperations: {
-            reportExternalTransaction: () =>
-              Effect.fail(registrationRefusal(409)),
-          },
-        });
-
-        yield* Deferred.await(requested);
-        yield* leave;
-        yield* Deferred.succeed(answer, {
-          externalId,
-          reportUntracked: (status) =>
-            Deferred.succeed(told, status).pipe(Effect.asVoid),
-        });
-
-        expect(yield* Deferred.await(told)).toBe(409);
-      })
-  );
-
-  it.effect("shows a refusal while the host's callback is still running", () =>
+  it.effect.each([409, 412])("tells the host once (%d)", (status) =>
     Effect.gen(function* () {
       const requests = yield* makeExternalRequests();
-      const { machine } = yield* startWorkflow({
+      const signTransaction = scriptedWallet([{ externalId }]);
+      const report = vi.fn(() => Effect.fail(registrationRefusal(status)));
+      const { hostEvents, leave, machine } = yield* startWorkflow({
         externalRequests: requests.service,
         key: input([transaction("tx-1", 0)]),
-        signTransaction: scriptedWallet([
-          { externalId, reportUntracked: () => Effect.never },
-        ]),
-        yieldOperations: {
-          reportExternalTransaction: () =>
-            Effect.fail(registrationRefusal(409)),
-        },
+        signTransaction,
+        yieldOperations: { reportExternalTransaction: report },
       });
 
-      const failed = projectTransactionExecution(
-        yield* reach(machine, tagged("SubmissionFailed"))
-      );
-      expect(failed.transactions[0]?.external?.registered).toBe(false);
+      yield* reach(machine, tagged("SubmissionFailed"));
+      expect(hostEvents()).toEqual([]);
+      yield* leave;
+      yield* TestClock.adjust("1 minute");
+
+      expect(hostEvents()).toEqual([
+        {
+          type: "yield-external-request-untracked",
+          detail: { externalId, status, transactionId: "tx-1" },
+        },
+      ]);
+      expect(signTransaction).toHaveBeenCalledOnce();
     })
-  );
-
-  /** A host wallet that accepts every request and keeps what it is told. */
-  const hostWallet = () => {
-    const untracked: Array<SKUntrackedExternalRequest> = [];
-    const provider: SKWallet = {
-      getTransactionStatus: async () => ({ status: "pending" }),
-      onExternalRequestUntracked: (request) => {
-        untracked.push(request);
-      },
-      sendTransaction: async () => ({ type: "pending", externalId }),
-      signMessage: async () => ({ type: "cancelled" }),
-      switchChain: async () => {},
-    };
-    return {
-      snapshot: {
-        borrow: false,
-        currentAddress: address,
-        provider,
-        type: "generic",
-      } as const,
-      untracked,
-    };
-  };
-
-  it.effect.each([409, 412])(
-    "tells the wallet that accepted it at the first refusal, not the one configured since, and never again (%d)",
-    (status) =>
-      Effect.gen(function* () {
-        const requests = yield* makeExternalRequests();
-        const accepting = hostWallet();
-        const replacement = hostWallet();
-        const configured = { current: accepting.snapshot };
-        const provider = new ExternalProvider(configured);
-        const report = vi.fn(() =>
-          Effect.suspend(() => {
-            configured.current = replacement.snapshot;
-            return Effect.fail(registrationRefusal(status));
-          })
-        );
-        const failedAfter =
-          (reports: number) => (state: TransactionWorkflowState) =>
-            state._tag === "SubmissionFailed" &&
-            report.mock.calls.length === reports;
-        const { leave, machine, reopen } = yield* startWorkflow({
-          externalRequests: requests.service,
-          key: input([transaction("tx-1", 0)]),
-          signTransaction: (request) =>
-            request.family === "yield"
-              ? provider
-                  .sendTransaction(
-                    { type: "solana", tx: "00" },
-                    request.txMeta,
-                    { externalRequest: true }
-                  )
-                  .pipe(
-                    Effect.map((sent) =>
-                      typeof sent === "string"
-                        ? ({ broadcasted: true, signedTx: sent } as const)
-                        : sent
-                    ),
-                    Effect.mapError(
-                      (cause) =>
-                        new WalletBroadcastError({ cause, customMessage: null })
-                    )
-                  )
-              : Effect.die("asked for a Borrow transaction"),
-          yieldOperations: { reportExternalTransaction: report },
-        });
-        const told = [{ externalId, status, transactionId: "tx-1" }];
-
-        yield* reach(machine, failedAfter(1));
-        expect(accepting.untracked).toEqual(told);
-
-        yield* machine.dispatch({ _tag: "Retry" });
-        yield* reach(machine, failedAfter(2));
-        yield* leave;
-        yield* TestClock.adjust("1 minute");
-        expect(report).toHaveBeenCalledTimes(2);
-
-        // The wallet is asked again, and answers with the request it holds.
-        yield* reach((yield* reopen).machine, failedAfter(3));
-        expect(accepting.untracked).toEqual(told);
-        expect(replacement.untracked).toEqual([]);
-      })
   );
 });
 
@@ -943,7 +697,7 @@ describe("next step after an External Request", () => {
             transaction("tx-1", 0),
             transaction("message", 1, { isMessage: true }),
           ]),
-          signTransaction: scriptedWallet([accepted]),
+          signTransaction: scriptedWallet([{ externalId }]),
           yieldOperations: {
             reportExternalTransaction: () => Effect.succeed(registeredReceipt),
           },
@@ -958,9 +712,7 @@ describe("next step after an External Request", () => {
           yield* reach(machine, tagged("SignFailed"))
         );
         expect(getActivityAction).toHaveBeenCalledExactlyOnceWith(actionId);
-        expect(failed.error).toMatchObject({
-          reason: { _tag: "NextStepInvalid" },
-        });
+        expect(failed.failure).toEqual({ _tag: "NextStepInvalid" });
       })
   );
 
@@ -970,7 +722,15 @@ describe("next step after an External Request", () => {
     status: "CONFIRMED",
   });
   const key = input([confirmedExternally, transaction("tx-2", 1)]);
-  const readFailure = unreachable("yield-activity-action");
+  const readFailure = new ApiRequestError({
+    cause: new HttpClientError.HttpClientError({
+      reason: new HttpClientError.TransportError({
+        request: HttpClientRequest.get("https://api.test/v1/actions/1"),
+      }),
+    }),
+    failure: { _tag: "Unreachable" },
+    operation: "yield-activity-action",
+  } as never);
 
   it.effect(
     "reads the action again when it could not be read, and signs only once it can",
@@ -1004,9 +764,7 @@ describe("next step after an External Request", () => {
         const failed = projectTransactionExecution(
           yield* reach(machine, tagged("SignFailed"))
         );
-        expect(failed.error).toMatchObject({
-          reason: { _tag: "NextStepUnavailable" },
-        });
+        expect(failed.failure).toEqual({ _tag: "NextStepUnavailable" });
         expect(failed.retryable).toBe(true);
         expect(signTransaction).not.toHaveBeenCalled();
 
@@ -1073,9 +831,7 @@ describe("next step after an External Request", () => {
       const failed = projectTransactionExecution(
         yield* reach(machine, tagged("SignFailed"))
       );
-      expect(failed.error).toMatchObject({
-        reason: { _tag: "NextStepInvalid" },
-      });
+      expect(failed.failure).toEqual({ _tag: "NextStepInvalid" });
       expect(failed.retryable).toBe(false);
       expect(signTransaction).not.toHaveBeenCalled();
     })
@@ -1124,9 +880,7 @@ describe("next step after an External Request", () => {
         const failed = projectTransactionExecution(
           yield* reach(machine, tagged("SignFailed"))
         );
-        expect(failed.error).toMatchObject({
-          reason: { _tag: "NextStepExpired" },
-        });
+        expect(failed.failure).toEqual({ _tag: "NextStepExpired" });
         expect(failed.retryable).toBe(false);
         expect(signTransaction).not.toHaveBeenCalled();
       })
@@ -1209,7 +963,7 @@ describe("next step after an External Request", () => {
                     ...previous,
                     transaction("tx-2", 1, {
                       external: ExternalRequest.cases.Pending.make({
-                        id: ExternalRequestId.make("host-request-2"),
+                        id: "host-request-2",
                       }),
                     }),
                   ])

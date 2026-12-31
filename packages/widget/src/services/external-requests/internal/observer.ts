@@ -1,14 +1,15 @@
-import { isEvmWalletNetwork } from "../../../domain/wallet/network";
+import { isEvmWalletNetwork } from "../../../domain/wallet/network.ts";
 import {
+  sameWalletScopeOwner,
   walletScopeOwnerKey,
   type WalletScopeOwnerKey,
-} from "../../../domain/wallet/wallet-scope";
-import type { ExternalProviderSnapshot } from "../../config/external-provider-snapshot";
-import { canTrackExternalRequests } from "../../wallet/external-provider";
-import type { WalletState } from "../../wallet/wallet-state";
+} from "../../../domain/wallet/wallet-scope.ts";
+import type { ExternalProviderSnapshot } from "../../config/external-provider-snapshot.ts";
+import { canTrackExternalRequests } from "../../wallet/external-provider.ts";
+import type { WalletState } from "../../wallet/wallet-state.ts";
 
-/** Whose requests are followed, and the host wallet answering for them now. */
-type Observer = {
+/** Whose requests are followed, and the host wallet that answers for them. */
+export type Observer = {
   readonly owner: WalletScopeOwnerKey;
   readonly host: ExternalProviderSnapshot;
 };
@@ -36,3 +37,10 @@ export const observerOf = (
     return null;
   return { owner, host };
 };
+
+export const sameObserver = (left: Observer | null, right: Observer | null) =>
+  left === right ||
+  (left !== null &&
+    right !== null &&
+    left.host.provider === right.host.provider &&
+    sameWalletScopeOwner(left.owner, right.owner));

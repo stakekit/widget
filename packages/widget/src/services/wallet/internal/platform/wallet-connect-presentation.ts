@@ -1,4 +1,4 @@
-import type { AppKitNetwork, ChainNamespace } from "@reown/appkit/networks";
+import type { ChainNamespace } from "@reown/appkit/networks";
 import {
   Cause,
   Context,
@@ -12,14 +12,13 @@ import {
   Semaphore,
   Stream,
   SubscriptionRef,
+  Predicate,
 } from "effect";
 import { UserRejectedRequestError } from "viem";
-import { mainnet } from "viem/chains";
 
-import { getProtocolChainIdentity } from "../../../../domain/wallet/network";
-import { config } from "../../../../shared/config/widget-defaults";
-import { WalletIntegrationError } from "../../wallet-errors";
-import { WalletModal } from "../../wallet-modal";
+import { WalletIntegrationError } from "../../wallet-errors.ts";
+import { WalletModal } from "../../wallet-modal.ts";
+import { walletConnectPageClients } from "./wallet-connect-page-clients.ts";
 
 export type WalletConnectModal = Readonly<{
   open: (options: { uri: string; namespace?: ChainNamespace }) => Promise<void>;
@@ -147,7 +146,7 @@ export const makeWalletConnectPresentation = Effect.fn(
       const pending: PendingConnection<A> = {
         fiber,
         uris: SubscriptionRef.changes(latestUri).pipe(
-          Stream.filter((uri): uri is string => uri !== undefined),
+          Stream.filter(Predicate.isNotUndefined),
           Stream.changes
         ),
       };
@@ -289,90 +288,13 @@ export const makeWalletConnectPresentation = Effect.fn(
   return { connect } satisfies WalletConnectPresentation;
 });
 
-// The non-EVM networks AppKit's chooser filters wallets by. They are defined
-// here because `@reown/appkit/networks` re-exports every viem chain.
-const solanaNetwork = {
-  id: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
-  chainNamespace: "solana",
-  caipNetworkId: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
-  name: "Solana",
-  nativeCurrency: { name: "Solana", symbol: "SOL", decimals: 9 },
-  rpcUrls: { default: { http: ["https://rpc.walletconnect.org/v1"] } },
-} satisfies AppKitNetwork;
-
-const tronNetwork = {
-  id: "0x2b6653dc",
-  chainNamespace: "tron",
-  caipNetworkId: "tron:0x2b6653dc",
-  name: "TRON",
-  nativeCurrency: { name: "TRX", symbol: "TRX", decimals: 6 },
-  rpcUrls: { default: { http: ["https://rpc.walletconnect.org/v1"] } },
-} satisfies AppKitNetwork;
-
+// The page's AppKit (`walletConnectPageClients`), with this presentation's
+// own requests and viewport.
 const loadModal = Effect.tryPromise({
   try: async (): Promise<WalletConnectModal> => {
-    const [{ createAppKit }, { UniversalProvider }] = await Promise.all([
-      import("@reown/appkit/core"),
-      import("@walletconnect/universal-provider"),
-    ]);
-    const cosmosChainId = getProtocolChainIdentity("cosmos").chainId;
-    const polkadotChainId = getProtocolChainIdentity(
-      "polkadot"
-    ).genesisHash.slice(2, 34);
-    const cosmosNetwork = {
-      id: cosmosChainId,
-      chainNamespace: "cosmos",
-      caipNetworkId: `cosmos:${cosmosChainId}`,
-      name: "Cosmos Hub",
-      nativeCurrency: { name: "Cosmos", symbol: "ATOM", decimals: 6 },
-      rpcUrls: { default: { http: ["https://cosmos-rpc.publicnode.com"] } },
-    } satisfies AppKitNetwork;
-    const polkadotNetwork = {
-      id: polkadotChainId,
-      chainNamespace: "polkadot",
-      caipNetworkId: `polkadot:${polkadotChainId}`,
-      name: "Polkadot",
-      nativeCurrency: { name: "Polkadot", symbol: "DOT", decimals: 10 },
-      rpcUrls: { default: { http: ["https://rpc.polkadot.io"] } },
-    } satisfies AppKitNetwork;
-    const metadata = {
-      description: config.appName,
-      icons: config.appIcon ? [config.appIcon] : [],
-      name: config.appName,
-      url: window.location.origin,
-    };
-    // AppKit only renders QR/explorer UI. Without its own storage prefix it
-    // would share the SDK-default `wc@2:` store with other WalletConnect
-    // integrations, and its `open()` no-ops while it sees their sessions.
-    // Nothing connects through this provider.
-    const universalProvider = await UniversalProvider.init({
-      customStoragePrefix: "stakekit-appkit-presentation",
-      metadata,
-      projectId: config.walletConnectV2.projectId,
-    });
-    const modal = createAppKit({
-      manualWCControl: true,
-      metadata,
-      universalProvider,
-      networks: [
-        mainnet,
-        solanaNetwork,
-        tronNetwork,
-        cosmosNetwork,
-        polkadotNetwork,
-      ],
-      // AppKit cannot chain-filter Stellar. Featured wallets remain discoverable
-      // in its generic manual chooser without pretending Stellar is an EVM chain.
-      featuredWalletIds: [
-        "997a355c8f682468706a76cff1b004a7115f505fb962dac54b6e9b442dd1c380",
-        "76a3d548a08cf402f5c7d021f24fd2881d767084b387a5325df88bc3d4b6f21b",
-        "9c78aee7d8a771255942334d06d2cbab89e2178ee49fee4ea3b6c78032fcac76",
-      ],
-      projectId: config.walletConnectV2.projectId,
-      themeVariables: { "--w3m-z-index": 999999999 },
-    });
-    // AppKit's controllers and basic modal element are SDK globals without a
-    // destroy API. Reuse that element; only own this runtime's requests/state.
+    const modal = await walletConnectPageClients.appKit();
+    // A previous Widget Instance may have left its request on the page's
+    // AppKit.
     modal.resetWcConnection();
     let restoreViewport: (() => void) | undefined;
     return {

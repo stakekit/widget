@@ -8,13 +8,13 @@
 import { posix } from "node:path";
 
 const supportDirectories = [
-  "app/journeys",
   "fixtures",
-  "generated",
+  "journeys",
   "mocks",
-  "package-types",
+  // The playground (`playground/`), outside `src`.
+  "playground",
   "scripts",
-  "utils",
+  "support",
 ] as const;
 
 const testFilePattern = /\.test\.tsx?$/;

@@ -7,7 +7,7 @@ import {
   sameTokenContract,
   Token,
   tokenString,
-} from "../../../src/domain/token/token";
+} from "../../../src/domain/token/token.ts";
 
 const token = (overrides: Partial<typeof Token.Encoded> = {}) =>
   Schema.decodeSync(Token)({

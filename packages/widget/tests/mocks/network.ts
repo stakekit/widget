@@ -2,7 +2,7 @@ import { FetchInterceptor } from "@mswjs/interceptors/fetch";
 import { XMLHttpRequestInterceptor } from "@mswjs/interceptors/XMLHttpRequest";
 import { defineNetwork, InterceptorSource } from "msw/experimental";
 
-import { handlers } from "./handlers";
+import { handlers } from "./handlers.ts";
 
 /**
  * The mocked API for Chromium tests: MSW's `fetch` and `XMLHttpRequest`

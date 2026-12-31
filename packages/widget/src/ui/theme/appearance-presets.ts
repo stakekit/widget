@@ -1,24 +1,24 @@
 import type { CompiledStyles, StyleXArray } from "@stylexjs/stylex";
 import * as stylex from "@stylexjs/stylex";
 
-import { type ColorRoles, color } from "../tokens/color.stylex";
-import { elevation } from "../tokens/elevation.stylex";
-import { pickerTrigger } from "../tokens/picker-trigger.stylex";
-import { controlRadius, radius } from "../tokens/radius.stylex";
-import { controlHeight } from "../tokens/size.stylex";
+import { type ColorRoles, color } from "../tokens/color.stylex.ts";
+import { elevation } from "../tokens/elevation.stylex.ts";
+import { pickerTrigger } from "../tokens/picker-trigger.stylex.ts";
+import { controlRadius, radius } from "../tokens/radius.stylex.ts";
+import { controlHeight } from "../tokens/size.stylex.ts";
 import {
   figureWeight,
   font,
   fontWeight,
   roleWeight,
-} from "../tokens/typography.stylex";
-import { applyHostColors } from "./appearance";
+} from "../tokens/typography.stylex.ts";
+import { applyHostColors } from "./appearance.ts";
 import {
   type ColorScheme,
   colorSchemeRoles,
   type PresetPalette,
   presetPalettes,
-} from "./color-schemes";
+} from "./color-schemes.ts";
 
 /**
  * The Appearance Presets a Host Profile can name. `default` sets no values:

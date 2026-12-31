@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   BorrowToken,
   toBorrowNetworkToken,
-} from "../../../src/domain/borrow/token";
+} from "../../../src/domain/borrow/token.ts";
 
 const decodeBorrowToken = Schema.decodeUnknownSync(BorrowToken);
 

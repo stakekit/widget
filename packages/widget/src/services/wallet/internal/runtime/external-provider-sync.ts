@@ -3,18 +3,18 @@ import { Effect, Ref, Result, type Scope, Stream } from "effect";
 import {
   diffWidgetWalletConfig,
   selectWidgetBootstrapSnapshot,
-  WidgetConfigService,
-} from "../../../config/widget-config";
+} from "../../../config/widget-bootstrap-snapshot.ts";
+import { WidgetConfigService } from "../../../config/widget-config.ts";
 import {
   WalletIntegrationError,
   WalletRuntimeInvariantError,
-} from "../../wallet-errors";
+} from "../../wallet-errors.ts";
 import {
   ignoredExternalProviderChainIds,
   isExternalProviderConnector,
-} from "../adapters/external-provider";
-import type { WalletBootstrapResult } from "./bootstrap";
-import type { WalletStateContext, WalletStateRuntime } from "./state";
+} from "../adapters/external-provider/index.ts";
+import type { WalletBootstrapResult } from "./bootstrap.ts";
+import type { WalletStateContext, WalletStateRuntime } from "./state.ts";
 
 type SynchronizationMemory = {
   readonly accountNotification: string | null;

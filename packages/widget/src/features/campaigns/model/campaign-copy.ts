@@ -4,15 +4,15 @@ import type { TFunction } from "i18next";
 import {
   getRateComposition,
   type RateComposition,
-} from "../../../domain/earn/reward-rate";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import { formatDateTime } from "../../../shared/lib/date";
+} from "../../../domain/earn/reward-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { formatDateTime } from "../../../shared/lib/date.ts";
 import {
   formatRewardRatePercent,
   unavailableFigure,
-} from "../../../shared/lib/number-format";
-import { formatRewardRateLabel } from "../../yield-presentation/index";
-import type { YieldCampaignView } from "./yield-campaign-view";
+} from "../../../shared/lib/number-format.ts";
+import { formatRewardRateLabel } from "../../yield-presentation/index.ts";
+import type { YieldCampaignView } from "./yield-campaign-view.ts";
 
 type Lifecycle = YieldCampaignView["lifecycle"];
 

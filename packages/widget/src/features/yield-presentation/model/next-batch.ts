@@ -7,10 +7,10 @@ import {
   getNextBatchCutoff,
   getPublishedBatchCutoff,
   isPublishedBatchDue,
-} from "../../../domain/earn/batch-schedule";
-import { isConfidentialYield } from "../../../domain/earn/confidential";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import { getDisplayDurationUntil } from "../../../shared/lib/date";
+} from "../../../domain/earn/batch-schedule.ts";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import { getDisplayDurationUntil } from "../../../shared/lib/date.ts";
 
 /** Localized time left until `future`, e.g. "3 hours"; null once passed. */
 export const formatDurationUntil = (

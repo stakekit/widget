@@ -1,16 +1,16 @@
 import { Effect } from "effect";
 
-import { EarnLegacyTokenOptionsResponse } from "../../../domain/earn/responses";
+import { EarnLegacyTokenOptionsResponse } from "../../../domain/earn/responses.ts";
 import {
   type GasBalancesCommand,
   GasTokenBalancesResponse,
   type TokenBalanceScanCommand,
   TokenBalancesResponse,
-} from "../../../domain/finance/models";
-import { PriceRequest, PriceResponse } from "../../../domain/finance/prices";
-import type * as LegacyApi from "../../../generated/api/legacy";
-import type { EarnTokenCatalogRequest } from "../resource-sources";
-import { decodeApiResponse, encodeApiRequest } from "./api-operation";
+} from "../../../domain/finance/models.ts";
+import { PriceRequest, PriceResponse } from "../../../domain/finance/prices.ts";
+import type * as LegacyApi from "../../../generated/api/legacy.ts";
+import type { EarnTokenCatalogRequest } from "../resource-sources.ts";
+import { decodeApiResponse, encodeApiRequest } from "./api-operation.ts";
 
 export const makeLegacyResourceSource = (legacyApi: LegacyApi.LegacyApi) => {
   const getPrices = Effect.fn("LegacyResourceSource.getPrices")(function* (

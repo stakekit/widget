@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { deserializeSolanaTransaction } from "../../../src/services/wallet/internal/adapters/solana/solana-connector";
-import { decodeSolanaTransactionToBuffer } from "../../../src/services/wallet/internal/adapters/solana/transaction";
+import { deserializeSolanaTransaction } from "../../../src/services/wallet/internal/adapters/solana/solana-connector.ts";
+import { decodeSolanaTransactionToBuffer } from "../../../src/services/wallet/internal/adapters/solana/transaction.ts";
 
 describe("solana connector", () => {
   it("decodes padded base64 payloads before deserializing", () => {

@@ -54,7 +54,7 @@ export const loadEncryptWorker = Effect.fn("loadEncryptWorker")(function* (
     return url satisfies EncryptWorkerSource;
   }
   return yield* Effect.tryPromise({
-    try: () => import("./encrypt-worker-inline"),
+    try: () => import("./encrypt-worker-inline.ts"),
     catch: (cause) => new EncryptWorkerLoadError({ cause }),
   }).pipe(
     Effect.map(

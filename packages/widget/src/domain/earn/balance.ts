@@ -10,18 +10,18 @@ import {
   Struct,
 } from "effect";
 
-import * as YieldApi from "../../generated/api/yield-schema";
-import { TolerantArray, TolerantNullOr } from "../decoding/response-schema";
+import * as YieldApi from "../../generated/api/yield-schema.ts";
+import { TolerantArray, TolerantNullOr } from "../decoding/response-schema.ts";
 import {
   ExactBaseUnitAmount,
   ExactDecimal,
   TolerantOptionalUtcDateTimeFromString,
-} from "../finance/scalars";
-import { CampaignId, YieldId } from "../identity/identifiers";
-import { Token } from "../token/token";
-import { PendingAction } from "./action-models";
-import { EarnValidator } from "./validator";
-import { EarnRewardRate, TolerantExactDecimal } from "./wire-fields";
+} from "../finance/scalars.ts";
+import { CampaignId, YieldId } from "../identity/identifiers.ts";
+import { Token } from "../token/token.ts";
+import { PendingAction } from "./action-models.ts";
+import { EarnValidator } from "./validator.ts";
+import { EarnRewardRate, TolerantExactDecimal } from "./wire-fields.ts";
 
 // The API sends `null` for absent validator metadata; normalizing it to an
 // absent key keeps a single "not present" representation for consumers.

@@ -1,10 +1,10 @@
 import { Effect } from "effect";
 
-import type { Network } from "../../../../../domain/network/network";
-import { WalletIntegrationError } from "../../../wallet-errors";
-import type { StellarWalletsKitPlatformService } from "../../platform/stellar-wallets-kit-platform";
-import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
+import type { Network } from "../../../../../domain/network/network.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import type { StellarWalletsKitPlatformService } from "../../platform/stellar-wallets-kit-platform.ts";
+import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 
 type LoadStellarConnectorOptions = {
   readonly buildConnectors: boolean;
@@ -28,7 +28,7 @@ export const loadStellarConnector = Effect.fn("loadStellarConnector")(
       walletConnectProtocol
     );
     const module = yield* Effect.tryPromise({
-      try: () => import("./stellar-connector"),
+      try: () => import("./stellar-connector.ts"),
       catch: (cause) =>
         new WalletIntegrationError({
           cause,

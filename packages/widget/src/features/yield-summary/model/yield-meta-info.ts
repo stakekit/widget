@@ -1,24 +1,24 @@
 import type { DateTime } from "effect";
 import type { TFunction } from "i18next";
 
-import { isConfidentialYield } from "../../../domain/earn/confidential";
-import { getConfidentialIncentivesUrl } from "../../../domain/earn/confidential-incentives";
-import type { ValidatorInput } from "../../../domain/earn/validator";
+import { getConfidentialIncentivesUrl } from "../../../domain/earn/confidential-incentives.ts";
+import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
+import type { ValidatorInput } from "../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
-  getYieldCooldownPeriod,
-  getYieldLockupPeriod,
   getYieldRewardTokens,
   getYieldWarmupPeriod,
   hasYieldFeeConfigurationEnabled,
   isEthenaUsdeStaking,
-} from "../../../domain/earn/yield";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import type { Token } from "../../../domain/token/token";
+} from "../../../domain/earn/yield.ts";
+import type { Token } from "../../../domain/token/token.ts";
 import {
   formatNextBatchTiming,
+  formatYieldWait,
   getNextBatchCopyOptions,
-} from "../../yield-presentation/index";
+  getWithdrawalTiming,
+} from "../../yield-presentation/index.ts";
 
 /** A selected validator, named by its name or else its address. */
 export type YieldMetaValidator = {
@@ -39,8 +39,7 @@ export type YieldMetaInfo = Readonly<{
   readonly earnRewards: string | null;
   readonly extra: string | null;
   readonly lockupPeriod: string | null;
-  readonly withdrawnNotAvailable: string | null;
-  readonly withdrawnTime: string | null;
+  readonly withdrawal: string | null;
 }>;
 
 export const emptyYieldMetaInfo: YieldMetaInfo = {
@@ -50,8 +49,7 @@ export const emptyYieldMetaInfo: YieldMetaInfo = {
   earnRewards: null,
   extra: null,
   lockupPeriod: null,
-  withdrawnNotAvailable: null,
-  withdrawnTime: null,
+  withdrawal: null,
 };
 
 type VaultDescriptionContext =
@@ -62,7 +60,6 @@ type VaultDescriptionContext =
 /** The yield's facts every type's notes read. */
 type MetaFacts = Readonly<{
   readonly confidential: boolean;
-  readonly cooldownDays: number;
   readonly hasFeeConfiguration: boolean;
   /** Without one the copy drops its "you'll receive" clause. */
   readonly hasReceivedToken: boolean;
@@ -79,11 +76,7 @@ type MetaFacts = Readonly<{
 
 type TypeNotes = Pick<
   YieldMetaInfo,
-  | "description"
-  | "earnPeriod"
-  | "earnRewards"
-  | "withdrawnNotAvailable"
-  | "withdrawnTime"
+  "description" | "earnPeriod" | "earnRewards"
 >;
 
 const getProviderName = ({
@@ -114,7 +107,6 @@ const getConfidentialIncentives = (
 };
 
 const getStakingNotes = ({
-  cooldownDays,
   manualClaiming,
   rewardSchedule,
   t,
@@ -128,11 +120,6 @@ const getStakingNotes = ({
   earnRewards: manualClaiming
     ? t("details.native_staking.earn_rewards_manual", { rewardSchedule })
     : t("details.native_staking.earn_rewards_auto", { rewardSchedule }),
-  withdrawnTime:
-    cooldownDays > 0
-      ? t("details.native_staking.unstake_time", { count: cooldownDays })
-      : t("details.native_staking.unstake_time_immediately"),
-  withdrawnNotAvailable: null,
 });
 
 const getLendDescription = ({
@@ -166,7 +153,7 @@ const getLendDescription = ({
 };
 
 const getLendingNotes = (facts: MetaFacts): TypeNotes => {
-  const { cooldownDays, manualClaiming, rewardSchedule, t, warmupDays } = facts;
+  const { manualClaiming, rewardSchedule, t, warmupDays } = facts;
   return {
     description: getLendDescription(facts),
     earnPeriod:
@@ -176,11 +163,6 @@ const getLendingNotes = (facts: MetaFacts): TypeNotes => {
     earnRewards: manualClaiming
       ? t("details.lend.earn_interest_manual", { rewardSchedule })
       : t("details.lend.earn_interest_auto", { rewardSchedule }),
-    withdrawnTime:
-      cooldownDays > 0
-        ? t("details.lend.withdrawn_time", { count: cooldownDays })
-        : t("details.lend.withdrawn_time_immediately"),
-    withdrawnNotAvailable: null,
   };
 };
 
@@ -235,17 +217,27 @@ const getVaultEarnPeriod = (facts: MetaFacts) => {
     : null;
 };
 
-const getVaultWithdrawnTime = (facts: MetaFacts) => {
-  const { confidential, cooldownDays, t } = facts;
+/** The current exit status wins over a normal schedule or cooldown. */
+const getWithdrawalNote = (facts: MetaFacts) => {
+  const { confidential, now, rewardTokens, t, yieldDto } = facts;
+  if (!yieldDto.status.exit) {
+    return getExtendedYieldType(yieldDto) === "restaking" && rewardTokens
+      ? t("details.restake.withdrawn_not_available", { rewardTokens })
+      : t("details.impact.unavailable");
+  }
   if (confidential) {
     return t(
       "details.vault.withdrawn_time_confidential",
       nextBatchCopyOptions(facts, "redemption")
     );
   }
-  return cooldownDays > 0
-    ? t("details.vault.withdrawn_time", { count: cooldownDays })
-    : t("details.vault.withdrawn_time_immediately");
+  const timing = getWithdrawalTiming({ now, t, yieldDto });
+  if (!timing) return t("details.impact.available");
+  if (timing.kind === "batch")
+    return t("details.impact.batch", { timing: timing.value });
+  return timing.kind === "duration"
+    ? t("details.impact.withdrawal_time", { duration: timing.value })
+    : t("details.impact.no_cooldown");
 };
 
 const getVaultNotes = (facts: MetaFacts): TypeNotes => {
@@ -256,28 +248,7 @@ const getVaultNotes = (facts: MetaFacts): TypeNotes => {
     earnRewards: manualClaiming
       ? t("details.vault.earn_yield_manual", { rewardSchedule })
       : t("details.vault.earn_yield_auto", { rewardSchedule }),
-    withdrawnTime: getVaultWithdrawnTime(facts),
-    withdrawnNotAvailable: null,
   };
-};
-
-const getRestakeWithdrawnTime = ({ cooldownDays, t, yieldDto }: MetaFacts) => {
-  if (!yieldDto.status.exit) return null;
-  return cooldownDays > 0
-    ? t("details.restake.unstake_time", { count: cooldownDays })
-    : t("details.restake.unstake_time_immediately");
-};
-
-const getRestakeWithdrawnNotAvailable = ({
-  hasReceivedToken,
-  rewardTokens,
-  t,
-  yieldDto,
-}: MetaFacts) => {
-  if (yieldDto.status.exit) return null;
-  return hasReceivedToken
-    ? t("details.restake.withdrawn_not_available", { rewardTokens })
-    : t("details.restake.withdrawn_not_available_without_receipt");
 };
 
 const getRestakingNotes = (facts: MetaFacts): TypeNotes => {
@@ -301,8 +272,6 @@ const getRestakingNotes = (facts: MetaFacts): TypeNotes => {
     earnRewards: manualClaiming
       ? t("details.restake.earn_rewards_manual", { rewardSchedule })
       : t("details.restake.earn_rewards_auto", { rewardSchedule }),
-    withdrawnTime: getRestakeWithdrawnTime(facts),
-    withdrawnNotAvailable: getRestakeWithdrawnNotAvailable(facts),
   };
 };
 
@@ -354,9 +323,8 @@ export const getYieldMetaInfo = ({
     .filter((rewardToken) => !rewardToken.isPoints)
     .map((rewardToken) => rewardToken.symbol)
     .join(", ");
-  const notes = getTypeNotes({
+  const facts: MetaFacts = {
     confidential: isConfidentialYield(yieldDto),
-    cooldownDays: getYieldCooldownPeriod(yieldDto)?.days ?? 0,
     hasFeeConfiguration: hasYieldFeeConfigurationEnabled(yieldDto),
     hasReceivedToken: rewardTokens.length > 0,
     manualClaiming: yieldDto.mechanics.rewardClaiming === "manual",
@@ -368,16 +336,16 @@ export const getYieldMetaInfo = ({
     t,
     warmupDays: getYieldWarmupPeriod(yieldDto)?.days ?? 0,
     yieldDto,
-  });
-  if (!notes) return emptyYieldMetaInfo;
-
-  const lockupDays = getYieldLockupPeriod(yieldDto)?.days;
+  };
+  const notes = getTypeNotes(facts);
+  const lockup = formatYieldWait(yieldDto.mechanics.lockupPeriod?.seconds, t);
   return {
-    ...notes,
+    ...(notes ?? emptyYieldMetaInfo),
+    withdrawal: getWithdrawalNote(facts),
     confidentialIncentives: getConfidentialIncentives(yieldDto),
     extra: yieldDto.token.network === "tezos" ? t("details.extra_tezos") : null,
-    lockupPeriod: lockupDays
-      ? t("details.lockup_period", { count: lockupDays })
+    lockupPeriod: lockup
+      ? t("details.impact.lockup", { duration: lockup })
       : null,
   };
 };

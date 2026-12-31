@@ -2,22 +2,22 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
-import { deriveBorrowPositions } from "../../../src/domain/borrow/borrow-positions";
-import { decodeTokenId } from "../../../src/domain/borrow/ids";
-import type { RiskGateVerdict } from "../../../src/domain/borrow/risk-gate";
-import { WalletAddress } from "../../../src/domain/identity/identifiers";
-import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope";
-import { getBorrowReviewRiskBlock } from "../../../src/features/borrow-transaction-flow/model/review";
-import type { BorrowActionPreparation } from "../../../src/features/borrow/action-preparation/index";
+import { deriveBorrowPositions } from "../../../src/domain/borrow/borrow-positions.ts";
+import { decodeTokenId } from "../../../src/domain/borrow/ids.ts";
+import type { RiskGateVerdict } from "../../../src/domain/borrow/risk-gate.ts";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
+import { getBorrowReviewRiskBlock } from "../../../src/features/borrow-transaction-flow/model/review.ts";
+import type { BorrowActionPreparation } from "../../../src/features/borrow/action-preparation/index.ts";
 import {
   BorrowEntryKey,
   resolveBorrowEntryView,
-} from "../../../src/features/borrow/borrow-entry/model/borrow-entry";
+} from "../../../src/features/borrow/borrow-entry/model/borrow-entry.ts";
 import {
   resolveBorrowCollateralToggleFormView,
   resolveBorrowWithdrawFormView,
-} from "../../../src/features/borrow/market-position/model/action-form";
-import { getBorrowPositionActionDescriptors } from "../../../src/features/borrow/market-position/model/details";
+} from "../../../src/features/borrow/market-position/model/action-form.ts";
+import { getBorrowPositionActionDescriptors } from "../../../src/features/borrow/market-position/model/details.ts";
 import {
   borrowWalletAddress,
   makeBorrowAccountSnapshot,
@@ -25,7 +25,7 @@ import {
   makeBorrowMarket,
   makeBorrowSupplyBalanceDto,
   wethTokenAddress,
-} from "../../fixtures/borrow";
+} from "../../fixtures/borrow.ts";
 
 const address = Schema.decodeSync(WalletAddress)(borrowWalletAddress);
 

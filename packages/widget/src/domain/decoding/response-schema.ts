@@ -10,7 +10,7 @@ import {
 import {
   logDecodeFieldRejection,
   logDecodeRejection,
-} from "./decode-diagnostics";
+} from "./decode-diagnostics.ts";
 
 type CollectionResponseSchemaOptions = {
   readonly operation: string;

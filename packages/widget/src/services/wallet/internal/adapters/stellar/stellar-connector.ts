@@ -1,22 +1,22 @@
+import { createConnector } from "@wagmi/core";
 import { Effect, Option, Schema, Stream } from "effect";
 import type { Chain } from "viem";
-import { createConnector } from "wagmi";
 
 import type {
   WalletDetailsParams,
   WalletList,
-} from "../../../wallet-descriptors";
-import { WalletIntegrationError } from "../../../wallet-errors";
-import type { StellarWalletClient } from "../../platform/stellar-wallets-kit-platform";
-import { getWalletNetworkLogo } from "../../runtime/assets";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import { toWagmiAccounts } from "../../wagmi-seam";
-import { stellar } from "../configured-chains";
-import { wagmiConnectResult } from "../wagmi-connect-result";
+} from "../../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import type { StellarWalletClient } from "../../platform/stellar-wallets-kit-platform.ts";
+import { getWalletNetworkLogo } from "../../runtime/assets.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import { toWagmiAccounts } from "../../wagmi-seam.ts";
+import { stellar } from "../configured-chains.ts";
+import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import {
   type ExtraProps,
   stellarConnectorType,
-} from "./stellar-connector-meta";
+} from "./stellar-connector-meta.ts";
 
 const reconnectStorageKey = "stellar.reconnect" as const;
 

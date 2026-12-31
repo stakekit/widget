@@ -12,8 +12,8 @@ import {
 } from "effect";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 
-import { WalletAddress } from "../../domain/identity/identifiers";
-import { config } from "../../shared/config/widget-defaults";
+import { WalletAddress } from "../../domain/identity/identifiers.ts";
+import { config } from "../../shared/config/widget-defaults.ts";
 
 const storageKey = <Name extends string>(name: Name) =>
   `${config.appPrefix}@1//${name}` as const;

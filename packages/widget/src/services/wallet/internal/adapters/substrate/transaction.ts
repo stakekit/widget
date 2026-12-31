@@ -1,9 +1,10 @@
 import { Schema } from "effect";
 import type { Hex } from "viem";
 
-export const HexString = Schema.declare<Hex>(
-  (input): input is Hex => typeof input === "string" && input.startsWith("0x"),
-  { expected: "a 0x-prefixed hex string" }
+export const HexString = Schema.String.pipe(
+  Schema.refine((input): input is Hex => input.startsWith("0x"), {
+    expected: "a 0x-prefixed hex string",
+  })
 );
 
 export const substratePayloadCodec = Schema.Struct({

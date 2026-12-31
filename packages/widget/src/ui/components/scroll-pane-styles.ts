@@ -1,8 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 
-import { scrollAreaMaxHeight } from "../tokens/size.stylex";
-import { space } from "../tokens/space.stylex";
-import { scrollFadeVars } from "./scroll-area.stylex";
+import { scrollAreaMaxHeight } from "../tokens/size.stylex.ts";
+import { space } from "../tokens/space.stylex.ts";
+import { scrollFadeVars } from "./scroll-area.stylex.ts";
 
 /**
  * How a scrolling pane, `ScrollArea`'s viewport or `VirtualList`, presents

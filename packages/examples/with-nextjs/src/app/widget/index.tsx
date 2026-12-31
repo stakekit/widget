@@ -2,6 +2,9 @@
 
 import dynamic from "next/dynamic";
 
-export default dynamic(() => import("./widget").then((mod) => mod.Widget), {
-  ssr: false,
-});
+// The widget renders in the browser only: no server rendering. Loading its
+// module defines <yield-widget>.
+export const Widget = dynamic(
+  () => import("./widget.tsx").then((module) => module.Widget),
+  { ssr: false }
+);

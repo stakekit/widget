@@ -4,14 +4,14 @@ import {
   ActionStatus,
   type ActionStatus as ActionStatusValue,
   TransactionStatus,
-} from "../action/rules";
-import type { ActionTransaction, YieldAction } from "../earn/action-models";
-import type { EarnYield } from "../earn/yield-schema";
-import type { ExternalRequestId } from "../identity/identifiers";
+} from "../action/rules.ts";
+import type { ActionTransaction, YieldAction } from "../earn/action-models.ts";
+import type { EarnYield } from "../earn/yield-schema.ts";
+import type { ExternalRequestId } from "../identity/identifiers.ts";
 import {
   type WalletScopeKey,
   walletScopeOwnerKey,
-} from "../wallet/wallet-scope";
+} from "../wallet/wallet-scope.ts";
 
 export type ActivityActionCapabilities = Readonly<{
   readonly visibleInFeed: boolean;
@@ -82,14 +82,8 @@ export type NextYieldStep =
 
 const unavailable: NextYieldStep = { _tag: "Unavailable" };
 
-/**
- * The order an action's steps run in, as the API does not guarantee array
- * order: by `stepIndex`, one without it last, then by creation.
- */
-export const compareTransactionSteps = (
-  left: ActionTransaction,
-  right: ActionTransaction
-) =>
+// Steps run in `stepIndex` order; the API does not guarantee array order.
+const byStep = (left: ActionTransaction, right: ActionTransaction) =>
   (left.stepIndex ?? Number.MAX_SAFE_INTEGER) -
     (right.stepIndex ?? Number.MAX_SAFE_INTEGER) ||
   DateTime.toEpochMillis(left.createdAt) -
@@ -144,7 +138,7 @@ export const nextYieldStep = (
         status !== TransactionStatus.CONFIRMED &&
         status !== TransactionStatus.SKIPPED
     )
-    .toSorted(compareTransactionSteps)[0];
+    .toSorted(byStep)[0];
   if (next === undefined) return unavailable;
   if (next.external?._tag === "Pending") {
     return {

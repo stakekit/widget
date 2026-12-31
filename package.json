@@ -14,8 +14,7 @@
     "test": "mise run test --",
     "test:smoke": "mise run test:smoke --",
     "format": "mise run format --",
-    "clean": "mise run clean --",
-    "prepare": "husky && pnpm --filter @stakekit/widget exec effect-tsgo patch --typescript --no-oxlint --typescript-package @typescript/native",
+    "prepare": "husky && effect-tsgo patch --typescript --no-oxlint",
     "check-hygiene": "mise run check-hygiene --",
     "check": "mise run check --"
   },
@@ -25,6 +24,7 @@
     "@effect/tsgo": "catalog:",
     "husky": "catalog:",
     "oxfmt": "catalog:",
-    "oxlint": "catalog:"
+    "oxlint": "catalog:",
+    "typescript": "catalog:"
   }
 }

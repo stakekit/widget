@@ -1,13 +1,5 @@
-import Widget from "@/app/widget";
-
-import styles from "./page.module.css";
+import { Widget } from "./widget/index.tsx";
 
 export default function Home() {
-  return (
-    <main className={styles.main}>
-      <div className={styles.container}>
-        <Widget />
-      </div>
-    </main>
-  );
+  return <Widget />;
 }

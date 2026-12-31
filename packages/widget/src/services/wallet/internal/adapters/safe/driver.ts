@@ -1,21 +1,21 @@
+import type { Connector } from "@wagmi/core";
 import { Data, Effect, Schedule, type Schema } from "effect";
 import type { Address, Hex } from "viem";
-import type { Connector } from "wagmi";
 
 import {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
   WalletDecodeError,
-} from "../../../wallet-errors";
+} from "../../../wallet-errors.ts";
 import {
   decodeWalletBroadcastResult,
   type WalletBroadcastResult,
-} from "../../../wallet-transactions";
+} from "../../../wallet-transactions.ts";
 import {
   decodeAndPrepareBorrowEvmTransaction,
   decodeAndPrepareEvmTransaction,
-} from "../evm/transaction";
-import { isSafeConnector } from "./safe-connector-meta";
+} from "../evm/transaction.ts";
+import { isSafeConnector } from "./safe-connector-meta.ts";
 
 class SafeConfirmationPendingError extends Data.TaggedError(
   "SafeConfirmationPendingError"

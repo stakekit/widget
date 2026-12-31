@@ -2,4 +2,4 @@ export {
   formatBorrowProviderName,
   formatHealthFactor,
   formatLtv,
-} from "./model/borrow-formatters";
+} from "./model/borrow-formatters.ts";

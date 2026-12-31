@@ -1,11 +1,11 @@
 import { Array as EArray, Effect, Record } from "effect";
 
-import type { Network } from "../../../../../domain/network/network";
-import type { Chain, WalletList } from "../../../wallet-descriptors";
-import { WalletIntegrationError } from "../../../wallet-errors";
-import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import { type SubstrateChainsMap, substrateChainsMap } from "./chains";
+import type { Network } from "../../../../../domain/network/network.ts";
+import type { Chain, WalletList } from "../../../wallet-descriptors.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import { type SubstrateChainsMap, substrateChainsMap } from "./chains.ts";
 
 export const getConfig = ({
   buildConnectors,
@@ -36,7 +36,7 @@ export const getConfig = ({
     const connector =
       buildConnectors && EArray.isReadonlyArrayNonEmpty(enabledChains)
         ? yield* Effect.tryPromise({
-            try: () => import("./substrate-connector"),
+            try: () => import("./substrate-connector.ts"),
             catch: (cause) =>
               new WalletIntegrationError({
                 cause,

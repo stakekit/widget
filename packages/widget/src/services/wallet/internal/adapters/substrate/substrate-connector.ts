@@ -1,43 +1,43 @@
 import type { SignerPayloadJSON } from "@polkadot/types/types";
+import { createConnector } from "@wagmi/core";
 import { Array as EArray, Effect, Option, Stream } from "effect";
 import { Hex } from "effect/encoding";
-import { createConnector } from "wagmi";
-import type { Chain } from "wagmi/chains";
+import type { Chain } from "viem/chains";
 
 import type {
   WalletDetailsParams,
   WalletList,
-} from "../../../wallet-descriptors";
-import type { WalletIntegrationError } from "../../../wallet-errors";
-import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol";
-import { getWalletNetworkLogo } from "../../runtime/assets";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import { toWagmiAccounts } from "../../wagmi-seam";
+} from "../../../wallet-descriptors.ts";
+import type { WalletIntegrationError } from "../../../wallet-errors.ts";
+import type { WalletConnectProtocol } from "../../platform/wallet-connect-protocol.ts";
+import { getWalletNetworkLogo } from "../../runtime/assets.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import { toWagmiAccounts } from "../../wagmi-seam.ts";
 import walletConnectIcon from "../evm/icons/wallet-connect.svg";
-import { wagmiConnectResult } from "../wagmi-connect-result";
-import { makeWagmiConnectorEvents } from "../wagmi-connector-events";
-import type { SubstrateChain } from "./chains";
+import { wagmiConnectResult } from "../wagmi-connect-result.ts";
+import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
+import type { SubstrateChain } from "./chains.ts";
 import {
   extensionAvailability,
   makeExtensionWallet,
   subwalletExtension,
   talismanExtension,
-} from "./extension-wallet";
-import type { encodeSignedExtrinsic } from "./extrinsic-encoding";
+} from "./extension-wallet.ts";
+import type { encodeSignedExtrinsic } from "./extrinsic-encoding.ts";
 import {
   configMeta,
   type ExtraProps,
   type StorageItem,
   substrateSigningError,
   type SubstrateWallet,
-} from "./substrate-connector-meta";
-import { makeSubstrateWalletConnect } from "./substrate-wallet-connect";
+} from "./substrate-connector-meta.ts";
+import { makeSubstrateWalletConnect } from "./substrate-wallet-connect.ts";
 
 type EncodeSignedExtrinsic = typeof encodeSignedExtrinsic;
 
 const loadExtrinsicEncoder = Effect.tryPromise({
   try: (): Promise<EncodeSignedExtrinsic> =>
-    import("./extrinsic-encoding").then(
+    import("./extrinsic-encoding.ts").then(
       (module) => module.encodeSignedExtrinsic
     ),
   catch: substrateSigningError,

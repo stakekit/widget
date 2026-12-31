@@ -1,24 +1,24 @@
 import { Schema, SchemaGetter, Struct } from "effect";
 
-import * as BorrowApi from "../../generated/api/borrow";
-import { TolerantArray, TolerantNullOr } from "../decoding/response-schema";
+import * as BorrowApi from "../../generated/api/borrow.ts";
+import { TolerantArray, TolerantNullOr } from "../decoding/response-schema.ts";
 import {
   ExactBaseUnitAmount,
   ExactDecimal,
   UtcDateTimeFromString,
-} from "../finance/scalars";
-import { ActionMetadata } from "./action";
-import { BorrowAccountSnapshot } from "./borrow-account-snapshot";
+} from "../finance/scalars.ts";
+import { ActionMetadata } from "./action.ts";
+import { BorrowAccountSnapshot } from "./borrow-account-snapshot.ts";
 import {
   ActionId,
   IntegrationId,
   MarketId,
   TokenAddress,
   WalletAddress,
-} from "./ids";
-import { Integration } from "./integration";
-import { Market } from "./market";
-import { Transaction } from "./transaction";
+} from "./ids.ts";
+import { Integration } from "./integration.ts";
+import { Market } from "./market.ts";
+import { Transaction } from "./transaction.ts";
 
 const itemIdentifier = (
   id: typeof IntegrationId | typeof MarketId | typeof ActionId

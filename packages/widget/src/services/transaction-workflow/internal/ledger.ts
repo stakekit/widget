@@ -1,10 +1,10 @@
 import { Ref } from "effect";
 
-import type { DirectTransaction } from "../../../domain/action/direct-transaction";
+import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
 import type {
   DirectTransactionLedger,
   DirectTransactionRecord,
-} from "../transaction-workflow-model";
+} from "../transaction-workflow-model.ts";
 
 /**
  * Records what became of a Direct transaction; `null` forgets it, so it signs

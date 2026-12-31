@@ -1,20 +1,20 @@
 import type BigNumber from "bignumber.js";
 
-import { exactZero, sumExact } from "../finance/exact";
+import { exactZero, sumExact } from "../finance/exact.ts";
 import type {
   BorrowAccountSnapshot,
   DebtBalance,
   IsolatedRiskSnapshot,
   SupplyBalance,
-} from "./borrow-account-snapshot";
-import { decodeTokenId, type MarketId, type TokenId } from "./ids";
-import type { Market } from "./market";
+} from "./borrow-account-snapshot.ts";
+import { decodeTokenId, type MarketId, type TokenId } from "./ids.ts";
+import type { Market } from "./market.ts";
 import type {
   CollateralDefinition,
   CollateralExposure,
   OracleRiskAnchor,
   RiskUnavailableReason,
-} from "./risk-model";
+} from "./risk-model.ts";
 
 export const getDefinitions = (
   markets: ReadonlyArray<Market>

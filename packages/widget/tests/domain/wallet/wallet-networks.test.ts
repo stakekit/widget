@@ -5,7 +5,7 @@ import {
   MiscChainIds,
   SubstrateChainIds,
   type SupportedSKChainIds,
-} from "../../../src/domain/wallet/contract";
+} from "../../../src/domain/wallet/contract.ts";
 import {
   getProtocolChainIdentity,
   getWalletProtocolFamily,
@@ -13,12 +13,12 @@ import {
   isWalletNetwork,
   WalletNetwork,
   walletCosmosNetworks,
-} from "../../../src/domain/wallet/network";
-import type { SupportedSKChainIds as PublicSupportedSKChainIds } from "../../../src/public-api/types";
-import { miscChainsMap } from "../../../src/services/wallet/internal/adapters/configured-chains";
-import { registryIdsToSKCosmosNetworks } from "../../../src/services/wallet/internal/adapters/cosmos/chains/chain-registry";
-import { evmChainsMap } from "../../../src/services/wallet/internal/adapters/evm/chains";
-import { substrateChainsMap } from "../../../src/services/wallet/internal/adapters/substrate/chains";
+} from "../../../src/domain/wallet/network.ts";
+import type { SupportedSKChainIds as PublicSupportedSKChainIds } from "../../../src/public-api/types.ts";
+import { miscChainsMap } from "../../../src/services/wallet/internal/adapters/configured-chains.ts";
+import { registryIdsToSKCosmosNetworks } from "../../../src/services/wallet/internal/adapters/cosmos/chains/chain-registry.ts";
+import { evmChainsMap } from "../../../src/services/wallet/internal/adapters/evm/chains.ts";
+import { substrateChainsMap } from "../../../src/services/wallet/internal/adapters/substrate/chains.ts";
 
 const enumName = (network: string) =>
   network

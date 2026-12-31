@@ -1,14 +1,14 @@
+import type { Connector } from "@wagmi/core";
 import { Effect } from "effect";
-import type { Connector } from "wagmi";
 
-import { getProtocolChainIdentity } from "../../../../../domain/wallet/network";
-import { WalletIntegrationError } from "../../../wallet-errors";
-import type { WalletSignTransactionInput } from "../../../wallet-transactions";
+import { getProtocolChainIdentity } from "../../../../../domain/wallet/network.ts";
+import { WalletIntegrationError } from "../../../wallet-errors.ts";
+import type { WalletSignTransactionInput } from "../../../wallet-transactions.ts";
 import {
   requireTransactionSigner,
   signedPayloadResult,
-} from "../transaction-signing";
-import { isStellarConnector } from "./stellar-connector-meta";
+} from "../transaction-signing.ts";
+import { isStellarConnector } from "./stellar-connector-meta.ts";
 
 const stellarMainnetIdentity = getProtocolChainIdentity("stellar");
 

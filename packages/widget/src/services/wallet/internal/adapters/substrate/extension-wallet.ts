@@ -1,22 +1,22 @@
 import type { SignerPayloadJSON } from "@polkadot/types/types";
 import { Effect, Option, Predicate, Schema, Semaphore } from "effect";
 
-import { WalletAddress } from "../../../../../domain/identity/identifiers";
-import type { WalletAvailability } from "../../../wallet-descriptors";
+import { WalletAddress } from "../../../../../domain/identity/identifiers.ts";
+import type { WalletAvailability } from "../../../wallet-descriptors.ts";
 import {
   WalletIntegrationError,
   WalletNotAvailableError,
-} from "../../../wallet-errors";
-import type { RunWalletEffect } from "../../runtime/effect-runner";
-import { InjectedMethod } from "../injected-method";
+} from "../../../wallet-errors.ts";
+import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
+import { InjectedMethod } from "../injected-method.ts";
 // Wallet logos from LunoKit, which the widget used for these wallets before.
 import subwalletIcon from "./icons/subwallet.svg";
 import talismanIcon from "./icons/talisman.svg";
 import {
   substrateSigningError,
   type SubstrateWallet,
-} from "./substrate-connector-meta";
-import { HexString } from "./transaction";
+} from "./substrate-connector-meta.ts";
+import { HexString } from "./transaction.ts";
 
 /** A browser extension that injects a polkadot{.js}-compatible provider. */
 export type SubstrateExtension = Readonly<{

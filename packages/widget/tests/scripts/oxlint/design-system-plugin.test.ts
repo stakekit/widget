@@ -1,81 +1,72 @@
-import plugin from "../../../scripts/oxlint/design-system-plugin";
-import { ruleRunner, tester, widget } from "./rule-tester";
+import plugin from "../../../scripts/oxlint/design-system-plugin.ts";
+import { root, ruleRunner, tester } from "./rule-tester.ts";
 
 const run = ruleRunner(plugin.rules);
 
-const feature = `${widget}src/features/earn/ui/page.tsx`;
-const part = `${widget}src/ui/components/button.tsx`;
-
-const htmlElementMessage =
-  "Features and application composition render no HTML or SVG elements. Compose a part from the Design System (`src/ui/index.ts`); if none fits, extend the Design System instead of working around it.";
+const feature = `${root}src/features/earn/components/page.ts`;
+const part = `${root}src/ui/parts/button.ts`;
 
 run("no-html-element-outside-design-system", {
   filename: feature,
-  message: htmlElementMessage,
+  message:
+    "Only the Design System draws elements with `h.*`. Compose a part from the Design System (`src/ui/index.ts`); if none fits, extend the Design System instead of working around it.",
   valid: [
-    'const row = <Box gap="8"><Text variant="label">Label</Text></Box>',
-    'const action = <Button variant="primary" size="cta" />',
-    'const field = <Form.Field name="amount" />',
-    "const fragment = <><Text>One</Text><Text>Two</Text></>",
-    'const message = t("html.div")',
-    'const box = createElement(Box, { gap: "8" })',
-    'const node = document.createElement("div")',
+    "const view = Button(h, { label, onPress: Submitted() })",
+    'const label = h.text("Stake")',
+    "const busy = h.isRunning(Submit)",
+    "const element = props.div",
+    "const svg = icons.svg",
   ],
   invalid: [
-    'const box = <div className="x" />',
-    "const box = <div>content</div>",
-    'const action = <button type="button">Go</button>',
-    'const link = <a href="https://yield.xyz">Docs</a>',
-    "const label = <Text><span>nested</span></Text>",
-    "const custom = <sk-widget />",
-    'const box = createElement("div", null, "content")',
-    'const icon = React.createElement("svg", { viewBox: "0 0 24 24" })',
+    "const view = h.div.children(label)",
+    'const view = h.button.attr("type", "submit")',
+    "const view = h.input",
+    "const icon = h.svg.children(path)",
+    'const custom = h.el("sk-thing")',
+    "const label = h.svgText",
   ],
   outOfScope: [
-    `${widget}src/ui/components/button.tsx`,
-    `${widget}src/services/config/widget-config.tsx`,
+    part,
+    `${root}src/ui/index.ts`,
+    `${root}tests/features/earn/page.test.ts`,
   ],
 });
 
 tester.run(
-  "no-html-element-outside-design-system nested",
+  "no-html-element-outside-design-system in Layouts and the root",
   plugin.rules["no-html-element-outside-design-system"],
   {
     valid: [],
-    invalid: ["src/app/layouts/shell.tsx", "src/App.tsx"].map((file) => ({
-      code: 'const icon = <svg viewBox="0 0 24 24"><path d="M0 0" /></svg>',
-      filename: `${widget}${file}`,
-      errors: [
-        { message: htmlElementMessage },
-        { message: htmlElementMessage },
-      ],
-    })),
+    invalid: ["src/layouts/compact/shell.ts", "src/app/root.ts"].map(
+      (file) => ({
+        code: "const view = h.div",
+        filename: `${root}${file}`,
+        errors: 1,
+      })
+    ),
   }
 );
 
 run("no-class-name-or-style-outside-design-system", {
   filename: feature,
   message:
-    "Features and application composition pass no `className` or `style`. Choose a Design System prop (a tone, size, variant or spacing value); if none fits, extend the Design System instead of styling the screen.",
+    "Only the Design System applies classes and styles (`.class`, `.style`, `sx`). Choose a Design System option (a tone, size, variant or spacing value); if none fits, extend the Design System instead of styling the screen.",
   valid: [
-    'const row = <Box gap="8" width="full" />',
-    'const label = <Text variant="label" tone="muted">Fee</Text>',
-    'const styled = { className: "x", style: {} }',
-    'const action = <Button styleVariant="primary" />',
-    'const box = <Box {...{ gap: "8", width: "full" }} />',
-    'const props = { ...{ className: "x" } }',
+    'const view = Button(h, { tone: "danger", size: "md" })',
+    'const node = part.attr("data-testid", "stake")',
+    'const node = part.attrs({ "data-testid": "stake", title })',
+    "const classes = props.class",
   ],
   invalid: [
-    "const box = <Box className={styles.row} />",
-    'const box = <Box className="x" />',
-    'const label = <Text style={{ color: "red" }}>Fee</Text>',
-    'const box = <div className="x" />',
-    "const box = <Box style={dynamicStyle}><Text>Fee</Text></Box>",
-    "const box = <Box {...{ className }} />",
-    "const box = <Box {...{ style: dynamicStyle }} />",
-    'const box = <Box {...{ "className": "x" }}><Text>Fee</Text></Box>',
+    'const node = part.class("x")',
+    "const node = part.style({ color })",
+    'const node = part.attr("class", "x")',
+    "const node = part.attr('Style', value)",
+    'const node = part.attrs({ class: "x" })',
+    'const node = part.attrs({ "style": value })',
+    "const node = part.pipe(sx(styles.root))",
   ],
-  outOfScope: [part],
+  outOfScope: [part, `${root}tests/features/earn/page.test.ts`],
 });
 
 run("no-color-literal-in-design-system", {
@@ -88,9 +79,9 @@ run("no-color-literal-in-design-system", {
     'const styles = stylex.create({ root: { color: "inherit" } })',
     'const label = "red"',
     'const anchor = "https://yield.xyz/docs#fees"',
-    'const icon = <path fill="currentColor" d="M0 0" />',
+    'const icon = h.path.attr("fill", "currentColor")',
     'const tone = { danger: "danger", success: "success" }',
-    'const icon = <path fill={"white"} d="M0 0" />',
+    'const icon = h.path.attr("d", "white")',
   ],
   invalid: [
     'const styles = stylex.create({ root: { color: "#FFF" } })',
@@ -104,17 +95,18 @@ run("no-color-literal-in-design-system", {
     'const styles = stylex.create({ root: { color: "white" } })',
     'const styles = stylex.create({ root: { color: { default: "Red", ":hover": color.text } } })',
     'const spin = stylex.keyframes({ from: { color: "black" } })',
-    'const icon = <path fill="#000" d="M0 0" />',
-    'const icon = <circle stroke="white" r="4" />',
+    'const icon = h.path.attr("fill", "#000")',
+    'const icon = h.circle.attr("stroke", "white")',
+    'const stop = h.stop.attr("stop-color", "black")',
     'const shadow = `0 0 0 1px ${"#fff"}`',
     "const ring = `0 0 0 2px rgba(0,0,0,.2)`",
   ],
   outOfScope: [
-    `${widget}src/ui/tokens/color.stylex.tsx`,
-    `${widget}src/ui/artwork/logo.tsx`,
+    `${root}src/ui/tokens/color.stylex.ts`,
+    `${root}src/ui/artwork/logo.ts`,
     {
       code: 'const theme = stylex.createTheme(vars, { text: "#fff" })',
-      filename: `${widget}src/ui/theme/color-schemes.ts`,
+      filename: `${root}src/ui/theme/color-schemes.ts`,
     },
     feature,
   ],
@@ -181,9 +173,9 @@ run("no-raw-design-value", {
     "const styles = stylex.create({ root: { boxShadow: `0 0 0 ${borderWidth.thin}` } })",
   ],
   outOfScope: [
-    `${widget}src/ui/tokens/space.stylex.ts`,
-    `${widget}src/ui/theme/appearance-presets.ts`,
-    `${widget}src/ui/artwork/logo.tsx`,
+    `${root}src/ui/tokens/space.stylex.ts`,
+    `${root}src/ui/theme/appearance-presets.ts`,
+    `${root}src/ui/artwork/logo.ts`,
     feature,
   ],
 });
@@ -206,7 +198,7 @@ tester.run(
   }
 );
 
-const test = `${widget}tests/ui/theme/theme-root.browser.test.tsx`;
+const test = `${root}tests/ui/theme-root.browser.test.ts`;
 
 run("known-sk-attribute", {
   filename: part,
@@ -215,44 +207,42 @@ run("known-sk-attribute", {
   valid: [
     "const styles = stylex.create({ root: { color: { default: color.text, [stylex.when.ancestor('[data-sk-surface-style=\"elevated\"]', presentationMarker)]: color.muted } } })",
     "const styles = stylex.create({ root: { flexDirection: { default: 'column', [stylex.when.ancestor('[data-sk-split]', splitMarker)]: 'row' } } })",
-    'const frame = <div data-sk-frame="" />',
-    'const root = <div data-sk-root="" data-sk-tabs-indicator={tabsIndicator} />',
-    'const attributes = { "data-sk-surface-style": surfaceStyle }',
+    'const frame = h.div.attr("data-sk-frame", "")',
+    'const root = h.div.attr("data-sk-root", "").attr("data-sk-tabs-indicator", tabsIndicator)',
+    'const root = h.div.attrs({ "data-sk-surface-style": surfaceStyle })',
+    'const root = h.div.attrs({ "data-sk-tabs-indicator": "pill" })',
+    'const root = h.div.attr("data-sk-tabs-indicator", `pill`)',
+    'const root = h.div.attr("data-sk-tabs-indicator", `${tabsIndicator}`)',
     'element.toggleAttribute("data-sk-split", true)',
     "const boundary = '[role=\"dialog\"], [data-sk-frame]'",
-    "const selector = `:scope > [data-sk-portal]`",
+    "const selector = `:scope > [data-sk-root]`",
     "const pill = '[data-sk-tabs-indicator=\"pill\"]'",
     'const label = "data-skip"',
     'const note = "Filter data-sk-* attributes"',
-    'const root = <div data-sk-tabs-indicator={"pill"} />',
-    "const root = <div data-sk-tabs-indicator={`pill`} />",
-    "const root = <div data-sk-tabs-indicator={`${tabsIndicator}`} />",
   ],
   invalid: [
     "const styles = stylex.create({ root: { color: { default: color.text, [stylex.when.ancestor('[data-sk-surface-styles=\"elevated\"]', presentationMarker)]: color.muted } } })",
     "const styles = stylex.create({ root: { color: { default: color.text, [stylex.when.ancestor('[data-sk-surface-style=\"elevate\"]', presentationMarker)]: color.muted } } })",
     "const styles = stylex.create({ root: { color: { default: color.text, [stylex.when.ancestor('[data-sk-tabs-indicator=pil]', presentationMarker)]: color.muted } } })",
-    'const frame = <div data-sk-frames="" />',
-    'const frame = <div data-sk-frame="yes" />',
-    'const root = <div data-sk-surface-style="raised" />',
-    'const attributes = { "data-sk-surface": surfaceStyle }',
+    'const frame = h.div.attr("data-sk-frame", "yes")',
+    'const root = h.div.attr("data-sk-surface-style", "raised")',
+    'const root = h.div.attrs({ "data-sk-tabs-indicator": "pil" })',
+    'const root = h.div.attr("data-sk-tabs-indicator", `pil`)',
     'element.toggleAttribute("data-sk-spilt", true)',
     'const root = anchor.closest("[data-sk-rot]")',
-    "const selector = `:scope > [data-sk-portals]`",
+    "const selector = `:scope > [data-sk-roots]`",
     "const selector = `[data-sk-${name}]`",
     "const split = '[data-sk-split=\"true\"]'",
     "const root = anchor.closest('[data-sk-root_typo]')",
     "const root = anchor.closest('[data-sk-Root]')",
-    'const root = <div data-sk-tabs-indicator={"pil"} />',
     "const pill = '[data-sk-tabs-indicator~=pil]'",
-    "const portal = anchor.closest('[data-sk-portl*=\"x\"]')",
-    "const root = <div data-sk-tabs-indicator={`pil`} />",
+    "const frame = anchor.closest('[data-sk-frme*=\"x\"]')",
   ],
   outOfScope: [
-    `${widget}src/generated/api.tsx`,
+    `${root}src/generated/api.ts`,
     {
       code: 'element.toggleAttribute("data-sk-spilt", true)',
-      filename: `${widget}tests/scripts/oxlint/design-system-plugin.test.ts`,
+      filename: `${root}tests/scripts/oxlint/design-system-plugin.test.ts`,
     },
   ],
 });
@@ -289,5 +279,5 @@ run("sk-attribute-marker", {
     "const styles = stylex.create({ root: { color: { default: color.text, [stylex.when.ancestor('[data-sk-tabs-indicator=\"pill\"]')]: color.muted } } })",
     "const styles = stylex.create({ root: { color: { default: color.text, [stylex.when.descendant('[data-sk-split]', markers.split)]: color.muted } } })",
   ],
-  outOfScope: [`${widget}tests/scripts/oxlint/design-system-plugin.test.ts`],
+  outOfScope: [`${root}tests/scripts/oxlint/design-system-plugin.test.ts`],
 });

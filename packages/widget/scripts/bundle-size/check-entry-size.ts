@@ -1,71 +1,69 @@
 /**
- * Fails when an entry's initial JavaScript download outgrows its budget.
+ * Fails when the `/define` entry's initial JavaScript download outgrows its
+ * budget (spec §8): the gzip size of `dist/yield-widget.js` and every chunk it
+ * imports statically, which is also what a CDN host loads.
  *
- * A host downloads the entry and every chunk it imports statically before the
- * Widget runs. The wallet SDKs (Cardano, Tron, Solana, …) stay out of
- * that only because the Widget loads them through `import()`; one static
- * import pulls megabytes into every host. This check measures the gzip size
- * of that closure from each build's manifest.
+ * The budget sits a few percent above the measured size, so it catches a new
+ * eager dependency rather than ordinary growth. When an increase is intended,
+ * raise it in the same change and say why. Cutover gate: 0.95 MB.
  *
- * Budgets sit a few percent above the measured size, so they catch a new
- * eager dependency rather than ordinary growth. When an increase is
- * intended, raise the budget in the same change and say why.
- *
- * Run via `pnpm check:bundle-size` after `build:package` and `build:bundle`;
- * part of `build`.
+ * Run via `pnpm check:bundle-size` after `build:package`; part of `build`.
  */
-
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 
-import { widgetRoot } from "../paths";
-import { type BuildManifest, entryLoadFiles } from "./entry-load";
+import { packageRoot } from "../paths.ts";
+import { entryLoadFiles, readManifest } from "./entry-load.ts";
 
-// Measured on 2026-11-19: package 1.59 MB, bundle 0.95 MB (gzip). Neither
-// entry imports the cosmos wallets, TON or Solana code or Recharts statically,
-// both ship their dependencies' production builds, and the bundle is printed
-// without whitespace.
-const budgets = [
-  {
-    name: "package",
-    directory: "dist/package",
-    entry: "src/index.package.ts",
-    maxGzipBytes: 1_640_000,
-  },
-  {
-    name: "bundle",
-    directory: "dist/bundle",
-    entry: "src/index.bundle.ts",
-    maxGzipBytes: 990_000,
-  },
-] as const;
+// Measured on 2026-12-09 at 0.472 MB gzip (0.103 MB in issue 04): the root
+// now provides every per-instance service (issue 05), so the static closure
+// holds the API services, i18next with the bundled translations, and the
+// wallet and Transaction Workflow services with wagmi and viem. The wallet
+// SDKs stay lazy, as today. Raised on 2026-12-09 from 0.490 MB, measured at
+// 0.489 MB: the Design System foundations (issue 07: color schemes,
+// Appearance Presets and their color derivation, the theme root, the
+// primitives and the icon set's path data) added 0.012 MB to the frame
+// every Widget Instance renders. Raised on 2026-12-09 from 0.505 MB,
+// measured at 0.511 MB: the Layouts now draw the real `WidgetFrame` around a
+// `PageTransition` (issue 10), and the notices `EmptyState`/`ErrorState`.
+// Raised on 2026-12-09 from 0.525 MB, measured at 0.547 MB: the widget shell
+// (issue 15) renders the global modals (help dialog, geo-block notice, rich
+// error dialog: kit Dialog and Drawer), the Compact tabs (kit Tabs), the
+// header and the mount animation's reveal gate in every Widget Instance.
+// Raised on 2026-12-09 from 0.560 MB, measured at 0.698 MB: the Features in
+// the initial closure (wallet 14, compact Earn 17, Portfolio 21, position
+// details 22, Borrow entry and market position 25–26, with their copied
+// models) and the buffer/crypto/stream polyfills Solana, Ledger Live and TON
+// need (0.008 MB). Raised on 2026-12-10 from 0.750 MB, measured at
+// 0.769 MB: Activity and the continuation (24), position actions and the
+// deep-link coordinator (23), and the Borrow flow (27). Still under the
+// 0.95 MB cutover gate (spec §8).
+const budget = { entry: "src/define.ts", maxGzipBytes: 790_000 } as const;
 
-const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(2)} MB`;
+const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(3)} MB`;
+const read = (file: string) => readFile(join(packageRoot, "dist", file));
 
-for (const { name, directory, entry, maxGzipBytes } of budgets) {
-  const read = (file: string) => readFile(join(widgetRoot, directory, file));
-  const manifest: BuildManifest = JSON.parse(
-    (await read(".vite/manifest.json")).toString("utf8")
+const manifest = await readManifest(async (file) =>
+  (await read(file)).toString("utf8")
+);
+const files = [...entryLoadFiles(manifest, budget.entry)];
+const sizes = await Promise.all(
+  files.map(async (file) => gzipSync(await read(file)).byteLength)
+);
+const total = sizes.reduce((sum, size) => sum + size, 0);
+const summary = `/define: ${String(files.length)} files, ${megabytes(total)} gzip (budget ${megabytes(budget.maxGzipBytes)})`;
+
+if (total > budget.maxGzipBytes) {
+  process.exitCode = 1;
+  const largest = files
+    .map((file, index) => ({ file, size: sizes[index] ?? 0 }))
+    .sort((a, b) => b.size - a.size)
+    .slice(0, 5)
+    .map(({ file, size }) => `  ${megabytes(size)}  ${file}`);
+  console.error(
+    [`${summary} is over budget. Largest files:`, ...largest].join("\n")
   );
-  const files = [...entryLoadFiles(manifest, entry)];
-  const sizes = await Promise.all(
-    files.map(async (file) => gzipSync(await read(file)).byteLength)
-  );
-  const total = sizes.reduce((sum, size) => sum + size, 0);
-  const summary = `${name}: ${files.length} files, ${megabytes(total)} gzip (budget ${megabytes(maxGzipBytes)})`;
-
-  if (total > maxGzipBytes) {
-    process.exitCode = 1;
-    const largest = files
-      .map((file, index) => ({ file, size: sizes[index] ?? 0 }))
-      .sort((a, b) => b.size - a.size)
-      .slice(0, 5)
-      .map(({ file, size }) => `  ${megabytes(size)}  ${file}`);
-    console.error(
-      [`${summary} is over budget. Largest files:`, ...largest].join("\n")
-    );
-  } else {
-    console.log(summary);
-  }
+} else {
+  console.log(summary);
 }

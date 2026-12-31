@@ -1,16 +1,16 @@
+import type { Connector } from "@wagmi/core";
 import { Effect } from "effect";
-import type { Connector } from "wagmi";
 
 import type {
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
-} from "../../../wallet-errors";
-import type { WalletBroadcastResult } from "../../../wallet-transactions";
+} from "../../../wallet-errors.ts";
+import type { WalletBroadcastResult } from "../../../wallet-transactions.ts";
 import {
   broadcastResult,
   requireTransactionSigner,
-} from "../transaction-signing";
-import { isTonConnector } from "./ton-connector-meta";
+} from "../transaction-signing.ts";
+import { isTonConnector } from "./ton-connector-meta.ts";
 
 export const makeTonWalletDriver = ({
   connector,

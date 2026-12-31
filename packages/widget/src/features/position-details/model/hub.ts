@@ -1,10 +1,10 @@
-import { isRedelegation } from "../../../domain/action/pending-action";
-import type { YieldPendingActionType } from "../../../domain/earn/action-models";
+import { isRedelegation } from "../../../domain/action/pending-action.ts";
+import type { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
 import {
   getPendingActionUrgency,
   type PendingActionBalance,
-} from "../../../domain/portfolio/position-callout";
-import type { PositionDetailsPageState } from "./page-state";
+} from "../../../domain/portfolio/position-callout.ts";
+import type { PositionDetailsPageState } from "./page-state.ts";
 
 /**
  * An action of a position's page that takes an amount: exiting it, or
@@ -31,8 +31,7 @@ export const resolvePositionDetailsAmountActions = ({
  * position requires, such as a withdrawal that is ready, a required
  * Redelegation only when nothing else is required (as the position's
  * callout ranks them), else its first claim of rewards. Optional actions and
- * an Instant Exit under way never lead. The leading action's card is the
- * page's primary action.
+ * an Instant Exit under way never lead.
  */
 export const getLeadingPendingAction = <
   A extends {

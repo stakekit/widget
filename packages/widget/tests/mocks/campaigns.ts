@@ -1,7 +1,7 @@
 import { HttpResponse, http } from "msw";
 
-import { yieldApiRoute } from "./api-routes";
-import { mockDelay } from "./delay";
+import { yieldApiRoute } from "./api-routes.ts";
+import { mockDelay } from "./delay.ts";
 
 /**
  * `GET /v1/campaigns` serving `campaigns` by the requested status, one page

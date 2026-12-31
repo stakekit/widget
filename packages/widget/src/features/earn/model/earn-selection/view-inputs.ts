@@ -1,16 +1,16 @@
 import type { AsyncResult } from "effect/reactivity/AsyncResult";
 
-import type { YieldCategory } from "../../../../domain/earn/contract";
-import type { EarnValidator } from "../../../../domain/earn/validator";
-import type { ValidatorsConfig } from "../../../../domain/earn/yield";
-import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema";
-import type { Network } from "../../../../domain/network/network";
-import type { PositionsData } from "../../../../domain/portfolio/positions";
-import type { EarnCatalogError, EarnTokenOption } from "./types";
+import type { YieldCategory } from "../../../../domain/earn/contract.ts";
+import type { EarnValidator } from "../../../../domain/earn/validator.ts";
+import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
+import type { ValidatorsConfig } from "../../../../domain/earn/yield.ts";
+import type { Network } from "../../../../domain/network/network.ts";
+import type { PositionsData } from "../../../../domain/portfolio/positions.ts";
+import type { EarnCatalogError, EarnTokenOption } from "./types.ts";
 
 export type EarnResourceResult<A> = AsyncResult<A, EarnCatalogError>;
 
-export type InitialViewObservations = {
+type InitialViewObservations = {
   readonly network: Network | null;
   readonly positions: EarnResourceResult<PositionsData>;
 };

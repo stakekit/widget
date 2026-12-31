@@ -3,8 +3,8 @@ import type BigNumber from "bignumber.js";
 import type {
   PendingAction,
   YieldPendingActionType,
-} from "../earn/action-models";
-import type { YieldBalanceType } from "../earn/balance";
+} from "../earn/action-models.ts";
+import type { YieldBalanceType } from "../earn/balance.ts";
 
 /**
  * Pending actions a position never needs: cancelling a queued request,

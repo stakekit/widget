@@ -1,16 +1,16 @@
 import type BigNumber from "bignumber.js";
 
-import type { CollateralToken } from "../../../../domain/borrow/collateral-token";
-import type { TokenAddress } from "../../../../domain/borrow/ids";
-import type { Market } from "../../../../domain/borrow/market";
-import type { BorrowTransactionFlowReview } from "../../../borrow-transaction-flow/index";
+import type { CollateralToken } from "../../../../domain/borrow/collateral-token.ts";
+import type { TokenAddress } from "../../../../domain/borrow/ids.ts";
+import type { Market } from "../../../../domain/borrow/market.ts";
+import type { BorrowTransactionFlowReview } from "../../../borrow-transaction-flow/index.ts";
 import type {
   BorrowRiskProjection,
   OpenPositionFinancialFacts,
   OpenPositionOriginationFacts,
   PreparedActionCommonFacts,
   PreparedActionFacts,
-} from "./types";
+} from "./types.ts";
 
 export const makeOpenPositionFacts = ({
   borrowAmount,
@@ -70,6 +70,7 @@ export const makeOpenPositionFacts = ({
     ...common,
     _tag: "Supply",
     amount: collateralAmount,
+    amountUsd: collateralAmount.multipliedBy(collateralToken.priceUsd),
     collateralFeeAmount,
     collateralTokenAddress: collateralToken.token.address,
     collateralTokenSymbol: collateralToken.token.symbol,
@@ -118,11 +119,11 @@ const getRiskSummary = (
 
 const serializeOpenPositionFinancials = (
   facts: OpenPositionFinancialFacts
-): { readonly [K in keyof OpenPositionFinancialFacts]: string } => ({
-  existingCollateralUsd: facts.existingCollateralUsd.toString(10),
-  existingDebtUsd: facts.existingDebtUsd.toString(10),
-  projectedCollateralUsd: facts.projectedCollateralUsd.toString(10),
-  projectedDebtUsd: facts.projectedDebtUsd.toString(10),
+): { readonly [K in keyof OpenPositionFinancialFacts]: string | null } => ({
+  existingCollateralUsd: facts.existingCollateralUsd?.toString(10) ?? null,
+  existingDebtUsd: facts.existingDebtUsd?.toString(10) ?? null,
+  projectedCollateralUsd: facts.projectedCollateralUsd?.toString(10) ?? null,
+  projectedDebtUsd: facts.projectedDebtUsd?.toString(10) ?? null,
 });
 
 const serializeOrigination = (
@@ -211,6 +212,7 @@ const toCommandAndSummary = (
           ...serializeOpenPositionFinancials(facts),
           action: "supply",
           collateralAmount: facts.amount.toString(10),
+          amountUsd: facts.amountUsd.toString(10),
           collateralFeeAmount: facts.collateralFeeAmount.toString(10),
           collateralTokenSymbol: facts.collateralTokenSymbol,
           effectiveCollateralAmount:
@@ -234,10 +236,15 @@ const toCommandAndSummary = (
         summary: {
           ...commonSummary,
           action: "repay",
+          amountUsd: facts.amountUsd.toString(10),
+          debtBalance: {
+            before: facts.debtBalance.before.toString(10),
+            after: facts.debtBalance.after.toString(10),
+          },
           borrowAmount: facts.amount.toString(10),
           existingDebtUsd: facts.existingDebtUsd.toString(10),
           loanTokenSymbol: facts.loanTokenSymbol,
-          projectedDebtUsd: facts.projectedDebtUsd.toString(10),
+          projectedDebtUsd: facts.projectedDebtUsd?.toString(10) ?? null,
         },
       };
     case "Withdraw":
@@ -255,10 +262,16 @@ const toCommandAndSummary = (
         summary: {
           ...commonSummary,
           action: "withdraw",
+          amountUsd: facts.amountUsd.toString(10),
+          suppliedBalance: {
+            before: facts.suppliedBalance.before.toString(10),
+            after: facts.suppliedBalance.after.toString(10),
+          },
           collateralAmount: facts.amount.toString(10),
           collateralTokenSymbol: facts.collateralTokenSymbol,
           existingCollateralUsd: facts.existingCollateralUsd.toString(10),
-          projectedCollateralUsd: facts.projectedCollateralUsd.toString(10),
+          projectedCollateralUsd:
+            facts.projectedCollateralUsd?.toString(10) ?? null,
         },
       };
     case "DisableCollateral":
@@ -283,6 +296,8 @@ const toCommandAndSummary = (
           action,
           collateralTokenSymbol: facts.collateralTokenSymbol,
           existingCollateralUsd: facts.existingCollateralUsd.toString(10),
+          projectedCollateralUsd:
+            facts.projectedCollateralUsd?.toString(10) ?? null,
         },
       };
     }

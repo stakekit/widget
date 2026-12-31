@@ -1,8 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 
-import { color } from "./color.stylex";
-import { elevation } from "./elevation.stylex";
-import { radius } from "./radius.stylex";
+import { color } from "./color.stylex.ts";
+import { elevation } from "./elevation.stylex.ts";
+import { radius } from "./radius.stylex.ts";
 
 /**
  * The picker trigger's look on a card: its fill, its lift off the card

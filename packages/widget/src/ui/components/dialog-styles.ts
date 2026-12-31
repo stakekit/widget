@@ -1,8 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 
-import { color } from "../tokens/color.stylex";
-import { layer } from "../tokens/layer.stylex";
-import { motion } from "../tokens/motion.stylex";
+import { color } from "../tokens/color.stylex.ts";
+import { layer } from "../tokens/layer.stylex.ts";
+import { motion } from "../tokens/motion.stylex.ts";
 
 const enteringOrLeaving = ":is([data-starting-style], [data-ending-style])";
 

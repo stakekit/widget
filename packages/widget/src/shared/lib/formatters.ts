@@ -1,9 +1,9 @@
 import type BigNumber from "bignumber.js";
 
-import { getTokenPriceInUSD } from "../../domain/finance/price";
-import { Prices } from "../../domain/finance/prices";
-import type { Token } from "../../domain/token/token";
-import { formatUsd } from "./number-format";
+import { getTokenPriceInUSD } from "../../domain/finance/price.ts";
+import { Prices } from "../../domain/finance/prices.ts";
+import type { Token } from "../../domain/token/token.ts";
+import { formatUsd } from "./number-format.ts";
 
 export const formatCountryCode = ({
   language,

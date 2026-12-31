@@ -1,19 +1,19 @@
 import { Schema, Struct } from "effect";
 
-import * as BorrowApi from "../../generated/api/borrow";
+import * as BorrowApi from "../../generated/api/borrow.ts";
 import {
   ExactBaseUnitAmount,
   ExactDecimal,
   NonNegativeExactDecimal,
-} from "../finance/scalars";
+} from "../finance/scalars.ts";
 import {
   ActionId,
   IntegrationId,
   MarketId,
   TokenAddress,
   WalletAddress,
-} from "./ids";
-import { Transaction } from "./transaction";
+} from "./ids.ts";
+import { Transaction } from "./transaction.ts";
 
 const ActionRawArguments = Schema.Struct({
   ...Struct.pick(BorrowApi.ArgumentsDto.fields, [

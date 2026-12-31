@@ -2,10 +2,10 @@ import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { vi } from "vitest";
 
-import { ValidatorAddress } from "../../../src/domain/identity/identifiers";
-import type { Network } from "../../../src/domain/network/network";
-import { makePrepareLedgerLiveTransaction } from "../../../src/services/wallet/internal/adapters/ledger/prepare-ledger-live-transaction";
-import type { YieldTransactionMeta } from "../../../src/services/wallet/wallet-transactions";
+import { ValidatorAddress } from "../../../src/domain/identity/identifiers.ts";
+import type { Network } from "../../../src/domain/network/network.ts";
+import { makePrepareLedgerLiveTransaction } from "../../../src/services/wallet/internal/adapters/ledger/prepare-ledger-live-transaction.ts";
+import type { YieldTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
 
 const substrateMethod = vi.hoisted(() => ({
   current: {

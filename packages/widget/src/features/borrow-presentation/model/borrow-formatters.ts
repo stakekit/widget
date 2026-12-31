@@ -1,12 +1,12 @@
 import type BigNumber from "bignumber.js";
 
-import { exactDecimal } from "../../../domain/finance/exact";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
 import {
   formatAbbreviatedDown,
   formatNumber,
   formatPercent,
   unavailableFigure,
-} from "../../../shared/lib/number-format";
+} from "../../../shared/lib/number-format.ts";
 
 type OptionalNumericValue = BigNumber | number | string | null | undefined;
 

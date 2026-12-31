@@ -1,9 +1,15 @@
 /**
- * Design System rules: Features and application composition compose Design
- * System parts instead of markup and styles, Design System styles read
- * colors and design values from tokens, and `data-sk-*` attributes come
- * from `skAttributes` (docs/design-system.md, Enforcement).
+ * Design System rules (ADR 0015): outside `ui/`, nothing draws
+ * elements with `h.*` or styles them (`.class`, `.style`, `sx`); inside it,
+ * styles read colors and design values from tokens; everywhere, `data-sk-*`
+ * attributes come from `skAttributes`. Rewritten from the old package's rules
+ * for Effect UI's `h` builders.
+ *
+ * Like the reference console's markup rules, a builder is recognised by the
+ * convention that every view receives Effect UI's element helper as `h`.
  */
+import { Html } from "effect/ui/html";
+
 import {
   isKnownSkAttributeReference,
   skAttributeMarker,
@@ -15,17 +21,17 @@ import {
   type FileScope,
   hasAncestor,
   isMemberPath,
+  memberName,
   memberPath,
   type Node,
   type Rule,
   scopedRule,
   sourceAndTestFiles,
+  sourceFiles,
 } from "./rule.ts";
 
-/** Features and application composition. */
-const compositionFiles: FileScope = {
-  files: ["src/features/**", "src/app/**", "src/App.tsx"],
-};
+/** Everything in `src` outside the Design System. */
+const outsideDesignSystem: FileScope = excluding(sourceFiles, ["src/ui/**"]);
 
 /** Design System parts outside token definitions and artwork. */
 const designSystemStyleFiles: FileScope = {
@@ -92,29 +98,32 @@ const literalTexts = (node: Node): ReadonlyArray<string> => {
     : [];
 };
 
-/** Features and application composition render no HTML or SVG elements. */
+/**
+ * The element names on Effect UI's `h`: every container, void and SVG tag,
+ * with SVG's `text` as `svgText` (`h.text` makes a text node), and `h.el` for
+ * any other tag. Other members of `h` (`text`, `isRunning`, …) draw nothing.
+ */
+const elementNames: Record<string, true> = Object.fromEntries(
+  [
+    ...Html.containerTags,
+    ...Html.voidTags,
+    ...Html.svgTags.map((tag) => (tag === "text" ? "svgText" : tag)),
+    "el",
+  ].map((name) => [name, true])
+);
+
+/** Features, Layouts and the root draw no HTML or SVG elements. */
 const noHtmlElementOutsideDesignSystem: Rule = scopedRule(
-  compositionFiles,
+  outsideDesignSystem,
   (context) => {
     const message =
-      "Features and application composition render no HTML or SVG elements. Compose a part from the Design System (`src/ui/index.ts`); if none fits, extend the Design System instead of working around it.";
+      "Only the Design System draws elements with `h.*`. Compose a part from the Design System (`src/ui/index.ts`); if none fits, extend the Design System instead of working around it.";
     return {
-      JSXOpeningElement(node) {
-        if (/^[a-z]/u.test(context.sourceCode.getText(node.name))) {
-          context.report({ node, message });
-        }
-      },
-      // `createElement("div")` and `React.createElement("svg", …)`.
-      CallExpression(node) {
-        const { callee } = node;
-        const [tag] = node.arguments;
+      MemberExpression(node) {
         if (
-          (callee.type === "Identifier"
-            ? callee.name === "createElement"
-            : memberPath(callee) === "React.createElement") &&
-          tag !== undefined &&
-          isString(tag) &&
-          /^[a-z]/u.test(tag.value)
+          node.object.type === "Identifier" &&
+          node.object.name === "h" &&
+          elementNames[memberName(node) ?? ""] === true
         ) {
           context.report({ node, message });
         }
@@ -123,37 +132,51 @@ const noHtmlElementOutsideDesignSystem: Rule = scopedRule(
   }
 );
 
-const classNameOrStyle = /^["']?(?:className|style)["']?$/u;
+/** The text of a string or substitution-free template literal, lowercased. */
+const staticName = (node: Node | undefined): string | undefined => {
+  if (node?.type === "Literal" && typeof node.value === "string") {
+    return node.value.toLowerCase();
+  }
+  return node?.type === "TemplateLiteral" && node.expressions.length === 0
+    ? node.quasis[0]?.value.cooked?.toLowerCase()
+    : undefined;
+};
 
-/** Features and application composition pass no `className` or `style`. */
+const stylingAttributes: Record<string, true> = { class: true, style: true };
+
+/** `attrs({ class: … })` or `attrs({ "style": … })`. */
+const setsStylingAttribute = (node: Node | undefined): boolean =>
+  node?.type === "ObjectExpression" &&
+  node.properties.some(
+    (property) =>
+      property.type === "Property" &&
+      !property.computed &&
+      stylingAttributes[
+        property.key.type === "Identifier"
+          ? property.key.name.toLowerCase()
+          : (staticName(property.key) ?? "")
+      ] === true
+  );
+
+/** Features, Layouts and the root pass no classes or styles. */
 const noClassNameOrStyleOutsideDesignSystem: Rule = scopedRule(
-  compositionFiles,
+  outsideDesignSystem,
   (context) => {
     const message =
-      "Features and application composition pass no `className` or `style`. Choose a Design System prop (a tone, size, variant or spacing value); if none fits, extend the Design System instead of styling the screen.";
+      "Only the Design System applies classes and styles (`.class`, `.style`, `sx`). Choose a Design System option (a tone, size, variant or spacing value); if none fits, extend the Design System instead of styling the screen.";
     return {
-      JSXAttribute(node) {
+      CallExpression(node) {
+        const { callee } = node;
+        const method = memberName(callee);
+        const [first] = node.arguments;
         if (
-          node.name.type === "JSXIdentifier" &&
-          classNameOrStyle.test(node.name.name)
+          (callee.type === "Identifier" && callee.name === "sx") ||
+          (method !== undefined && stylingAttributes[method] === true) ||
+          (method === "attr" &&
+            stylingAttributes[staticName(first) ?? ""] === true) ||
+          (method === "attrs" && setsStylingAttribute(first))
         ) {
           context.report({ node, message });
-        }
-      },
-      // `{...{ className }}` and `{...{ style: value }}` on an element.
-      JSXSpreadAttribute({ argument }) {
-        if (
-          argument.type === "ObjectExpression" &&
-          argument.properties.some(
-            (property) =>
-              (property.type === "Property" &&
-                property.shorthand &&
-                property.key.type === "Identifier" &&
-                classNameOrStyle.test(property.key.name)) ||
-              isPairKeyed(property, classNameOrStyle)
-          )
-        ) {
-          context.report({ node: argument, message });
         }
       },
     };
@@ -169,21 +192,24 @@ const namedColor =
   /^["'](?:aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|darkgoldenrod|darkgray|darkgreen|darkgrey|darkkhaki|darkmagenta|darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|darkslateblue|darkslategray|darkslategrey|darkturquoise|darkviolet|deeppink|deepskyblue|dimgray|dimgrey|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gray|green|greenyellow|grey|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|lightgoldenrodyellow|lightgray|lightgreen|lightgrey|lightpink|lightsalmon|lightseagreen|lightskyblue|lightslategray|lightslategrey|lightsteelblue|lightyellow|lime|limegreen|linen|magenta|maroon|mediumaquamarine|mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|slategray|slategrey|snow|springgreen|steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|whitesmoke|yellow|yellowgreen)["']$/iu;
 
 const colorAttribute =
-  /^(?:color|fill|stroke|stopColor|floodColor|lightingColor)$/u;
+  /^(?:color|fill|stroke|stop-color|flood-color|lighting-color)$/u;
 
-/** A named color in a StyleX definition or a color attribute like `fill="white"`. */
-const isNamedColor = (node: Node): boolean => {
-  if (node.type !== "Literal" || !namedColor.test(node.raw ?? "")) {
-    return false;
-  }
+/** `.attr("fill", node)`: `node` is a color attribute's value. */
+const isColorAttributeValue = (node: Node): boolean => {
   const { parent } = node;
   return (
-    (parent.type === "JSXAttribute" &&
-      parent.name.type === "JSXIdentifier" &&
-      colorAttribute.test(parent.name.name)) ||
-    hasAncestor(node, isStylexDefinition)
+    parent?.type === "CallExpression" &&
+    memberName(parent.callee) === "attr" &&
+    parent.arguments[1] === node &&
+    colorAttribute.test(staticName(parent.arguments[0]) ?? "")
   );
 };
+
+/** A named color in a StyleX definition or a color attribute like `.attr("fill", "white")`. */
+const isNamedColor = (node: Node): boolean =>
+  node.type === "Literal" &&
+  namedColor.test(node.raw ?? "") &&
+  (isColorAttributeValue(node) || hasAncestor(node, isStylexDefinition));
 
 /** Design System parts read colors from Color Roles, never from literals. */
 const noColorLiteralInDesignSystem: Rule = scopedRule(
@@ -295,12 +321,38 @@ const staticText = (node: Node): string | undefined => {
     : undefined;
 };
 
-/** A JSX attribute's static string value, quoted or in braces. */
-const jsxStringValue = (value: Node | null): string | undefined => {
-  if (value === null) return undefined;
-  return value.type === "JSXExpressionContainer"
-    ? staticText(value.expression)
-    : staticText(value);
+/**
+ * The name and value an element builder writes: `.attr("data-sk-x", value)`,
+ * or a `.attrs({ "data-sk-x": value })` entry. The value is `undefined`
+ * unless it is static text.
+ */
+const writtenAttribute = (
+  node: Node
+): Readonly<{ name: string; value: string | undefined }> | undefined => {
+  if (
+    node.type === "CallExpression" &&
+    memberName(node.callee) === "attr" &&
+    node.arguments[0] !== undefined
+  ) {
+    const name = staticText(node.arguments[0]);
+    const value = node.arguments[1];
+    return name === undefined
+      ? undefined
+      : { name, value: value === undefined ? undefined : staticText(value) };
+  }
+  const call = node.parent?.parent;
+  if (
+    isPair(node) &&
+    !node.computed &&
+    call?.type === "CallExpression" &&
+    memberName(call.callee) === "attrs"
+  ) {
+    const name = node.key.type === "Literal" ? staticText(node.key) : undefined;
+    return name === undefined
+      ? undefined
+      : { name, value: staticText(node.value) };
+  }
+  return undefined;
 };
 
 /** Every `data-sk-*` name and value written comes from `skAttributes`. */
@@ -316,22 +368,24 @@ const knownSkAttribute: Rule = scopedRule(skAttributeFiles, (context) => {
       context.report({ node, message });
     }
   };
+  // `h.div.attr("data-sk-tabs-indicator", "pill")`: a known name whose
+  // static value it does not list. An unknown name is a literal checkText
+  // reports.
+  const checkWritten = (node: Node) => {
+    const written = writtenAttribute(node);
+    if (
+      written?.name.startsWith("data-sk-") === true &&
+      unknownSkAttributeReferences(written.name).length === 0 &&
+      !isKnownSkAttributeReference(written)
+    ) {
+      context.report({ node, message });
+    }
+  };
   return {
     Literal: checkText,
     TemplateLiteral: checkText,
-    // `data-sk-frame=""` or `data-sk-tabs-indicator="pill"` on an element.
-    JSXAttribute(node) {
-      if (
-        node.name.type !== "JSXIdentifier" ||
-        !node.name.name.startsWith("data-sk-")
-      ) {
-        return;
-      }
-      const value = jsxStringValue(node.value);
-      if (!isKnownSkAttributeReference({ name: node.name.name, value })) {
-        context.report({ node, message });
-      }
-    },
+    CallExpression: checkWritten,
+    Property: checkWritten,
   };
 });
 

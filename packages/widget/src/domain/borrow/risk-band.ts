@@ -1,6 +1,6 @@
 import type BigNumber from "bignumber.js";
 
-import { exactZero } from "../finance/exact";
+import { exactZero } from "../finance/exact.ts";
 
 /**
  * How close a position sits to liquidation: `safe`, `caution` once a modest

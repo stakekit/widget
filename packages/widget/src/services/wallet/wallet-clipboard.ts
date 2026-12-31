@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from "effect";
 
-import { WalletIntegrationError } from "./wallet-errors";
+import { WalletIntegrationError } from "./wallet-errors.ts";
 
 export class WalletClipboard extends Context.Service<
   WalletClipboard,

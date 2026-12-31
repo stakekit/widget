@@ -1,6 +1,6 @@
 import { DateTime, Array as EArray, Option } from "effect";
 
-import type { EarnInvestmentSchedule } from "./yield-schema";
+import type { EarnInvestmentSchedule } from "./yield-schema.ts";
 
 /** Deposits join the subscription batch; withdrawals the redemption batch. */
 export type BatchSide = "subscription" | "redemption";

@@ -10,27 +10,28 @@ import {
   SubscriptionRef,
 } from "effect";
 
-import { walletScopeOwnerKey } from "../../domain/wallet/wallet-scope";
-import { WidgetDomainEvents } from "../events/widget-domain-events";
-import { makeHeldHashRegistration } from "./internal/held-hash-registration";
+import { walletScopeOwnerKey } from "../../domain/wallet/wallet-scope.ts";
+import { WidgetDomainEvents } from "../events/widget-domain-events.ts";
+import { makeHeldHashRegistration } from "./internal/held-hash-registration.ts";
 import {
   getNextTransactionWorkflowStage,
   initializeTransactionWorkflow,
   validateTransactionWorkflowInput,
-} from "./internal/model";
-import { makeTransactionWorkflowProcessor } from "./internal/processor";
+} from "./internal/model.ts";
+import { makeTransactionWorkflowProcessor } from "./internal/processor.ts";
 import {
   isTransactionWorkflowLeaveGuarded,
-  type TransactionWorkflowCommand,
-  type TransactionWorkflowInput,
-  type TransactionWorkflowInputError,
   type TransactionWorkflowState,
-} from "./transaction-workflow-model";
+} from "./internal/state.ts";
+import type {
+  TransactionWorkflowInput,
+  TransactionWorkflowInputError,
+} from "./transaction-workflow-model.ts";
 
 export type TransactionWorkflowHandle = {
-  readonly dispatch: (
-    command: TransactionWorkflowCommand
-  ) => Effect.Effect<void>;
+  readonly dispatch: (command: {
+    readonly _tag: "Retry";
+  }) => Effect.Effect<void>;
   readonly states: Stream.Stream<TransactionWorkflowState>;
 };
 
@@ -41,17 +42,14 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
       const heldHashes = yield* makeHeldHashRegistration;
       const process = yield* makeTransactionWorkflowProcessor(heldHashes);
       const events = yield* WidgetDomainEvents;
-      // The live workflows that are leave-guarded now.
-      const leaveGuarded = yield* SubscriptionRef.make<ReadonlySet<object>>(
-        new Set()
+      // The live workflows, and whether each is leave-guarded now.
+      const live = yield* SubscriptionRef.make<ReadonlyMap<object, boolean>>(
+        new Map()
       );
       const setLeaveGuarded = (workflow: object, guarded: boolean) =>
-        SubscriptionRef.update(leaveGuarded, (current) => {
-          const next = new Set(current);
-          if (guarded) next.add(workflow);
-          else next.delete(workflow);
-          return next;
-        });
+        SubscriptionRef.update(live, (current) =>
+          new Map(current).set(workflow, guarded)
+        );
 
       const make = Effect.fn("TransactionWorkflowService.make")(function* (
         input: TransactionWorkflowInput
@@ -62,6 +60,17 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
       > {
         const inputError = validateTransactionWorkflowInput(input);
         if (inputError) return yield* inputError;
+
+        // Live before anything forks, and the first finalizer registered, so
+        // the last to run: whatever could mark it leave-guarded has ended.
+        const workflow = {};
+        yield* Effect.acquireRelease(setLeaveGuarded(workflow, false), () =>
+          SubscriptionRef.update(live, (current) => {
+            const next = new Map(current);
+            next.delete(workflow);
+            return next;
+          })
+        );
 
         const queue = yield* Queue.dropping<TransactionWorkflowState>(16);
         const stateRef = yield* SubscriptionRef.make(
@@ -90,16 +99,10 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
         // is interrupted and reads the state the workflow was left in.
         yield* Effect.addFinalizer(() =>
           SubscriptionRef.get(stateRef).pipe(
-            Effect.flatMap((state) =>
-              heldHashes.registerHeldState(owner, state)
-            )
+            Effect.flatMap(heldHashes.registerHeldState)
           )
         );
 
-        // Registered before the tracker forks, so it runs after the tracker is
-        // interrupted: an ended workflow never stays leave-guarded.
-        const workflow = {};
-        yield* Effect.addFinalizer(() => setLeaveGuarded(workflow, false));
         yield* SubscriptionRef.changes(stateRef).pipe(
           Stream.map(isTransactionWorkflowLeaveGuarded),
           Stream.changes,
@@ -150,7 +153,12 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
 
       return {
         /** Whether any live workflow is leave-guarded, as that changes. */
-        leaveGuarded: SubscriptionRef.changes(leaveGuarded).pipe(
+        leaveGuarded: SubscriptionRef.changes(live).pipe(
+          Stream.map((workflows) => [...workflows.values()].includes(true)),
+          Stream.changes
+        ),
+        /** Whether any workflow is live: a flow is on Steps or Complete. */
+        live: SubscriptionRef.changes(live).pipe(
           Stream.map((workflows) => workflows.size > 0),
           Stream.changes
         ),

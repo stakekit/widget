@@ -1,9 +1,9 @@
+import type { EarnYieldWithProvider } from "./yield-schema.ts";
 import {
   getYieldRiskDisplay,
   getYieldTvlUsd,
   isNonZeroRewardRateYield,
-} from "./yield";
-import type { EarnYieldWithProvider } from "./yield-schema";
+} from "./yield.ts";
 
 /**
  * How the yield list is ordered: `recommended` keeps the Earn Selection's

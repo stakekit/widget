@@ -4,11 +4,11 @@ import { describe, expect, it } from "vitest";
 import {
   assessRiskGate,
   type RiskGateVerdict,
-} from "../../../src/domain/borrow/risk-gate";
+} from "../../../src/domain/borrow/risk-gate.ts";
 import type {
   RiskAssessment,
   RiskProjection,
-} from "../../../src/domain/borrow/risk-model";
+} from "../../../src/domain/borrow/risk-model.ts";
 
 const available = ({
   healthFactor,

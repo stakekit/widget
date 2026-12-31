@@ -9,9 +9,9 @@
  */
 export const skAttributes = {
   "data-sk-root": { values: [] },
-  "data-sk-portal": { values: [] },
   "data-sk-frame": { values: [] },
   "data-sk-split": { values: [], marker: "splitMarker" },
+  "data-sk-keyboard": { values: [], marker: "splitMarker" },
   "data-sk-surface-style": {
     values: ["filled", "elevated", "outlined"],
     marker: "presentationMarker",
@@ -32,18 +32,6 @@ export type SkAttribute = keyof typeof skAttributes;
 /** The values `attribute` takes; `never` for one that is present or absent. */
 export type SkAttributeValue<Attribute extends SkAttribute> =
   (typeof skAttributes)[Attribute]["values"][number];
-
-/**
- * `data-sk-*` attributes as element props: a listed value, or `""` for one
- * that is present or absent.
- */
-export type SkAttributeProps = {
-  readonly [Attribute in SkAttribute]?: [SkAttributeValue<Attribute>] extends [
-    never,
-  ]
-    ? ""
-    : SkAttributeValue<Attribute>;
-};
 
 /**
  * The selector for elements carrying `attribute`, or carrying it with

@@ -6,7 +6,7 @@ import {
   formatTimeAxis,
   getActivityRelativeTime,
   getDisplayDurationUntil,
-} from "../../../src/shared/lib/date";
+} from "../../../src/shared/lib/date.ts";
 
 const utc = (value: string) => DateTime.makeUnsafe(value);
 

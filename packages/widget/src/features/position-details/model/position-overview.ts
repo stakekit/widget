@@ -5,25 +5,25 @@ import type { TFunction } from "i18next";
 import type {
   ConfidentialHandle,
   YieldBalanceType,
-} from "../../../domain/earn/balance";
-import { isCampaignRewardsBalance } from "../../../domain/earn/campaign-rewards";
-import { isCancellingBalance } from "../../../domain/earn/confidential-balance";
+} from "../../../domain/earn/balance.ts";
+import { isCampaignRewardsBalance } from "../../../domain/earn/campaign-rewards.ts";
+import { isCancellingBalance } from "../../../domain/earn/confidential-balance.ts";
 import {
   hasEncryptedBalance,
   isEncryptedBalance,
-} from "../../../domain/earn/confidential-vault";
+} from "../../../domain/earn/confidential-vault.ts";
 import {
   getPositionShares,
   type TokenAmount,
-} from "../../../domain/earn/denomination";
-import type { PositionRate } from "../../../domain/earn/position-rate";
+} from "../../../domain/earn/denomination.ts";
+import type { PositionRate } from "../../../domain/earn/position-rate.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
   isDepositYieldType,
-} from "../../../domain/earn/yield";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema";
-import { exactDecimal } from "../../../domain/finance/exact";
-import type { YieldRewardsSummary } from "../../../domain/portfolio/models";
+} from "../../../domain/earn/yield.ts";
+import { exactDecimal } from "../../../domain/finance/exact.ts";
+import type { YieldRewardsSummary } from "../../../domain/portfolio/models.ts";
 import {
   getEarningPositionBalances,
   getPositionValueTotal,
@@ -32,21 +32,21 @@ import {
   type PositionBalanceRow,
   type PositionBalancesByType,
   sortBalancesByPriority,
-} from "../../../domain/portfolio/positions";
-import type { Presentable } from "../../../shared/effect/async-result";
-import type { PresentationTime } from "../../../shared/effect/presentation-clock";
+} from "../../../domain/portfolio/positions.ts";
+import type { Presentable } from "../../../shared/effect/async-result.ts";
+import type { PresentationTime } from "../../../shared/effect/presentation-clock.ts";
 import {
   formatRoundedPercent,
   formatTokenAmountWithSymbol,
   formatUsd,
-} from "../../../shared/lib/number-format";
+} from "../../../shared/lib/number-format.ts";
 import {
   formatRateTypeLabel,
   getEstimatedRewardsUsd,
   type YieldFactId,
-} from "../../yield-presentation/index";
-import { formatPendingBalanceTiming } from "./pending-balance-timing";
-import { getPositionEarned, type PositionEarned } from "./position-earned";
+} from "../../yield-presentation/index.ts";
+import { formatPendingBalanceTiming } from "./pending-balance-timing.ts";
+import { getPositionEarned, type PositionEarned } from "./position-earned.ts";
 
 /** Under a cent a year a projection reads as "<$0.01" and says nothing. */
 const MIN_PROJECTED_USD = 0.01;

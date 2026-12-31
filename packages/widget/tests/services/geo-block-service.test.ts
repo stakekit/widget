@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Option, Stream } from "effect";
 
-import { GeoBlockService } from "../../src/services/geoblocking";
+import { GeoBlockService } from "../../src/services/geoblocking.ts";
 
 const readGeneration = (response?: {
   readonly data: unknown;

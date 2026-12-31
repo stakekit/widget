@@ -1,11 +1,11 @@
 import { Data } from "effect";
 
-import type { BorrowNetwork } from "../domain/borrow/network";
+import type { BorrowNetwork } from "../domain/borrow/network.ts";
 import {
   type WalletScopeKey,
   type WalletScopeOwnerKey,
   walletScopeOwnerKey,
-} from "../domain/wallet/wallet-scope";
+} from "../domain/wallet/wallet-scope.ts";
 
 export class WalletBalancesInvalidationKey extends Data.TaggedClass(
   "WalletBalancesInvalidationKey"

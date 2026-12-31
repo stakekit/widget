@@ -3,17 +3,17 @@ import BigNumber from "bignumber.js";
 import {
   getPendingActionStateKey,
   type PendingActionStateKey,
-} from "../../../domain/action/action-command";
+} from "../../../domain/action/action-command.ts";
 import {
   getPendingActionAmountConfig,
   isPendingActionAmountRequired,
-} from "../../../domain/action/pending-action";
-import type { PendingAction } from "../../../domain/earn/action-models";
-import type { EarnBalance } from "../../../domain/earn/balance";
+} from "../../../domain/action/pending-action.ts";
+import type { PendingAction } from "../../../domain/earn/action-models.ts";
+import type { EarnBalance } from "../../../domain/earn/balance.ts";
 import {
   exactZero,
   truncateToTokenDecimals,
-} from "../../../domain/finance/exact";
+} from "../../../domain/finance/exact.ts";
 
 type PendingActionAmountValidation =
   | "AboveMaximum"

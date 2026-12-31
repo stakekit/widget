@@ -1,1 +1,2 @@
-export { LeaveConfirmationDialog } from "./ui/leave-confirmation-dialog";
+export { LeaveConfirmationDialog } from "./components/leave-confirmation-dialog.ts";
+export { leaveGuardedSubscription } from "./components/leave-guarded.ts";

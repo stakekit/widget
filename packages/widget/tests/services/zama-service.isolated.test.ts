@@ -7,32 +7,35 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { decodeFunctionData, erc20Abi } from "viem";
+import { createClient, custom, decodeFunctionData, erc20Abi } from "viem";
 import { sepolia } from "viem/chains";
 import { vi } from "vitest";
 
-import { ConfidentialHandle } from "../../src/domain/earn/balance";
-import type { ConfidentialConversion } from "../../src/domain/earn/confidential";
-import { ConfidentialTokenBalanceKey } from "../../src/domain/earn/confidential-balance";
-import type { ConfidentialPreparation } from "../../src/domain/earn/confidential-vault";
+import { ConfidentialHandle } from "../../src/domain/earn/balance.ts";
+import { ConfidentialTokenBalanceKey } from "../../src/domain/earn/confidential-balance.ts";
+import type { ConfidentialPreparation } from "../../src/domain/earn/confidential-vault.ts";
+import type { ConfidentialConversion } from "../../src/domain/earn/confidential.ts";
 import {
   WalletAddress,
   WalletSignature,
-} from "../../src/domain/identity/identifiers";
-import { EvmChainIds } from "../../src/domain/wallet/chain-ids";
+} from "../../src/domain/identity/identifiers.ts";
+import { EvmChainIds } from "../../src/domain/wallet/chain-ids.ts";
 import {
   WalletScopeKey,
   walletScopeOwnerKey,
-} from "../../src/domain/wallet/wallet-scope";
-import { WidgetConfigService } from "../../src/services/config/widget-config";
-import type { WidgetDomainEvent } from "../../src/services/events/widget-domain-events";
-import type { WalletState } from "../../src/services/wallet/wallet-state";
-import { RevealedBalances } from "../../src/services/zama/revealed-balances";
-import { ZamaService } from "../../src/services/zama/zama-service";
-import { confidentialFixture, confidentialYieldFixture } from "../fixtures";
-import { makeConnectedWalletState } from "../fixtures/wallet-state";
-import { makeTestWallet } from "../utils/services/wallet-service";
-import { makeTestDomainEvents } from "../utils/transaction-workflow-test-kit";
+} from "../../src/domain/wallet/wallet-scope.ts";
+import type { WidgetDomainEvent } from "../../src/services/events/widget-domain-events.ts";
+import type { WalletState } from "../../src/services/wallet/wallet-state.ts";
+import { RevealedBalances } from "../../src/services/zama/revealed-balances.ts";
+import { ZamaService } from "../../src/services/zama/zama-service.ts";
+import {
+  confidentialFixture,
+  confidentialYieldFixture,
+} from "../fixtures/index.ts";
+import { makeConnectedWalletState } from "../fixtures/wallet-state.ts";
+import { makeTestWallet } from "../support/services/wallet-service.ts";
+import { makeTestDomainEvents } from "../support/transaction-workflow-test-kit.ts";
+import { widgetConfigLayer } from "../support/widget-config.ts";
 
 const sdk = vi.hoisted(() => ({
   balanceOf: vi.fn(),
@@ -68,7 +71,7 @@ vi.mock("@zama-fhe/sdk/chains", () => ({
 }));
 vi.mock("@zama-fhe/sdk/web", () => ({ web: () => ({ type: "web" }) }));
 // Probes the page's origin, which Node does not have.
-vi.mock("../../src/services/zama/encrypt-worker", () => ({
+vi.mock("../../src/services/zama/encrypt-worker.ts", () => ({
   loadEncryptWorker: () => Effect.succeed("encrypt.worker.js"),
 }));
 vi.mock("@zama-fhe/sdk/viem", () => ({
@@ -131,12 +134,15 @@ const makeLayer = Effect.fn("makeZamaTestLayer")(function* (options: {
   readonly apiKey?: string;
   readonly canSignPermit?: boolean;
   readonly state?: SubscriptionRef.SubscriptionRef<WalletState>;
-  readonly getClient?: (input: { readonly chainId: number }) => {
-    readonly request: (args: unknown) => Promise<unknown>;
-  };
-  readonly wagmiChains?: ReadonlyArray<{ readonly id: number }>;
+  readonly request?: (args: unknown) => Promise<unknown>;
   readonly signPermit?: (input: unknown) => Effect.Effect<WalletSignature>;
 }) {
+  const rpc = options.request
+    ? createClient({
+        chain: sepolia,
+        transport: custom({ request: options.request }),
+      })
+    : undefined;
   const wallet = yield* makeTestWallet({
     canSignPermit: Effect.succeed(options.canSignPermit ?? true),
     state:
@@ -144,10 +150,9 @@ const makeLayer = Effect.fn("makeZamaTestLayer")(function* (options: {
       (yield* SubscriptionRef.make<WalletState>(
         makeConnectedWalletState(scope)
       )),
-    wagmiConfig: {
-      chains: options.wagmiChains ?? [],
-      getClient: options.getClient,
-    } as never,
+    getEvmChain: (chainId) =>
+      rpc?.chain.id === chainId ? rpc.chain : undefined,
+    ...(rpc ? { getEvmClient: () => Effect.succeed(rpc) } : {}),
     ...(options.signPermit ? { signPermit: options.signPermit } : {}),
   });
   const events = yield* makeTestDomainEvents();
@@ -155,7 +160,7 @@ const makeLayer = Effect.fn("makeZamaTestLayer")(function* (options: {
     wallet.layer,
     events.layer,
     RevealedBalances.layer,
-    WidgetConfigService.layer({
+    widgetConfigLayer({
       apiKey: options.apiKey ?? "test",
       yieldsApiUrl: "https://api.example.test/",
     })
@@ -491,13 +496,10 @@ describe("ZamaService", () => {
         );
 
         const own = yield* makeLayer({
-          getClient: () => ({
-            request: async (args) => {
-              forwarded.push(args);
-              return "0xaa36a7";
-            },
-          }),
-          wagmiChains: [sepolia],
+          request: async (args) => {
+            forwarded.push(args);
+            return "0xaa36a7";
+          },
         });
         yield* reveal.pipe(Effect.provide(own.layer));
         const network = sdk.configs.at(-1)?.chains[0]?.network as {

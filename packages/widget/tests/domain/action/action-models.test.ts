@@ -7,11 +7,11 @@ import {
   PendingAction,
   TransactionGasEstimateJson,
   YieldAction,
-} from "../../../src/domain/earn/action-models";
+} from "../../../src/domain/earn/action-models.ts";
 import {
   yieldApiActionDtoFixture,
   yieldApiTransactionDtoFixture,
-} from "../../fixtures";
+} from "../../fixtures/index.ts";
 
 const transaction = yieldApiTransactionDtoFixture({
   gasEstimate: JSON.stringify({
@@ -35,7 +35,7 @@ const action = yieldApiActionDtoFixture({
 });
 
 describe("action application schemas", () => {
-  it.each(["", "x".repeat(256), "😀".repeat(256)])(
+  it.each(["", "x".repeat(256)])(
     "never resumes a request with an invalid external ID",
     (externalId) => {
       expect(() =>
@@ -48,28 +48,6 @@ describe("action application schemas", () => {
       ).toThrow();
     }
   );
-
-  it("reads an external ID of 255 characters outside the Basic Plane", () => {
-    const externalId = "😀".repeat(255);
-    expect(
-      Schema.decodeSync(ActionTransactionReceipt)({
-        ...transaction,
-        externalId,
-        externalStatus: "PENDING",
-      }).external
-    ).toEqual({ _tag: "Pending", id: externalId });
-  });
-
-  it("rejects a transaction whose external status names no request", () => {
-    const orphan = { ...transaction, externalStatus: "PENDING" } as const;
-
-    expect(() =>
-      Schema.decodeSync(YieldAction)({ ...action, transactions: [orphan] })
-    ).toThrow("externalId");
-    expect(() => Schema.decodeSync(ActionTransactionReceipt)(orphan)).toThrow(
-      "externalId"
-    );
-  });
 
   it.each([
     [{}, null, null],

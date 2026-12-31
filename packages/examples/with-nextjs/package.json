@@ -3,9 +3,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "start": "next start",
     "build": "next build",
-    "lint": "tsc && effect-tsgo --tsrs-lint oxlint -c ../../../.oxlintrc.json ."
+    "start": "next start"
   },
   "dependencies": {
     "@stakekit/widget": "workspace:*",
@@ -17,6 +16,6 @@
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "@typescript/native": "catalog:"
+    "typescript": "catalog:"
   }
 }

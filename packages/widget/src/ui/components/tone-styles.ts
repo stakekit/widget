@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex";
 
-import { color } from "../tokens/color.stylex";
+import { color } from "../tokens/color.stylex.ts";
 
 /** A tone's soft tint with its text color on top. */
 export const toneSoftStyles = stylex.create({

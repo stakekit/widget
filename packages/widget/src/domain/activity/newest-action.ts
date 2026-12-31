@@ -1,6 +1,6 @@
-import type { ActionStatus, TransactionStatus } from "../action/rules";
-import type { YieldAction } from "../earn/action-models";
-import type { ExternalRequest } from "../earn/external-request";
+import type { ActionStatus, TransactionStatus } from "../action/rules.ts";
+import type { YieldAction } from "../earn/action-models.ts";
+import type { ExternalRequest } from "../earn/external-request.ts";
 
 const hasEnded: Readonly<Record<ActionStatus, boolean>> = {
   CREATED: false,

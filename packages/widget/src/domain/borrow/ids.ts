@@ -3,7 +3,7 @@ import { identity, Schema, SchemaTransformation } from "effect";
 import {
   TokenAddress as CanonicalTokenAddress,
   WalletAddress as CanonicalWalletAddress,
-} from "../identity/identifiers";
+} from "../identity/identifiers.ts";
 
 export const ChainId = Schema.String.pipe(Schema.brand("BorrowChainId"));
 export type ChainId = typeof ChainId.Type;

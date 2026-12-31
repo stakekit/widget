@@ -2,11 +2,14 @@ import { describe, expect, it } from "@effect/vitest";
 import BigNumber from "bignumber.js";
 import { Effect, Logger, Schema } from "effect";
 
-import { EarnBalance, EarnPosition } from "../../../src/domain/earn/balance";
-import { EarnProvider } from "../../../src/domain/earn/provider";
-import { EarnValidator } from "../../../src/domain/earn/validator";
-import { EarnYield } from "../../../src/domain/earn/yield-schema";
-import { yieldApiYieldDtoFixture, yieldApiYieldFixture } from "../../fixtures";
+import { EarnBalance, EarnPosition } from "../../../src/domain/earn/balance.ts";
+import { EarnProvider } from "../../../src/domain/earn/provider.ts";
+import { EarnValidator } from "../../../src/domain/earn/validator.ts";
+import { EarnYield } from "../../../src/domain/earn/yield-schema.ts";
+import {
+  yieldApiYieldDtoFixture,
+  yieldApiYieldFixture,
+} from "../../fixtures/index.ts";
 
 const token = {
   name: "Ethereum",

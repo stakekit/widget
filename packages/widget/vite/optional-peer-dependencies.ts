@@ -8,9 +8,10 @@ const optionalPeerStub = /__vite-optional-peer-dep:([^:]+):(.+)$/;
  * Fails a build that bundles a missing optional peer dependency.
  *
  * Vite builds such an import into a stub that throws `Could not resolve` when
- * it runs. wagmi's `walletConnect` connector loads
- * `@walletconnect/ethereum-provider` this way, so while it was not installed
- * every EVM WalletConnect connection failed in production and no test noticed.
+ * it runs. wagmi's `walletConnect` connector, which the widget used before its
+ * own, loaded `@walletconnect/ethereum-provider` this way, so while it was not
+ * installed every EVM WalletConnect connection failed in production and no
+ * test noticed.
  */
 export const optionalPeerDependenciesPlugin = (): Plugin => ({
   name: "optional-peer-dependencies",

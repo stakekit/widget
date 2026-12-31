@@ -3,12 +3,12 @@ import type { RawTransaction } from "@ledgerhq/wallet-api-core";
 import { Effect, Result } from "effect";
 import { vi } from "vitest";
 
-import type { Network } from "../../../src/domain/network/network";
-import { makePrepareLedgerLiveTransaction } from "../../../src/services/wallet/internal/adapters/ledger/prepare-ledger-live-transaction";
-import { getConfig as getSubstrateConfig } from "../../../src/services/wallet/internal/adapters/substrate/config";
-import type { YieldTransactionMeta } from "../../../src/services/wallet/wallet-transactions";
-import { runWalletEffect } from "../../utils/run-wallet-effect";
-import { unusedWalletConnectProtocol } from "../../utils/wallet-connect";
+import type { Network } from "../../../src/domain/network/network.ts";
+import { makePrepareLedgerLiveTransaction } from "../../../src/services/wallet/internal/adapters/ledger/prepare-ledger-live-transaction.ts";
+import { getConfig as getSubstrateConfig } from "../../../src/services/wallet/internal/adapters/substrate/config.ts";
+import type { YieldTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
+import { runWalletEffect } from "../../support/run-wallet-effect.ts";
+import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
 
 /**
  * `@polkadot/types` inflates a large network registry when it is evaluated, and
@@ -30,7 +30,7 @@ const buildPolkadotLedgerTransaction = vi.hoisted(() =>
 );
 
 vi.mock(
-  "../../../src/services/wallet/internal/adapters/substrate/extrinsic-encoding",
+  "../../../src/services/wallet/internal/adapters/substrate/extrinsic-encoding.ts",
   () => {
     evaluated.extrinsicEncoding += 1;
 
@@ -39,7 +39,7 @@ vi.mock(
 );
 
 vi.mock(
-  "../../../src/services/wallet/internal/adapters/ledger/polkadot-ledger-transaction",
+  "../../../src/services/wallet/internal/adapters/ledger/polkadot-ledger-transaction.ts",
   () => {
     evaluated.polkadotLedgerTransaction += 1;
 

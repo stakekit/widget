@@ -1,7 +1,7 @@
 import BigNumber from "bignumber.js";
 import { describe, expect, it } from "vitest";
 
-import { isFundedBalance } from "../../../src/domain/finance/funded-balance";
+import { isFundedBalance } from "../../../src/domain/finance/funded-balance.ts";
 
 describe("isFundedBalance", () => {
   it("treats a 1-wei balance as dust with or without a price", () => {

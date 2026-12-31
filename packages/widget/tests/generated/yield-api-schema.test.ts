@@ -1,8 +1,11 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 
-import * as YieldSchema from "../../src/generated/api/yield-schema";
-import { yieldApiYieldDtoFixture, yieldBalanceFixture } from "../fixtures";
+import * as YieldSchema from "../../src/generated/api/yield-schema.ts";
+import {
+  yieldApiYieldDtoFixture,
+  yieldBalanceFixture,
+} from "../fixtures/index.ts";
 
 describe("generated Yield API", () => {
   it("decodes concrete nullable DTO fields without empty-object placeholders", () => {

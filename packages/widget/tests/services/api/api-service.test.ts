@@ -4,34 +4,34 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
-import { BorrowFeatureDisabled } from "../../../src/domain/borrow/availability";
-import { ActionId as BorrowActionId } from "../../../src/domain/borrow/ids";
+import { BorrowFeatureDisabled } from "../../../src/domain/borrow/availability.ts";
+import { ActionId as BorrowActionId } from "../../../src/domain/borrow/ids.ts";
 import {
   ActionId,
   TransactionHash,
   TransactionId,
   WalletAddress,
   YieldId,
-} from "../../../src/domain/identity/identifiers";
-import { BorrowApiError } from "../../../src/generated/api/borrow-client";
-import { YieldApiError } from "../../../src/generated/api/yield";
-import { makeBorrowOperations } from "../../../src/services/api/internal/borrow-operations";
-import { makeBorrowResourceSource } from "../../../src/services/api/internal/borrow-resource-source";
-import { makeYieldOperations } from "../../../src/services/api/internal/yield-operations";
-import { makeYieldResourceSource } from "../../../src/services/api/internal/yield-resource-source";
-import { BorrowOperations } from "../../../src/services/api/operations";
+} from "../../../src/domain/identity/identifiers.ts";
+import { BorrowApiError } from "../../../src/generated/api/borrow-client.ts";
+import { YieldApiError } from "../../../src/generated/api/yield.ts";
+import { makeBorrowOperations } from "../../../src/services/api/internal/borrow-operations.ts";
+import { makeBorrowResourceSource } from "../../../src/services/api/internal/borrow-resource-source.ts";
+import { makeYieldOperations } from "../../../src/services/api/internal/yield-operations.ts";
+import { makeYieldResourceSource } from "../../../src/services/api/internal/yield-resource-source.ts";
+import { BorrowOperations } from "../../../src/services/api/operations.ts";
 import {
   ApiRequestError,
   BorrowResourceSource,
   MissingBorrowApiConfig,
   ResponseDecodeError,
-} from "../../../src/services/api/resource-sources";
+} from "../../../src/services/api/resource-sources.ts";
 import {
   confidentialFixture,
   yieldApiProviderFixture,
   yieldBalanceFixture,
-} from "../../fixtures";
-import { makeTestStakeKitApiLayer } from "../../utils/stakekit-api-layer";
+} from "../../fixtures/index.ts";
+import { makeTestStakeKitApiLayer } from "../../support/stakekit-api-layer.ts";
 
 const config = {
   apiKey: "test-key",

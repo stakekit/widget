@@ -1,0 +1,157 @@
+/**
+ * A Borrow flow's Complete (ported from the old package's
+ * `borrow-flow-settled-position.test.ts` and Complete's cases): Review's
+ * estimate until the positions are read after the action, then the settled
+ * position and where Done leads.
+ */
+import { describe, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { Component } from "effect/ui";
+import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
+import { Locator } from "effect/ui/testing";
+
+import type { BorrowReview } from "../../../src/domain/borrow-flow/review-intake.ts";
+import { WalletScopeKey } from "../../../src/domain/wallet/wallet-scope.ts";
+import {
+  BorrowCompletePage,
+  RefreshSettledPosition,
+} from "../../../src/features/borrow-transaction-flow/components/complete-page.ts";
+import type { BorrowFlowIntake } from "../../../src/features/borrow-transaction-flow/model/session.ts";
+import { WidgetInstanceKey } from "../../../src/features/widget-instance/index.ts";
+import { BorrowTransactionWorkflowInput } from "../../../src/services/transaction-workflow/transaction-workflow-model.ts";
+import {
+  makeBorrowAccountSnapshot,
+  makeBorrowDebtBalanceDto,
+  makeBorrowIntegration,
+  makeBorrowMarket,
+  makeBorrowSupplyBalanceDto,
+} from "../../fixtures/borrow.ts";
+import { instanceShare } from "../../support/instance-share.ts";
+import { executionFixture } from "../../support/transaction-workflow.ts";
+import {
+  borrowAction,
+  borrowEntryFlowDetails,
+  borrowReview,
+  withdrawReview,
+} from "./fixtures.ts";
+
+const market = makeBorrowMarket();
+const integration = makeBorrowIntegration();
+const owner = new WalletScopeKey({
+  address: withdrawReview.command.address,
+  network: "ethereum",
+});
+const onMarket = (review: BorrowReview): BorrowReview =>
+  ({
+    ...review,
+    command: {
+      ...review.command,
+      args: { ...review.command.args, marketId: market.id },
+    },
+    summary: { ...review.summary, network: "ethereum" },
+  }) as BorrowReview;
+
+const withdrawal: BorrowFlowIntake = {
+  review: onMarket(withdrawReview),
+  entry: { _tag: "MarketPosition", marketId: market.id },
+};
+const newBorrow: BorrowFlowIntake = {
+  review: onMarket(borrowReview),
+  entry: { _tag: "BorrowEntry", details: borrowEntryFlowDetails },
+};
+
+/** The action's Execution, completed with its transaction sent. */
+const completed = executionFixture(
+  new BorrowTransactionWorkflowInput({
+    action: borrowAction(),
+    walletScope: owner,
+  }),
+  "completed"
+);
+
+/** $1,000 of WETH behind $400 of USDC debt in the market. */
+const account = makeBorrowAccountSnapshot({
+  debtBalances: [makeBorrowDebtBalanceDto()],
+  supplyBalances: [makeBorrowSupplyBalanceDto()],
+  totalCollateralUsd: "1000",
+  totalSuppliedUsd: "1000",
+});
+
+const completeOf = (intake: BorrowFlowIntake) =>
+  Effect.gen(function* () {
+    const s = yield* HtmlScene.make(BorrowCompletePage, {
+      intake,
+      state: completed,
+      owner,
+    });
+    return s
+      .shared(WidgetInstanceKey, yield* instanceShare())
+      .loaded("positionMarkets", [market]);
+  });
+
+const button = (name: string) => HtmlLocator.role("button", { name });
+
+describe("Borrow Complete", () => {
+  it.effect("estimates the position until it is read after the action", () =>
+    Effect.gen(function* () {
+      const s = yield* completeOf(withdrawal);
+      s.loaded("positionData", [{ integration, position: account }])
+        .expect(Locator.text("Estimated position"))
+        .toExist()
+        // The cached positions may predate the action: no way back yet.
+        .expect(button("Done"))
+        .toExist()
+        .resolve(RefreshSettledPosition, Component.noop)
+        .expect(Locator.text("Updated position"))
+        .toExist()
+        .expect(button("Done"))
+        .toExist()
+        .expect(Locator.text("Withdrawal complete"))
+        .toExist();
+    })
+  );
+
+  it.effect("leads back to the positions once the action closed it", () =>
+    Effect.gen(function* () {
+      const s = yield* completeOf(withdrawal);
+      s.loaded("positionData", [])
+        .resolve(RefreshSettledPosition, Component.noop)
+        .expect(button("Back to positions"))
+        .toExist();
+    })
+  );
+
+  it.effect("offers a new loan's position beside Done", () =>
+    Effect.gen(function* () {
+      const s = yield* completeOf(newBorrow);
+      s.loaded("positionData", [{ integration, position: account }])
+        .resolve(RefreshSettledPosition, Component.noop)
+        .expect(button("View position"))
+        .toExist()
+        .expect(button("Done"))
+        .toExist();
+    })
+  );
+
+  it.effect("names the asset a collateral toggle completed for", () =>
+    Effect.gen(function* () {
+      const s = yield* completeOf({
+        ...withdrawal,
+        review: {
+          ...withdrawal.review,
+          summary: {
+            ...withdrawal.review.summary,
+            action: "enableCollateral",
+            collateralTokenSymbol: "WETH",
+          },
+        } as BorrowReview,
+      });
+      s.loaded("positionData", [{ integration, position: account }])
+        .resolve(RefreshSettledPosition, Component.noop)
+        .expect(Locator.text("WETH enabled as collateral"))
+        .toExist()
+        .expect(Locator.text("Withdrawal complete"))
+        .toBeAbsent();
+    })
+  );
+});

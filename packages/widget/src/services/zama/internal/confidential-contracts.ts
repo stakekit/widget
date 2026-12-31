@@ -13,19 +13,19 @@ import {
   type DirectTransaction,
   DirectTransactionId,
   makeErc20Approval,
-} from "../../../domain/action/direct-transaction";
-import { ConfidentialHandle } from "../../../domain/earn/balance";
+} from "../../../domain/action/direct-transaction.ts";
+import { ConfidentialHandle } from "../../../domain/earn/balance.ts";
 import type {
   ConfidentialChainId,
   ConfidentialConversion,
-} from "../../../domain/earn/confidential";
+} from "../../../domain/earn/confidential.ts";
 import type {
   ContractAddress,
   WalletAddress,
-} from "../../../domain/identity/identifiers";
-import type { Network } from "../../../domain/network/network";
-import type { ZamaSdkAdapter } from "./sdk";
-import { toEvmAddress, tryZama } from "./zama-error";
+} from "../../../domain/identity/identifiers.ts";
+import type { Network } from "../../../domain/network/network.ts";
+import type { ZamaSdkAdapter } from "./sdk.ts";
+import { toEvmAddress, tryZama } from "./zama-error.ts";
 
 const wrapperAbi = parseAbi([
   "function wrap(address to, uint256 amount) returns (bytes32)",

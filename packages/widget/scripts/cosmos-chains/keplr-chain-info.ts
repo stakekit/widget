@@ -2,8 +2,8 @@ import type {
   KeplrChainInfo,
   KeplrCurrency,
   KeplrFeeCurrency,
-} from "../../src/services/wallet/internal/adapters/cosmos/chains/keplr-chain-info";
-import type { RegistryAsset, RegistryChain } from "./registry-chain";
+} from "../../src/services/wallet/internal/adapters/cosmos/chains/keplr-chain-info.ts";
+import type { RegistryAsset, RegistryChain } from "./registry-chain.ts";
 
 type MajorMinor = readonly [major: number, minor: number];
 

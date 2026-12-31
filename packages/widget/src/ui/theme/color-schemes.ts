@@ -5,8 +5,8 @@ import {
   type ColorRoles,
   color,
   lightColorRoles,
-} from "../tokens/color.stylex";
-import { elevation } from "../tokens/elevation.stylex";
+} from "../tokens/color.stylex.ts";
+import { elevation } from "../tokens/elevation.stylex.ts";
 
 /** The color schemes the theme root applies. Light is the tokens' default. */
 export type ColorScheme = "light" | "dark";

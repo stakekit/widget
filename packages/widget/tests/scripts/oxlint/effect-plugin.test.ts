@@ -1,111 +1,19 @@
-import plugin from "../../../scripts/oxlint/effect-plugin";
-import { ruleRunner, widget } from "./rule-tester";
+import plugin from "../../../scripts/oxlint/effect-plugin.ts";
+import { root, ruleRunner } from "./rule-tester.ts";
 
-const source = `${widget}src/features/earn/state/page.ts`;
-const test = `${widget}tests/features/earn/page.test.ts`;
-const generated = `${widget}src/generated/api/yield.ts`;
+const source = `${root}src/features/earn/components/page.ts`;
+const test = `${root}tests/features/earn/page.test.ts`;
+const generated = `${root}src/generated/api/yield.ts`;
 
 const run = ruleRunner(plugin.rules);
-
-run("no-ad-hoc-atom-runtime", {
-  filename: source,
-  message:
-    "Widget runtimes are built in src/runtime, or assembled in src/app/runtime.",
-  valid: ["appRuntime.atom(program)", "walletRuntime.fn(program)"],
-  invalid: ["Atom.runtime(layer)"],
-  outOfScope: [
-    `${widget}src/runtime/wallet-runtime.ts`,
-    `${widget}src/app/runtime/color-scheme-runtime.ts`,
-    generated,
-    test,
-  ],
-});
-
-run("no-async-result-in-feature-ui", {
-  filename: `${widget}src/features/earn/ui/page.tsx`,
-  message:
-    "Feature UI presents view states, never raw async results. Publish a Presentable (shared/effect/async-result) or a plain value from the feature's state read model.",
-  valid: [
-    'import { toPresentable } from "../../../shared/effect/async-result"',
-    'import type { Presentable } from "../../../shared/effect/async-result"',
-    'import { useAtomValue } from "@effect/atom-react"',
-    'const specifier = "effect/reactivity/AsyncResult"',
-  ],
-  invalid: [
-    'import * as AsyncResult from "effect/reactivity/AsyncResult"',
-    'import type * as AsyncResult from "effect/reactivity/AsyncResult"',
-    'import type { AsyncResult } from "effect/reactivity/AsyncResult"',
-    "import { getOrElse } from 'effect/reactivity/AsyncResult'",
-    'export { isFailure } from "effect/reactivity/AsyncResult"',
-  ],
-  outOfScope: [source],
-});
-
-run("no-default-atom-idle-ttl", {
-  filename: `${widget}src/app/providers/registry.tsx`,
-  message:
-    "The application Atom registry must use native immediate disposal without a default idle TTL.",
-  valid: [
-    "AtomRegistry.make({ timeoutResolution: 1 })",
-    "<RegistryProvider>{children}</RegistryProvider>",
-    "const defaultIdleTTL = 1",
-  ],
-  invalid: [
-    "AtomRegistry.make({ defaultIdleTTL: 300_000 })",
-    "<RegistryProvider defaultIdleTTL={300_000}>{children}</RegistryProvider>",
-    '<RegistryProvider defaultIdleTTL="300000">{children}</RegistryProvider>',
-    "<RegistryProvider defaultIdleTTL={300_000} />",
-    "registry.defaultIdleTTL",
-  ],
-  outOfScope: ["/repo/packages/website/src/registry.tsx"],
-});
-
-run("no-direct-atom-idle-ttl", {
-  filename: source,
-  message:
-    "Atom retention is transient by default; only the shared API resource policy may configure a finite idle TTL.",
-  valid: [
-    "Atom.keepAlive(atom)",
-    "withApiResourcePolicy({ staleTime: Duration.minutes(1) })",
-  ],
-  invalid: ["Atom.setIdleTTL(0)", "Atom.setIdleTTL(Duration.minutes(5))"],
-  outOfScope: [`${widget}src/shared/effect/api-resource.ts`],
-});
-
-run("no-direct-atom-lifecycle-in-features", {
-  filename: source,
-  message:
-    "Feature modules must use the shared app-runtime lifecycle adapters instead of accessing Atom registry lifecycle operations directly.",
-  valid: [
-    "atomToStream(context, stateAtom)",
-    "context.set(stateAtom, value)",
-    "context.mount(stateAtom, extra)",
-    "const mount = context.mount",
-  ],
-  invalid: [
-    "context.registry",
-    "get.registry",
-    "ctx.registry",
-    "atomContext.registry",
-    "context.mount(stateAtom)",
-    "get.mount(stateAtom)",
-    "ctx.mount(stateAtom)",
-    "atomContext.mount(stateAtom)",
-    "context.subscribe(stateAtom, listener)",
-    "get.subscribe(stateAtom, listener)",
-    "ctx.subscribe(stateAtom, listener)",
-    "fnContext.subscribe(stateAtom, listener)",
-  ],
-  outOfScope: [`${widget}src/shared/effect/atom.ts`],
-});
 
 run("no-direct-effect-runtime-execution", {
   filename: source,
   message:
-    "Run Effects through the scoped Atom runtime or an injected scoped runner.",
+    "Only app/element runs the root. Components run Effects through Commands and Subscriptions; services compose them into Layers.",
   valid: [
     "runWalletEffect(program)",
-    "appRuntime.atom(program)",
+    "BrowserHost.mountEffect(root, container)",
     "FiberSet.makeRuntimePromise()",
     "const run = Effect.runPromise",
   ],
@@ -116,21 +24,11 @@ run("no-direct-effect-runtime-execution", {
     "Effect.runSync(program)",
     "Effect.runCallback(program)",
   ],
-  outOfScope: [generated, test],
-});
-
-run("no-effect-atom-in-feature-logic", {
-  filename: `${widget}src/features/earn/model/page.ts`,
-  message: "Feature models must stay independent of Effect Atom.",
-  valid: [
-    'import { Effect } from "effect"',
-    'import type { YieldAction } from "../../../domain/schema/action-models"',
+  outOfScope: [
+    generated,
+    test,
+    `${root}src/app/element/yield-widget-element.ts`,
   ],
-  invalid: [
-    'import * as Atom from "effect/reactivity/Atom"',
-    'import * as AtomRegistry from "effect/reactivity/AtomRegistry"',
-  ],
-  outOfScope: [source],
 });
 
 run("no-literal-effect-failure", {
@@ -176,7 +74,7 @@ run("no-native-date", {
     "const schema = Schema.DateFromString",
     "const schema = Schema.DateTimeUtcFromDate",
   ],
-  outOfScope: [generated, `${widget}tests/generated/api.ts`],
+  outOfScope: [generated],
 });
 
 run("no-native-effect-failure", {
@@ -299,33 +197,5 @@ run("no-unsafe-date-time", {
     "const expired = DateTime.isPastUnsafe(timestamp)",
     "const scheduled = DateTime.isFutureUnsafe(timestamp)",
   ],
-  outOfScope: [generated, `${widget}tests/generated/api.ts`],
-});
-
-run("presentable-resource-sources", {
-  filename: `${widget}src/resources/yields/yields.ts`,
-  message:
-    "A Resource that reads an API ResourceSource must publish it through makePresentableResource or makePresentableResourceFamily, so failures are presented only while a foreground observer is mounted.",
-  valid: [
-    `import { YieldResourceSource } from "../../services/api/resource-sources";
-import { makePresentableResource } from "../resource-failure-presentation";
-export const yieldsAtom = makePresentableResource(
-  YieldResourceSource.use((source) => source.yields)
-);`,
-    `import { LegacyResourceSource } from "../../services/api/resource-sources";
-import { makePresentableResourceFamily } from "../resource-failure-presentation";
-export const optionalTokenPricesAtom = makePresentableResourceFamily(
-  (key) => LegacyResourceSource.use((source) => source.prices(key))
-);`,
-    'import { exactDecimal } from "../../domain/finance/exact";',
-  ],
-  invalid: [
-    `import { YieldResourceSource } from "../../services/api/resource-sources";
-export const yieldsAtom = runtime.atom(
-  YieldResourceSource.use((source) => source.yields)
-);`,
-    `import { BorrowResourceSource, LegacyResourceSource } from "../../services/api/resource-sources";
-export const marketsAtom = runtime.atom(BorrowResourceSource.use((source) => source.markets));`,
-  ],
-  outOfScope: [source],
+  outOfScope: [generated],
 });

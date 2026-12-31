@@ -1,20 +1,20 @@
 import { describe, expect, it, vi } from "@effect/vitest";
+import type { Connector } from "@wagmi/core";
 import { Clock, Effect, Exit, Fiber, FiberSet, Queue, Scope } from "effect";
-import type { Connector } from "wagmi";
 
-import { getStellarConnectors } from "../../../src/services/wallet/internal/adapters/stellar/stellar-connector";
+import { getStellarConnectors } from "../../../src/services/wallet/internal/adapters/stellar/stellar-connector.ts";
 import {
   makeDirectStellarWalletClient,
   makeWalletConnectStellarWalletClient,
   type StellarWalletModule,
-} from "../../../src/services/wallet/internal/platform/stellar-wallets-kit-platform";
-import { makeWalletConnectConnection } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation";
-import { WalletModal } from "../../../src/services/wallet/wallet-modal";
+} from "../../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts";
+import { makeWalletConnectConnection } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import {
   makeFakeSignClient,
   makeTestWalletConnect,
   walletConnectSession,
-} from "../../utils/wallet-connect";
+} from "../../support/wallet-connect.ts";
 
 const address = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
 const publicNetworkPassphrase =

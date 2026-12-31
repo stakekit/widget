@@ -4,7 +4,7 @@ import {
   findParityIssues,
   findUnusedKeys,
   translationLeaves,
-} from "../../scripts/translations/translation-rules";
+} from "../../scripts/translations/translation-rules.ts";
 
 describe("translation parity", () => {
   it("reports keys one language lacks and differing placeholders or components", () => {

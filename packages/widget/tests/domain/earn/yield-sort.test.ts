@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { sortYields } from "../../../src/domain/earn/yield-sort";
-import { yieldApiYieldFixture } from "../../fixtures";
+import { sortYields } from "../../../src/domain/earn/yield-sort.ts";
+import { yieldApiYieldFixture } from "../../fixtures/index.ts";
 
 const yieldOf = ({
   id,

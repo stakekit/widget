@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   decodeRegistryChain,
   nativeAssets,
-} from "../../../scripts/cosmos-chains/registry-chain";
+} from "../../../scripts/cosmos-chains/registry-chain.ts";
 
 const chain = {
   chainName: "evmos",

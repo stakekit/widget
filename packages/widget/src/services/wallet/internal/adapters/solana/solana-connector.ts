@@ -7,31 +7,31 @@ import {
   Transaction,
   VersionedTransaction,
 } from "@solana/web3.js";
+import { createConnector } from "@wagmi/core";
 import { Effect, Stream } from "effect";
-import { createConnector } from "wagmi";
 
 import portoIcon from "../../../../../shared/assets/porto.svg";
-import type { HostProfile } from "../../../../config/host-profile";
+import type { HostProfile } from "../../../../config/host-profile.ts";
 import type {
   Chain,
   WalletAvailability,
   WalletDetailsParams,
   WalletList,
-} from "../../../wallet-descriptors";
-import { WalletNotAvailableError } from "../../../wallet-errors";
-import { getWalletNetworkLogo } from "../../runtime/assets";
-import type { SolanaWalletDescriptor } from "../../runtime/solana-runtime";
-import { WalletConnectSolanaAdapter } from "../../runtime/solana-wallet-connect-adapter";
-import { toWagmiAccount } from "../../wagmi-seam";
-import { solana } from "../configured-chains";
-import { wagmiConnectResult } from "../wagmi-connect-result";
-import { makeWagmiConnectorEvents } from "../wagmi-connector-events";
+} from "../../../wallet-descriptors.ts";
+import { WalletNotAvailableError } from "../../../wallet-errors.ts";
+import { getWalletNetworkLogo } from "../../runtime/assets.ts";
+import type { SolanaWalletDescriptor } from "../../runtime/solana-runtime.ts";
+import { WalletConnectSolanaAdapter } from "../../runtime/solana-wallet-connect-adapter.ts";
+import { toWagmiAccount } from "../../wagmi-seam.ts";
+import { solana } from "../configured-chains.ts";
+import { wagmiConnectResult } from "../wagmi-connect-result.ts";
+import { makeWagmiConnectorEvents } from "../wagmi-connector-events.ts";
 import {
   type ExtraProps,
   extensionInstallUrls,
   type StorageItem,
-} from "./solana-connector-meta";
-import { decodeSolanaTransactionToBuffer } from "./transaction";
+} from "./solana-connector-meta.ts";
+import { decodeSolanaTransactionToBuffer } from "./transaction.ts";
 
 export const deserializeSolanaTransaction = (
   tx: string

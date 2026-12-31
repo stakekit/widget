@@ -1,13 +1,13 @@
 import { RuleTester } from "oxlint/plugins-dev";
 import { describe, it } from "vitest";
 
-import type { Rule } from "../../../scripts/oxlint/rule";
+import type { Rule } from "../../../scripts/oxlint/rule.ts";
 
 RuleTester.describe = describe;
 RuleTester.it = it;
 
 export const tester = new RuleTester();
-export const widget = "/repo/packages/widget/";
+export const root = "/repo/packages/widget/";
 
 type Snippet = Readonly<{ code: string; filename: string }>;
 

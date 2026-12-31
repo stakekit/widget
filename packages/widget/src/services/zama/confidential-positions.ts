@@ -4,11 +4,11 @@ import * as Reactivity from "effect/reactivity/Reactivity";
 import {
   type ConfidentialRevealPosition,
   getConfidentialRevealRequests,
-} from "../../domain/earn/confidential-balance";
-import type { WalletScopeKey } from "../../domain/wallet/wallet-scope";
-import { resourceInvalidationKeys } from "../resource-invalidation";
-import { RevealedBalances } from "./revealed-balances";
-import { ZamaService } from "./zama-service";
+} from "../../domain/earn/confidential-balance.ts";
+import type { WalletScopeKey } from "../../domain/wallet/wallet-scope.ts";
+import { resourceInvalidationKeys } from "../resource-invalidation.ts";
+import { RevealedBalances } from "./revealed-balances.ts";
+import { ZamaService } from "./zama-service.ts";
 
 const invalidatePositions = (scope: WalletScopeKey) =>
   Effect.gen(function* () {

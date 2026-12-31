@@ -1,4 +1,4 @@
-import * as LegacyApi from "../../generated/api/legacy-schema";
+import * as LegacyApi from "../../generated/api/legacy-schema.ts";
 
 export const TronResource = LegacyApi.TronResourceType;
 export type TronResource = typeof TronResource.Type;
