@@ -49,7 +49,12 @@ const Fit = Schema.Struct({
 type Fit = typeof Fit.Type;
 
 /** What the user is typing, in the separators it was typed in. */
-const Draft = Schema.Struct({ text: Schema.String, separators: Separators });
+const Draft = Schema.Struct({
+  text: Schema.String,
+  separators: Separators,
+  /** Until the first edit: the length of the text focus found in the input. */
+  foundLength: Schema.optional(Schema.Number),
+});
 type Draft = typeof Draft.Type;
 
 /**
@@ -76,6 +81,25 @@ const inputText = (
     return draft.text;
   }
   return editText(value, separators);
+};
+
+/** What the input shows: unfocused, only the fraction digits that fit. */
+const shownText = (
+  { draft, fit }: { readonly draft: Draft | null; readonly fit: Fit },
+  {
+    value,
+    separators,
+    shrink,
+  }: {
+    readonly value: string;
+    readonly separators: AmountSeparators;
+    readonly shrink: boolean;
+  }
+) => {
+  const text = inputText(draft, value, separators);
+  return draft === null && shrink
+    ? dropFractionDigits(text, separators, fit.droppedDigits)
+    : text;
 };
 
 /**
@@ -138,10 +162,15 @@ const AmountEdit = UiSchema.TaggedEnum({
 
 // Unlike `input`, Effect UI's paste and compositionend payloads don't carry
 // the selection. Read it synchronously, before the browser edits or blurs.
+//
+// On focus the full text replaces the shortened one, and Effect UI keeps the
+// selection's offsets. A selection to the end (Tab's, in Chromium) would then
+// miss the digits that appear, and they would follow whatever is typed. New
+// args arrive with the commit that writes the full text, before the next key.
 const AmountSelection = Mount.makeStream(
   "AmountSelection",
-  {},
-  (input: HTMLInputElement) =>
+  { args: { foundLength: Schema.optional(Schema.Number) } },
+  (input: HTMLInputElement, _args, changes) =>
     Stream.callback<typeof AmountEdit.Type>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() => {
@@ -182,6 +211,19 @@ const AmountSelection = Mount.makeStream(
           return listeners;
         }),
         (listeners) => Effect.sync(() => listeners.abort())
+      ).pipe(
+        Effect.andThen(
+          Stream.runForEach(changes, ({ foundLength }) =>
+            Effect.sync(() => {
+              if (
+                input.selectionStart !== input.selectionEnd &&
+                input.selectionEnd === foundLength
+              ) {
+                input.selectionEnd = input.value.length;
+              }
+            })
+          )
+        )
       )
     )
 );
@@ -247,6 +289,7 @@ const AmountEditor = Html.component({
         draft: {
           text: editText($.props.value, $.props.separators),
           separators: $.props.separators,
+          foundLength: shownText($.model, $.props).length,
         },
       }),
     BlurredAmount: ($) =>
@@ -256,9 +299,13 @@ const AmountEditor = Html.component({
     EditedAmount: ($, { edit }) => {
       const { separators } = $.props;
       const text = inputText($.model.draft, $.props.value, separators);
+      // An undo from elsewhere on the page can report the shown text unchanged:
+      // taking it as typed would lose the digits that do not fit.
       if (
         edit._tag === "Typed" &&
-        (edit.value === text || edit.value === $.model.composed)
+        (edit.value === text ||
+          edit.value === shownText($.model, $.props) ||
+          edit.value === $.model.composed)
       ) {
         return $.evolve({ refusedPaste: false, composed: null });
       }
@@ -312,11 +359,7 @@ const AmountEditor = Html.component({
       /** The full text, for the hidden copy that measures it. */
       text,
       step,
-      /** What the input shows: unfocused, only the fraction digits that fit. */
-      shown:
-        model.draft === null && shrink
-          ? dropFractionDigits(text, separators, model.fit.droppedDigits)
-          : text,
+      shown: shownText(model, p.props),
       root: p.part("div", (b) =>
         shrink
           ? b.onMount(
@@ -332,7 +375,7 @@ const AmountEditor = Html.component({
           .on("focus", AmountInputMessage.FocusedAmount())
           .on("blur", AmountInputMessage.BlurredAmount())
           .onMount(
-            AmountSelection().pipe(
+            AmountSelection({ foundLength: model.draft?.foundLength }).pipe(
               Mount.map((edit) => AmountInputMessage.EditedAmount({ edit }))
             )
           )

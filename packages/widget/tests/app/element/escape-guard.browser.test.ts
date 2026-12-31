@@ -6,13 +6,14 @@ import { escapeGuard } from "../../../src/app/element/yield-widget-element.ts";
 import { makeOverlayStack } from "../../../src/ui/composition.ts";
 
 /** Presses Escape: false once a listener cancelled the browser's own action. */
-const press = (target: Element) =>
+const press = (target: Element, init: KeyboardEventInit = {}) =>
   target.dispatchEvent(
     new KeyboardEvent("keydown", {
       key: "Escape",
       bubbles: true,
       composed: true,
       cancelable: true,
+      ...init,
     })
   );
 
@@ -68,6 +69,21 @@ describe("the element's Escape guard", () => {
       assert.strictEqual(hostListener.mock.calls.length, 0);
       yield* Fiber.join(escaped);
       assert.isFalse(overlays.isOpen());
+    }).pipe(Effect.scoped)
+  );
+
+  it.effect.each([
+    ["during a composition", { isComposing: true }],
+    // Safari sends it once the composition has ended.
+    ["that ends a composition in Safari", { keyCode: 229 }],
+  ] as const)("leaves an Escape %s to the input method", ([, init]) =>
+    Effect.gen(function* () {
+      const { control, overlays } = yield* setup;
+      yield* overlays.register().pipe(Stream.runDrain, Effect.forkChild);
+      yield* Effect.yieldNow;
+
+      // The guard cancels each Escape it closes a popup with.
+      assert.isTrue(press(control, init));
     }).pipe(Effect.scoped)
   );
 

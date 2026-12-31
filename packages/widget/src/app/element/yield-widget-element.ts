@@ -170,6 +170,8 @@ export const escapeGuard =
     if (
       event.key !== "Escape" ||
       event.isComposing ||
+      // Safari's key that ends a composition: `isComposing` is false by then.
+      event.keyCode === 229 ||
       !overlays.isOpen() ||
       !path.includes(element)
     ) {
