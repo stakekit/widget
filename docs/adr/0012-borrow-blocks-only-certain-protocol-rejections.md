@@ -75,14 +75,15 @@ the debt. The scan can be stale, and the API rechecks the live balance before
 it builds the action. When the API refuses an action, Review shows its Action
 Rejection Reason, which arrives in English only, instead of generic copy.
 
+A closed market has no limits to check an amount against, so its balances leave
+whole or not at all. All of a debt can be repaid, even as last read, since the
+request names no amount. All of a supply can be withdrawn once it was read again
+and backs no debt. In a pool, other collateral might cover that debt, but the
+widget can't tell, and repaying it stays possible.
+
 ## Consequences
 
 Some doomed submissions reach the API or the chain. The alternative, blocking
 on every warning, rejects valid actions whenever a snapshot, scan, or display
 price is stale. That fails users without recourse, while a rejected submission
 at least tells them why.
-
-A closed market has no limits to check against, so its balances leave whole or
-not at all: all of a debt repaid, all of a supply withdrawn. Collateral waits
-until it backs no debt. In a pool, other collateral might have covered that debt,
-but nothing the widget has can show it, and repaying the debt stays possible.
