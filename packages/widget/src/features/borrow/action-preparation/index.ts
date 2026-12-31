@@ -13,6 +13,7 @@ export type {
   RepayProjection,
   WithdrawProjection,
 } from "./model/prepare.ts";
+export { closedMarketWarnings } from "./model/closed-market.ts";
 export {
   getBorrowActionRiskBlock,
   prepareBorrowAction,

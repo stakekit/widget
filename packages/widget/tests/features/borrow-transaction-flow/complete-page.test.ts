@@ -183,6 +183,51 @@ describe("Borrow Complete", () => {
     })
   );
 
+  it.effect("settles the debt left in a closed market", () =>
+    Effect.gen(function* () {
+      const repayment: BorrowFlowIntake = {
+        ...withdrawal,
+        review: {
+          ...withdrawal.review,
+          summary: {
+            action: "repay",
+            amountUsd: "400",
+            borrowAmount: "400",
+            debtBalance: { before: "400", after: "0" },
+            existingDebtUsd: "400",
+            loanTokenSymbol: "USDC",
+            marketLabel: "USDC",
+            network: "ethereum",
+            projectedDebtUsd: "0",
+            providerName: "Aave V3",
+            riskStatus: "unavailable",
+            warnings: [],
+          },
+        },
+      };
+      const s = yield* completeOf(repayment);
+      s.loaded("positionMarkets", borrowMarkets())
+        .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
+        .resolve(RefreshSettledPosition, Component.noop)
+        .expect(Locator.text("Updated position"))
+        .toExist()
+        .expect(Locator.text("$400.00 → $0.00"))
+        .toExist()
+        // Interest since the repayment was built can stay behind.
+        .loaded("positionData", [
+          readBorrowAccount(
+            makeBorrowAccountSnapshot({
+              debtBalances: [
+                makeBorrowDebtBalanceDto({ balance: "3", balanceUsd: "3" }),
+              ],
+            })
+          ),
+        ])
+        .expect(Locator.text("$400.00 → $3.00"))
+        .toExist();
+    })
+  );
+
   it.effect("leads back to the positions once the action closed it", () =>
     Effect.gen(function* () {
       const s = yield* completeOf(withdrawal);

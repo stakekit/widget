@@ -4,6 +4,7 @@ import { Component, Mount, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Story } from "effect/ui/testing";
 
+import { MarketId } from "../../src/domain/borrow/ids.ts";
 import {
   completedMountAnimationStep,
   MountAnimationKey,
@@ -440,6 +441,40 @@ const dashboard = (
       .shared(MountAnimationKey, mounted)
       .shared(WalletKey, walletShare(connectedWallet()));
   });
+
+describe("A closed Borrow market's Review, opened from Manage", () => {
+  it.effect("returns to the place it was opened from", () =>
+    Effect.gen(function* () {
+      const s = yield* dashboard("/positions", {
+        apiKey: "key",
+        borrowEnabled: true,
+        layout: "dashboard",
+      });
+      const visit = {
+        anchor: { key: "borrow-unmanaged:m:debt:0x1", offset: 17 },
+        order: ["borrow-unmanaged:m:debt:0x1"],
+      };
+      s.send({ _tag: "OpenedPosition", visit })
+        .send({
+          _tag: "ChangedRoute",
+          route: DashboardRoute.BorrowPositionReview({
+            params: { marketId: MarketId.make("m") },
+            search: {},
+          }),
+        })
+        .resolve(CaptureScroll, {
+          _tag: "CapturedScroll",
+          surface: "positions",
+          position: { top: 80, left: 0 },
+        })
+        .send({ _tag: "ExitedPages" })
+        .resolve(ScrollToTop, Component.noop)
+        .send({ _tag: "ChangedRoute", route: DashboardRoute.Positions() });
+      assert.deepStrictEqual(s.model.saved.visit, visit);
+      assert.deepStrictEqual(s.model.saved.positions, { top: 80, left: 0 });
+    })
+  );
+});
 
 describe("DashboardLayout tabs", () => {
   it.effect("tracks a section tab's press and goes to the section", () =>

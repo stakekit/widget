@@ -30,6 +30,7 @@ import {
 } from "../model/completion.ts";
 import type { ConfirmationFailure } from "../model/confirmation.ts";
 import {
+  type BorrowConstraintWarning,
   type BorrowTransactionFlowReview,
   getBorrowReviewRiskBlock,
   getBorrowTransactionFlowTitle,
@@ -56,6 +57,7 @@ export const BorrowReviewPage = <M, R = never>(
     header,
     confirming,
     failure,
+    warnings,
     gasTipOpen,
     onGasTip,
     onConfirm,
@@ -70,6 +72,8 @@ export const BorrowReviewPage = <M, R = never>(
     confirming: boolean;
     /** Why the last confirmation failed; null when none did. */
     failure: ConfirmationFailure | null;
+    /** The page's own warnings of the action, beside the review's. */
+    warnings: ReadonlyArray<BorrowConstraintWarning>;
     gasTipOpen: boolean;
     onGasTip: (open: boolean) => M;
     onConfirm: M;
@@ -191,7 +195,7 @@ export const BorrowReviewPage = <M, R = never>(
               ? failure.reason
               : t("borrow.review_page.confirmation_error_description"),
         }),
-      ...summary.warnings.map((warning) =>
+      ...[...summary.warnings, ...warnings].map((warning) =>
         Notice(h, {
           tone: "warning",
           title: t("borrow.review_page.warning_title"),

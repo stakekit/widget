@@ -166,8 +166,6 @@ export const ManagePageNoDeps = positionsPage.make({
                       sources.scope &&
                       prepareClosedMarketExit({
                         address: sources.scope.address,
-                        // Review's page has them, and warns.
-                        tokenBalances: null,
                         unmanaged,
                       });
                     return UnmanagedBalanceListItem(

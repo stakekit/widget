@@ -59,7 +59,10 @@ export type UnmanagedBalance = {
   | { readonly balance: DebtBalance; readonly side: "debt" }
   | {
       readonly balance: SupplyBalance;
-      /** While it backs a debt, the protocol won't let all of it go. */
+      /**
+       * It may be needed behind a debt: without its market, how much of it
+       * the protocol would let go isn't known.
+       */
       readonly backsDebt: boolean;
       readonly side: "supply";
     }
