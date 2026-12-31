@@ -426,8 +426,13 @@ const checkWalletAlone = (
   );
   if (check._tag === "Accepted") {
     const next = check.configuration.externalProviders;
-    // By reference: two instances of one wallet class can be equal by value.
-    return next?.provider === last.provider && Equal.equals(next, last)
+    // The host's own object only by reference: two instances of one wallet
+    // class can be equal by value, and comparing values runs its getters.
+    return next?.provider === last.provider &&
+      Equal.equals(
+        Struct.omit(next, ["provider"]),
+        Struct.omit(last, ["provider"])
+      )
       ? undefined
       : check;
   }

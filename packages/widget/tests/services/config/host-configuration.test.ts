@@ -321,6 +321,23 @@ describe("HostConfigurationStore with a host wallet in an invalid request", () =
     }
   );
 
+  it("never reads the host's wallet object to tell whether it changed", () => {
+    class ConnectingWallet extends InstanceWallet {
+      get network(): never {
+        throw new Error("network is not available yet");
+      }
+    }
+    const store = mountedStore({
+      externalProviders: { ...provider, provider: new ConnectingWallet() },
+    });
+
+    store.write("language", "de");
+
+    expect(store.flush()).toMatchObject({
+      _tag: "Rejected",
+      issues: [{ path: "language" }],
+    });
+  });
   it("applies another wallet object on the same account", () => {
     const store = mountedStore({
       externalProviders: { ...provider, provider: new InstanceWallet() },
