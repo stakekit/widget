@@ -271,13 +271,15 @@ registers it with Yield immediately and retries a failed registration with
 that ID; it never sends the transaction again while the request is
 unresolved. Until Yield acknowledges the ID, leaving the transaction steps
 asks for confirmation; closing the page before then can lose the request.
-If the user leaves and Yield still refuses the ID, for example because another
-transaction uses it, the widget dispatches `yield-external-request-untracked`
-with Yield's HTTP `status` (409 or 412). Yield does not track that request: cancel it in
-your wallet, or keep the event's IDs for support. The widget sends no event
-when it can't tell whether Yield registered the ID, for example offline.
-Afterwards, any user with the same wallet can reopen the widget, on any
-device, and continue the original action.
+If the user leaves while Yield can't be reached, the widget keeps retrying for
+as long as it stays mounted. If Yield refuses the ID, for example because
+another transaction uses it, the widget dispatches
+`yield-external-request-untracked` with Yield's HTTP `status` (409 or 412) at
+the first refusal, once per request. Yield does not track that request: cancel
+it in your wallet, or keep the event's IDs for support. The widget sends no
+event when it can't tell whether Yield registered the ID, for example offline.
+Once Yield has the ID, any user with the same wallet can reopen the widget, on
+any device, and continue the original action.
 
 `getTransactionStatus(externalId)` is read-only. Resolve with an
 `SKTransactionStatus`:
@@ -294,8 +296,11 @@ example a broadcast without a hash, is a temporary lookup failure: the widget
 retries later and never ends the request or asks to sign again for it. The
 widget checks outstanding requests while it is open for the same wallet: every
 30 seconds, or every 3 seconds for the first minute the transaction steps wait
-for one. While there are none it slows down, to once every 5 minutes. It pauses while its page is hidden and checks at once when the page
-shows again. When nobody has it open, Yield learns the outcome the next time
+for one. While there are none it slows down, to once every 5 minutes. It pauses
+while its page is hidden and checks at once when the page shows again. Passing
+a new `provider` object for the same wallet, for example on each render, changes
+none of this: the next check uses the new object, and an answer the previous one
+still gives counts. When nobody has it open, Yield learns the outcome the next time
 someone does. To update Yield without the widget, report the outcome yourself
 with `PUT /v1/external-transactions/:externalId/outcome`
 (`{ status: "BROADCASTED", hash }` or an unsuccessful status). It answers 404

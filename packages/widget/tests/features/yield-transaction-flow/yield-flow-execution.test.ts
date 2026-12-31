@@ -15,6 +15,8 @@ import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
 import { TransactionHash } from "../../../src/domain/identity/identifiers.ts";
 import { PreviewYieldAction } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import { YieldFlowRoute } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
+import type { HostInput } from "../../../src/services/config/host-configuration.ts";
+import { decliningHostWallet } from "../../support/host-wallet.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
 import { owner, previewedAction } from "./fixtures.ts";
 import {
@@ -37,13 +39,17 @@ const broadcast = (hash: string): WalletAnswer =>
 
 /**
  * The flow over the real Transaction Workflow service, the wallet answering
- * with `answers` (`scriptedWorkflows`).
+ * with `answers` (`scriptedWorkflows`), in a widget `host` configures.
  */
 const withWorkflows = Effect.fn("withWorkflows")(function* (
   answers: ReadonlyArray<WalletAnswer>,
-  action: YieldAction = previewedAction()
+  action: YieldAction = previewedAction(),
+  {
+    host = {},
+    confirms = true,
+  }: Readonly<{ host?: Omit<HostInput, "apiKey">; confirms?: boolean }> = {}
 ) {
-  const workflows = yield* scriptedWorkflows(answers, owner);
+  const workflows = yield* scriptedWorkflows(answers, owner, { confirms });
   return {
     ...workflows,
     /**
@@ -51,7 +57,7 @@ const withWorkflows = Effect.fn("withWorkflows")(function* (
      * Confirm.
      */
     stakeAndConfirm: Effect.gen(function* () {
-      const seed = yield* instanceSeed({ apiKey: "key" });
+      const seed = yield* instanceSeed({ apiKey: "key", ...host });
       const play = yield* HtmlPlay.make(
         app(
           PreviewYieldAction.toLayer(() =>
@@ -273,6 +279,61 @@ describe("Yield flow Execution", () => {
         yield* play
           .expect(Locator.testId("flow-steps-signature-prompt"))
           .toHaveText(/transaction in Mock Connector/);
+      })
+    )
+  );
+
+  it.effect.each([
+    ["shows", false],
+    ["leaves out", true],
+  ] as const)(
+    "%s the estimated gas, as Review does with hideGasFee %s",
+    ([, hideGasFee]) =>
+      scenario(() =>
+        Effect.gen(function* () {
+          const flow = yield* withWorkflows([Effect.never], undefined, {
+            host: { hideGasFee },
+          });
+          const play = yield* flow.stakeAndConfirm;
+          yield* play
+            .expect(Locator.testId("flow-steps-details"))
+            .toHaveCount(1);
+          yield* play
+            .expect(Locator.testId("steps-details-gas"))
+            .toHaveCount(hideGasFee ? 0 : 1);
+        })
+      )
+  );
+
+  it.effect("says approvals wait in a host's wallet until it answers", () =>
+    scenario(() =>
+      Effect.gen(function* () {
+        const answer = yield* Deferred.make<void>();
+        const flow = yield* withWorkflows(
+          [Deferred.await(answer).pipe(Effect.andThen(broadcast("0xsent")))],
+          undefined,
+          {
+            confirms: false,
+            host: {
+              externalProviders: {
+                type: "generic",
+                currentAddress: owner.address,
+                provider: {
+                  ...decliningHostWallet,
+                  getTransactionStatus: async () => ({ status: "pending" }),
+                },
+              },
+            },
+          }
+        );
+        const play = yield* flow.stakeAndConfirm;
+        const notice = Locator.text("Approvals happen in your wallet");
+        yield* play.expect(notice).toHaveCount(1);
+
+        // It sent the transaction itself: no request waits for anybody.
+        yield* Deferred.succeed(answer, undefined);
+        yield* play.expect(notice).toBeAbsent();
+        yield* play.expect(steps).toHaveCount(1);
       })
     )
   );

@@ -1,10 +1,24 @@
 import { TransactionStatus } from "@safe-global/safe-apps-sdk";
-import { DateTime, Effect, identity, Schedule, Schema } from "effect";
+import {
+  DateTime,
+  Duration,
+  Effect,
+  identity,
+  Predicate,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import type { Address, Hex } from "viem";
 import { createWalletClient, custom } from "viem";
 
+import { TransactionHash } from "../../../../../domain/identity/identifiers.ts";
 import type { WalletScopeOwner } from "../../../../../domain/wallet/wallet-scope.ts";
 import { pageStorage } from "../../../../persistence/page-storage.ts";
+import type {
+  ConnectorWithProposals,
+  ExecutedProposal,
+} from "../../../wallet-connectors.ts";
 import {
   WalletBroadcastError,
   WalletDecodeError,
@@ -24,7 +38,13 @@ import {
 } from "../transaction-signing.ts";
 import { asWalletRejection } from "../wallet-decline.ts";
 import type { WalletSigner } from "../wallet-signer.ts";
-import { type StoredProposal, storedProposal } from "./stored-proposals.ts";
+import {
+  type OpenYieldProposal,
+  openYieldProposals,
+  type StoredProposal,
+  storedProposal,
+  yieldTransactionKey,
+} from "./stored-proposals.ts";
 
 /** What the Safe app's frame answers when the user closes its dialog. */
 const asSafeRejection = asWalletRejection(
@@ -57,12 +77,24 @@ const decodeProposal = Schema.decodeUnknownPromise(
 const SafeStatus = Schema.Struct({
   txStatus: Schema.Enum(TransactionStatus),
   // Absent until the Safe's owners execute the transaction.
-  txHash: Schema.optional(Schema.NullOr(Schema.NonEmptyString)),
+  txHash: Schema.optional(Schema.NullOr(TransactionHash)),
 });
 
-const hasFailed = ({ txStatus }: typeof SafeStatus.Type): boolean =>
-  txStatus === TransactionStatus.FAILED ||
-  txStatus === TransactionStatus.CANCELLED;
+/** What became of a proposal, as far as the Safe's answers can be trusted. */
+type ProposalOutcome =
+  | { readonly _tag: "Executed"; readonly hash: TransactionHash }
+  | { readonly _tag: "Failed"; readonly status: typeof SafeStatus.Type }
+  | { readonly _tag: "Waiting" };
+
+/**
+ * How long a proposal must read `CANCELLED` to count as rejected. The Safe
+ * says so of any transaction whose nonce was used, also of one just executed
+ * until its indexer saw that, which takes seconds.
+ */
+const indexingLag = Duration.minutes(2);
+
+/** How often proposals no Execution may be following are looked at. */
+const lookInterval = Duration.minutes(5);
 
 /** What the signer calls on the Safe Apps SDK's `txs`. */
 export type SafeTransactions = {
@@ -84,12 +116,20 @@ export const makeSafeSigner = ({
   /** Where proposals are remembered across page loads. */
   readonly storage?: () => Storage;
   readonly transactions: SafeTransactions;
-}): WalletSigner => {
+}): ConnectorWithProposals & WalletSigner => {
   const proposals = new Map<string, Proposal>();
+  /** Since when each proposal has read `CANCELLED`, with no other answer. */
+  const cancelledSince = new Map<string, DateTime.Utc>();
 
-  /** The proposal's status; null while the Safe answers none we can read. */
-  const readStatus = (safeTxHash: string) =>
-    requestWallet(
+  /**
+   * What became of the proposal. It still waits while the Safe gives no status
+   * we can read, and while a cancelled one may only be an executed one the
+   * Safe has not indexed yet.
+   */
+  const readOutcome = Effect.fnUntraced(function* (
+    safeTxHash: string
+  ): Effect.fn.Return<ProposalOutcome> {
+    const status = yield* requestWallet(
       "safe-transaction-status",
       () => transactions.getBySafeTxHash(safeTxHash),
       identity
@@ -97,6 +137,22 @@ export const makeSafeSigner = ({
       Effect.flatMap(Schema.decodeUnknownEffect(SafeStatus)),
       Effect.orElseSucceed(() => null)
     );
+    if (status?.txStatus === TransactionStatus.CANCELLED) {
+      const now = yield* DateTime.now;
+      const since = cancelledSince.get(safeTxHash) ?? now;
+      cancelledSince.set(safeTxHash, since);
+      return Duration.isLessThan(DateTime.distance(since, now), indexingLag)
+        ? { _tag: "Waiting" }
+        : { _tag: "Failed", status };
+    }
+    cancelledSince.delete(safeTxHash);
+    if (status?.txStatus === TransactionStatus.FAILED) {
+      return { _tag: "Failed", status };
+    }
+    return status?.txHash && status.txStatus === TransactionStatus.SUCCESS
+      ? { _tag: "Executed", hash: status.txHash }
+      : { _tag: "Waiting" };
+  });
 
   /**
    * Waits until the Safe's owners approve and execute the proposal, failing
@@ -104,26 +160,25 @@ export const makeSafeSigner = ({
    */
   const confirmed = (safeTxHash: string, stored: StoredProposal | null) =>
     Effect.gen(function* () {
-      const status = yield* readStatus(safeTxHash);
+      const outcome = yield* readOutcome(safeTxHash);
 
-      if (status?.txHash && status.txStatus === TransactionStatus.SUCCESS) {
-        stored?.keep({
-          executed: true,
-          now: yield* DateTime.now,
-          safeTxHash,
-        });
-        return status.txHash;
+      switch (outcome._tag) {
+        case "Executed":
+          stored?.keep({
+            executed: true,
+            now: yield* DateTime.now,
+            safeTxHash,
+          });
+          return outcome.hash;
+        case "Failed":
+          stored?.drop(safeTxHash);
+          return yield* new WalletBroadcastError({
+            cause: outcome.status,
+            customMessage: null,
+          });
+        case "Waiting":
+          return yield* new WalletProposalPendingError();
       }
-
-      if (status && hasFailed(status)) {
-        stored?.drop(safeTxHash);
-        return yield* new WalletBroadcastError({
-          cause: status,
-          customMessage: null,
-        });
-      }
-
-      return yield* new WalletProposalPendingError();
     }).pipe(
       Effect.retry({
         schedule: confirmationSchedule,
@@ -134,6 +189,12 @@ export const makeSafeSigner = ({
 
   const awaitHash = ({ safeTxHash }: Proposal) =>
     requestWallet("safe-send-transactions", () => safeTxHash, asSafeRejection);
+
+  /** Waits for what `proposal` comes to, once the Safe made it. */
+  const follow = (proposal: Proposal, stored: StoredProposal | null) =>
+    awaitHash(proposal).pipe(
+      Effect.flatMap((safeTxHash) => confirmed(safeTxHash, stored))
+    );
 
   const propose = (
     { execution, key, stored, transaction }: Proposing,
@@ -163,7 +224,10 @@ export const makeSafeSigner = ({
   };
 
   /** The latest proposal, which another page or tab may have made. */
-  const latest = ({ key, stored }: Proposing): Proposal | undefined => {
+  const latest = ({
+    key,
+    stored,
+  }: Pick<Proposing, "key" | "stored">): Proposal | undefined => {
     const safeTxHash = stored?.find();
     return safeTxHash
       ? { execution: null, safeTxHash: Promise.resolve(safeTxHash) }
@@ -185,8 +249,8 @@ export const makeSafeSigner = ({
     if (!existing) return propose(proposing, now);
 
     const safeTxHash = yield* awaitHash(existing);
-    const status = yield* readStatus(safeTxHash);
-    if (!status || !hasFailed(status)) return existing;
+    const outcome = yield* readOutcome(safeTxHash);
+    if (outcome._tag !== "Failed") return existing;
     proposing.stored?.drop(safeTxHash);
     return propose(proposing, now);
   });
@@ -233,7 +297,43 @@ export const makeSafeSigner = ({
       )
     );
 
+  /** What executing an open proposal came to; null while it was not. */
+  const lookAt = Effect.fnUntraced(function* (
+    owner: WalletScopeOwner,
+    { safeTxHash, transactionId }: OpenYieldProposal
+  ): Effect.fn.Return<ExecutedProposal | null> {
+    const stored = storedProposal(
+      storage,
+      owner,
+      yieldTransactionKey(transactionId)
+    );
+    const outcome = yield* readOutcome(safeTxHash);
+    if (outcome._tag === "Failed") stored.drop(safeTxHash);
+    if (outcome._tag !== "Executed") return null;
+    return {
+      hash: outcome.hash,
+      onRegistered: Effect.map(DateTime.now, (now) =>
+        stored.keep({ executed: true, now, safeTxHash })
+      ),
+      transactionId,
+    };
+  });
+
   return {
+    executedProposals: (owner) =>
+      Stream.tick(lookInterval).pipe(
+        Stream.flatMap(() =>
+          Stream.fromIterable(openYieldProposals(storage, owner))
+        ),
+        Stream.mapEffect((proposal) => lookAt(owner, proposal)),
+        Stream.filter(Predicate.isNotNull)
+      ),
+    followProposal: (owner, transactionId) => {
+      const key = yieldTransactionKey(transactionId);
+      const stored = storedProposal(storage, owner, key);
+      const proposal = latest({ key, stored });
+      return proposal ? broadcastResult(follow(proposal, stored)) : null;
+    },
     signTransaction: Effect.fn("signSafeTransaction")(function* ({
       execution,
       owner,
@@ -262,19 +362,20 @@ export const makeSafeSigner = ({
       // Each Flow Session names a Direct Transaction anew, so what it does
       // finds the proposal an earlier one left open.
       const isDirect = input.family === "yield" && !input.externalRequest;
-      const key = (
-        isDirect
-          ? ["direct", to, data, value]
-          : [input.family, input.txMeta.txId]
-      ).join(":");
+      const recordedKey =
+        input.family === "yield"
+          ? yieldTransactionKey(input.txMeta.txId)
+          : `borrow:${input.txMeta.txId}`;
+      const key = isDirect
+        ? ["direct", to, data, value].join(":")
+        : recordedKey;
       // Such a key can't outlive the page: one executed since would stand in
       // for the same transaction needed again.
       const stored = isDirect ? null : storedProposal(storage, owner, key);
 
       return yield* broadcastResult(
         proposalFor({ execution, key, stored, transaction }).pipe(
-          Effect.flatMap(awaitHash),
-          Effect.flatMap((safeTxHash) => confirmed(safeTxHash, stored)),
+          Effect.flatMap((proposal) => follow(proposal, stored)),
           // The same Direct Transaction may be needed again later.
           Effect.tap(() =>
             Effect.sync(() => {

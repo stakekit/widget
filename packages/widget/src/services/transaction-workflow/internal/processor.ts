@@ -11,6 +11,7 @@ import {
 import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
 import {
   makeDirectTransactionLedger,
+  type TransactionSignError,
   type TransactionWorkflowInput,
   TransactionWorkflowInvariantError,
 } from "../transaction-workflow-model.ts";
@@ -58,7 +59,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
   const checkNextStep = yield* makeCheckNextStep;
   const confirmCurrent = yield* makeConfirmCurrent;
   const { finalizeUnwrap, prepareAction } = yield* makePrepareAction;
-  const { joinWalletRequest, prepareAndSign } =
+  const { followProposal, joinWalletRequest, prepareAndSign } =
     yield* makeSignCurrent(requests);
   const reconcileSubmission = yield* makeReconcileSubmission;
   const submitCurrent = yield* makeSubmitCurrent(requests);
@@ -220,8 +221,18 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
         context,
         continuation: input._tag === "Yield" && input.continuation === true,
         expectedOwner: input.walletScope,
-      });
-      if (next._tag === "Await" || next._tag === "Ended") return next;
+      }).pipe(
+        Effect.catchIf(
+          ({ reason }) => reason._tag === "NextStepExpired",
+          // Proposed to a Safe before it expired, it may have been sent since.
+          Effect.fnUntraced(function* (expired: TransactionSignError) {
+            const followed = yield* followProposal(signing);
+            if (Option.isNone(followed)) return yield* expired;
+            return { _tag: "Signed", ...followed.value } as const;
+          })
+        )
+      );
+      if (next._tag !== "Sign") return next;
       const check = yield* checkApproval(next.context);
       if (check._tag === "Continue") return check;
       const signed = yield* prepareAndSign({
@@ -245,7 +256,8 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
             error,
           }),
         onSuccess: (result) => {
-          // An approval that was skipped, or now resets first, moves on.
+          // A step sent elsewhere, and an approval that was skipped or now
+          // resets first, move on.
           if (result._tag === "Continue") return continueFrom(result.context);
           // Another session already handed this step to the host.
           if (result._tag === "Await") {

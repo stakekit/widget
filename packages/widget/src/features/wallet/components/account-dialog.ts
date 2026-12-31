@@ -64,7 +64,7 @@ export const AccountModalMessage = UiSchema.TaggedEnum({
   SwitchedAccount: {},
   FailedSwitch: {},
   PressedDisconnect: {},
-  ChangedLeaveGuarded: { guarded: Schema.Boolean },
+  ChangedLeaveGuarded: { guarded: Schema.Boolean, requestOpen: Schema.Boolean },
   ConfirmedLeave: {},
   CancelledLeave: {},
 });
@@ -175,6 +175,8 @@ const AccountModalNoDeps = Html.component({
     copies: Schema.Number,
     /** Ending a Transaction Flow's Execution would abandon work under way. */
     guarded: Schema.Boolean,
+    /** Its wallet could still send what it was asked for. */
+    requestOpen: Schema.Boolean,
     /** What the Leave Confirmation asks about, until the user answers. */
     held: Schema.NullOr(HeldAccountAction),
     /** The last account chosen could not be switched to. */
@@ -187,6 +189,7 @@ const AccountModalNoDeps = Html.component({
     // is a detail of the dialog, not something to interrupt the user with.
     balances: {
       query: GasTokenBalances,
+      dropPrevious: true,
       args: ({ model, reads }) => {
         const { connection } = reads.wallet;
         return model.open &&
@@ -203,6 +206,7 @@ const AccountModalNoDeps = Html.component({
     copy: null,
     copies: 0,
     guarded: false,
+    requestOpen: false,
     held: null,
     switchFailed: false,
   }),
@@ -235,8 +239,12 @@ const AccountModalNoDeps = Html.component({
         ? $.evolve({ held: { _tag: "Disconnect" } })
         : $.evolve({ open: false }).run(DisconnectWallet.make()),
     // Once nothing is guarded the question no longer applies.
-    ChangedLeaveGuarded: ($, { guarded }) =>
-      $.evolve({ guarded, held: guarded ? $.model.held : null }),
+    ChangedLeaveGuarded: ($, { guarded, requestOpen }) =>
+      $.evolve({
+        guarded,
+        requestOpen,
+        held: guarded ? $.model.held : null,
+      }),
     ConfirmedLeave: ($) => {
       const { held } = $.model;
       if (held === null) return $.model;
@@ -257,8 +265,8 @@ const AccountModalNoDeps = Html.component({
           )
         )
       ),
-    leaveGuardedSubscription((guarded) =>
-      AccountModalMessage.ChangedLeaveGuarded({ guarded })
+    leaveGuardedSubscription((guard) =>
+      AccountModalMessage.ChangedLeaveGuarded(guard)
     ),
   ],
   view: (h, model) => {
@@ -448,6 +456,7 @@ const AccountModalNoDeps = Html.component({
         translator,
         open: model.held !== null,
         resumable: false,
+        requestOpen: model.requestOpen,
         onLeave: AccountModalMessage.ConfirmedLeave(),
         onStay: AccountModalMessage.CancelledLeave(),
       })

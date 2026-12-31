@@ -5,6 +5,7 @@
  */
 import { DateTime, Duration, Option, Schema } from "effect";
 
+import { TransactionId } from "../../../../../domain/identity/identifiers.ts";
 import {
   type WalletScopeOwner,
   walletScopeOwnerId,
@@ -70,12 +71,8 @@ export type StoredProposal = Readonly<{
   drop: (safeTxHash: string) => void;
 }>;
 
-/** What `storage` keeps of the proposal for `transaction` of `owner`'s Safe. */
-export const storedProposal = (
-  storage: () => Storage,
-  owner: WalletScopeOwner,
-  transaction: string
-): StoredProposal => {
+/** What `storage` keeps of the proposals made to `owner`'s Safe. */
+const proposalsOf = (storage: () => Storage, owner: WalletScopeOwner) => {
   const key = `${config.appPrefix}@1//safeProposals/${walletScopeOwnerId(owner)}`;
   const read = (): StoredProposals =>
     Option.getOrElse(decode(storage().getItem(key) ?? "[]"), () => []);
@@ -86,6 +83,47 @@ export const storedProposal = (
       // A full storage: the signer remembers its own until it is gone.
     }
   };
+  return { read, write } as const;
+};
+
+const yieldPrefix = "yield:";
+
+/** What a transaction Yield records is kept under. */
+export const yieldTransactionKey = (id: string) => `${yieldPrefix}${id}`;
+
+/** A Yield transaction's proposal the widget never saw executed. */
+export type OpenYieldProposal = Readonly<{
+  safeTxHash: string;
+  transactionId: TransactionId;
+}>;
+
+/** What `storage` keeps of `owner`'s open Yield proposals. */
+export const openYieldProposals = (
+  storage: () => Storage,
+  owner: WalletScopeOwner
+): ReadonlyArray<OpenYieldProposal> =>
+  proposalsOf(storage, owner)
+    .read()
+    .flatMap(({ executedAt, safeTxHash, transaction }) =>
+      executedAt === null && transaction.startsWith(yieldPrefix)
+        ? [
+            {
+              safeTxHash,
+              transactionId: TransactionId.make(
+                transaction.slice(yieldPrefix.length)
+              ),
+            },
+          ]
+        : []
+    );
+
+/** What `storage` keeps of the proposal for `transaction` of `owner`'s Safe. */
+export const storedProposal = (
+  storage: () => Storage,
+  owner: WalletScopeOwner,
+  transaction: string
+): StoredProposal => {
+  const { read, write } = proposalsOf(storage, owner);
 
   return {
     find: () =>

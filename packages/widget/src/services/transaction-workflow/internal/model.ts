@@ -3,7 +3,10 @@ import { Match } from "effect";
 import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
 import { compareYieldSteps } from "../../../domain/activity/action-capabilities.ts";
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
-import type { YieldAction } from "../../../domain/earn/action-models.ts";
+import type {
+  ActionTransaction,
+  YieldAction,
+} from "../../../domain/earn/action-models.ts";
 import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
 import {
   type TransactionHash,
@@ -576,6 +579,24 @@ export const updateCurrentTransactionWorkflowTransaction = ({
         : batch
     ),
   };
+};
+
+/**
+ * `context` with its current step as Yield `recorded` it, once another session
+ * sent it: this workflow then confirms it. Null while nobody did.
+ */
+export const adoptSentTransaction = (
+  context: TransactionWorkflowContext,
+  recorded: ActionTransaction
+): TransactionWorkflowContext | null => {
+  const adopted = toTransaction({ _tag: "Yield", transaction: recorded });
+  return adopted.state._tag === "Broadcast" ||
+    adopted.state._tag === "Confirmed"
+    ? updateCurrentTransactionWorkflowTransaction({
+        context,
+        update: () => adopted,
+      })
+    : null;
 };
 
 /** `context` once the wallet was asked for its current transaction. */

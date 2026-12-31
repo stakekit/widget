@@ -1,6 +1,9 @@
 import type { Connector } from "@wagmi/core";
 
-import type { ConnectorWithFilteredChains } from "../../../wallet-connectors.ts";
+import type {
+  ConnectorWithFilteredChains,
+  ConnectorWithProposals,
+} from "../../../wallet-connectors.ts";
 import type { WidgetConnector } from "../wallet-signer.ts";
 
 export const configMeta = {
@@ -9,7 +12,9 @@ export const configMeta = {
   type: "safe",
 };
 
-export type ExtraProps = ConnectorWithFilteredChains & WidgetConnector;
+export type ExtraProps = ConnectorWithFilteredChains &
+  ConnectorWithProposals &
+  WidgetConnector;
 
 type SafeConnector = Connector & ExtraProps;
 

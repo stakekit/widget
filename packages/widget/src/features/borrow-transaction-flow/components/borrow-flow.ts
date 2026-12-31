@@ -22,7 +22,10 @@ import {
   BorrowOperations,
   getApiRejectionReason,
 } from "../../../services/api/operations.ts";
-import { borrowRoutes } from "../../../services/navigation/routes.ts";
+import {
+  borrowRoutes,
+  yieldRoutes,
+} from "../../../services/navigation/routes.ts";
 import { BorrowTransactionWorkflowInput } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import {
   formatTokenAmount,
@@ -57,19 +60,11 @@ import { BorrowCompletePage, RefreshSettledPosition } from "./complete-page.ts";
 import { BorrowReviewPage, borrowFlowDestination } from "./review-page.ts";
 
 /**
- * The routes of the Borrow flows, and the pages they begin on: the Borrow
- * entry, and a market position, where its flows finish.
+ * Every route, not only the Borrow flows' own: the Router tells a flow
+ * nothing of a route its union lacks, and one the user left for would go
+ * unnoticed while the page still draws its exit.
  */
-export const BorrowFlowRoute = Route.union({
-  Borrow: borrowRoutes.Borrow,
-  BorrowReview: borrowRoutes.BorrowReview,
-  BorrowSteps: borrowRoutes.BorrowSteps,
-  BorrowComplete: borrowRoutes.BorrowComplete,
-  BorrowPosition: borrowRoutes.BorrowPosition,
-  BorrowPositionReview: borrowRoutes.BorrowPositionReview,
-  BorrowPositionSteps: borrowRoutes.BorrowPositionSteps,
-  BorrowPositionComplete: borrowRoutes.BorrowPositionComplete,
-});
+export const BorrowFlowRoute = Route.union({ ...yieldRoutes, ...borrowRoutes });
 export type BorrowFlowRoute = typeof BorrowFlowRoute.Type;
 
 /** The intake a Review route carries; null on any other route or without one. */

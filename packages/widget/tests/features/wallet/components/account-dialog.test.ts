@@ -5,6 +5,7 @@ import { Component } from "effect/ui";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
+import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
 import {
   AccountModal,
   AccountModalMessage,
@@ -16,6 +17,7 @@ import { DisconnectWallet } from "../../../../src/features/wallet/components/cha
 import { WalletKey } from "../../../../src/features/wallet/components/wallet-key.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { walletCommandIdentity } from "../../../../src/services/wallet/wallet-command-identity.ts";
+import { yieldApiYieldFixture } from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
@@ -25,6 +27,26 @@ const second = connectedWallet({
 });
 
 const copied = Locator.text("Copied!", { exact: true });
+
+/** The dialog open, with nothing copied, held or guarded. */
+const opened = {
+  open: true,
+  copy: null,
+  copies: 0,
+  guarded: false,
+  requestOpen: false,
+  held: null,
+  switchFailed: false,
+} as const;
+
+/** The gas token balance the API reads for a wallet on Ethereum. */
+const gasBalance = (amount: string) => [
+  {
+    token: yieldApiYieldFixture().token,
+    amount: exactDecimal(amount),
+    availableYields: [],
+  },
+];
 
 describe("AccountModal", () => {
   it.effect("opens from its pill and reports it, and closes", () =>
@@ -52,14 +74,7 @@ describe("AccountModal", () => {
         const owner = walletCommandIdentity(first);
         s.shared(WidgetInstanceKey, yield* instanceShare())
           .shared(WalletKey, walletShare(first))
-          .given({
-            open: true,
-            copy: null,
-            copies: 0,
-            guarded: false,
-            held: null,
-            switchFailed: false,
-          })
+          .given(opened)
           .loaded("balances", [])
           .click(Locator.testId("wallet-account-copy"))
           .resolve(CopyAddress, AccountModalMessage.CopiedAddress({ owner }))
@@ -91,16 +106,32 @@ describe("AccountModal", () => {
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare(second))
         .given({
-          open: true,
+          ...opened,
           copy: { id: 1, owner: walletCommandIdentity(first) },
           copies: 1,
-          guarded: false,
-          held: null,
-          switchFailed: false,
         })
         .loaded("balances", [])
         .expect(copied)
         .toBeAbsent();
+    })
+  );
+
+  it.effect("never shows the last account's balance as the new one's", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AccountModal, { size: "sm" });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, walletShare(first))
+        .given(opened)
+        .loaded("balances", gasBalance("1.5"))
+        .expect(Locator.text("1.5 ETH"))
+        .toExist()
+        // Another account connects while its own balance still loads.
+        .shared(WalletKey, walletShare(second))
+        .expect(Locator.text("1.5 ETH"))
+        .toBeAbsent()
+        .loaded("balances", gasBalance("2"))
+        .expect(Locator.text("2 ETH"))
+        .toExist();
     })
   );
 
@@ -121,14 +152,7 @@ describe("AccountModal", () => {
       const s = yield* Story.make(AccountModal, { size: "sm" });
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare(first))
-        .given({
-          open: true,
-          copy: null,
-          copies: 0,
-          guarded: false,
-          held: null,
-          switchFailed: false,
-        })
+        .given(opened)
         .loaded("balances", [])
         .send(AccountModalMessage.PressedDisconnect())
         .expectExact(DisconnectWallet)
@@ -148,7 +172,12 @@ describe("AccountModal", () => {
           .send(AccountModalMessage.PressedTrigger())
           .resolve(TrackAccountDialog, Component.noop)
           .loaded("balances", [])
-          .send(AccountModalMessage.ChangedLeaveGuarded({ guarded: true }))
+          .send(
+            AccountModalMessage.ChangedLeaveGuarded({
+              guarded: true,
+              requestOpen: false,
+            })
+          )
           .send(AccountModalMessage.PressedDisconnect())
           .expectNone();
         assert.deepStrictEqual(s.model.held, { _tag: "Disconnect" });
@@ -171,9 +200,19 @@ describe("AccountModal", () => {
       const s = yield* Story.make(AccountModal, { size: "sm" });
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare(first))
-        .send(AccountModalMessage.ChangedLeaveGuarded({ guarded: true }))
+        .send(
+          AccountModalMessage.ChangedLeaveGuarded({
+            guarded: true,
+            requestOpen: false,
+          })
+        )
         .send(AccountModalMessage.PressedDisconnect())
-        .send(AccountModalMessage.ChangedLeaveGuarded({ guarded: false }));
+        .send(
+          AccountModalMessage.ChangedLeaveGuarded({
+            guarded: false,
+            requestOpen: false,
+          })
+        );
       assert.isNull(s.model.held);
 
       s.send(AccountModalMessage.PressedDisconnect())
@@ -194,14 +233,7 @@ describe("AccountModal", () => {
       const account = Locator.testId(`wallet-account-${other}`);
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare(ledger))
-        .given({
-          open: true,
-          copy: null,
-          copies: 0,
-          guarded: false,
-          held: null,
-          switchFailed: false,
-        })
+        .given(opened)
         .loaded("balances", [])
         .click(account)
         .resolve(SwitchAccount, AccountModalMessage.FailedSwitch())

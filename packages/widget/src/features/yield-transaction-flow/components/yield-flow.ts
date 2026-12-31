@@ -15,7 +15,11 @@ import { Html } from "effect/ui/html";
 import { otherReceiver } from "../../../domain/activity/action-capabilities.ts";
 import { YieldAction } from "../../../domain/earn/action-models.ts";
 import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
-import { yieldRoutes } from "../../../services/navigation/routes.ts";
+import {
+  borrowRoutes,
+  yieldRoutes,
+} from "../../../services/navigation/routes.ts";
+import { canTrackExternalRequests } from "../../../services/wallet/external-provider.ts";
 import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
 import { Card, Notice, Stack } from "../../../ui/index.ts";
 import { PendingApprovalsNotice } from "../../preferences/views.ts";
@@ -44,9 +48,11 @@ import {
   trackedPages,
 } from "../model/execution-view.ts";
 import {
+  awaitsWallet,
   getYieldTransactionStepsView,
   hasExecutionEnded,
   isYieldTransactionWorkflowFinished,
+  wrappedTokenOf,
 } from "../model/execution.ts";
 import { ReviewStatusKey } from "../model/review.ts";
 import { plannedStepsOf, workflowInputOf } from "../model/workflow-input.ts";
@@ -71,29 +77,11 @@ import {
 } from "./review-page.ts";
 
 /**
- * The routes of the Yield flows, and the pages they start from, finish on or
- * open: Earn, a position, and Activity.
+ * Every route, not only the Yield flows' own: the Router tells a flow
+ * nothing of a route its union lacks, and one the user left for would go
+ * unnoticed while the page still draws its exit.
  */
-export const YieldFlowRoute = Route.union({
-  Earn: yieldRoutes.Earn,
-  PositionDetails: yieldRoutes.PositionDetails,
-  Activity: yieldRoutes.Activity,
-  EarnReview: yieldRoutes.EarnReview,
-  EarnSteps: yieldRoutes.EarnSteps,
-  EarnComplete: yieldRoutes.EarnComplete,
-  PositionStakeReview: yieldRoutes.PositionStakeReview,
-  PositionStakeSteps: yieldRoutes.PositionStakeSteps,
-  PositionStakeComplete: yieldRoutes.PositionStakeComplete,
-  PositionExitReview: yieldRoutes.PositionExitReview,
-  PositionExitSteps: yieldRoutes.PositionExitSteps,
-  PositionExitComplete: yieldRoutes.PositionExitComplete,
-  PositionManageReview: yieldRoutes.PositionManageReview,
-  PositionManageSteps: yieldRoutes.PositionManageSteps,
-  PositionManageComplete: yieldRoutes.PositionManageComplete,
-  ActivityAction: yieldRoutes.ActivityAction,
-  ActivityActionSteps: yieldRoutes.ActivityActionSteps,
-  ActivityActionComplete: yieldRoutes.ActivityActionComplete,
-});
+export const YieldFlowRoute = Route.union({ ...yieldRoutes, ...borrowRoutes });
 export type YieldFlowRoute = typeof YieldFlowRoute.Type;
 
 /**
@@ -508,6 +496,13 @@ export const YieldFlowNoDeps = flow.component(
             yieldId: subject.yieldDto.id,
           });
           const presentation = { t, locale: translator.language };
+          const acceptsExternalRequest =
+            state.current?.acceptsExternalRequest === true;
+          // Its wallet answered: nothing waits there, or in Activity.
+          const requestAnswered =
+            acceptsExternalRequest &&
+            canTrackExternalRequests(configuration.externalProviders) &&
+            !awaitsWallet(state);
           return transactionFlowStepsPage(h, {
             ...session,
             translator,
@@ -517,13 +512,14 @@ export const YieldFlowNoDeps = flow.component(
                 : "steps.title"
             ),
             notice:
-              state.phase === "awaiting" || hasExecutionEnded(state)
+              state.phase === "awaiting" ||
+              hasExecutionEnded(state) ||
+              requestAnswered
                 ? null
                 : PendingApprovalsNotice(h, {
                     translator,
                     configuration,
-                    acceptsExternalRequest:
-                      state.current?.acceptsExternalRequest === true,
+                    acceptsExternalRequest,
                   }),
             rows: stepsRows(t, steps),
             numbered: steps.numbered,
@@ -538,8 +534,13 @@ export const YieldFlowNoDeps = flow.component(
               flow: intake,
               subject,
               source,
+              hideGasFee: configuration.hideGasFee,
             }),
-            leave: { ...leave, resumable: steps.resumable },
+            leave: {
+              ...leave,
+              resumable: steps.resumable,
+              wrappedToken: wrappedTokenOf(state, subject.yieldDto),
+            },
           });
         },
         complete: ({ header, intake, state, owner }) => {

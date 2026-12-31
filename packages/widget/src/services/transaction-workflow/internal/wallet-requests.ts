@@ -7,9 +7,18 @@ import {
   FiberSet,
   Option,
   Ref,
+  Stream,
 } from "effect";
 
-import type { WalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
+import {
+  sameWalletScopeOwner,
+  type WalletScopeOwner,
+  walletScopeOwnerKey,
+} from "../../../domain/wallet/wallet-scope.ts";
+import {
+  type ExecutedProposal,
+  isConnectorWithProposals,
+} from "../../wallet/wallet-connectors.ts";
 import {
   mayStillBeSent,
   type WalletOutcomeUnknownError,
@@ -144,6 +153,10 @@ type Send = (
  * same. One the wallet proposed to its Safe is kept too: whoever joins it, by
  * Retry or a new Execution, follows that proposal, whatever became of the
  * payload since. A Direct Transaction's answer is the Ledger's to keep.
+ *
+ * A Safe's owners may also execute a Yield proposal once nobody follows it, or
+ * after the page was loaded again. While that Safe is connected, its hash is
+ * then registered without an Execution.
  */
 export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
   heldHashes: HeldHashRegistration
@@ -407,6 +420,56 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     return delivery;
   };
 
+  /** Registers the hash of a proposal, unless an Execution's request does. */
+  const registerExecuted = (
+    owner: WalletScopeOwner,
+    { hash, onRegistered, transactionId }: ExecutedProposal
+  ) =>
+    Effect.suspend(() => {
+      const request = requests.get("Yield")?.get(transactionId);
+      if (request && !request.follow) return Effect.void;
+      return heldHashes.registerLateAnswer(
+        { _tag: "Yield", transaction: { id: transactionId } },
+        { broadcasted: true, signedTx: hash },
+        owner,
+        onRegistered
+      );
+    });
+
+  yield* wallet.states.pipe(
+    Stream.map(({ connection }) =>
+      connection.status === "connected" &&
+      isConnectorWithProposals(connection.connector)
+        ? {
+            connector: connection.connector,
+            owner: walletScopeOwnerKey(connection),
+          }
+        : null
+    ),
+    Stream.changesWith(
+      (left, right) =>
+        left === right ||
+        (left !== null &&
+          right !== null &&
+          left.connector === right.connector &&
+          sameWalletScopeOwner(left.owner, right.owner))
+    ),
+    Stream.switchMap((safe) =>
+      safe === null
+        ? Stream.empty
+        : safe.connector
+            .executedProposals(safe.owner)
+            .pipe(
+              Stream.mapEffect((executed) =>
+                registerExecuted(safe.owner, executed)
+              )
+            )
+    ),
+    Stream.orDie,
+    Stream.runDrain,
+    Effect.forkScoped
+  );
+
   // `ask` and `join` find and hold a request in one step, so nothing opens a
   // second one in between. A workflow must `release` what it holds as it ends.
   return {
@@ -450,6 +513,11 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
           Effect.onExit(() => Effect.sync(() => delivery.told.add(holder)))
         );
       }),
+    /**
+     * Registers the External Request ID an Execution holds, telling the host
+     * if Yield refuses it.
+     */
+    registerExternalRequest: heldHashes.registerCurrentRequest,
     release,
     /** Who opened what `holder` holds, whose payload the wallet was shown. */
     openedBy: (holder: Holder): WalletRequester | undefined =>

@@ -32,6 +32,7 @@ import {
   connectPickerSections,
   connectPickerSessions,
 } from "../model/connect-picker.ts";
+import { pairingLinkSubscription } from "./pairing-link.ts";
 import { WalletAlert } from "./wallet-alert.ts";
 import { WalletIcon } from "./wallet-icon.ts";
 
@@ -136,7 +137,9 @@ const groupNameKeys: Readonly<
  * in place as results settle. It steps aside while a wallet SDK's own modal
  * shows, such as AppKit's. Where AppKit cannot show a WalletConnect pairing,
  * the picker shows its link to copy in place of the wallets, until the
- * attempt ends.
+ * attempt ends. It opens for that alone when the pairing started elsewhere,
+ * such as from a network switch, and closing it ends the attempt, as closing
+ * AppKit does.
  */
 const ConnectDialogNoDeps = Html.component({
   name: "ConnectDialog",
@@ -146,7 +149,9 @@ const ConnectDialogNoDeps = Html.component({
     ecosystemId: Schema.NullOr(Schema.String),
     picker: PickerSchema,
     attempt: ConnectionAttempt,
-    /** The pairing link to copy into a wallet, while one is waiting. */
+    /** A pairing link waits to be copied into a wallet. */
+    pairing: Schema.Boolean,
+    /** The link shown in place of the wallets, also as the dialog closes. */
     pairingLink: Schema.NullOr(Schema.String),
   }),
   message: ConnectDialogMessage,
@@ -157,18 +162,26 @@ const ConnectDialogNoDeps = Html.component({
     ecosystemId: null,
     picker: closedPicker,
     attempt: "Idle" as const,
+    pairing: false,
     pairingLink: null,
   }),
   update: {
     // Each open starts on every ecosystem; a closing picker keeps its
-    // filter, so it animates away showing what it showed.
+    // filter or its pairing link, so it animates away showing what it showed.
     ChangedOpen: ($, { open }) =>
       open && !$.model.open
-        ? $.evolve({ open, ecosystemId: null })
+        ? $.evolve({
+            open,
+            ecosystemId: null,
+            pairingLink: $.model.pairing ? $.model.pairingLink : null,
+          })
         : $.evolve({ open }),
     ChangedPicker: ($, { picker }) => $.evolve({ picker }),
     ChangedAttempt: ($, { attempt }) => $.evolve({ attempt }),
-    ChangedPairingLink: ($, { link }) => $.evolve({ pairingLink: link }),
+    ChangedPairingLink: ($, { link }) =>
+      link === null && !$.model.open
+        ? $.evolve({ pairing: false })
+        : $.evolve({ pairing: link !== null, pairingLink: link }),
     RequestedClose: ($) => $.run(CloseConnectDialog.make()),
     PressedBack: ($) => $.run(ReopenConnectDialog.make()),
     ChangedEcosystems: ($, { ids }) => {
@@ -230,15 +243,8 @@ const ConnectDialogNoDeps = Html.component({
         )
       )
     ),
-    Subscription.make(
-      "pairing-link",
-      Stream.unwrap(
-        WalletModal.useSync((modal) => modal.pairingLink.changes)
-      ).pipe(
-        Stream.map((link) =>
-          ConnectDialogMessage.ChangedPairingLink({ link: link ?? null })
-        )
-      )
+    pairingLinkSubscription((link) =>
+      ConnectDialogMessage.ChangedPairingLink({ link })
     ),
   ],
   view: (h, model) => {
@@ -258,13 +264,14 @@ const ConnectDialogNoDeps = Html.component({
     return Modal(h, {
       props: {
         id: connectDialogId,
-        open: model.open,
+        open: model.open || model.pairing,
         title: t("wallet_modal.connect_wallet"),
         closeLabel: t("wallet_modal.close"),
         testId: "wallet-connect-dialog",
         bodyTestId: "wallet-connect-list",
+        // Only the picker has wallets to go back to.
         back:
-          model.pairingLink === null
+          model.pairingLink === null || !model.open
             ? undefined
             : { label: t("shared.back"), testId: "wallet-connect-back" },
       },

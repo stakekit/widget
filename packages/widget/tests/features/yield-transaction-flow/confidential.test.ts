@@ -25,7 +25,7 @@ import {
   workflowInputOf,
 } from "../../../src/features/yield-transaction-flow/model/workflow-input.ts";
 import type { ActionPreviewRequest } from "../../../src/services/api/operations.ts";
-import { EvmRpc } from "../../../src/services/evm-rpc/evm-rpc.ts";
+import { EvmRpc, EvmRpcError } from "../../../src/services/evm-rpc/evm-rpc.ts";
 /**
  * A confidential vault's Yield flow (ported from the old package's
  * `yield-flow-confidential.test.ts` and the confidential cases of
@@ -293,6 +293,27 @@ describe("confidential vault Review", () => {
           }))
         ).toEqual([{ fallbackGas: [null, 400_000n], from: address }]);
       })
+  );
+
+  it.effect("lists an approve and wrap whose gas can't be estimated", () =>
+    Effect.gen(function* () {
+      const flow = yield* openFlow(vaultEnterFlow("underlying"), {
+        evmRpc: {
+          estimateFee: () =>
+            Effect.fail(
+              new EvmRpcError({ cause: "offline", operation: "estimate-fee" })
+            ),
+        },
+        zama: {
+          planConversion: () =>
+            Effect.succeed([direct("APPROVAL"), direct("WRAP")]),
+        },
+      });
+
+      const { conversion } = yield* flow.review;
+
+      expect(conversion).toEqual({ pending: ["APPROVAL", "WRAP"], gas: null });
+    })
   );
 
   it.effect(

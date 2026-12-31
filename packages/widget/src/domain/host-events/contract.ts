@@ -59,8 +59,8 @@ export type HostEventDetails = {
   readonly "yield-config-warning": ConfigurationIssue;
   /**
    * Yield refused to register a request the host wallet holds, so it will not
-   * track what the wallet broadcasts for it. The widget sends it after the
-   * user left the transaction, never for a failure that may pass.
+   * track what the wallet broadcasts for it. The widget sends it once per
+   * request, at the first refusal, never for a failure that may pass.
    */
   readonly "yield-external-request-untracked": UntrackedExternalRequest;
   /** The widget failed, or does not render (a second widget on the page). */

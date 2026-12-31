@@ -12,6 +12,7 @@ import { sameWalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import { EvmRpc, EvmRpcError } from "../../evm-rpc/evm-rpc.ts";
 import { TrackingService } from "../../tracking/tracking-service.ts";
 import { trackEventDetail } from "../../tracking/types.ts";
+import { isConnectorWithProposals } from "../../wallet/wallet-connectors.ts";
 import { WalletService } from "../../wallet/wallet-service.ts";
 import type {
   BorrowTransactionMeta,
@@ -353,6 +354,41 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
     }
   );
 
+  /**
+   * Waits for the proposal an earlier page left in the Safe for the current
+   * transaction, never making another; `None` without one.
+   */
+  const followProposal = Effect.fn("TransactionWorkflow.followProposal")(
+    function* (input: SigningInput) {
+      const { context, expectedOwner } = input;
+      const described = yield* describe(input);
+      const { failWallet, requester } = described;
+      const { source } = requester;
+      const { connection } = yield* wallet.state.pipe(Effect.catch(failWallet));
+      if (
+        source._tag !== "Yield" ||
+        connection.status !== "connected" ||
+        !isConnectorWithProposals(connection.connector) ||
+        !sameWalletScopeOwner(connection, expectedOwner)
+      ) {
+        return Option.none();
+      }
+      const proposal = connection.connector.followProposal(
+        expectedOwner,
+        source.transaction.id
+      );
+      if (!proposal) return Option.none();
+      const answer = yield* requests
+        .ask(
+          requester,
+          Effect.succeed(() => proposal)
+        )
+        .pipe(Effect.catch(failWallet));
+      const signed = yield* signedBy(context, answer, described);
+      return Option.some(signed);
+    }
+  );
+
   const prepareAndSign = Effect.fn("TransactionWorkflow.prepareAndSign")(
     function* (input: SigningInput) {
       const { context, expectedOwner, ledger } = input;
@@ -562,5 +598,5 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
     }
   );
 
-  return { joinWalletRequest, prepareAndSign } as const;
+  return { followProposal, joinWalletRequest, prepareAndSign } as const;
 });

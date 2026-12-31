@@ -156,6 +156,16 @@ const registrationRefusal = (status: number) =>
     operation: "yield-transaction-external",
   } as never);
 const rejectedRegistration = registrationRefusal(400);
+const unreachable = (operation: string) =>
+  new ApiRequestError({
+    cause: new HttpClientError.HttpClientError({
+      reason: new HttpClientError.TransportError({
+        request: registrationRequest,
+      }),
+    }),
+    failure: { _tag: "Unreachable" },
+    operation,
+  } as never);
 
 /** Answers `awaitOutcome` once the test settles the request. */
 const makeExternalRequests = Effect.fn("test.makeExternalRequests")(
@@ -705,9 +715,57 @@ describe("External Request registration after leaving", () => {
         expect(signTransaction).toHaveBeenCalledOnce();
       })
   );
+
+  it.effect(
+    "keeps registering a request left while offline, a minute apart, until Yield is reached",
+    () =>
+      Effect.gen(function* () {
+        const requests = yield* makeExternalRequests();
+        const signTransaction = scriptedWallet([{ externalId }]);
+        let online = false;
+        let attempts = 0;
+        const report = vi.fn((_command: unknown) =>
+          Effect.suspend(() => {
+            attempts += 1;
+            return online
+              ? Effect.succeed(registeredReceipt)
+              : Effect.fail(unreachable("yield-transaction-external"));
+          })
+        );
+        const { leave, machine } = yield* startWorkflow({
+          externalRequests: requests.service,
+          key: input([transaction("tx-1", 0)]),
+          signTransaction,
+          yieldOperations: { reportExternalTransaction: report },
+        });
+
+        yield* reach(machine, tagged("Submitting"));
+        yield* leave;
+        yield* TestClock.adjust("1 hour");
+        const anHourIn = attempts;
+        yield* TestClock.adjust("10 minutes");
+        expect(attempts).toBe(anHourIn + 10);
+
+        online = true;
+        yield* TestClock.adjust("1 minute");
+        yield* Deferred.await(requests.refreshed);
+        yield* TestClock.adjust("1 hour");
+        expect(attempts).toBe(anHourIn + 11);
+        expect(report).toHaveBeenLastCalledWith({
+          externalId,
+          status: "PENDING",
+          transactionId: "tx-1",
+        });
+        expect(signTransaction).toHaveBeenCalledOnce();
+      })
+  );
 });
 
-describe("External Request Yield refuses to register after leaving", () => {
+describe("External Request Yield refuses to register", () => {
+  const untracked = (status: number) => ({
+    type: "yield-external-request-untracked",
+    detail: { externalId, status, transactionId: "tx-1" },
+  });
   const unreadable = new ApiRequestError({
     cause: new Error("unreadable"),
     failure: { _tag: "UnreadableResponse", status: 200 },
@@ -736,30 +794,66 @@ describe("External Request Yield refuses to register after leaving", () => {
     })
   );
 
-  it.effect.each([409, 412])("tells the host once (%d)", (status) =>
+  it.effect.each([409, 412])(
+    "tells the host at the first refusal, and not again on Retry or after leaving (%d)",
+    (status) =>
+      Effect.gen(function* () {
+        const requests = yield* makeExternalRequests();
+        const signTransaction = scriptedWallet([{ externalId }]);
+        const report = vi.fn(() => Effect.fail(registrationRefusal(status)));
+        const { hostEvents, leave, machine } = yield* startWorkflow({
+          externalRequests: requests.service,
+          key: input([transaction("tx-1", 0)]),
+          signTransaction,
+          yieldOperations: { reportExternalTransaction: report },
+        });
+
+        yield* reach(machine, tagged("SubmissionFailed"));
+        expect(hostEvents()).toEqual([untracked(status)]);
+
+        yield* machine.dispatch({ _tag: "Retry" });
+        yield* reach(
+          machine,
+          (state) =>
+            state._tag === "SubmissionFailed" && report.mock.calls.length === 2
+        );
+        yield* leave;
+        yield* TestClock.adjust("1 minute");
+
+        expect(hostEvents()).toEqual([untracked(status)]);
+        expect(report).toHaveBeenCalledTimes(2);
+        expect(signTransaction).toHaveBeenCalledOnce();
+      })
+  );
+
+  it.effect("tells the host of a refusal first seen after the user left", () =>
     Effect.gen(function* () {
       const requests = yield* makeExternalRequests();
-      const signTransaction = scriptedWallet([{ externalId }]);
-      const report = vi.fn(() => Effect.fail(registrationRefusal(status)));
-      const { hostEvents, leave, machine } = yield* startWorkflow({
+      const requested = yield* Deferred.make<void>();
+      const answer = yield* Deferred.make<WalletTransactionResult>();
+      const refused = yield* Deferred.make<void>();
+      const { hostEvents, leave } = yield* startWorkflow({
         externalRequests: requests.service,
         key: input([transaction("tx-1", 0)]),
-        signTransaction,
-        yieldOperations: { reportExternalTransaction: report },
+        signTransaction: () =>
+          Deferred.succeed(requested, undefined).pipe(
+            Effect.andThen(Deferred.await(answer))
+          ),
+        yieldOperations: {
+          reportExternalTransaction: () =>
+            Deferred.succeed(refused, undefined).pipe(
+              Effect.andThen(Effect.fail(registrationRefusal(409)))
+            ),
+        },
       });
 
-      yield* reach(machine, tagged("SubmissionFailed"));
-      expect(hostEvents()).toEqual([]);
+      yield* Deferred.await(requested);
       yield* leave;
+      yield* Deferred.succeed(answer, { externalId });
+      yield* Deferred.await(refused);
       yield* TestClock.adjust("1 minute");
 
-      expect(hostEvents()).toEqual([
-        {
-          type: "yield-external-request-untracked",
-          detail: { externalId, status, transactionId: "tx-1" },
-        },
-      ]);
-      expect(signTransaction).toHaveBeenCalledOnce();
+      expect(hostEvents()).toEqual([untracked(409)]);
     })
   );
 });
@@ -802,15 +896,7 @@ describe("next step after an External Request", () => {
     status: "CONFIRMED",
   });
   const key = input([confirmedExternally, transaction("tx-2", 1)]);
-  const readFailure = new ApiRequestError({
-    cause: new HttpClientError.HttpClientError({
-      reason: new HttpClientError.TransportError({
-        request: HttpClientRequest.get("https://api.test/v1/actions/1"),
-      }),
-    }),
-    failure: { _tag: "Unreachable" },
-    operation: "yield-activity-action",
-  } as never);
+  const readFailure = unreachable("yield-activity-action");
 
   it.effect(
     "reads the action again when it could not be read, and signs only once it can",
@@ -889,7 +975,7 @@ describe("next step after an External Request", () => {
       name: "another step is next",
       action: readAction([
         confirmedExternally,
-        transaction("tx-2", 1, { status: "CONFIRMED" }),
+        transaction("tx-2", 1, { status: "SKIPPED" }),
         transaction("tx-3", 2),
       ]),
     },

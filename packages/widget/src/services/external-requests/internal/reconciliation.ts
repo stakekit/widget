@@ -20,7 +20,8 @@ import {
 } from "../../../domain/wallet/wallet-scope.ts";
 import type { YieldOperations } from "../../api/operations.ts";
 import type { YieldResourceSource } from "../../api/resource-sources.ts";
-import type { ExternalProvider } from "../../wallet/external-provider.ts";
+import type { ExternalProviderSnapshot } from "../../config/external-provider-snapshot.ts";
+import { ExternalProvider } from "../../wallet/external-provider.ts";
 
 /** How long Yield may take to answer before a call to it counts as failed. */
 export const yieldTimeout = Duration.seconds(30);
@@ -137,25 +138,29 @@ const outcomeByHostStatus = {
 >;
 
 /**
- * Asks the host about one request and records its outcome with Yield.
- * `isCurrent` is checked once the host answers: an answer for a wallet or
- * provider that was replaced meanwhile is dropped, never recorded. A host
- * that rejects the lookup may be denying access, so it discloses nothing;
- * one that takes too long only fails.
+ * Asks the host about one request and records its outcome with Yield. `host`
+ * is the wallet configured now for the request's owner, null once that owner
+ * isn't connected: an answer that comes after is dropped, never recorded. One
+ * that comes after the host passed a new provider for the same owner counts: a
+ * host that renders again builds one each time, and the ID names one request,
+ * whichever provider answers for it. A host that rejects the lookup may be
+ * denying access, so it discloses nothing; one that takes too long only fails.
  */
 export const reconcile = Effect.fn("ExternalRequests.reconcile")(function* (
   operations: YieldOperations["Service"],
-  provider: ExternalProvider,
-  { externalId, transactionId }: PendingRequest,
-  isCurrent: Effect.Effect<boolean>
+  host: Effect.Effect<ExternalProviderSnapshot | null>,
+  { externalId, transactionId }: PendingRequest
 ) {
+  const asked = yield* host;
+  if (asked === null) return { _tag: "Unanswered" } as const;
+  const provider = new ExternalProvider({ current: asked });
   const status = yield* provider.getTransactionStatus(externalId).pipe(
     Effect.timeout("10 seconds"),
     Effect.catchTag("ExternalProviderError", () =>
       Effect.succeed({ status: "refused" } as const)
     )
   );
-  if (!(yield* isCurrent)) return { _tag: "Unanswered" } as const;
+  if ((yield* host) === null) return { _tag: "Unanswered" } as const;
   switch (status.status) {
     case "not_found":
     case "refused":

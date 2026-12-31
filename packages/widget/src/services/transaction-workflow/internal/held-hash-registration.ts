@@ -1,5 +1,7 @@
-import { Duration, Effect, FiberMap, Match, Schedule } from "effect";
+import { Effect, FiberMap, Match, Schedule } from "effect";
 
+import type { Transaction as BorrowTransaction } from "../../../domain/borrow/transaction.ts";
+import type { ActionTransaction } from "../../../domain/earn/action-models.ts";
 import type {
   ExternalRequestId,
   TransactionHash,
@@ -16,14 +18,16 @@ import {
 import { WidgetDomainEvents } from "../../events/widget-domain-events.ts";
 import { ExternalRequests } from "../../external-requests/external-requests.ts";
 import { HostEvents } from "../../host-events/host-events.ts";
-import type {
-  TransactionWorkflowTransactionFor,
-  WalletAnswer,
-} from "./state.ts";
+import type { WalletAnswer } from "./state.ts";
 
-/** Retries after the first attempt: five attempts in all, 1s, 2s, 4s, 8s apart. */
-const registrationRetries = 4;
-const registrationBackoff = Duration.seconds(1);
+const registrationBackoff = Schedule.exponential("1 second");
+/** Five attempts in all, 1s, 2s, 4s and 8s apart. */
+const limitedRetries = Schedule.upTo(registrationBackoff, { times: 4 });
+/** At most a minute apart, for as long as the Widget Instance lives. */
+const endlessRetries = Schedule.min([
+  registrationBackoff,
+  Schedule.spaced("1 minute"),
+]);
 
 /**
  * What Yield answers once it checked the ID and refused it: another ID or
@@ -33,39 +37,32 @@ const registrationBackoff = Duration.seconds(1);
 const refusedRegistrationStatuses: ReadonlySet<number> = new Set([409, 412]);
 
 /** A transaction whose broadcast hash an API records; Direct ones it does not. */
-export type ApiRecordedSource = TransactionWorkflowTransactionFor<
-  "Borrow" | "Yield"
->["source"];
+export type ApiRecordedSource =
+  | {
+      readonly _tag: "Yield";
+      readonly transaction: Pick<ActionTransaction, "id">;
+    }
+  | {
+      readonly _tag: "Borrow";
+      readonly transaction: Pick<BorrowTransaction, "id">;
+    };
 
-type YieldSource = TransactionWorkflowTransactionFor<"Yield">["source"];
+type YieldSource = Extract<ApiRecordedSource, { readonly _tag: "Yield" }>;
 
 /** A failed registration retries only while its failure is transient. */
 const retryTransientRegistration = <
   A,
   E extends Parameters<typeof isTransientApiFailure>[0],
 >(
-  register: Effect.Effect<A, E>
+  register: Effect.Effect<A, E>,
+  retries: Schedule.Schedule<unknown>
 ) =>
   register.pipe(
-    Effect.retry({
-      schedule: Schedule.exponential(registrationBackoff),
-      times: registrationRetries,
-      while: isTransientApiFailure,
-    })
+    Effect.retry({ schedule: retries, while: isTransientApiFailure })
   );
 
-export const registerPendingRequest = (
-  operations: YieldOperations["Service"],
-  source: YieldSource,
-  externalId: ExternalRequestId
-) =>
-  retryTransientRegistration(
-    operations.reportExternalTransaction({
-      transactionId: source.transaction.id,
-      externalId,
-      status: "PENDING",
-    })
-  );
+const requestKey = (source: YieldSource, externalId: ExternalRequestId) =>
+  `external:${source.transaction.id}:${externalId}`;
 
 /**
  * Registers Held Hashes. A wallet that broadcast a transaction returns its
@@ -81,8 +78,11 @@ export const registerPendingRequest = (
  * An External Request ID the host accepted is held the same way: until Yield
  * acknowledges it, nobody can resume the request, so it is registered with
  * the same ID — never by asking the wallet again — after the workflow ends.
- * The host still holds a request Yield refuses, so the host is told; a failure
- * that leaves open whether Yield registered it is only logged.
+ * The host may broadcast it at any later time, so its attempts don't run out
+ * while the failure is transient. The host still holds a request Yield
+ * refuses, so the host is told at the first refusal, whether or not an
+ * Execution waits; a failure that leaves open whether Yield registered it is
+ * only logged.
  */
 export const makeHeldHashRegistration = Effect.gen(function* () {
   const [
@@ -99,6 +99,8 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
     WidgetDomainEvents,
   ]);
   const registrations = yield* FiberMap.make<string>();
+  /** The External Requests Yield refused, each told to the host once. */
+  const refused = new Set<string>();
 
   const registerHash = (
     source: ApiRecordedSource,
@@ -128,7 +130,7 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
       workflowKind: source._tag,
     };
 
-    return retryTransientRegistration(register).pipe(
+    return retryTransientRegistration(register, limitedRetries).pipe(
       Effect.matchEffect({
         onFailure: (cause) =>
           Effect.logWarning("Held broadcast hash was not registered").pipe(
@@ -156,34 +158,63 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
     );
   };
 
+  const registerPendingRequest = (
+    source: YieldSource,
+    externalId: ExternalRequestId,
+    retries: Schedule.Schedule<unknown>
+  ) =>
+    retryTransientRegistration(
+      yieldOperations.reportExternalTransaction({
+        transactionId: source.transaction.id,
+        externalId,
+        status: "PENDING",
+      }),
+      retries
+    ).pipe(
+      Effect.tapError((cause) => {
+        const key = requestKey(source, externalId);
+        if (
+          cause._tag !== "ApiRequestError" ||
+          cause.failure._tag !== "ErrorStatus" ||
+          !refusedRegistrationStatuses.has(cause.failure.status) ||
+          refused.has(key)
+        ) {
+          return Effect.void;
+        }
+        refused.add(key);
+        return hostEvents.dispatch("yield-external-request-untracked", {
+          externalId,
+          transactionId: source.transaction.id,
+          status: cause.failure.status,
+        });
+      })
+    );
+
+  /** Registers the ID an Execution holds, which offers Retry once it fails. */
+  const registerCurrentRequest = (
+    source: YieldSource,
+    externalId: ExternalRequestId
+  ) => registerPendingRequest(source, externalId, limitedRetries);
+
   /** Registers an External Request ID no Execution is left to register. */
   const registerExternalRequest = (
     source: YieldSource,
     externalId: ExternalRequestId,
     onRegistered: Effect.Effect<void>
   ): Effect.Effect<void> => {
+    const key = requestKey(source, externalId);
+    if (refused.has(key)) return Effect.void;
     const annotations = {
       event: "held_external_request_registration",
       externalId,
       transactionId: source.transaction.id,
     };
 
-    return registerPendingRequest(yieldOperations, source, externalId).pipe(
+    return registerPendingRequest(source, externalId, endlessRetries).pipe(
       Effect.matchEffect({
         onFailure: (cause) =>
           Effect.logWarning("Held External Request was not registered").pipe(
-            Effect.annotateLogs({ ...annotations, cause }),
-            Effect.andThen(
-              cause._tag === "ApiRequestError" &&
-                cause.failure._tag === "ErrorStatus" &&
-                refusedRegistrationStatuses.has(cause.failure.status)
-                ? hostEvents.dispatch("yield-external-request-untracked", {
-                    externalId,
-                    transactionId: source.transaction.id,
-                    status: cause.failure.status,
-                  })
-                : Effect.void
-            )
+            Effect.annotateLogs({ ...annotations, cause })
           ),
         // Reconciliation tracks it from now on, as for any request it finds.
         onSuccess: () =>
@@ -193,9 +224,7 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
             Effect.andThen(externalRequests.refresh)
           ),
       }),
-      FiberMap.run(registrations, `external:${externalId}`, {
-        onlyIfMissing: true,
-      }),
+      FiberMap.run(registrations, key, { onlyIfMissing: true }),
       Effect.exit,
       Effect.asVoid
     );
@@ -221,7 +250,7 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
       : Effect.void;
   };
 
-  return { registerLateAnswer } as const;
+  return { registerCurrentRequest, registerLateAnswer } as const;
 });
 
 export type HeldHashRegistration = Effect.Success<

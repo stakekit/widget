@@ -126,6 +126,7 @@ describe("What an entry receives, on Steps and Complete", () => {
       ...stepsDetails({
         ...presentation,
         source: { _tag: "Action", action, previewedAt: null },
+        hideGasFee: false,
       }).filter(({ testId }) => testId === "steps-details-receive"),
       ...completeView({
         ...presentation,

@@ -206,6 +206,9 @@ describe("Borrow flow: prompting while the wallet signs", () => {
           yield* play.click(Locator.testId("wallet-account-trigger"));
           yield* play.expect(disconnect).toHaveCount(1);
           yield* play.click(disconnect);
+          yield* play
+            .expect(dialog)
+            .toHaveText(/still open in your wallet and can still be approved/);
           yield* play.click(stay);
           // Staying returns to the account dialog without disconnecting.
           yield* play.expect(dialog).toBeAbsent();

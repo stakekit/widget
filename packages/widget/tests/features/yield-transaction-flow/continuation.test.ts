@@ -318,6 +318,7 @@ describe("A continued action's Complete", () => {
       stepsDetails({
         ...presentation,
         source: { _tag: "Action", action: claim, previewedAt: null },
+        hideGasFee: false,
       }).flatMap(({ testId, value }) =>
         testId === "steps-details-amount" ? [value] : []
       ),

@@ -173,13 +173,14 @@ export const stepsSummary = ({
 
 /**
  * What the Steps run, as Review showed it, under them: the amount and its
- * fiat value, the yield and its provider, the estimated gas, and what an
- * entry returns. A part not known here is left out.
+ * fiat value, the yield and its provider, the estimated gas unless the host
+ * hides it, and what an entry returns. A part not known here is left out.
  */
 export const stepsDetails = ({
   flow,
   subject,
   source,
+  hideGasFee,
   t,
   locale,
 }: Presentation &
@@ -187,6 +188,7 @@ export const stepsDetails = ({
     flow: FlowIntake;
     subject: ExecutionSubject;
     source: ExecutionSource;
+    hideGasFee: boolean;
   }>) => {
   const { amount, token } = stepsSubjectOf(flow);
   const { yieldDto, prices } = subject;
@@ -202,7 +204,7 @@ export const stepsDetails = ({
   // The conversion a confidential deposit runs first has no estimate.
   const gas = formatFeeWithUsd({
     amount:
-      source._tag === "Action"
+      source._tag === "Action" && !hideGasFee
         ? reviewGasAmount(source.action, exactDecimal(0))
         : null,
     locale,
