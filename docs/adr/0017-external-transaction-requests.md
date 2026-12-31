@@ -24,6 +24,12 @@ resume the same Yield Action without keeping the initiating tab open.
   follows each broadcast one until the chain confirms or fails it. A lookup
   failure or loss of access is not permission to sign again. A rejected lookup
   may be a denial, so it hides the host's approvals and link.
+- Only another Wallet Scope Owner starts reconciliation over. A host that
+  renders again passes a new provider object each time, which the Widget can't
+  tell from another wallet with the same address. Either way each lookup uses
+  the provider configured then, and an answer a previous one still gives
+  counts, because the ID names one request of that owner. An answer for an
+  owner no longer connected is dropped.
 - Reconciliation belongs to a service (ADR 0002), not to a Resource, because
   it writes: it registers hashes, reports outcomes and publishes Widget
   Domain Events. It must also run while no component watches it, and the
@@ -39,10 +45,12 @@ the wallet. The cost is a gap: if the Widget Instance disappears between host
 acceptance and registration, the Yield API may never learn which request to
 track. Leave Confirmation therefore stays until the API acknowledges the ID,
 and a failed registration retries with the same ID, never by sending the
-transaction again. The Widget keeps an accepted ID in memory until then, so
-reopening the transaction registers it instead of asking the wallet. If the API
-still refuses it after the user left, the wallet that accepted it is told, as it
-holds a request the API won't track.
+transaction again. After the user left, a failure that may pass is retried for
+as long as the Widget Instance lives. The Widget keeps an accepted ID in memory
+until the API acknowledges it, so reopening the transaction registers it instead
+of asking the wallet. If the API refuses the ID (409 or 412), that is final: the
+wallet that accepted it is told once, at the first refusal, as it holds a
+request the API won't track.
 
 After registration, leaving ends the Execution, not the request. The host
 can report the outcome directly to the Yield API by External Request ID. Without

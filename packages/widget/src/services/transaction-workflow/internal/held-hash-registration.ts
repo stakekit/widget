@@ -1,5 +1,4 @@
 import {
-  Duration,
   Effect,
   Exit,
   Fiber,
@@ -35,9 +34,14 @@ import {
   type TransactionWorkflowTransactionFor,
 } from "../transaction-workflow-model";
 
-/** Retries after the first attempt: five attempts in all, 1s, 2s, 4s, 8s apart. */
-const registrationRetries = 4;
-const registrationBackoff = Duration.seconds(1);
+const registrationBackoff = Schedule.exponential("1 second");
+/** Five attempts in all, 1s, 2s, 4s and 8s apart. */
+const limitedRetries = Schedule.upTo(registrationBackoff, { times: 4 });
+/** At most a minute apart, for as long as the widget lives. */
+const endlessRetries = Schedule.min([
+  registrationBackoff,
+  Schedule.spaced("1 minute"),
+]);
 
 /**
  * What Yield answers once it checked the ID and refused it: another ID or
@@ -56,14 +60,11 @@ const retryTransientRegistration = <
   A,
   E extends Parameters<typeof isTransientApiFailure>[0],
 >(
-  register: Effect.Effect<A, E>
+  register: Effect.Effect<A, E>,
+  retries: Schedule.Schedule<unknown>
 ) =>
   register.pipe(
-    Effect.retry({
-      schedule: Schedule.exponential(registrationBackoff),
-      times: registrationRetries,
-      while: isTransientApiFailure,
-    })
+    Effect.retry({ schedule: retries, while: isTransientApiFailure })
   );
 
 /**
@@ -79,11 +80,13 @@ const retryTransientRegistration = <
  *
  * An External Request the host accepted is held the same way: until Yield
  * acknowledges it, nobody can resume the request, so it is registered with
- * the same ID after the workflow ends. It stays held when those attempts run
- * out, and a workflow that opens its transaction again registers it instead of
- * asking the wallet. The host still holds a request Yield refuses, so the
- * wallet that accepted it is told; a failure that leaves open whether Yield
- * registered it is only logged.
+ * the same ID after the workflow ends. The host may broadcast it at any later
+ * time, so its attempts don't run out while the failure is transient. It stays
+ * held after any other failure but a refusal, and a workflow that opens its
+ * transaction again registers it instead of asking the wallet. The host still
+ * holds a request Yield refuses, so the wallet that accepted it is told at the
+ * first refusal, whether or not an Execution waits; a failure that leaves open
+ * whether Yield registered it is only logged.
  */
 export const makeHeldHashRegistration = Effect.gen(function* () {
   const [borrowOperations, yieldOperations, externalRequests] =
@@ -92,6 +95,8 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
   const walletRequests = yield* FiberSet.make();
   /** The External Requests hosts accepted and Yield has yet to acknowledge. */
   const accepted = new Map<string, WalletExternalRequestResult>();
+  /** The External Requests Yield refused, each told to its wallet once. */
+  const refused = new Set<string>();
   const acceptedKey = (
     owner: WalletScopeOwner,
     transactionId: ApiRecordedSource["transaction"]["id"]
@@ -132,7 +137,7 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
       workflowKind: source._tag,
     };
 
-    return retryTransientRegistration(register).pipe(
+    return retryTransientRegistration(register, limitedRetries).pipe(
       Effect.matchEffect({
         onFailure: (cause) =>
           Effect.logWarning("Held broadcast hash was not registered").pipe(
@@ -150,18 +155,46 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
     );
   };
 
+  /**
+   * Tells the wallet that accepted the request, once, that Yield refused it.
+   * Nothing waits for the host's callback, which may take its time.
+   */
+  const reportRefused = (key: string, status: number) =>
+    Effect.suspend(() => {
+      const request = accepted.get(key);
+      if (!request) return Effect.void;
+      accepted.delete(key);
+      const refusal = compositeKey([key, request.externalId]);
+      if (refused.has(refusal)) return Effect.void;
+      refused.add(refusal);
+      return request
+        .reportUntracked(status)
+        .pipe(FiberSet.run(walletRequests), Effect.asVoid);
+    });
+
   const registerRequest = (
     key: string,
     transactionId: TransactionId,
-    externalId: ExternalRequestId
+    externalId: ExternalRequestId,
+    retries: Schedule.Schedule<unknown>
   ) =>
     retryTransientRegistration(
       yieldOperations.reportExternalTransaction({
         transactionId,
         externalId,
         status: "PENDING",
-      })
-    ).pipe(Effect.tap(() => Effect.sync(() => accepted.delete(key))));
+      }),
+      retries
+    ).pipe(
+      Effect.tap(() => Effect.sync(() => accepted.delete(key))),
+      Effect.tapError((cause) =>
+        cause._tag === "ApiRequestError" &&
+        cause.failure._tag === "ErrorStatus" &&
+        refusedRegistrationStatuses.has(cause.failure.status)
+          ? reportRefused(key, cause.failure.status)
+          : Effect.void
+      )
+    );
 
   /**
    * Registers the request the current Execution holds, which takes over from
@@ -174,7 +207,9 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
   ) => {
     const key = acceptedKey(owner, transactionId);
     return FiberMap.remove(registrations, key).pipe(
-      Effect.andThen(registerRequest(key, transactionId, externalId))
+      Effect.andThen(
+        registerRequest(key, transactionId, externalId, limitedRetries)
+      )
     );
   };
 
@@ -186,31 +221,18 @@ export const makeHeldHashRegistration = Effect.gen(function* () {
     const key = acceptedKey(owner, transactionId);
     const request = accepted.get(key);
     if (!request) return Effect.void;
-    const { externalId, reportUntracked } = request;
+    const { externalId } = request;
     const annotations = {
       event: "held_external_request_registration",
       externalId,
       transactionId,
     };
 
-    return registerRequest(key, transactionId, externalId).pipe(
+    return registerRequest(key, transactionId, externalId, endlessRetries).pipe(
       Effect.matchEffect({
         onFailure: (cause) =>
           Effect.logWarning("Held External Request was not registered").pipe(
-            Effect.annotateLogs({ ...annotations, cause }),
-            Effect.andThen(
-              Effect.suspend(() => {
-                if (
-                  cause._tag !== "ApiRequestError" ||
-                  cause.failure._tag !== "ErrorStatus" ||
-                  !refusedRegistrationStatuses.has(cause.failure.status)
-                ) {
-                  return Effect.void;
-                }
-                accepted.delete(key);
-                return reportUntracked(cause.failure.status);
-              })
-            )
+            Effect.annotateLogs({ ...annotations, cause })
           ),
         // Reconciliation tracks it from now on, as for any request it finds.
         onSuccess: () =>

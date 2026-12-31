@@ -27,6 +27,7 @@ import {
   sameWalletScopeOwner,
   type WalletScopeOwner,
   walletScopeOwnerKey,
+  type WalletScopeOwnerKey,
 } from "../../domain/wallet/wallet-scope";
 import { compositeKey } from "../../shared/lib/composite-key";
 import { YieldOperations } from "../api/operations";
@@ -34,12 +35,9 @@ import { YieldResourceSource } from "../api/resource-sources";
 import { WidgetConfigService } from "../config/widget-config";
 import { WidgetDomainEvents } from "../events/widget-domain-events";
 import { PageVisibility } from "../page-visibility";
-import {
-  canTrackExternalRequests,
-  ExternalProvider,
-} from "../wallet/external-provider";
+import { canTrackExternalRequests } from "../wallet/external-provider";
 import { WalletService } from "../wallet/wallet-service";
-import { type Observer, observerOf, sameObserver } from "./internal/observer";
+import { observerOf } from "./internal/observer";
 import {
   actionsChanged,
   discover,
@@ -91,13 +89,13 @@ type ExternalRequestsApi = {
   ) => Effect.Effect<ActionTransactionReceipt>;
 };
 
-/** What is read of one observer's requests; a null snapshot is not read yet. */
+/** What is read of one owner's requests; a null snapshot is not read yet. */
 type Reading = {
-  readonly observer: Observer;
+  readonly owner: WalletScopeOwnerKey;
   readonly snapshot: ExternalRequestsSnapshot | null;
 };
 
-/** What Yield told of one owner's requests, whatever provider the host passes. */
+/** What Yield told of one owner's requests, kept while another is connected. */
 type Known = {
   /** The actions last listed, without those whose request was recorded since. */
   actions: ReadonlyArray<YieldAction>;
@@ -152,11 +150,25 @@ const makeExternalRequests = Effect.gen(function* () {
     ),
     Effect.orElseSucceed(() => null)
   );
-  const observers = Stream.zipLatest(wallet.states, config.values).pipe(
-    Stream.map(([state, settings]) =>
-      observerOf(state, settings.externalProviders)
+  /** The host wallet configured for `owner` now; null if it isn't connected. */
+  const hostOf = (owner: WalletScopeOwner) =>
+    Effect.map(current, (latest) =>
+      latest !== null && sameWalletScopeOwner(latest.owner, owner)
+        ? latest.host
+        : null
+    );
+  // Only another owner starts the reads over. A host can pass a new provider
+  // object each time it renders; each lookup takes the one configured then.
+  const owners = Stream.zipLatest(wallet.states, config.values).pipe(
+    Stream.map(
+      ([state, settings]) =>
+        observerOf(state, settings.externalProviders)?.owner ?? null
     ),
-    Stream.changesWith(sameObserver),
+    Stream.changesWith(
+      (last, next) =>
+        last === next ||
+        (last !== null && next !== null && sameWalletScopeOwner(last, next))
+    ),
     Stream.orDie
   );
 
@@ -187,12 +199,11 @@ const makeExternalRequests = Effect.gen(function* () {
   });
 
   /**
-   * Reads one observer's requests for as long as it is current. The host's
+   * Reads one owner's requests for as long as it is connected. The host's
    * answers start from nothing; what Yield told of the owner stays known.
    */
-  const poll = Effect.fnUntraced(function* (observer: Observer) {
+  const poll = Effect.fnUntraced(function* (owner: WalletScopeOwnerKey) {
     const wake = yield* PubSub.subscribe(wakes);
-    const { owner, host } = observer;
     const ownerId = compositeKey([owner.network, owner.address]);
     const knownBefore = knownByOwner.get(ownerId);
     const known: Known = knownBefore ?? {
@@ -201,12 +212,9 @@ const makeExternalRequests = Effect.gen(function* () {
       broadcast: new Set(),
       changed: false,
     };
-    const provider = new ExternalProvider({ current: host });
     // The wallet is mutable outside Effect. Check identity at the write boundary;
     // stream interruption owns the lifetime of all reads.
-    const isCurrent = Effect.map(current, (latest) =>
-      sameObserver(observer, latest)
-    );
+    const host = hostOf(owner);
     const retries = new Map<
       TransactionId,
       { attempts: number; after: DateTime.Utc }
@@ -234,7 +242,7 @@ const makeExternalRequests = Effect.gen(function* () {
         return stepId === null ? action : (known.checked.get(stepId) ?? []);
       });
       yield* SubscriptionRef.set(readings, {
-        observer,
+        owner,
         snapshot: { actions, progress: new Map(progress) },
       });
     });
@@ -290,12 +298,9 @@ const makeExternalRequests = Effect.gen(function* () {
       interval: Duration.Duration
     ) {
       const { transactionId } = request;
-      const answer = yield* reconcile(
-        operations,
-        provider,
-        request,
-        isCurrent
-      ).pipe(Effect.orElseSucceed(() => ({ _tag: "Unanswered" }) as const));
+      const answer = yield* reconcile(operations, host, request).pipe(
+        Effect.orElseSucceed(() => ({ _tag: "Unanswered" }) as const)
+      );
       switch (answer._tag) {
         case "Waiting":
           retries.delete(transactionId);
@@ -411,7 +416,7 @@ const makeExternalRequests = Effect.gen(function* () {
     });
 
     if (knownBefore) yield* show;
-    else yield* SubscriptionRef.set(readings, { observer, snapshot: null });
+    else yield* SubscriptionRef.set(readings, { owner, snapshot: null });
     yield* Effect.forkScoped(reportChanges);
     return yield* Effect.forever(read);
   });
@@ -428,12 +433,10 @@ const makeExternalRequests = Effect.gen(function* () {
     ),
     Effect.forkScoped
   );
-  yield* observers.pipe(
-    Stream.switchMap((observer) =>
+  yield* owners.pipe(
+    Stream.switchMap((owner) =>
       Stream.fromEffect(
-        observer
-          ? Effect.scoped(poll(observer))
-          : SubscriptionRef.set(readings, null)
+        owner ? Effect.scoped(poll(owner)) : SubscriptionRef.set(readings, null)
       )
     ),
     Stream.runDrain,
@@ -482,12 +485,11 @@ const makeExternalRequests = Effect.gen(function* () {
       Stream.unwrap
     );
     const receiptAfter = Effect.fnUntraced(function* (reading: Reading) {
-      const origin = yield* current;
       const { snapshot } = reading;
       if (
         !snapshot ||
-        !sameWalletScopeOwner(owner, reading.observer.owner) ||
-        !sameObserver(reading.observer, origin)
+        !sameWalletScopeOwner(owner, reading.owner) ||
+        (yield* hostOf(owner)) === null
       ) {
         yield* onProgress({ approved: false });
         return Option.none<ActionTransactionReceipt>();
@@ -508,8 +510,7 @@ const makeExternalRequests = Effect.gen(function* () {
       // The host may have reported directly. An absent discovery row isn't
       // proof of an outcome; only Yield's receipt for this request is.
       const receipt = yield* readReceipt;
-      const latest = yield* current;
-      return sameObserver(origin, latest) ? receipt : Option.none();
+      return (yield* hostOf(owner)) === null ? Option.none() : receipt;
     });
     const wait = SubscriptionRef.changes(readings).pipe(
       Stream.switchMap((reading) =>
@@ -544,7 +545,7 @@ const makeExternalRequests = Effect.gen(function* () {
     snapshots: (owner) =>
       SubscriptionRef.changes(readings).pipe(
         Stream.map((reading) =>
-          reading && sameWalletScopeOwner(reading.observer.owner, owner)
+          reading && sameWalletScopeOwner(reading.owner, owner)
             ? reading.snapshot
             : null
         )

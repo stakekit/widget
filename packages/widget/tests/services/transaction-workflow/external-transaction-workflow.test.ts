@@ -595,6 +595,40 @@ describe("External Request execution", () => {
 });
 
 describe("External Request registration after leaving", () => {
+  /** An Execution left while Yield can't be reached, until `reconnect`. */
+  const leaveOffline = Effect.fn("test.leaveOffline")(function* () {
+    const requests = yield* makeExternalRequests();
+    const signTransaction = scriptedWallet([accepted]);
+    let online = false;
+    let attempts = 0;
+    const report = vi.fn((_command: unknown) =>
+      Effect.suspend(() => {
+        attempts += 1;
+        return online
+          ? Effect.succeed(registeredReceipt)
+          : Effect.fail(unreachable("yield-transaction-external"));
+      })
+    );
+    const { leave, machine, reopen } = yield* startWorkflow({
+      externalRequests: requests.service,
+      key: input([transaction("tx-1", 0)]),
+      signTransaction,
+      yieldOperations: { reportExternalTransaction: report },
+    });
+    yield* reach(machine, tagged("Submitting"));
+    yield* leave;
+    return {
+      attempts: () => attempts,
+      reconnect: () => {
+        online = true;
+      },
+      refreshed: Deferred.await(requests.refreshed),
+      reopen,
+      report,
+      signTransaction,
+    } as const;
+  });
+
   it.effect(
     "registers a request the wallet accepts after the user left, then refreshes reconciliation",
     () =>
@@ -665,33 +699,16 @@ describe("External Request registration after leaving", () => {
   );
 
   it.effect.each([
-    { name: "while its registration retries", away: 0 },
-    { name: "after its registration gave up", away: 60 },
+    { name: "at once", away: 0 },
+    { name: "after an hour offline", away: 3600 },
   ])(
     "registers the same request, never asking the wallet again, when reopened $name",
     ({ away }) =>
       Effect.gen(function* () {
-        const requests = yield* makeExternalRequests();
-        const signTransaction = scriptedWallet([accepted]);
-        let online = false;
-        const report = vi.fn((_command: unknown) =>
-          Effect.suspend(() =>
-            online
-              ? Effect.succeed(registeredReceipt)
-              : Effect.fail(unreachable("yield-transaction-external"))
-          )
-        );
-        const { leave, machine, reopen } = yield* startWorkflow({
-          externalRequests: requests.service,
-          key: input([transaction("tx-1", 0)]),
-          signTransaction,
-          yieldOperations: { reportExternalTransaction: report },
-        });
-
-        yield* reach(machine, tagged("Submitting"));
-        yield* leave;
+        const { reconnect, reopen, report, signTransaction } =
+          yield* leaveOffline();
         yield* TestClock.adjust(`${away} seconds`);
-        online = true;
+        reconnect();
         const before = report.mock.calls.length;
         const reopened = yield* reopen;
         const awaiting = projectTransactionExecution(
@@ -707,9 +724,34 @@ describe("External Request registration after leaving", () => {
         ]);
       })
   );
+
+  it.effect(
+    "keeps registering a request left while offline, a minute apart, until Yield is reached",
+    () =>
+      Effect.gen(function* () {
+        const { attempts, reconnect, refreshed, report, signTransaction } =
+          yield* leaveOffline();
+        yield* TestClock.adjust("1 hour");
+        const anHourIn = attempts();
+        yield* TestClock.adjust("10 minutes");
+        expect(attempts()).toBe(anHourIn + 10);
+
+        reconnect();
+        yield* TestClock.adjust("1 minute");
+        yield* refreshed;
+        yield* TestClock.adjust("1 hour");
+        expect(attempts()).toBe(anHourIn + 11);
+        expect(report).toHaveBeenLastCalledWith({
+          externalId,
+          status: "PENDING",
+          transactionId: "tx-1",
+        });
+        expect(signTransaction).toHaveBeenCalledOnce();
+      })
+  );
 });
 
-describe("External Request Yield refuses to register after leaving", () => {
+describe("External Request Yield refuses to register", () => {
   const unreadable = new ApiRequestError({
     cause: new Error("unreadable"),
     failure: { _tag: "UnreadableResponse", status: 200 },
@@ -747,6 +789,61 @@ describe("External Request Yield refuses to register after leaving", () => {
     })
   );
 
+  it.effect(
+    "tells the wallet of a refusal first seen after the user left",
+    () =>
+      Effect.gen(function* () {
+        const requests = yield* makeExternalRequests();
+        const requested = yield* Deferred.make<void>();
+        const answer = yield* Deferred.make<WalletTransactionResult>();
+        const told = yield* Deferred.make<number>();
+        const { leave } = yield* startWorkflow({
+          externalRequests: requests.service,
+          key: input([transaction("tx-1", 0)]),
+          signTransaction: () =>
+            Deferred.succeed(requested, undefined).pipe(
+              Effect.andThen(Deferred.await(answer))
+            ),
+          yieldOperations: {
+            reportExternalTransaction: () =>
+              Effect.fail(registrationRefusal(409)),
+          },
+        });
+
+        yield* Deferred.await(requested);
+        yield* leave;
+        yield* Deferred.succeed(answer, {
+          externalId,
+          reportUntracked: (status) =>
+            Deferred.succeed(told, status).pipe(Effect.asVoid),
+        });
+
+        expect(yield* Deferred.await(told)).toBe(409);
+      })
+  );
+
+  it.effect("shows a refusal while the host's callback is still running", () =>
+    Effect.gen(function* () {
+      const requests = yield* makeExternalRequests();
+      const { machine } = yield* startWorkflow({
+        externalRequests: requests.service,
+        key: input([transaction("tx-1", 0)]),
+        signTransaction: scriptedWallet([
+          { externalId, reportUntracked: () => Effect.never },
+        ]),
+        yieldOperations: {
+          reportExternalTransaction: () =>
+            Effect.fail(registrationRefusal(409)),
+        },
+      });
+
+      const failed = projectTransactionExecution(
+        yield* reach(machine, tagged("SubmissionFailed"))
+      );
+      expect(failed.transactions[0]?.external?.registered).toBe(false);
+    })
+  );
+
   /** A host wallet that accepts every request and keeps what it is told. */
   const hostWallet = () => {
     const untracked: Array<SKUntrackedExternalRequest> = [];
@@ -771,7 +868,7 @@ describe("External Request Yield refuses to register after leaving", () => {
   };
 
   it.effect.each([409, 412])(
-    "tells the wallet that accepted it once, not the one configured since (%d)",
+    "tells the wallet that accepted it at the first refusal, not the one configured since, and never again (%d)",
     (status) =>
       Effect.gen(function* () {
         const requests = yield* makeExternalRequests();
@@ -779,7 +876,17 @@ describe("External Request Yield refuses to register after leaving", () => {
         const replacement = hostWallet();
         const configured = { current: accepting.snapshot };
         const provider = new ExternalProvider(configured);
-        const { leave, machine } = yield* startWorkflow({
+        const report = vi.fn(() =>
+          Effect.suspend(() => {
+            configured.current = replacement.snapshot;
+            return Effect.fail(registrationRefusal(status));
+          })
+        );
+        const failedAfter =
+          (reports: number) => (state: TransactionWorkflowState) =>
+            state._tag === "SubmissionFailed" &&
+            report.mock.calls.length === reports;
+        const { leave, machine, reopen } = yield* startWorkflow({
           externalRequests: requests.service,
           key: input([transaction("tx-1", 0)]),
           signTransaction: (request) =>
@@ -802,21 +909,22 @@ describe("External Request Yield refuses to register after leaving", () => {
                     )
                   )
               : Effect.die("asked for a Borrow transaction"),
-          yieldOperations: {
-            reportExternalTransaction: () =>
-              Effect.fail(registrationRefusal(status)),
-          },
+          yieldOperations: { reportExternalTransaction: report },
         });
+        const told = [{ externalId, status, transactionId: "tx-1" }];
 
-        yield* reach(machine, tagged("SubmissionFailed"));
-        expect(accepting.untracked).toEqual([]);
-        configured.current = replacement.snapshot;
+        yield* reach(machine, failedAfter(1));
+        expect(accepting.untracked).toEqual(told);
+
+        yield* machine.dispatch({ _tag: "Retry" });
+        yield* reach(machine, failedAfter(2));
         yield* leave;
         yield* TestClock.adjust("1 minute");
+        expect(report).toHaveBeenCalledTimes(2);
 
-        expect(accepting.untracked).toEqual([
-          { externalId, status, transactionId: "tx-1" },
-        ]);
+        // The wallet is asked again, and answers with the request it holds.
+        yield* reach((yield* reopen).machine, failedAfter(3));
+        expect(accepting.untracked).toEqual(told);
         expect(replacement.untracked).toEqual([]);
       })
   );

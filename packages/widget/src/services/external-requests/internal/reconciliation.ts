@@ -20,7 +20,8 @@ import {
 } from "../../../domain/wallet/wallet-scope";
 import type { YieldOperations } from "../../api/operations";
 import type { YieldResourceSource } from "../../api/resource-sources";
-import type { ExternalProvider } from "../../wallet/external-provider";
+import type { ExternalProviderSnapshot } from "../../config/external-provider-snapshot";
+import { ExternalProvider } from "../../wallet/external-provider";
 
 /**
  * How long a call to Yield may take before it counts as failed. One that never
@@ -140,24 +141,29 @@ const outcomeByHostStatus = {
 >;
 
 /**
- * Asks the host about one request and records its outcome with Yield.
- * `isCurrent` is checked once the host answers: an answer for a wallet or
- * provider that was replaced meanwhile is dropped, never recorded. A refused
- * lookup may deny this user the request, so it reads as one not found.
+ * Asks the host about one request and records its outcome with Yield. `host`
+ * is the wallet configured now for the request's owner, null once that owner
+ * isn't connected: an answer that comes after is dropped, never recorded. One
+ * that comes after the host passed a new provider for the same owner counts: a
+ * host that renders again builds one each time, and the ID names one request,
+ * whichever provider answers for it. A refused lookup may deny this user the
+ * request, so it reads as one not found.
  */
 export const reconcile = Effect.fn("ExternalRequests.reconcile")(function* (
   operations: YieldOperations["Service"],
-  provider: ExternalProvider,
-  { externalId, transactionId }: PendingRequest,
-  isCurrent: Effect.Effect<boolean>
+  host: Effect.Effect<ExternalProviderSnapshot | null>,
+  { externalId, transactionId }: PendingRequest
 ) {
+  const asked = yield* host;
+  if (asked === null) return { _tag: "Unanswered" } as const;
+  const provider = new ExternalProvider({ current: asked });
   const status = yield* provider.getTransactionStatus(externalId).pipe(
     Effect.catchTag("ExternalProviderError", () =>
       Effect.succeed({ status: "not_found" } as const)
     ),
     Effect.timeout("10 seconds")
   );
-  if (!(yield* isCurrent)) return { _tag: "Unanswered" } as const;
+  if ((yield* host) === null) return { _tag: "Unanswered" } as const;
   switch (status.status) {
     case "not_found":
       return { _tag: "NotFound" } as const;

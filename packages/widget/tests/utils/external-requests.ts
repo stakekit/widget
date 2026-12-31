@@ -230,10 +230,16 @@ export const externalRequestsKit = Effect.fn("externalRequestsKit")(function* ({
   } as const;
 });
 
-/** The host page swaps its wallet's provider; the connected owner stays. */
-export const replaceProvider = (getTransactionStatus: GetTransactionStatus) =>
+/**
+ * The host page passes a new provider object, as each time it renders: for the
+ * connected wallet, or for `wallet`, which the widget has yet to connect.
+ */
+export const replaceProvider = (
+  getTransactionStatus: GetTransactionStatus,
+  wallet?: HostWallet
+) =>
   WidgetConfigService.use((config) =>
-    config.update(hostConfiguration(getTransactionStatus))
+    config.update(hostConfiguration(getTransactionStatus, wallet))
   );
 
 const snapshotsOf = (owner: WalletScopeOwner) =>

@@ -425,8 +425,8 @@ export type SKWallet = {
   /**
    * Called when Yield refuses to register a request the wallet holds, so it
    * will not track what the wallet broadcasts for it. The widget calls it on
-   * the wallet that accepted the request, after the user left the transaction,
-   * never for a failure that may pass.
+   * the wallet that accepted the request, once, at the first refusal, never
+   * for a failure that may pass.
    */
   readonly onExternalRequestUntracked?: (
     request: SKUntrackedExternalRequest

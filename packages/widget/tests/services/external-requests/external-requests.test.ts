@@ -233,9 +233,9 @@ describe("ExternalRequests", () => {
       })
   );
 
-  it.effect(
-    "slows down while the wallet has no requests, until one appears or a refresh",
-    () =>
+  it.effect.each([false, true])(
+    "slows down while the wallet has no requests, until one appears or a refresh (new callbacks on each render: %s)",
+    (renders) =>
       Effect.gen(function* () {
         let reads = 0;
         let actions: ReadonlyArray<YieldAction> = [];
@@ -249,7 +249,10 @@ describe("ExternalRequests", () => {
         yield* Effect.gen(function* () {
           const readsOver = Effect.fnUntraced(function* (minutes: number) {
             const before = reads;
-            for (let i = 0; i < minutes * 2; i++) yield* advance("30 seconds");
+            for (let i = 0; i < minutes * 2; i++) {
+              if (renders) yield* replaceProvider(async (id) => pending(id));
+              yield* advance("30 seconds");
+            }
             return reads - before;
           });
           yield* firstRead;
@@ -302,9 +305,9 @@ describe("ExternalRequests", () => {
     })
   );
 
-  it.effect(
-    "reads nothing while the page is hidden, and at once when it shows again",
-    () =>
+  it.effect.each([false, true])(
+    "reads nothing while the page is hidden, and at once when it shows again (new callbacks on each render: %s)",
+    (renders) =>
       Effect.gen(function* () {
         let reads = 0;
         const { layer, setVisible } = yield* externalRequestsKit({
@@ -318,7 +321,10 @@ describe("ExternalRequests", () => {
           yield* firstRead;
           expect(reads).toBe(1);
           yield* setVisible(false);
-          for (let i = 0; i < 4; i++) yield* advance("30 seconds");
+          for (let i = 0; i < 4; i++) {
+            if (renders) yield* replaceProvider(async (id) => pending(id));
+            yield* advance("30 seconds");
+          }
           expect(reads).toBe(1);
           yield* readAfter(setVisible(true));
           expect(reads).toBe(2);
@@ -661,11 +667,17 @@ describe("ExternalRequests", () => {
         yield* Effect.gen(function* () {
           yield* firstRead;
           expect(yield* events).toHaveLength(1);
-          for (let swap = 0; swap < 3; swap++) {
-            const { progress } = yield* readAfter(
-              replaceProvider(async () => ({ status: "approved" }))
-            );
-            expect(progress.get(heldTransactionId)).toEqual({ approved: true });
+          for (let received = 0; received < 3; received++) {
+            const approvals = { received, required: 3 };
+            yield* replaceProvider(async () => ({
+              status: "pending",
+              approvals,
+            }));
+            const { progress } = yield* readIn("30 seconds");
+            expect(progress.get(heldTransactionId)).toEqual({
+              approved: false,
+              approvals,
+            });
           }
           expect(yield* events).toHaveLength(1);
         }).pipe(Effect.provide(layer));
@@ -673,7 +685,7 @@ describe("ExternalRequests", () => {
   );
 
   it.effect(
-    "keeps the owner's known requests across a provider swap, without the old host's progress",
+    "keeps showing the owner's requests and their progress until a new provider answers",
     () =>
       Effect.gen(function* () {
         const { layer } = yield* externalRequestsKit({
@@ -693,15 +705,16 @@ describe("ExternalRequests", () => {
           yield* flush;
           seen.length = 0;
 
-          yield* readAfter(
-            replaceProvider(() => Promise.withResolvers<never>().promise)
-          );
+          yield* replaceProvider(() => Promise.withResolvers<never>().promise);
+          yield* readIn("30 seconds");
           expect(seen.length).toBeGreaterThan(0);
           for (const snapshot of seen) {
             expect(snapshot?.actions.map(({ id }) => id)).toEqual([
               "action-held",
             ]);
-            expect(snapshot?.progress.size).toBe(0);
+            expect(snapshot?.progress.get(heldTransactionId)).toEqual({
+              approved: true,
+            });
           }
         }).pipe(Effect.scoped, Effect.provide(layer));
       })
@@ -1077,12 +1090,11 @@ describe("ExternalRequests", () => {
   );
 
   it.effect(
-    "starts from nothing for a new provider, and drops the old one's late answer",
+    "records the hash a provider answers with after the host passed new ones for the same wallet",
     () =>
       Effect.gen(function* () {
         const asked = yield* Deferred.make<void>();
-        const lateAnswer =
-          Promise.withResolvers<Awaited<ReturnType<HostStatus>>>();
+        const lateAnswer = Promise.withResolvers<SKTransactionStatus>();
         const oldHost = vi
           .fn<HostStatus>()
           .mockResolvedValueOnce({ status: "approved" })
@@ -1090,40 +1102,57 @@ describe("ExternalRequests", () => {
             Deferred.doneUnsafe(asked, Effect.void);
             return lateAnswer.promise;
           });
-        const newAnswer =
-          Promise.withResolvers<Awaited<ReturnType<HostStatus>>>();
-        const submitted = vi.fn(() => Effect.succeed(broadcastReceipt));
+        const submitted = vi.fn((_command: unknown) =>
+          Effect.succeed(broadcastReceipt)
+        );
         const { layer } = yield* externalRequestsKit({
           actions: () => [heldAction("held")],
           getTransactionStatus: oldHost,
-          yieldOperations: { submitTransactionHashInBackground: submitted },
+          yieldOperations: {
+            getTransactionStatus: () => Effect.succeed(broadcastReceipt),
+            submitTransactionHashInBackground: submitted,
+          },
         });
         yield* Effect.gen(function* () {
           yield* firstRead;
-          const { progress } = yield* awaitHeld;
-          expect(yield* Queue.take(progress)).toEqual({ approved: true });
+          const { outcome, progress } = yield* awaitHeld;
           yield* Deferred.await(asked);
 
-          const swapped = yield* readAfter(
-            replaceProvider(() => newAnswer.promise)
+          for (let render = 0; render < 3; render++)
+            yield* readAfter(replaceProvider(async (id) => pending(id)));
+          const shown = yield* Queue.clear(progress);
+          expect(new Set(shown.map(({ approved }) => approved))).toEqual(
+            new Set([true])
           );
-          expect(swapped.progress.size).toBe(0);
-          expect((yield* Queue.takeAll(progress)).at(-1)).toEqual({
-            approved: false,
-          });
           lateAnswer.resolve({ status: "broadcast", txHash: hash });
-          yield* flush;
-          expect(submitted).not.toHaveBeenCalled();
 
-          newAnswer.resolve({
-            status: "approved",
-            approvals: { received: 1, required: 2 },
-          });
-          expect(yield* Queue.take(progress)).toEqual({
-            approved: true,
-            approvals: { received: 1, required: 2 },
-          });
+          expect(yield* Fiber.join(outcome)).toEqual(broadcastReceipt);
+          expect(submitted.mock.calls).toEqual([
+            [{ transactionId: "tx-held", payload: { hash } }],
+          ]);
         }).pipe(Effect.scoped, Effect.provide(layer));
       })
+  );
+
+  it.effect("drops a late answer once the host passes another wallet", () =>
+    Effect.gen(function* () {
+      const lateAnswer = Promise.withResolvers<SKTransactionStatus>();
+      const submitted = vi.fn(() => Effect.succeed(broadcastReceipt));
+      const { layer } = yield* externalRequestsKit({
+        actions: () => [heldAction("held")],
+        getTransactionStatus: () => lateAnswer.promise,
+        yieldOperations: { submitTransactionHashInBackground: submitted },
+      });
+      yield* Effect.gen(function* () {
+        yield* firstRead;
+        yield* replaceProvider(pending, solanaWallet);
+        yield* flush;
+        expect(yield* currentSnapshot).toBeNull();
+
+        lateAnswer.resolve({ status: "broadcast", txHash: hash });
+        yield* flush;
+        expect(submitted).not.toHaveBeenCalled();
+      }).pipe(Effect.provide(layer));
+    })
   );
 });
