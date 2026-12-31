@@ -137,7 +137,7 @@ these names for unrelated page parameters. Invalid values are ignored.
 | `network`       | Initial network; defaults to the network prefix of the token key.                                                                   |
 | `yieldId`       | Select a yield, its token and network.                                                                                              |
 | `validator`     | Validator address to select.                                                                                                        |
-| `balanceId`     | With `yieldId`, open this position.                                                                                                 |
+| `balanceId`     | With `yieldId`, open this position once the wallet is on the yield's network.                                                       |
 | `pendingaction` | With `yieldId`, open a position action such as `CLAIM_REWARDS`. Narrow it with `balanceId` and `validator`.                         |
 | `accountId`     | Ledger account to select in Ledger Live mode.                                                                                       |
 

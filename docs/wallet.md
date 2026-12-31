@@ -78,7 +78,9 @@ non-EVM WalletConnect connection runs in this order:
 **Another AppKit on the page.** A page has one `w3m-modal` element, which draws
 only the AppKit that defined it. Where that is the host's, the picker shows the
 pairing URI itself, as a link to copy (`WalletModal.pairingLink`), for EVM
-WalletConnect too. Back ends the attempt and offers the wallets again.
+WalletConnect too. Back ends the attempt and offers the wallets again. A network
+switch that pairs anew, as Cosmos does, shows the link too: the network dialog
+steps aside for it, and closing it ends the switch.
 
 **SDK dialogs.** SDKs draw their dialogs in the page body, where an open Widget
 dialog would cover them and take their presses. Every open one steps aside while
@@ -207,7 +209,9 @@ a rejected Promise is a failure, whatever its code.
   authorize the site again with each request; if it refuses, it disconnects.
   Closing the SDK's overlay, or losing the app's session, ends the request. Its
   outcome is then unknown, unless the app only signs. Closing a dialog of the
-  SDK before the app was reached is a decline.
+  SDK before the app was reached is a decline. Any other failure of a wallet
+  that broadcasts is unknown too, unless it surely came before the send
+  (`wasNotSent` in `solana/signer.ts`).
 - EVM: the wallet broadcasts. The WalletConnect SDK gives a request up after
   five minutes, and loses the answer if the page was suspended for longer, so
   the outcome is then unknown. So is any other failed send, or an answer without
@@ -221,7 +225,9 @@ a rejected Promise is a failure, whatever its code.
   request: the signer waits until the wallet answers. TonConnect receives no
   answer while the page is hidden, so the wait ends only once the request
   expired, after five minutes, and the page was then shown for 30 seconds. Its
-  outcome is then unknown, as it is when no hash can be read from the answer.
+  outcome is then unknown, as it is when no hash can be read from the answer, or
+  the wallet answers with an error that doesn't surely come before the send:
+  Tonkeeper sends TonConnect's `UnknownError` when a broadcast's answer was lost.
 - Ledger Live: it signs and broadcasts in one request. A failure is unknown
   unless the user refused it or it is one that surely came before the broadcast
   (`wasNotSent` in `ledger/signer.ts`). Ledger Live builds a TON message body
@@ -239,7 +245,12 @@ a rejected Promise is a failure, whatever its code.
   proposal its owners have not approved by then is no failure
   (`WalletProposalPendingError`): Steps says it waits for them, and Retry looks
   again. A failed or cancelled proposal is replaced for any Execution but the one
-  that made it, whose Retry repeats the failure. A message the Safe would sign
+  that made it, whose Retry repeats the failure. The Safe calls a transaction it
+  just executed cancelled until its indexer saw that, so a proposal counts as
+  cancelled only once it read so for two minutes. While the Safe is connected,
+  the signer also looks at stored Yield proposals, at once and every five
+  minutes, and registers the hash of one executed after the user left. A step
+  whose payload expired follows its stored proposal. A message the Safe would sign
   on-chain fails, and it signs no confidential-balance permit.
 - External Provider: the host broadcasts. It may accept a request to broadcast
   later only when the Transaction Workflow opts in
@@ -249,21 +260,24 @@ a rejected Promise is a failure, whatever its code.
 
 ## Persisted state
 
-| Key / prefix                                     | Owner                       | Purpose                                                                                                                                       |
-| ------------------------------------------------ | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `wc@2:*:stakekit-walletconnect`                  | WalletConnectProtocol       | Non-EVM sessions and pairings                                                                                                                 |
-| `wc@2:*:stakekit-appkit-presentation`            | WalletConnectPresentation   | AppKit's inert provider; never a session                                                                                                      |
-| `wc@2:*:stakekit-evm-walletconnect`              | EVM WalletConnect connector | EVM sessions                                                                                                                                  |
-| `sk-widget@1//walletConnectSessionOwner/<topic>` | WalletConnectProtocol       | The session's namespace and expiry, a key per topic so tabs don't collide; without any, no SDK is loaded                                      |
-| `sk-widget@1//walletConnectApp/<session>`        | `walletAppChoice`           | The wallet app that session's requests open; `eip155` names the EVM session                                                                   |
-| `sk-widget@1//wagmi.*`                           | wagmi and family connectors | Recent connector, `loggedOut`, connection and disconnect markers, TonConnect (`tonconnect:*`)                                                 |
-| `sk-widget@1//safeProposals/<network>:<address>` | Safe signer                 | A Safe's proposals by transaction. Dropped once failed or cancelled, or seven days after last seen executed; at most 100, executed ones first |
+| Key / prefix                                     | Owner                       | Purpose                                                                                                                                                          |
+| ------------------------------------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wc@2:*:stakekit-walletconnect`                  | WalletConnectProtocol       | Non-EVM sessions and pairings                                                                                                                                    |
+| `wc@2:*:stakekit-appkit-presentation`            | WalletConnectPresentation   | AppKit's inert provider; never a session                                                                                                                         |
+| `wc@2:*:stakekit-evm-walletconnect`              | EVM WalletConnect connector | EVM sessions                                                                                                                                                     |
+| `sk-widget@1//walletConnectSessionOwner/<topic>` | WalletConnectProtocol       | The session's namespace and expiry, a key per topic so tabs don't collide; without any, no SDK is loaded                                                         |
+| `sk-widget@1//walletConnectApp/<session>`        | `walletAppChoice`           | The wallet app that session's requests open; `eip155` names the EVM session                                                                                      |
+| `sk-widget@1//wagmi.*`                           | wagmi and family connectors | Recent connector, `loggedOut`, connection and disconnect markers, TonConnect (`tonconnect:*`)                                                                    |
+| `sk-widget@1//safeProposals/<network>:<address>` | Safe signer                 | A Safe's proposals by transaction. Dropped once failed, once cancelled for two minutes, or seven days after last seen executed; at most 100, executed ones first |
 
 The `wc@2` entries live in the IndexedDB database that every WalletConnect
 client on the origin shares, the rest in localStorage. Without usable storage,
-both stay in memory. An External Provider's connection is not stored. AppKit
+both stay in memory. iOS can close the database while the page is in the
+background; the next use opens it again. An External Provider's connection is not stored. AppKit
 (`@appkit/*`), TON Connect UI (`ton-connect-ui_*`) and Stellar Wallets Kit
-(`@StellarWalletsKit/*`) take no namespace; the Widget leaves their keys alone.
+(`@StellarWalletsKit/*`) take no namespace. Mounting the Widget leaves their keys
+alone; connecting or disconnecting a TON wallet in it changes TON Connect UI's
+one record per page.
 The wallet app to open again is under the SDK's own key,
 `WALLETCONNECT_DEEPLINK_CHOICE`, which a host's WalletConnect shares. The Widget
 replaces it with the session's own as it connects an EVM session and with each

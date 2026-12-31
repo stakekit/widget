@@ -63,7 +63,10 @@ finishes on.
   what it waits for, and Retry, or a new Execution of the same transaction,
   follows that proposal instead of making another, also after the page was loaded
   again. Once the owners reject it, the Execution that made it can't propose
-  again; one the user confirmed after it can.
+  again; one the user confirmed after it can. The Safe also calls a transaction it
+  just executed cancelled, so only two minutes of that count as rejected. A Yield
+  proposal executed after the user left needs no Execution: its hash is
+  registered while the Safe is connected.
 - **Leaving ends the Execution before the Router moves.** Confirming a Leave
   Confirmation clears the Handoff in the update that resumes navigation. A
   wallet request already sent outlives the Execution, in the Transaction

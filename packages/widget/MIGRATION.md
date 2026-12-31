@@ -7,7 +7,9 @@ renderer. Start with the API you use today:
 - [Bundle: replace `renderSKWidget`](#bundle-replace-renderskwidget)
 
 Install `@stakekit/widget@^1` and remove `import "@stakekit/widget/style.css"`.
-The element loads its own styles. Mount only one widget per document.
+The element loads its own styles. Mount only one widget per document. For
+TypeScript, `moduleResolution` must be `bundler`, `node16` or `nodenext`: the
+older `node` setting can't resolve the package.
 
 ## React: replace `SKApp`
 
@@ -204,7 +206,8 @@ remove their handlers. See
 [events, methods and slots](https://github.com/stakekit/widget/blob/main/docs/configuration.md#events-methods-and-slots).
 
 The Dashboard reports two page views that 0.0.x left out: `"Earn"` for its Earn
-page and `"Position details"` for a yield position.
+page and `"Position details"` for a yield position. Each page view is reported
+once; 0.0.x reported every view after the first twice.
 
 ## Host wallets
 

@@ -41,6 +41,9 @@ Where a projection isn't sure, it warns at most:
   it fails with the new collateral counted in full. A borrow against collateral
   the account's own limits already describe, or more of it, blocks at those
   limits.
+- **A withdrawal from mixed collateral in e-mode.** The API sends the account's
+  limits, not which collateral e-mode raises. What leaves is taken to be that
+  collateral, so what stays isn't overstated while the API describes every holding.
 - **A first borrow on an isolated market.** With no debt yet, there is no
   health factor to project from. An existing position's USD headroom anchors
   the projection when it is demonstrably below the market liquidity cap. That

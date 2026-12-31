@@ -109,7 +109,8 @@ takes, rendered as `data-testid`. Neither is a host contract: hosts style only
 - One `ActionCard` holds the pending actions a position offers on one balance,
   such as rewards to claim or restake, or a withdrawal that is ready. Its label
   names the balance and each button names a verb, so no title repeats its
-  button. The same action offered several times on one balance is a row each,
+  button. While the position is out of date, one disabled "Waiting for your
+  balance" replaces them. The same action offered several times on one balance is a row each,
   and one that takes an amount opens it in the card.
 - The position's main amount actions, such as Unstake, Withdraw or a borrow
   position's Repay, are tabs, each with its own form and primary button, not

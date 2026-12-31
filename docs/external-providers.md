@@ -161,14 +161,16 @@ other tabs or devices. Repeated calls for that transaction must return the
 same request ID.
 
 The widget registers the ID immediately and retries registration with that
-same ID, not a new wallet request. Until Yield acknowledges it, the widget
+same ID, not a new wallet request. If the user leaves while Yield can't be
+reached, it keeps retrying for as long as it stays mounted. Until Yield acknowledges it, the widget
 asks for confirmation before leaving the steps. Closing the page before the
 acknowledgement can lose the request. Afterwards an authorized user with the
 same wallet can resume on another device.
 
-If Yield still refuses the ID after the user left, for example because another
-transaction uses it, the widget dispatches `yield-external-request-untracked`
-with `{ externalId, transactionId, status }`, where `status` is 409 or 412.
+If Yield refuses the ID, for example because another transaction uses it, the
+widget dispatches `yield-external-request-untracked` with
+`{ externalId, transactionId, status }`, where `status` is 409 or 412, at the
+first refusal and once per request.
 Yield doesn't track that request: cancel it in your wallet, or keep the IDs for
 support. No event is sent when the widget can't tell whether Yield registered
 the ID, for example offline.
@@ -192,7 +194,8 @@ While open for the wallet, the widget lists its requests from Yield every
 While there are none it slows down, to once every 5 minutes. It then calls
 `getTransactionStatus` for each request, waiting longer after `not_found` or a
 failed lookup, up to 2 minutes. It pauses while the page is hidden and checks
-when it becomes visible.
+when it becomes visible. A new `provider` object for the same wallet, for
+example on each render, doesn't restart this: the next check uses it.
 
 If the widget isn't open, Yield learns the outcome when someone reopens it.
 You can also report it directly with
@@ -231,7 +234,8 @@ Webpack, Turbopack and Vite copy the encryption worker from `dist`. The widget
 checks for a same-origin copy with `HEAD` (`connect-src 'self'`). Otherwise,
 for example with Angular, a CDN or a cross-origin Next.js `assetPrefix`, it
 tries an inlined worker (`worker-src blob:` or `data:`). If neither works,
-encryption runs on the main thread.
+encryption runs on the main thread. It always compiles WebAssembly, which a
+`script-src` policy must allow with `'wasm-unsafe-eval'`.
 
 ## Wallet dialogs
 
@@ -244,7 +248,8 @@ If the widget connects the wallet, also check these:
 
 - **Your own AppKit.** A page has one AppKit dialog. If your AppKit loaded
   first, the widget can't show its pairing there. Its wallet picker then shows
-  the WalletConnect link for the user to copy into their wallet.
+  the WalletConnect link for the user to copy into their wallet. So does a
+  network switch that needs a new WalletConnect pairing.
 - **Content Security Policy.** The widget itself needs no permission for inline
   styles. The dialogs do: AppKit, TON Connect and Tron Ledger's SDK add
   `<style>` elements to the page, which needs `'unsafe-inline'` in
