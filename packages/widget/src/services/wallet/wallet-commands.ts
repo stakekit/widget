@@ -2,7 +2,6 @@ import type { Connector } from "@wagmi/core";
 import type { Address, Hex } from "viem";
 
 import type { WalletScopeOwner } from "../../domain/wallet/wallet-scope.ts";
-import type { WalletCommandIdentity } from "./wallet-command-identity.ts";
 import type { BorrowTransactionMeta } from "./wallet-transactions.ts";
 
 export type Eip712TypedData = {
@@ -35,11 +34,6 @@ export type WalletDisconnectInput = {
 export type WalletSwitchChainInput = {
   readonly chainId: number;
   readonly connector?: Connector;
-};
-
-export type WalletSwitchAccountInput = {
-  readonly address: string;
-  readonly expected: WalletCommandIdentity;
 };
 
 export type WalletSignMessageInput = {

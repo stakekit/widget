@@ -271,7 +271,6 @@
     }
   },
   "chain_modal": {
-    "disabled_chain_info": "Add account",
     "search": "Search networks",
     "no_results": "No networks found",
     "groups": {
@@ -281,8 +280,7 @@
     }
   },
   "init": {
-    "connect_wallet": "Connect wallet",
-    "ledger_add_account": "Add account"
+    "connect_wallet": "Connect wallet"
   },
   "wallet_modal": {
     "account": "Account",
@@ -309,11 +307,8 @@
     "connection_error": "Couldn't connect to the wallet. Try again.",
     "wallet_not_available": "This wallet is no longer available. Enable or install its extension and try again.",
     "testnet_wallet": "This wallet is on a test network. Switch it to mainnet and try again.",
-    "add_account_error": "Couldn't add the account. Try again.",
-    "switch_account_error": "Couldn't switch accounts. Try again.",
     "disconnect": "Disconnect",
     "connected_to": "Connected to {{network}}",
-    "other_accounts": "Other accounts",
     "view_on_explorer": "View on explorer",
     "network": "Switch networks",
     "install": "Install",
@@ -338,7 +333,6 @@
       "completed": "Completed",
       "continuation_unavailable": "This action cannot continue because its yield details are unavailable.",
       "continuation_other_receiver": "This action pays an address other than your connected wallet. The widget only continues actions paid to your connected wallet.",
-      "continuation_wallet_unsupported": "This action can't continue in {{wallet}} yet. You can manage this position with the same account in another wallet app.",
       "continuation_expired_title": "Next step expired",
       "continuation_expired": "The next transaction expired before it was signed. Start again to review a new one.",
       "start_again": "Start again",
@@ -668,12 +662,7 @@
       "select_validator": "Select a validator",
       "too_many_validators": "Too many validators",
       "verify_identity": "Verify identity first",
-      "wallet_unsupported": "Not available in this wallet yet",
       "yield_closed": "Closed to deposits"
-    },
-    "wallet_unsupported": {
-      "top_up": "Adding to an existing stake isn't available in {{wallet}} yet. You can do it with the same account in another wallet app.",
-      "yield": "This yield isn't available in {{wallet}} yet. You can use it with the same account in another wallet app."
     },
     "network_fee": {
       "estimate": "Network fee ≈ {{fee}}",
@@ -1243,7 +1232,6 @@
   "position_details": {
     "shares": "Shares",
     "no_actions": "No actions available",
-    "wallet_limited": "Some actions aren't available in {{wallet}} yet. You can do them with the same account in another wallet app.",
     "via": "{{stakeType}} via {{providerName}}",
     "your_position": "Your position",
     "details": "Details",
@@ -1571,7 +1559,6 @@
     "leave": "Leave",
     "sent_note": "Sent transactions can't be cancelled. They keep going if you leave.",
     "open_request_note": "Leaving doesn't cancel the request in your wallet.",
-    "awaiting_owners": "Waiting for the Safe's owners to approve",
     "external": {
       "recording": "Saving the request",
       "awaiting_approval": "Waiting for approvals in your wallet",
@@ -1682,7 +1669,6 @@
     "view_transaction": "View {{type}} transaction",
     "via": "via {{providerName}}",
     "continue": "Done",
-    "continue_ledger": "Go to Earn dashboard",
     "position": {
       "heading": "Your position",
       "yearly_earnings": "Projected yearly earnings"

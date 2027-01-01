@@ -12,8 +12,8 @@ import type {
 } from "../wallet/contract.js";
 import type { SKAppearance } from "./appearance.js";
 
-/** Host integration preset: presentation, theme, wallet catalogue and tracking. */
-export type SKHostVariant = "zerion" | "utila" | "default" | "finery" | "porto";
+/** Host integration preset: presentation, theme and tracking. */
+export type SKHostVariant = "zerion" | "utila" | "default";
 
 /** The page arrangement the Widget presents. */
 export type SKLayout = "compact" | "dashboard";
@@ -84,8 +84,6 @@ type ConfigurationFields = {
   disableAutoScrollToTop?: boolean;
   /** UI language. Defaults to the browser language, falling back to English. */
   language?: SKLanguage;
-  /** Runs inside a Safe app and connects through the Safe wallet. Read at mount. */
-  isSafe?: boolean;
   /** Ignores injected EVM wallets announced through EIP-6963. Read at mount. */
   disableInjectedProviderDiscovery?: boolean;
   /** Changes how a wallet is shown in the wallet list. Read at mount. */
@@ -163,7 +161,7 @@ type ConfigurationFields = {
   yieldGrouping?: "flat" | "category";
   /**
    * Offers institutional wallets instead of the regular wallet list. Read at
-   * mount. The Finery variant forces it; either rejects `externalProviders`.
+   * mount. Cannot be combined with `externalProviders`.
    */
   institutionalWallets?: boolean;
   /** Hides the chain selector in the header. */
@@ -202,10 +200,7 @@ type BorrowMode =
 
 type WalletMode =
   | { externalProviders?: never }
-  | {
-      variant?: Exclude<SKHostVariant, "finery">;
-      institutionalWallets?: false;
-    };
+  | { institutionalWallets?: false };
 
 /** Complete Host Configuration. Borrow and wallet choices are checked together. */
 export type YieldWidgetConfiguration = ConfigurationFields &
@@ -225,7 +220,6 @@ export const walletTopologyFields = [
   "chainIconMapping",
   "disableInjectedProviderDiscovery",
   "institutionalWallets",
-  "isSafe",
   "mapWalletFn",
   "tonConnectManifestUrl",
   "walletPolicy",

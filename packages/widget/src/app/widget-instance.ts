@@ -127,7 +127,7 @@ export class SwitchChainForHost extends Command.Service<SwitchChainForHost>()(
       WalletService,
       (wallet) =>
         ({ chainId }) =>
-          wallet.selectNetwork({ intent: "Host", chainId }).pipe(Effect.ignore)
+          wallet.selectNetwork({ chainId }).pipe(Effect.ignore)
     )
   );
 }

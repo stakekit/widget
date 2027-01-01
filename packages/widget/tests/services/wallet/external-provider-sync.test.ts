@@ -16,7 +16,6 @@ import type {
   WalletStateRuntime,
 } from "../../../src/services/wallet/internal/runtime/state.ts";
 import type { WalletCoreState } from "../../../src/services/wallet/wallet-state.ts";
-import { disconnectedNormalizedWalletState } from "../../../src/services/wallet/wallet-state.ts";
 import { decliningRawWallet } from "../../support/host-wallet.ts";
 import {
   getTestWidgetConfig,
@@ -86,14 +85,6 @@ const makeContext = (
     connectors: connector ? [connector] : [],
   },
   routing: {} as never,
-  state: {
-    connection: disconnectedNormalizedWalletState,
-    ledger: {
-      accounts: [],
-      currentAccountId: undefined,
-      disabledChains: [],
-    },
-  },
 });
 
 const makeHarness = ({
@@ -141,10 +132,6 @@ const makeHarness = ({
       externalProviders: { current: snapshot },
       prompts: Effect.void,
       snapshot: {
-        browser: {
-          isLedgerDappBrowser: false,
-          isMobileWallet: false,
-        },
         config: selectWidgetBootstrapSnapshot(initial),
         enabledNetworks: new Set(["ethereum"]),
         externalProviders: { current: snapshot },
@@ -327,7 +314,7 @@ describe("external-provider synchronization", () => {
     {
       name: "a comparable wallet field changes",
       settings: {},
-      update: { isSafe: true },
+      update: { disableInjectedProviderDiscovery: true },
     },
   ];
 

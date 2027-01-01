@@ -551,11 +551,10 @@ describe("RWA KYC flow", () => {
   it("keeps exit action 412 KYC failures on the global error path", async ({
     worker,
   }) => {
-    const { account, customConnectors, yieldId, setUrl } =
+    const { customConnectors, yieldId, setUrl } =
       await setupTrustPosition(worker);
 
     setUrl({
-      accountId: account,
       balanceId: "default",
       yieldId,
     });

@@ -355,14 +355,8 @@ const bittensorStakingYieldIds: ReadonlySet<YieldId> = new Set([
   bittensorSubnetStakingYieldId,
 ]);
 
-const tronNativeStakingYieldId = decodeYieldId("tron-trx-native-staking");
-
 export const isEthenaUsdeStaking = (yieldId: YieldId) =>
   yieldId === ethenaUsdeStakingYieldId;
-
-/** Staking TRX itself, not through a contract such as JustLend's. */
-export const isTronNativeStaking = (yieldId: YieldId) =>
-  yieldId === tronNativeStakingYieldId;
 
 export const isBittensorStaking = (yieldId: YieldId) =>
   bittensorStakingYieldIds.has(yieldId);

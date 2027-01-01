@@ -7,10 +7,7 @@ import {
   diffWidgetWalletConfig,
   selectWidgetBootstrapSnapshot,
 } from "../../../src/services/config/widget-bootstrap-snapshot.ts";
-import {
-  connectContextAt,
-  WidgetConfigService,
-} from "../../../src/services/config/widget-config.ts";
+import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
 import {
   getTestWidgetConfig,
   widgetConfigLayer,
@@ -284,20 +281,6 @@ describe("WidgetConfigService", () => {
   );
 });
 
-describe("connectContextAt", () => {
-  it.each([
-    ["?embed=true", true],
-    ["?tab=earn&embed=1", true],
-    ["?embed=false", false],
-    ["?embed=0", false],
-    ["?embed", false],
-    ["", false],
-  ])("reads Ledger Live mode from %j as %s", (search, isLedgerLive) => {
-    const href = `https://host.test/${search}`;
-    expect(connectContextAt(href)).toEqual({ href, isLedgerLive });
-  });
-});
-
 describe("wallet topology difference", () => {
   it("reports nothing for separately built but equal configurations", () => {
     const difference = diffWidgetWalletConfig(
@@ -336,11 +319,17 @@ describe("wallet topology difference", () => {
 
   it("separates a material change from a simultaneous function change", () => {
     const difference = diffWidgetWalletConfig(
-      walletTopology({ isSafe: true, mapWalletFn: (wallet) => wallet }),
-      walletTopology({ isSafe: false, mapWalletFn: (wallet) => wallet })
+      walletTopology({
+        institutionalWallets: true,
+        mapWalletFn: (wallet) => wallet,
+      }),
+      walletTopology({
+        institutionalWallets: false,
+        mapWalletFn: (wallet) => wallet,
+      })
     );
 
-    expect(difference.material).toEqual(["isSafe"]);
+    expect(difference.material).toEqual(["institutionalWallets"]);
     expect(difference.opaque).toEqual(["mapWalletFn"]);
   });
 });

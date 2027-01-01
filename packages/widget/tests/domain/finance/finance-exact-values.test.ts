@@ -3,10 +3,6 @@ import { DateTime, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
-  exactDecimal,
-  toSafeIntegerCount,
-} from "../../../src/domain/finance/exact.ts";
-import {
   ExactBaseUnitAmount,
   ExactDecimal,
   UtcDateTimeFromString,
@@ -65,11 +61,5 @@ describe("exact finance schemas", () => {
     expect(() =>
       Schema.decodeSync(UtcDateTimeFromString)("not-a-date")
     ).toThrow();
-  });
-
-  it("converts integer counts without using JavaScript number until the value is a safe integer", () => {
-    expect(toSafeIntegerCount(exactDecimal(3))).toBe(3);
-    expect(toSafeIntegerCount(exactDecimal("1.5"))).toBeNull();
-    expect(toSafeIntegerCount(exactDecimal("9007199254740993"))).toBeNull();
   });
 });

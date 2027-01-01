@@ -370,20 +370,21 @@ describe("the widget's own wallet", () => {
     await onChain(widget, 10);
   });
 
-  it.each(["embed=false", "embed=0", "embed="])(
-    "keeps its wallet list on a page opened with ?%s",
-    async (search) => {
-      const testPage = window.location.href;
-      onTestFinished(() => window.history.replaceState(null, "", testPage));
-      window.history.replaceState(null, "", `?${search}`);
+  it("keeps its wallet list on a page opened with an old Ledger link", async () => {
+    const testPage = window.location.href;
+    onTestFinished(() => window.history.replaceState(null, "", testPage));
+    window.history.replaceState(
+      null,
+      "",
+      "?embed=true&accountId=js:2:ethereum:0x0000000000000000000000000000000000000001:"
+    );
 
-      const widget = await mountYieldWidget(base, {
-        wallets: ownWallet({ canSwitchChain: true }),
-      });
+    const widget = await mountYieldWidget(base, {
+      wallets: ownWallet({ canSwitchChain: true }),
+    });
 
-      await onChain(widget, 1);
-    }
-  );
+    await onChain(widget, 1);
+  });
 
   it("reports no chain state for a wallet that cannot switch", async () => {
     const widget = await mountYieldWidget(base, {

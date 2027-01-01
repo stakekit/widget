@@ -13,7 +13,7 @@ import {
 /**
  * The playground (`index.html`, `playground/`): `pnpm dev` serves it, and
  * `build:website` builds it into `dist/website`, the page preview
- * deployments serve, with the Ledger Live manifests in `ledger-manifest/`.
+ * deployments serve.
  *
  * - Dev: the widget compiles from source, and Effect UI's DevTools (overlay,
  *   and the MCP server at `http://127.0.0.1:4774/mcp`) attach to every root,

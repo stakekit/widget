@@ -51,9 +51,9 @@ const darkColors = stylex.createTheme(color, darkColorRoles);
 
 // In dark, a shadow does not show on the canvas: the shell is outlined in
 // the border role instead, a raised surface (a selected tab or segment, the
-// picker trigger, an elevated card) adds a `borderStrong` outline to its
-// shadow, so it reads against the surface it sits on, and an overlay, such as
-// a dialog over the scrim, is edged in `border` over its shadow.
+// picker trigger) adds a `borderStrong` outline to its shadow, so it reads
+// against the surface it sits on, and an overlay, such as a dialog over the
+// scrim, is edged in `border` over its shadow.
 const darkElevation = stylex.createTheme(elevation, {
   raised: `0 0 0 1px ${color.borderStrong}, 0 1px 2px rgb(0 0 0 / 0.4), 0 2px 6px rgb(0 0 0 / 0.32)`,
   overlay: `0 0 0 1px ${color.border}, 0 12px 32px rgb(0 0 0 / 0.48)`,
@@ -93,109 +93,6 @@ export type PresetPalette = Readonly<{
 // StyleX reads only values declared in this module. Light palettes override
 // the defaults the variables declare, so they list only what they change.
 
-// Finery: elevated and airy. Its neutrals are tinted toward its teal, and
-// white cards lift off a near-white canvas on a soft, teal-tinted shadow
-// (`fineryLightElevation`). The teal accent is too light for white text, so
-// `onAccent` is dark. In light, its brand teal (#16C7B0) is darkened to
-// #119A88 (same hue), the lightest that still marks a selected control at 3:1
-// on every surface (3.02:1 on `surfaceHover`, which is as deep as its tinted
-// greys go) while keeping dark text at 5.06:1; hover lightens under the dark
-// text, 1.26:1 off the accent (6.37:1). Its accent text and focus ring are a
-// deeper teal in light.
-// Its dark surfaces sit closer to the canvas than its translucent greys, with
-// white text, so text derived from a host accent keeps its contrast on them;
-// its dark hover stands 1.13:1 off them. Its danger is lighter than the dark
-// scheme's, which reads 4.11:1 on its hover surface. Its `info` is a blue
-// set apart from the teal, deeper in light. Its light text stays the neutral
-// near-black rather than the default's blue-leaning one.
-const fineryLightColors = {
-  background: "#FCFDFD",
-  surface: "#EEF5F3",
-  surfaceHover: "#E7F0EE",
-  surfaceRaised: "#FFFFFF",
-  border: "#DCE7E4",
-  borderStrong: "#C8D8D4",
-  text: "#18181B",
-  textMuted: "#566664",
-  textSubtle: "#879593",
-  accent: "#119A88",
-  accentHover: "#14AE9A",
-  onAccent: "#18181B",
-  accentSoft: "#EBF9F7",
-  accentText: "#0B7468",
-  info: "#1360A0",
-  infoSoft: "#E6F0FA",
-  focusRing: "#0B7468",
-};
-
-// A wide, faint shadow in the teal's shade, so a card floats rather than
-// sits; the dark scheme's outlined elevation stays in dark.
-const fineryLightElevation = stylex.createTheme(elevation, {
-  raised: "0 1px 2px rgb(16 56 50 / 0.04), 0 6px 20px rgb(16 56 50 / 0.07)",
-  overlay: "0 16px 48px rgb(16 56 50 / 0.16)",
-  shell: "0 12px 40px rgb(16 56 50 / 0.10)",
-});
-
-const fineryLightColorTheme = stylex.createTheme(color, fineryLightColors);
-
-const fineryLightTheme = [fineryLightColorTheme, fineryLightElevation];
-
-const fineryDarkColors = {
-  background: "#243034",
-  surface: "#2B373B",
-  surfaceHover: "#333F44",
-  surfaceRaised: "#2B373B",
-  text: "#FFFFFF",
-  border: "#3A464A",
-  borderStrong: "#4D5A5E",
-  textMuted: "#C4C8CB",
-  textSubtle: "#98A0A4",
-  accent: "#16C7B0",
-  accentHover: "#3DD6C1",
-  onAccent: "#122024",
-  accentSoft: "#233C3E",
-  accentText: "#5EE3D0",
-  info: "#8CCBF7",
-  infoSoft: "#1E344C",
-  focusRing: "#16C7B0",
-  danger: "#FC9090",
-};
-
-const fineryDarkTheme = stylex.createTheme(color, {
-  ...darkColorRoles,
-  ...fineryDarkColors,
-});
-
-// Porto: dark only and high contrast: a near-black canvas, white text, and
-// flat surfaces edged in `border` rather than shadowed (`portoElevation`).
-// Its lavender accent is too light for white text (2.48:1), so `onAccent` is
-// dark; its soft tint and accent text are lavender too, and its `info` the
-// dark scheme's sky blue, apart from the lavender.
-const portoColors = {
-  background: "#0F0F10",
-  surface: "#1F1F21",
-  surfaceHover: "#2A2A2D",
-  surfaceRaised: "#1F1F21",
-  border: "#343438",
-  borderStrong: "#4A4A50",
-  text: "#FFFFFF",
-  textMuted: "#B4B5C3",
-  textSubtle: "#8A8B9C",
-  accent: "#AB95FF",
-  accentHover: "#BDA8FF",
-  onAccent: "#171717",
-  accentSoft: "#2D2649",
-  accentText: "#AB95FF",
-  info: "#7DD3FC",
-  infoSoft: "#0F2A3A",
-  focusRing: "#AB95FF",
-};
-
-const portoTheme = stylex.createTheme(color, {
-  ...darkColorRoles,
-  ...portoColors,
-});
-
 // Utila: light only, on Utila's own palette exactly as it ships on `main`:
 // the default accent on its `#F5F5F6` grey and `#E4E4E7` lines, `#C9CFFF`
 // around inputs, `#373737` text, `#999999` secondary text and `#5C70FF` on
@@ -222,14 +119,7 @@ const utilaColors = {
 
 const utilaTheme = stylex.createTheme(color, utilaColors);
 
-/** Each Appearance Preset's palettes, by the color schemes it supports. */
-export const presetPalettes = {
-  finery: {
-    light: { colors: fineryLightColors, theme: fineryLightTheme },
-    dark: { colors: fineryDarkColors, theme: fineryDarkTheme },
-  },
-  porto: { dark: { colors: portoColors, theme: portoTheme } },
-  utila: { light: { colors: utilaColors, theme: utilaTheme } },
-} satisfies Readonly<
-  Record<string, Partial<Record<ColorScheme, PresetPalette>>>
->;
+export const utilaPalette: PresetPalette = {
+  colors: utilaColors,
+  theme: utilaTheme,
+};

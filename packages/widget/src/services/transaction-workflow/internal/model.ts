@@ -596,41 +596,6 @@ export const adoptSentTransaction = (
     : null;
 };
 
-/** `context` once the wallet was asked for its current transaction. */
-export const markCurrentTransactionWorkflowTransactionAsked = (
-  context: TransactionWorkflowContext
-): TransactionWorkflowContext =>
-  updateCurrentTransactionWorkflowTransaction({
-    context,
-    // Following a proposal asks for nothing new.
-    update: (current) =>
-      current.state._tag === "Asked"
-        ? current
-        : { source: current.source, state: { _tag: "Asked", proposed: false } },
-  });
-
-/**
- * `context` after its current transaction was not signed, for a reason tagged
- * `reason`. A proposal its Safe's owners can still approve stays one until the
- * wallet says otherwise, which a wallet that is away does not.
- */
-export const markCurrentTransactionWorkflowTransactionUnsigned = (
-  context: TransactionWorkflowContext,
-  reason: TransactionSignFailureReason["_tag"]
-): TransactionWorkflowContext =>
-  updateCurrentTransactionWorkflowTransaction({
-    context,
-    update: (current) => {
-      const { source, state } = current;
-      if (reason === "WalletProposalPending") {
-        return { source, state: { _tag: "Asked", proposed: true } };
-      }
-      return state._tag === "Asked" && reason !== "WalletUnavailable"
-        ? { source, state: { _tag: "Unsigned" } }
-        : current;
-    },
-  });
-
 /**
  * The state of a transaction once confirmed, linked at `explorerUrl` when the
  * confirmation gave one. One nothing needed stays skipped.
@@ -906,7 +871,6 @@ const canSignAgain = (reason: TransactionSignFailureReason): boolean => {
     case "EstimateFailed":
     case "NextStepUnavailable":
     case "WalletOperationFailed":
-    case "WalletProposalPending":
     case "WalletUnavailable":
       return true;
   }

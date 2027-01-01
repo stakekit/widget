@@ -8,8 +8,8 @@ import packageManifest from "../package.json" with { type: "json" };
 export const packageRoot = path.resolve(import.meta.dirname, "..");
 
 /**
- * Wallet code reads Node's `Buffer` as a global (Solana, Ledger Live), and
- * TON's cell codec reaches `crypto` and `stream`
+ * Solana's wallet code reads Node's `Buffer` as a global, and TON's cell
+ * codec reaches `crypto` and `stream`
  * (`tests/app/wallet-families.browser.test.ts`). Every config that compiles
  * the package lists it.
  */

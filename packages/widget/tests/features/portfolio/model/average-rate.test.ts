@@ -10,7 +10,6 @@ import {
   toPositionItems,
 } from "../../../../src/features/portfolio/model/positions.ts";
 import { getPositionsAverageRate } from "../../../../src/features/portfolio/model/summary.ts";
-import { yieldActionSupport } from "../../../../src/services/wallet/yield-action-support.ts";
 import {
   encodeYieldRewardRateFixture,
   yieldApiCampaignDtoFixture,
@@ -53,11 +52,7 @@ const position = ({
       ? { rewardRate: encodeYieldRewardRateFixture(balanceRate) }
       : {}),
   });
-  return toPositionItems(
-    toPositionsData([decoded]),
-    false,
-    yieldActionSupport({ connector: null })
-  );
+  return toPositionItems(toPositionsData([decoded]), false);
 };
 
 const average = (
@@ -140,8 +135,7 @@ describe("the Manage summary's average rate", () => {
           ],
         }),
       ]),
-      false,
-      yieldActionSupport({ connector: null })
+      false
     );
 
     expect(average(items, [staking])).toEqual({ rate: "6", rateType: "apy" });

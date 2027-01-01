@@ -534,7 +534,7 @@ sending them again.
 
 **Held Hash**: A broadcast hash the API had not yet acknowledged when its
 Transaction Workflow ended, including one a wallet returns only after the
-workflow ended, or one a Safe's proposal came to since. The Widget still registers it.
+workflow ended. The Widget still registers it.
 
 **Post-Transaction Reconciliation**: A Wallet Scope Owner-bound refresh of
 authoritative balances and positions after a Transaction Workflow ends.

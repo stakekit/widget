@@ -151,7 +151,7 @@ describe("confidential vault rules", () => {
       {
         amount: "5",
         inputToken: usdc.address,
-        ledgerWalletApiCompatible: true,
+        providerId: "provider",
         shareAmountRaw: "5000000",
         useMaxAmount: true,
       },
@@ -165,7 +165,7 @@ describe("confidential vault rules", () => {
       encryptedLegAmounts: legHandles,
       encryptedLegProof: "0xlegproof",
       inputToken: cUsdc.address,
-      ledgerWalletApiCompatible: true,
+      providerId: "provider",
     });
   });
 

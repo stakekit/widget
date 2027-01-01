@@ -21,7 +21,7 @@ import type { SKRawExternalProviders } from "../../../src/public-api/types.ts";
 import { checkHostConfiguration } from "../../../src/services/config/host-configuration.ts";
 import { WalletOutcomeUnknownError } from "../../../src/services/wallet/wallet-errors.ts";
 import { decliningRawWallet } from "../../support/host-wallet.ts";
-import { instanceSeed, plainConnect } from "../../support/instance-seed.ts";
+import { instanceSeed, plainHref } from "../../support/instance-seed.ts";
 import { mockConnector, rawConnector } from "../../support/wallet.ts";
 import { exitFlow, owner, previewedAction, stake } from "./fixtures.ts";
 import {
@@ -212,7 +212,7 @@ describe("The raw host's list of enterable yields", () => {
       const next = checkHostConfiguration(
         host,
         { ...seed, host: rawHost([stake.id]) },
-        plainConnect
+        plainHref
       );
       if (next._tag !== "Accepted") return yield* Effect.die("not accepted");
       // The yield itself is not read again: the API may be failing.

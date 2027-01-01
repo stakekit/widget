@@ -23,20 +23,6 @@ import type {
   WidgetLayout,
 } from "./widget-config-model.ts";
 
-/** What a Widget Instance reads once, when the element connects. */
-export type ConnectContext = Readonly<{
-  /** The document URL the init params come from (spec §7). */
-  href: string;
-  /** Ledger Live mode: `embed=true` or `embed=1` on the document URL. */
-  isLedgerLive: boolean;
-}>;
-
-/** What the document at `href` says as the element connects. */
-export const connectContextAt = (href: string): ConnectContext => {
-  const embed = new URL(href).searchParams.get("embed");
-  return { href, isLedgerLive: embed === "true" || embed === "1" };
-};
-
 /** The Dashboard Layout condenses the Earn presentation of every variant. */
 const resolveHostProfile = (
   variant: WidgetConfig["variant"],
@@ -97,8 +83,7 @@ const orderedChains = (
 
 /** A decoded Host Configuration with every default applied. */
 export const normalizeWidgetConfig = (
-  host: DecodedHostConfiguration,
-  isLedgerLive: boolean
+  host: DecodedHostConfiguration
 ): WidgetConfig => {
   const yieldCategoryOrder: ReadonlyArray<YieldCategory> = [
     ...new Set([...(host.yieldCategoryOrder ?? []), ...yieldCategories]),
@@ -162,8 +147,6 @@ export const normalizeWidgetConfig = (
     hideGasFee: host.hideGasFee ?? false,
     hideNetworkLogo: host.hideNetworkLogo ?? false,
     institutionalWallets: host.institutionalWallets ?? false,
-    isLedgerLive,
-    isSafe: host.isSafe ?? false,
     layouts,
     mapWalletFn: host.mapWalletFn,
     ...(host.preferredTokenYieldsPerNetwork !== undefined && {

@@ -18,7 +18,6 @@ import {
   toBorrowManageOrder,
   toPositionItems,
 } from "../../../../src/features/portfolio/model/positions.ts";
-import { yieldActionSupport } from "../../../../src/services/wallet/yield-action-support.ts";
 import {
   makeBorrowAccountSnapshot,
   makeBorrowDebtBalanceDto,
@@ -72,11 +71,9 @@ const order = (
   positions: ReadonlyArray<EarnPosition>,
   prioritizePendingClaims = false
 ) =>
-  toPositionItems(
-    toPositionsData(positions),
-    prioritizePendingClaims,
-    yieldActionSupport({ connector: null })
-  ).map((item) => item.integrationId);
+  toPositionItems(toPositionsData(positions), prioritizePendingClaims).map(
+    (item) => item.integrationId
+  );
 
 describe("Manage order", () => {
   it("returns to surviving positions in order with fresh values, new rows and live grouping", () => {
@@ -87,8 +84,7 @@ describe("Manage order", () => {
             makePosition({ yieldId, amountUsd })
           )
         ),
-        false,
-        yieldActionSupport({ connector: null })
+        false
       );
     const before = items([
       ["missing-category", "10"],
@@ -303,8 +299,7 @@ describe("positions worth less than a cent", () => {
         }),
         makePosition({ yieldId: "cent", amountUsd: "0.01" }),
       ]),
-      false,
-      yieldActionSupport({ connector: null })
+      false
     );
 
     expect(items.map((item) => item.integrationId)).toEqual([
@@ -329,8 +324,7 @@ describe("Manage row projection", () => {
           yieldId: yieldDto.id,
         }),
       ]),
-      false,
-      yieldActionSupport({ connector: null })
+      false
     );
   const withPendingActions = (types: ReadonlyArray<string>) =>
     types.map((type) => ({ intent: "manage", passthrough: type, type }));

@@ -25,10 +25,7 @@ import {
   type HostInput,
   rejectedPresentation,
 } from "../../src/services/config/host-configuration.ts";
-import {
-  connectContextAt,
-  WidgetConfigService,
-} from "../../src/services/config/widget-config.ts";
+import { WidgetConfigService } from "../../src/services/config/widget-config.ts";
 import {
   dispatchHostEvent,
   HostEvents,
@@ -46,7 +43,7 @@ const rootState = (host: HTMLElement, input: HostInput) =>
     const check = checkHostConfiguration(
       input,
       undefined,
-      connectContextAt(host.ownerDocument.URL)
+      host.ownerDocument.URL
     );
     if (check._tag === "Rejected") {
       dispatchHostEvent(host, "yield-config-error", { issues: check.issues });

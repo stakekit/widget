@@ -35,8 +35,6 @@ import {
 import { externalProvidersFor, toHostInput } from "./host-input.ts";
 import {
   defaultPlaygroundSetup,
-  fixedVariantWallet,
-  mountedWallet,
   pageColorScheme,
   type PlaygroundSetup,
   PlaygroundSetupSchema,
@@ -201,11 +199,10 @@ const PageScheme = Schema.Literals(["dark", "light", "system"]);
 /** The page background follows the widget's color scheme. */
 const PaintPage = Command.make(
   "PaintPage",
-  { args: { scheme: PageScheme, variant: Schema.String } },
-  ({ scheme, variant }) =>
+  { args: { scheme: PageScheme } },
+  ({ scheme }) =>
     Effect.sync(() => {
       document.body.dataset.theme = scheme;
-      document.body.dataset.variant = variant;
       return Component.noop;
     })
 );
@@ -460,13 +457,7 @@ const isEditedField = (field: string): field is EditedField =>
   field in fieldEditors;
 
 const paintPage = (setup: PlaygroundSetup) =>
-  PaintPage.make({
-    scheme: pageColorScheme(setup),
-    variant:
-      typeof setup.configuration.variant === "string"
-        ? setup.configuration.variant
-        : "default",
-  });
+  PaintPage.make({ scheme: pageColorScheme(setup) });
 
 type H = Html.H<PlaygroundMessage>;
 
@@ -584,19 +575,13 @@ const checkbox = (
 
 const walletSection = (h: H, model: PlaygroundModel) => {
   const wallet = model.wallet;
-  const forced = fixedVariantWallet(model.setup.configuration.variant);
   return h.section.class("pg-section").children(
     h.h3("Host wallet"),
-    selectField(h, "wallet", mountedWallet(model.setup), walletModes, (mode) =>
+    selectField(h, "wallet", model.setup.wallet, walletModes, (mode) =>
       PlaygroundMessage.SelectedWalletMode({
         mode: walletModes.find((known) => known === mode) ?? "builtin",
       })
     ),
-    forced === undefined
-      ? null
-      : h.p
-          .class("pg-hint")
-          .children(`The variant forces the ${forced} wallet list.`),
     wallet === null
       ? null
       : h.div.children(
@@ -1046,9 +1031,7 @@ const PlaygroundNoDeps = Html.component({
       h.header
         .class("pg-toolbar")
         .children(
-          h.span
-            .class("pg-badge")
-            .children(`wallet: ${mountedWallet(model.setup)}`),
+          h.span.class("pg-badge").children(`wallet: ${model.setup.wallet}`),
           devtools ? h.span.class("pg-badge").children("devtools") : null,
           h.button
             .attr("type", "button")

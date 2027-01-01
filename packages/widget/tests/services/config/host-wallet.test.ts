@@ -9,7 +9,7 @@ import {
   ExternalProvider,
   ExternalProviderError,
 } from "../../../src/services/wallet/external-provider.ts";
-import { plainConnect } from "../../support/instance-seed.ts";
+import { plainHref } from "../../support/instance-seed.ts";
 
 const hash =
   "0x1111111111111111111111111111111111111111111111111111111111111111";
@@ -53,7 +53,7 @@ const adapterOver = (wallet: object, host: object = {}) => {
       },
     },
     undefined,
-    plainConnect
+    plainHref
   );
   if (check._tag !== "Accepted") throw new Error("expected Accepted");
   const guard = hostWalletGuard((issue) => issues.push(issue));

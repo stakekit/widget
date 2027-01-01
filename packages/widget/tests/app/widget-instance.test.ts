@@ -38,7 +38,7 @@ import {
   standaloneTranslator,
   WidgetTranslation,
 } from "../../src/services/translation/widget-translation.ts";
-import { instanceSeed, plainConnect } from "../support/instance-seed.ts";
+import { instanceSeed, plainHref } from "../support/instance-seed.ts";
 import { walletShare } from "../support/wallet.ts";
 
 const translator = standaloneTranslator();
@@ -110,7 +110,7 @@ describe("WidgetInstance", () => {
     Effect.gen(function* () {
       const seed = yield* instanceSeed(
         { apiKey: "key", layout: "dashboard", borrowEnabled: true },
-        { href: "https://host.test/?tab=borrow", isLedgerLive: false }
+        "https://host.test/?tab=borrow"
       );
       const s = yield* HtmlScene.make(WidgetInstanceNoDeps, {
         seed,
@@ -490,7 +490,7 @@ layer(TestHost.layer(), { buildPerTest: true })("WidgetInstanceState", (it) => {
         const update = checkHostConfiguration(
           { apiKey: "key", layout: "dashboard" },
           { host: { apiKey: "key" }, ...seed },
-          plainConnect
+          plainHref
         );
         if (update._tag !== "Accepted") return assert.fail("rejected");
         yield* seed.service.apply(update.configuration);

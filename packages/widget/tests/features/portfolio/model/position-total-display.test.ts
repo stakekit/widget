@@ -7,7 +7,6 @@ import {
   toPositionItems,
   toPositionTotalDisplay,
 } from "../../../../src/features/portfolio/model/positions.ts";
-import { yieldActionSupport } from "../../../../src/services/wallet/yield-action-support.ts";
 import {
   yieldApiYieldFixture,
   yieldBalanceFixture,
@@ -28,8 +27,7 @@ const displayOf = (
         balances: balances.map(yieldBalanceFixture),
       }),
     ]),
-    false,
-    yieldActionSupport({ connector: null })
+    false
   );
   const { amounts, amountUsd } = toPositionTotalDisplay(item!);
   return {

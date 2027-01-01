@@ -21,14 +21,6 @@ export const roundUpToTokenDecimals = (
   decimals: number
 ): BigNumber => amount.decimalPlaces(decimals, BigNumber.ROUND_UP);
 
-export const toSafeIntegerCount = (value: BigNumber): number | null => {
-  if (!value.isFinite() || !value.isInteger()) return null;
-
-  const count = Number(value.toFixed(0));
-
-  return Number.isSafeInteger(count) ? count : null;
-};
-
 /**
  * An exact value as a JavaScript number, for representations that take one,
  * such as charts, meters and host-facing payloads. Never for arithmetic.

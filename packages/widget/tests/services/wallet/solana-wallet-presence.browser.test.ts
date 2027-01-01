@@ -64,7 +64,6 @@ describe("Solana provider presence", () => {
           wallets,
           connection: runtime.connection,
           runWalletEffect,
-          walletCatalogue: "default",
           walletModal: stubWalletModal(),
         })
           .wallets.map((createWallet) => createWallet({} as never))

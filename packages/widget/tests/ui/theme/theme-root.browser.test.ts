@@ -76,13 +76,13 @@ describe("ThemeRoot", () => {
         presentation: {
           callToActionSize: "lg",
           gutter: "md",
-          surfaceStyle: "elevated",
+          surfaceStyle: "outlined",
           tabsIndicator: "pill",
         },
       });
 
       expect(
-        root.matches(skSelector("data-sk-surface-style", "elevated"))
+        root.matches(skSelector("data-sk-surface-style", "outlined"))
       ).toBe(true);
       expect(root.matches(skSelector("data-sk-tabs-indicator", "pill"))).toBe(
         true
@@ -92,25 +92,14 @@ describe("ThemeRoot", () => {
 
   it.effect("presents a preset's fixed color scheme whatever the request", () =>
     Effect.gen(function* () {
-      const porto = yield* mountView(text, {
-        appearancePreset: "porto",
-        colorScheme: "light",
-      });
       const utila = yield* mountView(text, {
         appearancePreset: "utila",
         colorScheme: "dark",
       });
-      const portoRoles = resolveColorRoles("light", "porto");
       const utilaRoles = resolveColorRoles("dark", "utila");
 
-      expect(getComputedStyle(porto).colorScheme).toBe("dark");
       expect(getComputedStyle(utila).colorScheme).toBe("light");
-      // Porto's palette sits over every dark role, not the light defaults.
-      expect(getComputedStyle(porto).backgroundColor).toBe(
-        hexToRgb(portoRoles.background)
-      );
-      expect(getComputedStyle(porto).color).toBe(hexToRgb(portoRoles.text));
-      expect(variable(porto, color.surface)).toBe(portoRoles.surface);
+      expect(variable(utila, color.surface)).toBe(utilaRoles.surface);
       expect(getComputedStyle(utila).backgroundColor).toBe(
         hexToRgb(utilaRoles.background)
       );
@@ -249,19 +238,6 @@ describe("ThemeRoot's parts", () => {
     })
   );
 
-  it.effect("lifts filled cards under the elevated surface style", () =>
-    Effect.gen(function* () {
-      const root = yield* mountView(surfaces, {
-        presentation: { ...presentation, surfaceStyle: "elevated" },
-      });
-      const roles = resolveColorRoles("light", "default");
-      const card = getComputedStyle(byTestId(root, "card"));
-
-      expect(card.boxShadow).not.toBe("none");
-      expect(card.backgroundColor).toBe(hexToRgb(roles.surfaceRaised));
-    })
-  );
-
   it.effect(
     "edges filled cards and rows in the border role under the outlined surface style",
     () =>
@@ -282,14 +258,14 @@ describe("ThemeRoot's parts", () => {
 
   it.effect("draws a card in a preset's fixed color scheme", () =>
     Effect.gen(function* () {
-      const porto = yield* mountView(surfaces, {
-        appearancePreset: "porto",
-        colorScheme: "light",
+      const utila = yield* mountView(surfaces, {
+        appearancePreset: "utila",
+        colorScheme: "dark",
       });
-      const roles = resolveColorRoles("light", "porto");
-      const card = getComputedStyle(byTestId(porto, "card"));
+      const roles = resolveColorRoles("dark", "utila");
+      const card = getComputedStyle(byTestId(utila, "card"));
 
-      expect(card.colorScheme).toBe("dark");
+      expect(card.colorScheme).toBe("light");
       expect(card.backgroundColor).toBe(hexToRgb(roles.surface));
       expect(card.color).toBe(hexToRgb(roles.text));
     })

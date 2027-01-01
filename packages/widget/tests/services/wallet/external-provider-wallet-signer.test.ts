@@ -70,7 +70,6 @@ const signerFor = (
 /** The command fields the host never sees. */
 const signingAs = (address: string, network: WalletNetwork = "ethereum") => ({
   execution: Symbol("Execution"),
-  ledgerHwAppId: null,
   network,
   owner: { address: Schema.decodeSync(WalletAddress)(address), network },
 });

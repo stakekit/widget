@@ -27,7 +27,7 @@ export const PositionCampaignRewards = <M>(
   if (!integration || !scope) return null;
   // The campaign counts the wallet's whole holding in the yield, not only the
   // balance this page shows.
-  const { balances } = heldInYield(entryReads.positions, integration.id);
+  const balances = heldInYield(entryReads.positions, integration.id);
   return CampaignRewardsSection(h, {
     key: `campaign-rewards:${integration.id}`,
     props: {

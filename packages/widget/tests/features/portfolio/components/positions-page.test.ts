@@ -36,10 +36,9 @@ import {
 } from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import {
-  ledgerLiveTron,
-  otherTronWallet,
   tronPosition,
   tronStaking,
+  tronWallet,
   withdrawableBalance,
 } from "../../../support/tron-wallets.ts";
 import { walletPositions } from "../../../support/wallet-positions.ts";
@@ -110,40 +109,16 @@ describe("Compact positions page", () => {
     })
   );
 
-  it.effect("calls out only what the wallet can sign", () =>
+  it.effect("calls out a Tron stake ready to withdraw", () =>
     Effect.gen(function* () {
-      const ready = Locator.text("Ready to withdraw");
-      const row = HtmlLocator.role("link", {
-        name: new RegExp(tronStaking.metadata.name),
-      });
-      const withdrawable = walletPositions([
-        tronPosition([withdrawableBalance]),
-      ]);
-      const tronYields = { items: [tronStaking], missingYieldIds: [] };
-
-      const other = yield* page(
-        PositionsPageNoDeps,
-        undefined,
-        otherTronWallet
-      );
-      other
-        .loaded("positions", withdrawable)
-        .loaded("yields", tronYields)
-        .expect(ready)
+      const s = yield* page(PositionsPageNoDeps, undefined, tronWallet);
+      s.loaded(
+        "positions",
+        walletPositions([tronPosition([withdrawableBalance])])
+      )
+        .loaded("yields", { items: [tronStaking], missingYieldIds: [] })
+        .expect(Locator.text("Ready to withdraw"))
         .toExist();
-
-      const ledger = yield* page(
-        PositionsPageNoDeps,
-        undefined,
-        ledgerLiveTron
-      );
-      ledger
-        .loaded("positions", withdrawable)
-        .loaded("yields", tronYields)
-        .expect(row)
-        .toExist()
-        .expect(ready)
-        .toBeAbsent();
     })
   );
 

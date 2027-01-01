@@ -13,7 +13,6 @@ import {
 import { evmChainGroup } from "../../../../services/wallet/evm-chain-group.ts";
 import { config } from "../../../../shared/config/widget-defaults.ts";
 import type { ExternalProviderSnapshot } from "../../../config/external-provider-snapshot.ts";
-import type { HostProfile } from "../../../config/host-profile.ts";
 import type { InitParams } from "../../../config/init-params.ts";
 import type { WidgetConfig } from "../../../config/widget-config-model.ts";
 import type { WidgetPersistence } from "../../../persistence/widget-persistence.ts";
@@ -33,9 +32,7 @@ import { withConnectDeclines } from "../adapters/evm/decline.ts";
 import { announcedWalletAvailability } from "../adapters/evm/injected-availability.ts";
 import { injectedConnector } from "../adapters/evm/injected-connector.ts";
 import { externalProviderConnector } from "../adapters/external-provider/index.ts";
-import { getConfig as getLedgerLiveConfig } from "../adapters/ledger/config.ts";
 import { pageLoaded } from "../adapters/page-loaded.ts";
-import { getConfig as getSafeConnector } from "../adapters/safe/config.ts";
 import { getConfig as getSubstrateConfig } from "../adapters/substrate/config.ts";
 import {
   acquireWagmiConfig,
@@ -126,11 +123,8 @@ export type BuildWagmiConfigOptions = {
   externalProviders?: CurrentRef<ExternalProviderSnapshot> | undefined;
   enabledNetworks: EnabledWalletNetworks;
   walletListFactory?: ((chains: Chain[]) => WalletList) | undefined;
-  isLedgerLive: boolean;
-  isSafe: boolean;
   chainIconMapping: WidgetConfig["chainIconMapping"];
   institutionalWallets: boolean;
-  walletCatalogue: HostProfile["walletCatalogue"];
   /**
    * Solana's wallets, still loading while the other families load; absent
    * when the Wallet Topology offers none.
@@ -178,8 +172,6 @@ export const buildWagmiConfig = (
       hasCustomWalletList: !!opts.walletListFactory,
       hasExternalProviders: !!opts.externalProviders,
       institutionalWallets: opts.institutionalWallets,
-      isLedgerDappBrowser: opts.isLedgerLive,
-      isSafe: opts.isSafe,
     });
     const [evmConfig, cosmosConfig, miscConfig, substrateConfig] =
       yield* Effect.all(
@@ -187,7 +179,6 @@ export const buildWagmiConfig = (
           getEvmConfig({
             enabledNetworks: opts.enabledNetworks,
             institutionalWallets: opts.institutionalWallets,
-            walletCatalogue: opts.walletCatalogue,
             walletConnectPresentation,
             runWalletEffect,
             walletConnectProvider: walletConnectPageClients.evmProvider,
@@ -215,7 +206,6 @@ export const buildWagmiConfig = (
               runWalletEffect,
               walletConnectProtocol,
               solana: opts.solana,
-              walletCatalogue: opts.walletCatalogue,
               tonConnectManifestUrl: opts.tonConnectManifestUrl,
               walletModal,
             })
@@ -249,29 +239,12 @@ export const buildWagmiConfig = (
       substrateChains: [],
       connector: null,
     };
-    const ledgerLiveConnector = yield* getLedgerLiveConfig({
-      enabledChainsMap: {
-        evm: evmConfig.evmChainsMap,
-        cosmos: cosmos.cosmosChainsMap,
-        misc: misc.miscChainsMap,
-        substrate: substrate.substrateChainsMap,
-      },
-      isLedgerDappBrowser: opts.isLedgerLive,
-      queryParams: opts.queryParams,
-      runWalletEffect,
-    });
-    const safeConnector = yield* opts.isSafe
-      ? getSafeConnector
-      : Effect.succeed(null);
     const val = {
       enabledNetworks: opts.enabledNetworks,
       evmConfig,
-      isLedgerLive: opts.isLedgerLive,
       cosmosConfig: cosmos,
       miscConfig: misc,
       substrateConfig: substrate,
-      ledgerLiveConnector,
-      safeConnector,
       queryParams: opts.queryParams,
     };
     const configuredChainsMap: Partial<
@@ -301,16 +274,10 @@ export const buildWagmiConfig = (
       : [omitEnsUniversalResolver(mainnet)];
 
     const multiInjectedProviderDiscovery =
-      !opts.disableInjectedProviderDiscovery &&
-      !opts.externalProviders &&
-      !val.ledgerLiveConnector &&
-      !val.safeConnector &&
-      opts.walletCatalogue !== "porto";
+      !opts.disableInjectedProviderDiscovery && !opts.externalProviders;
     const solanaConnectorMode =
       !!val.miscConfig.miscChainsMap.solana &&
       !opts.externalProviders &&
-      !val.safeConnector &&
-      !ledgerLiveConnector &&
       !opts.walletListFactory;
 
     const connectorOptions = {
@@ -386,14 +353,6 @@ export const buildWagmiConfig = (
         return [
           externalProviderConnector(opts.externalProviders, runWalletEffect),
         ];
-      }
-
-      if (val.safeConnector) {
-        return [val.safeConnector];
-      }
-
-      if (ledgerLiveConnector) {
-        return [ledgerLiveConnector];
       }
 
       if (opts.walletListFactory) {
@@ -537,7 +496,6 @@ export const buildWagmiConfig = (
       const solanaGroup = getSolanaConnectors({
         connection,
         runWalletEffect,
-        walletCatalogue: opts.walletCatalogue,
         walletModal,
         wallets: [wallet],
       });

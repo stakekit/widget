@@ -6,17 +6,10 @@ import {
   variantHostProfiles,
   type WidgetVariant,
 } from "../../../src/services/config/host-profile.ts";
-import { selectWidgetBootstrapSnapshot } from "../../../src/services/config/widget-bootstrap-snapshot.ts";
 import { WidgetConfigService } from "../../../src/services/config/widget-config.ts";
 import { widgetConfigLayer } from "../../support/widget-config.ts";
 
-const variants: ReadonlyArray<WidgetVariant> = [
-  "default",
-  "finery",
-  "porto",
-  "utila",
-  "zerion",
-];
+const variants: ReadonlyArray<WidgetVariant> = ["default", "utila", "zerion"];
 
 const hostConfiguration = (
   variant: WidgetVariant,
@@ -62,26 +55,6 @@ describe("Host Profile resolution", () => {
       const config = yield* currentConfig({ apiKey: "api-key" });
 
       expect(config.hostProfile).toEqual(variantHostProfiles.default);
-    })
-  );
-
-  it.effect("captures wallet capabilities in the bootstrap snapshot", () =>
-    Effect.gen(function* () {
-      const porto = selectWidgetBootstrapSnapshot(
-        yield* currentConfig(hostConfiguration("porto", false))
-      );
-      const finery = selectWidgetBootstrapSnapshot(
-        yield* currentConfig(hostConfiguration("finery", false))
-      );
-
-      expect(porto.wallet).toMatchObject({
-        institutionalWallets: false,
-        walletCatalogue: "porto",
-      });
-      expect(finery.wallet).toMatchObject({
-        institutionalWallets: true,
-        walletCatalogue: "default",
-      });
     })
   );
 });

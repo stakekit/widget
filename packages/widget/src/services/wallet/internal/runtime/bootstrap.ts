@@ -47,10 +47,6 @@ type MutableExternalProviderRef = {
 };
 
 type WalletBootstrapSnapshot = {
-  readonly browser: {
-    readonly isLedgerDappBrowser: boolean;
-    readonly isMobileWallet: boolean;
-  };
   readonly config: WidgetConfigBootstrapSnapshot;
   readonly enabledNetworks: EnabledWalletNetworks;
   readonly externalProviders: MutableExternalProviderRef | undefined;
@@ -100,10 +96,7 @@ export const bootstrapWallet = Effect.gen(function* () {
   const wagmi = yield* WagmiPlatform;
   const settings = yield* config.current;
   const configSnapshot = selectWidgetBootstrapSnapshot(settings);
-  const browser = Object.freeze({
-    isLedgerDappBrowser: configSnapshot.wallet.isLedgerLive,
-    isMobileWallet: yield* environment.isMobileWallet,
-  });
+  const isMobileWallet = yield* environment.isMobileWallet;
   const externalProviderSnapshot = settings.externalProviders;
   const externalProviders = externalProviderSnapshot
     ? ({
@@ -130,7 +123,6 @@ export const bootstrapWallet = Effect.gen(function* () {
     { concurrency: "unbounded" }
   );
   const snapshot = Object.freeze({
-    browser,
     config: Object.freeze({
       ...configSnapshot,
       api: Object.freeze(configSnapshot.api),
@@ -144,8 +136,6 @@ export const bootstrapWallet = Effect.gen(function* () {
   const includeSolanaWalletAdapters =
     snapshot.enabledNetworks.has("solana") &&
     !walletConfig.hasExternalProvider &&
-    !walletConfig.isLedgerLive &&
-    !walletConfig.isSafe &&
     !connectorSource.walletListFactory;
   // Loads beside the families `buildConfig` loads.
   const solanaLoading = includeSolanaWalletAdapters
@@ -196,8 +186,7 @@ export const bootstrapWallet = Effect.gen(function* () {
   const prompts = yield* wagmi.initialize({
     evmChains: controller.evmConfig.evmChains,
     hasExternalProvider: walletConfig.hasExternalProvider,
-    isLedgerDappBrowser: browser.isLedgerDappBrowser,
-    isMobileWallet: browser.isMobileWallet,
+    isMobileWallet,
     lateListing: controller.lateListing,
     queryParamsInitChainId: controller.queryParamsInitChainId,
     wagmiConfig: controller.wagmiConfig,

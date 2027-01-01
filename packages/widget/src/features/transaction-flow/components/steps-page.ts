@@ -82,7 +82,7 @@ export const transactionFlowStepsPage = <M, R = never>(
     status,
     rows,
     numbered,
-    execution: { failure: problem, retryable, sent, walletRequest },
+    execution: { failure: problem, requestOpen, retryable, sent },
     slowStepId,
     onRetry,
     onExit,
@@ -111,7 +111,7 @@ export const transactionFlowStepsPage = <M, R = never>(
     numbered: boolean;
     execution: Pick<
       TransactionExecution,
-      "failure" | "retryable" | "sent" | "walletRequest"
+      "failure" | "requestOpen" | "retryable" | "sent"
     >;
     /** The step sent to the network for longer than usual; null for none. */
     slowStepId: string | null;
@@ -157,7 +157,6 @@ export const transactionFlowStepsPage = <M, R = never>(
         failure: stepFailure,
         locale,
         phases: row.phases,
-        proposed: walletRequest === "proposed",
         slow: row.id === slowStepId,
       })),
   }));
@@ -178,9 +177,7 @@ export const transactionFlowStepsPage = <M, R = never>(
           : "steps.external.recording_note"
       );
     }
-    return t(
-      walletRequest === null ? "steps.sent_note" : "steps.open_request_note"
-    );
+    return t(requestOpen ? "steps.open_request_note" : "steps.sent_note");
   })();
 
   const content = PageContainer(h, { testId }).children(
@@ -252,7 +249,7 @@ export const transactionFlowStepsPage = <M, R = never>(
     LeaveConfirmationDialog(h, {
       translator,
       ...leave,
-      requestOpen: walletRequest !== null,
+      requestOpen,
     })
   );
   return {

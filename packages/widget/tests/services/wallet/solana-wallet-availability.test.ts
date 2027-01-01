@@ -56,7 +56,6 @@ const descriptorsFor = (adapters: ReadonlyArray<FakeSolanaAdapter>) =>
     })),
     connection: new Connection("https://api.mainnet-beta.solana.com"),
     runWalletEffect,
-    walletCatalogue: "default",
     walletModal: stubWalletModal(),
   }).wallets.map((createWallet) => createWallet({} as never));
 

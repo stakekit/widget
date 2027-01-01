@@ -16,7 +16,6 @@ export const ownedTransaction = (input: {
 }) => ({
   execution: Symbol("Execution"),
   family: "yield" as const,
-  ledgerHwAppId: null,
   network: input.network,
   owner: {
     address: Schema.decodeSync(WalletAddress)(input.address),

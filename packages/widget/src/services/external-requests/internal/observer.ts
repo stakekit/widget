@@ -6,7 +6,7 @@ import {
 import type { ExternalProviderSnapshot } from "../../config/external-provider-snapshot.ts";
 import { canTrackExternalRequests } from "../../wallet/external-provider.ts";
 import { isConnectorWithHostChain } from "../../wallet/wallet-connectors.ts";
-import type { WalletState } from "../../wallet/wallet-state.ts";
+import type { NormalizedWalletState } from "../../wallet/wallet-state.ts";
 
 /** Whose requests are followed, and the host wallet answering for them now. */
 type Observer = {
@@ -20,7 +20,7 @@ type Observer = {
  * until they agree, so one provider never gets the other wallet's request IDs.
  */
 export const observerOf = (
-  { connection }: WalletState,
+  connection: NormalizedWalletState,
   host: ExternalProviderSnapshot | undefined
 ): Observer | null => {
   if (connection.status !== "connected" || !canTrackExternalRequests(host))

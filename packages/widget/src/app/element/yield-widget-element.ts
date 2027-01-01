@@ -1,4 +1,4 @@
-import { Effect, Exit, Layer, Scope, Predicate } from "effect";
+import { Effect, Exit, Layer, Scope } from "effect";
 import type { Renderer } from "effect/ui";
 import { BrowserHost } from "effect/ui/html";
 
@@ -21,10 +21,7 @@ import {
   rejectedPresentation,
 } from "../../services/config/host-configuration.ts";
 import { hostWalletGuard } from "../../services/config/host-wallet.ts";
-import {
-  connectContextAt,
-  WidgetConfigService,
-} from "../../services/config/widget-config.ts";
+import { WidgetConfigService } from "../../services/config/widget-config.ts";
 import {
   dispatchHostEvent,
   HostEvents,
@@ -106,40 +103,6 @@ export const walletsTestSeam: unique symbol = Symbol.for(
 
 const isWalletListFactory = (value: unknown): value is WalletListFactory =>
   typeof value === "function";
-
-/**
- * Harness only, not part of the contract: navigations set under this key
- * before the element connects replace the widget's `ExternalNavigation`, so
- * a test records where the widget sends the page (`externalNavigations()`)
- * instead of following it.
- */
-export const externalNavigationTestSeam: unique symbol = Symbol.for(
-  "@stakekit/widget/external-navigation"
-);
-
-const isExternalNavigation = (
-  value: unknown
-): value is ExternalNavigation["Service"] =>
-  Predicate.isObjectOrArray(value) && "assign" in value && "openTab" in value;
-
-/**
- * The element's `ExternalNavigation`: the harness's, when one was set under
- * `externalNavigationTestSeam`, else the element's window's.
- */
-const externalNavigationLayers = (
-  window: Window | null,
-  seam: unknown
-): ReadonlyArray<Layer.Layer<ExternalNavigation>> => {
-  if (isExternalNavigation(seam)) {
-    return [Layer.succeed(ExternalNavigation, seam)];
-  }
-  if (window === null) return [];
-  return [
-    ExternalNavigation.layer.pipe(
-      Layer.provide(Layer.succeed(HostWindow, window))
-    ),
-  ];
-};
 
 /**
  * Whether Escape lands on a search field with a query, which clears it
@@ -274,7 +237,6 @@ export class YieldWidgetElement extends ElementBase {
   declare hideNetworkLogo: HostConfiguration["hideNetworkLogo"];
   declare initialChain: HostConfiguration["initialChain"];
   declare institutionalWallets: HostConfiguration["institutionalWallets"];
-  declare isSafe: HostConfiguration["isSafe"];
   declare language: HostConfiguration["language"];
   declare layout: HostConfiguration["layout"];
   declare mapWalletFn: HostConfiguration["mapWalletFn"];
@@ -289,9 +251,7 @@ export class YieldWidgetElement extends ElementBase {
   declare yieldProviderOrder: HostConfiguration["yieldProviderOrder"];
   declare yieldsApiUrl: HostConfiguration["yieldsApiUrl"];
 
-  readonly #host = new HostConfigurationStore(() =>
-    connectContextAt(this.ownerDocument.URL)
-  );
+  readonly #host = new HostConfigurationStore(() => this.ownerDocument.URL);
   readonly #container: HTMLDivElement;
   #queued = false;
   #mounted: MountedRoot | undefined;
@@ -550,11 +510,13 @@ export class YieldWidgetElement extends ElementBase {
       isWalletListFactory(wallets)
         ? WalletConnectorSource.layer(wallets)
         : WalletConnectorSource.defaultLayer,
-      ...(window ? [Layer.succeed(HostWindow, window)] : []),
-      ...externalNavigationLayers(
-        window,
-        Reflect.get(this, externalNavigationTestSeam)
-      )
+      ...(window
+        ? [
+            ExternalNavigation.layer.pipe(
+              Layer.provideMerge(Layer.succeed(HostWindow, window))
+            ),
+          ]
+        : [])
     );
     const root = Effect.runSync(
       BrowserHost.mountEffect(Root, { state }, this.#container, {

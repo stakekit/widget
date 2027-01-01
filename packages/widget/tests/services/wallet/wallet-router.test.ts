@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "@effect/vitest";
-import type { Account } from "@ledgerhq/wallet-api-client";
 import type { Connector } from "@wagmi/core";
 import { Effect, Schema } from "effect";
 import { type Chain, zeroAddress } from "viem";
@@ -16,15 +15,12 @@ import {
 } from "../../../src/services/wallet/internal/adapters/wallet-signer.ts";
 import {
   canRouteWalletPermit,
-  routeWalletAccountSwitch,
-  routeWalletLedgerAccountRequest,
   routeWalletMessage,
   routeWalletTransaction,
   routeWalletTypedData,
   type WalletRoutingContext,
 } from "../../../src/services/wallet/internal/runtime/router.ts";
 import type { WagmiActions } from "../../../src/services/wallet/internal/runtime/wagmi-actions.ts";
-import { walletCommandIdentity } from "../../../src/services/wallet/wallet-command-identity.ts";
 import {
   disconnectedNormalizedWalletState,
   type NormalizedWalletState,
@@ -37,7 +33,6 @@ const transactionInput = {
   execution: Symbol("Execution"),
   owner,
   family: "yield" as const,
-  ledgerHwAppId: null,
   network: "ethereum" as Network,
   tx: JSON.stringify({
     chainId: 1,
@@ -80,9 +75,6 @@ const connectedState = (
   chain: { id: 1 } as Chain,
   connector,
   connectorChains: [],
-  isLedgerLive: false,
-  isLedgerLiveAccountPlaceholder: false,
-  ledgerAccounts: [],
   network: "ethereum",
   status: "connected",
 });
@@ -113,31 +105,6 @@ const routingContext = (
 });
 
 describe("wallet router", () => {
-  it.effect("requests a Ledger account on the requested chain", () =>
-    Effect.gen(function* () {
-      const targetChain = { id: 10 } as Chain;
-      const requestAndSwitchAccount = vi.fn(() => Effect.succeed(targetChain));
-      const connector = {
-        id: "ledgerLive",
-        requestAndSwitchAccount,
-        uid: "ledger",
-      } as never;
-      const state = {
-        ...connectedState(connector),
-        isLedgerLive: true,
-        isLedgerLiveAccountPlaceholder: true,
-      };
-
-      const outcome = yield* routeWalletLedgerAccountRequest(
-        routingContext(state),
-        targetChain
-      );
-
-      expect(outcome).toEqual({ _tag: "Added" });
-      expect(requestAndSwitchAccount).toHaveBeenCalledWith(targetChain);
-    })
-  );
-
   it.effect(
     "fails commands with a typed capability error while disconnected",
     () =>
@@ -210,7 +177,7 @@ describe("wallet router", () => {
       );
       const walletActions = actions();
       const routing = routingContext(
-        connectedState(ownedConnector("ledgerLive", { signTransaction })),
+        connectedState(ownedConnector("own-signer", { signTransaction })),
         walletActions
       );
 
@@ -228,7 +195,7 @@ describe("wallet router", () => {
       const walletActions = actions();
       const routing = routingContext(
         connectedState(
-          ownedConnector("ledgerLive", {
+          ownedConnector("own-signer", {
             signTransaction: () => Effect.die("unused"),
           })
         ),
@@ -240,7 +207,7 @@ describe("wallet router", () => {
       ).toMatchObject({
         _tag: "WalletCapabilityUnavailableError",
         capability: "typed-data",
-        connectorId: "ledgerLive",
+        connectorId: "own-signer",
       });
       expect(
         yield* Effect.flip(
@@ -249,7 +216,7 @@ describe("wallet router", () => {
       ).toMatchObject({
         _tag: "WalletCapabilityUnavailableError",
         capability: "message",
-        connectorId: "ledgerLive",
+        connectorId: "own-signer",
       });
       expect(canRouteWalletPermit(routing)).toBe(false);
       expect(walletActions.signTypedData).not.toHaveBeenCalled();
@@ -274,43 +241,5 @@ describe("wallet router", () => {
         message: "hello",
       });
     })
-  );
-
-  it.effect(
-    "switches to the full Ledger address only on the wallet that offered it",
-    () =>
-      Effect.gen(function* () {
-        const switchAccount = vi.fn();
-        const account = { id: "second", address: "0x1234567890" } as Account;
-        const ledger = {
-          ...makeConnector("second"),
-          id: "ledgerLive",
-          switchAccount,
-        };
-        const state = {
-          ...connectedState(ledger),
-          ledgerAccounts: [
-            { id: "first", address: "0x1234567800" } as Account,
-            account,
-          ],
-        };
-        const failure = yield* Effect.flip(
-          routeWalletAccountSwitch(routingContext(state), {
-            address: account.address,
-            expected: walletCommandIdentity({
-              ...state,
-              connector: makeConnector("first"),
-            }),
-          })
-        );
-        expect(failure._tag).toBe("WalletCapabilityUnavailableError");
-        expect(switchAccount).not.toHaveBeenCalled();
-
-        yield* routeWalletAccountSwitch(routingContext(state), {
-          address: account.address,
-          expected: walletCommandIdentity(state),
-        });
-        expect(switchAccount).toHaveBeenCalledWith(account);
-      })
   );
 });

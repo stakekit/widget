@@ -21,9 +21,7 @@ describe("BorrowNetworkRecovery", () => {
       s.shared(WidgetInstanceKey, yield* instanceShare())
         .shared(WalletKey, walletShare(connectedWallet()))
         .send(NetworkRecoveryMessage.PressedSwitch())
-        .expectExact(
-          SelectChainHere.make({ chainId: base.id, intent: "Recovery" })
-        )
+        .expectExact(SelectChainHere.make({ chainId: base.id }))
         .resolve(SelectChainHere, Component.noop);
       assert.isFalse(s.model.pickerOpen);
     })

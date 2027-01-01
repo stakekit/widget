@@ -30,9 +30,6 @@ const connected = (
   chain: mainnet,
   connector,
   connectorChains: [mainnet],
-  isLedgerLive: false,
-  isLedgerLiveAccountPlaceholder: false,
-  ledgerAccounts: [],
   network: "ethereum" as const,
   status: "connected" as const,
 });

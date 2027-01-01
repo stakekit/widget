@@ -58,7 +58,6 @@ export type WagmiPlatformService = {
   readonly initialize: (input: {
     readonly evmChains: WalletController["evmConfig"]["evmChains"];
     readonly hasExternalProvider: boolean;
-    readonly isLedgerDappBrowser: boolean;
     readonly isMobileWallet: boolean;
     readonly lateListing: Effect.Effect<void>;
     readonly queryParamsInitChainId: number | undefined;

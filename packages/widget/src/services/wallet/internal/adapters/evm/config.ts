@@ -2,12 +2,13 @@ import { Effect, Record } from "effect";
 
 import type { Network } from "../../../../../domain/network/network.ts";
 import { evmChainGroup } from "../../../../../services/wallet/evm-chain-group.ts";
-import portoIcon from "../../../../../shared/assets/porto.svg";
-import type { HostProfile } from "../../../../config/host-profile.ts";
 import type { Chain, WalletList } from "../../../wallet-descriptors.ts";
 import { WalletIntegrationError } from "../../../wallet-errors.ts";
 import { type EvmChainsMap, evmChainsMap } from "./chains.ts";
-import { createFineryWallets } from "./finery-wallet-list/index.ts";
+import {
+  createInstitutionalWallets,
+  type InstitutionalWallets,
+} from "./institutional-wallets/index.ts";
 import { passCorrectChainsToWallet } from "./utils.ts";
 import {
   createEvmWallets,
@@ -18,7 +19,6 @@ import {
 const queryFn = async ({
   enabledNetworks,
   institutionalWallets,
-  walletCatalogue,
   walletConnectPresentation,
   runWalletEffect,
   walletConnectProvider,
@@ -26,12 +26,11 @@ const queryFn = async ({
 }: {
   enabledNetworks: ReadonlySet<Network>;
   institutionalWallets: boolean;
-  walletCatalogue: HostProfile["walletCatalogue"];
 } & EvmWalletPresentationOptions): Promise<{
   evmChainsMap: Partial<EvmChainsMap>;
   evmChains: Chain[];
   connector: WalletList[number] | null;
-  institutionalWallets: ReturnType<typeof createFineryWallets> | null;
+  institutionalWallets: InstitutionalWallets | null;
 }> => {
   const filteredEvmChainsMap: Partial<EvmChainsMap> = Record.filter(
     evmChainsMap,
@@ -49,24 +48,13 @@ const queryFn = async ({
     walletModal,
   });
 
-  const portoWallet: WalletList[number]["wallets"][number] = (args) => ({
-    ...wallets.walletConnectWallet(args),
-    iconUrl: portoIcon,
-    iconBackground: "#000",
-    name: "Porto",
-  });
-
-  const getConfiguredWallets = (): WalletList[number]["wallets"] => {
-    if (walletCatalogue === "porto") return [portoWallet];
-    return [
-      wallets.metaMaskWallet,
-      injectedWallet,
-      wallets.walletConnectWallet,
-      wallets.coinbaseWallet,
-      wallets.ledgerWallet,
-    ];
-  };
-  const configuredWallets = getConfiguredWallets();
+  const configuredWallets: WalletList[number]["wallets"] = [
+    wallets.metaMaskWallet,
+    injectedWallet,
+    wallets.walletConnectWallet,
+    wallets.coinbaseWallet,
+    wallets.ledgerWallet,
+  ];
 
   const configuredDescriptors: WalletList[number]["wallets"] = configuredWallets
     .map((w) => passCorrectChainsToWallet(w, evmChains))
@@ -82,7 +70,7 @@ const queryFn = async ({
     evmChains,
     connector: evmChains.length > 0 ? connector : null,
     institutionalWallets: institutionalWallets
-      ? createFineryWallets(evmChains, wallets)
+      ? createInstitutionalWallets(evmChains, wallets)
       : null,
   };
 };

@@ -48,8 +48,7 @@ describe("collateral supplied without its borrow", () => {
   /** Whether Steps says so once the first unfinished transaction fails. */
   const reported = (
     transactions: Transactions,
-    failure: TransactionExecution["failure"],
-    walletRequest: TransactionExecution["walletRequest"] = null
+    failure: TransactionExecution["failure"]
   ) =>
     projectBorrowExecution(
       {
@@ -63,7 +62,6 @@ describe("collateral supplied without its borrow", () => {
           "signing"
         ),
         failure,
-        walletRequest,
       },
       "borrowAndSupply",
       t
@@ -112,15 +110,6 @@ describe("collateral supplied without its borrow", () => {
     ],
   ])("is not reported when the borrow's %s", (_, failure) => {
     expect(reported([supply, borrow], failure)).toBe(false);
-  });
-
-  it("is not reported while a Safe's owners can still approve the borrow", () => {
-    const disconnected = executionFailures.sign({
-      _tag: "WalletUnavailable",
-      detail: "disconnected",
-    });
-
-    expect(reported([supply, borrow], disconnected, "proposed")).toBe(false);
   });
 
   it("is not reported when a step after the confirmed borrow fails", () => {

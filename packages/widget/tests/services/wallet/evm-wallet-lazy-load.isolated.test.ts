@@ -72,7 +72,6 @@ const startOn = (page = makePage()) =>
       enabledNetworks: new Set(["ethereum"]),
       institutionalWallets: false,
       runWalletEffect,
-      walletCatalogue: "default",
       walletConnectPresentation: {
         connect: ({ connection }) => connection.effect,
       },

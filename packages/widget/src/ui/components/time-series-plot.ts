@@ -506,13 +506,13 @@ const styles = stylex.create({
   measuring: { visibility: "hidden" },
   tick: {
     fill: color.textMuted,
-    fontFamily: font.figure,
+    fontFamily: font.sans,
     fontSize: fontSize.caption,
     fontVariantNumeric: "tabular-nums",
   },
   latestLabel: {
     fill: color.text,
-    fontFamily: font.figure,
+    fontFamily: font.sans,
     fontSize: fontSize.caption,
     fontVariantNumeric: "tabular-nums",
     fontWeight: fontWeight.medium,

@@ -71,10 +71,7 @@ import {
 } from "../services/wallet/wallet-errors.ts";
 import { WalletModal } from "../services/wallet/wallet-modal.ts";
 import { WalletService } from "../services/wallet/wallet-service.ts";
-import {
-  disconnectedLedgerConnectorState,
-  disconnectedNormalizedWalletState,
-} from "../services/wallet/wallet-state.ts";
+import { disconnectedNormalizedWalletState } from "../services/wallet/wallet-state.ts";
 import { RevealedBalances } from "../services/zama/revealed-balances.ts";
 import { ZamaService } from "../services/zama/zama-service.ts";
 
@@ -156,16 +153,11 @@ export const instanceLayer = (() => {
  * to enable. The Layout keeps working behind the geo-block notice.
  */
 const noWallet = Layer.sync(WalletService, () => {
-  const state = {
-    connection: disconnectedNormalizedWalletState,
-    ledger: disconnectedLedgerConnectorState,
-  };
   const disconnected = (operation: WalletOwnerMismatchError["operation"]) =>
     Effect.fail(
       new WalletOwnerMismatchError({ operation, reason: "disconnected" })
     );
   return WalletService.of({
-    addAccount: () => Effect.void,
     connect: () => Effect.void,
     connectHost: Effect.void,
     connectionAttempt: Effect.succeed({ _tag: "Idle" } as const),
@@ -181,10 +173,9 @@ const noWallet = Layer.sync(WalletService, () => {
     canSignPermit: Effect.succeed(false),
     signPermit: () => disconnected("typed-data"),
     signTransaction: () => disconnected("transaction"),
-    state: Effect.succeed(state),
+    state: Effect.succeed(disconnectedNormalizedWalletState),
     states: Stream.never,
-    switchAccount: () => Effect.void,
-    selectNetwork: () => Effect.succeed(false),
+    selectNetwork: () => Effect.void,
     getEvmChain: () => undefined,
     getEvmClient: () =>
       Effect.fail(

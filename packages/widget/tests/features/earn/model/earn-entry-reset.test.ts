@@ -55,7 +55,6 @@ describe("Earn Entry amount clearing on workflow start", () => {
     const seeded: EarnEntryState = {
       ...settledEntry,
       seed: {
-        accountId: null,
         balanceId: null,
         network: null,
         pendingaction: null,

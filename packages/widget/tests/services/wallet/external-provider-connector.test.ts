@@ -30,7 +30,6 @@ import { normalizeWalletState } from "../../../src/services/wallet/internal/runt
 import { toWagmiChainId } from "../../../src/services/wallet/internal/wagmi-seam.ts";
 import type { ConnectorWithFilteredChains } from "../../../src/services/wallet/wallet-connectors.ts";
 import { connectorsForWallets } from "../../../src/services/wallet/wallet-descriptors.ts";
-import { disconnectedLedgerConnectorState } from "../../../src/services/wallet/wallet-state.ts";
 import type { YieldTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
 import { decliningHostWallet } from "../../support/host-wallet.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
@@ -250,12 +249,10 @@ describe("external-provider connector", () => {
                 },
               },
             },
-            isLedgerLive: false,
             miscConfig: { miscChainsMap: {} },
             substrateConfig: { substrateChainsMap: {} },
           },
           forceAddress: undefined,
-          ledgerState: disconnectedLedgerConnectorState,
         })
       ).toMatchObject({
         address: firstAddress,
@@ -384,9 +381,7 @@ describe("external-provider connector", () => {
         [mainnet, ton]
       );
       const sign = widgetConnectorParts(connector)!.signer!.signTransaction({
-        execution: Symbol("Execution"),
         family: "yield",
-        ledgerHwAppId: null,
         network: "ton",
         owner: { address: WalletAddress.make("ton-address"), network: "ton" },
         tx: tonMessageTransaction,

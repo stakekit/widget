@@ -1,4 +1,4 @@
-export type WidgetVariant = "default" | "finery" | "porto" | "utila" | "zerion";
+export type WidgetVariant = "default" | "utila" | "zerion";
 
 /** How the Earn form presents its amount, its yield and what it earns. */
 type EarnPresentation = Readonly<{
@@ -30,22 +30,21 @@ type EarnPresentation = Readonly<{
 type PresentationOverrides = Readonly<{
   callToActionSize?: "md" | "lg";
   gutter?: "md" | "lg";
-  surfaceStyle?: "filled" | "elevated" | "outlined";
+  surfaceStyle?: "filled" | "outlined";
   tabsIndicator?: "underline" | "pill" | "tint";
 }>;
 
 /**
  * Named capabilities a host variant enables, resolved once from `variant` and
- * the Layout. Features, services, and wallet adapters read these rather
- * than the variant name. A host's own chain picker is not one of them: any
+ * the Layout. Features and services read these rather than the variant name;
+ * none decides the wallets. A host's own chain picker is not one of them: any
  * host may fill the `chain-picker` slot. The Appearance Preset and Presentation
  * Setting overrides give the host its look; only application composition reads
  * them, and the Design System owns the preset's values.
  */
 export type HostProfile = Readonly<{
-  appearancePreset: "default" | "finery" | "porto" | "utila";
+  appearancePreset: "default" | "utila";
   earnPresentation: EarnPresentation;
-  forcesInstitutionalWallets: boolean;
   hidesHeaderWalletControl: boolean;
   hostTokenIconMapping: boolean;
   hostTracking: boolean;
@@ -57,8 +56,6 @@ export type HostProfile = Readonly<{
   /** Shows the yield's additional information on Review. */
   showsReviewAdditionalInfo: boolean;
   translationOverlay: "none" | "utila";
-  /** Captured at Wallet Bootstrap as part of Wallet Topology. */
-  walletCatalogue: "default" | "porto";
 }>;
 
 const standardEarnPresentation: EarnPresentation = {
@@ -73,7 +70,6 @@ const standardEarnPresentation: EarnPresentation = {
 const standardProfile: HostProfile = {
   appearancePreset: "default",
   earnPresentation: standardEarnPresentation,
-  forcesInstitutionalWallets: false,
   hidesHeaderWalletControl: false,
   hostTokenIconMapping: false,
   hostTracking: false,
@@ -83,30 +79,12 @@ const standardProfile: HostProfile = {
   showsPendingApprovalsNotice: false,
   showsReviewAdditionalInfo: false,
   translationOverlay: "none",
-  walletCatalogue: "default",
 };
 
 /** Each variant's profile; Widget Configuration adjusts it for the Layout. */
 export const variantHostProfiles: Readonly<Record<WidgetVariant, HostProfile>> =
   {
     default: standardProfile,
-    finery: {
-      ...standardProfile,
-      appearancePreset: "finery",
-      forcesInstitutionalWallets: true,
-      presentation: { surfaceStyle: "elevated", tabsIndicator: "underline" },
-    },
-    porto: {
-      ...standardProfile,
-      appearancePreset: "porto",
-      earnPresentation: { ...standardEarnPresentation, condensed: true },
-      presentation: {
-        callToActionSize: "md",
-        surfaceStyle: "outlined",
-        tabsIndicator: "pill",
-      },
-      walletCatalogue: "porto",
-    },
     utila: {
       ...standardProfile,
       appearancePreset: "utila",

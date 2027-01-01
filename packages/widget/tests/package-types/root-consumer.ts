@@ -122,7 +122,8 @@ const configure = (config: YieldWidgetConfiguration) => {
 configure(dashboard);
 configure({ ...dashboard, externalProviders: borrowWallet });
 configure({ apiKey: "key", externalProviders: wallet });
-configure({ apiKey: "key", variant: "finery" });
+configure({ apiKey: "key", variant: "utila" });
+configure({ apiKey: "key", variant: "utila", externalProviders: wallet });
 // @ts-expect-error Borrow defaults to an invalid compact layout without an explicit dashboard.
 configure({ apiKey: "key", borrowEnabled: true });
 // @ts-expect-error Borrow requires the dashboard.
@@ -135,13 +136,6 @@ configure({ ...dashboard, externalProviders: wallet });
 configure({
   apiKey: "key",
   institutionalWallets: true,
-  externalProviders: wallet,
-});
-// @ts-expect-error Finery forces institutional wallets, even with an explicit false.
-configure({
-  apiKey: "key",
-  variant: "finery",
-  institutionalWallets: false,
   externalProviders: wallet,
 });
 

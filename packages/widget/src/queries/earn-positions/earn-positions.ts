@@ -91,24 +91,14 @@ export const heldIn = ({
 export const heldEarnPositions = (positions: PositionsResult) =>
   heldIn(positionsRead(positions));
 
-/**
- * What the last read has in one yield. Only an up-to-date read, with no newer
- * one under way, that checked the yield says the wallet holds nothing more.
- */
+/** The balances the last read has in one yield. */
 export const heldInYield = (
   positions: PositionsResult | undefined,
   yieldId: YieldId
-) => ({
-  balances:
-    (positions ? heldEarnPositions(positions) : []).find(
-      (position) => position.yieldId === yieldId
-    )?.balances ?? [],
-  upToDate:
-    positions !== undefined &&
-    AsyncResult.isSuccess(positions) &&
-    !positions.waiting &&
-    !positions.value.uncheckedYieldIds.includes(yieldId),
-});
+) =>
+  (positions ? heldEarnPositions(positions) : []).find(
+    (position) => position.yieldId === yieldId
+  )?.balances ?? [];
 
 /** The Unchecked Yields no earlier read of this session had a position in. */
 export const unseenYieldIds = ({

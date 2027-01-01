@@ -2,7 +2,7 @@
  * The playground's console surface: `window.skDev`, plus the wallet request
  * log. QA drives the host wallet from here while the widget stays mounted.
  */
-import { mountedWallet, type PlaygroundSetup } from "./playground-setup.ts";
+import type { PlaygroundSetup } from "./playground-setup.ts";
 import {
   type PlaygroundWallet,
   type WalletLogEntry,
@@ -65,7 +65,7 @@ export const installDevConsole = ({
 
   Object.assign(window, { skDev: { setup, wallet: walletConsole } });
   console.info(
-    `[playground] wallet: ${mountedWallet(setup)}. window.skDev.setup holds the playground setup.${
+    `[playground] wallet: ${setup.wallet}. window.skDev.setup holds the playground setup.${
       walletConsole ? `\n${walletHelp}` : ""
     }`
   );

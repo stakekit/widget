@@ -21,10 +21,9 @@ import { toneBorderStyles, toneSoftStyles } from "./tone-styles.ts";
 type CommonOptions = Readonly<{
   /**
    * `filled` sits on the canvas, `outline` draws an edge, `raised` lifts off
-   * it, `field` frames an input. Under the `elevated` surface style, `filled`
-   * and `field` lift off it as `raised`; under `outlined`, `filled` keeps its
-   * fill and edges in the `border` role, and `field` takes the canvas's fill
-   * inside a `borderStrong` edge.
+   * it, `field` frames an input. Under the `outlined` surface style, `filled`
+   * keeps its fill and edges in the `border` role, and `field` takes the
+   * canvas's fill inside a `borderStrong` edge.
    */
   variant?: keyof typeof variantStyles;
   padding?: Space;
@@ -147,8 +146,8 @@ const styles = stylex.create({
   },
 });
 
-// The `elevated` surface style, which the theme root carries, lifts filled
-// surfaces off the canvas; `outlined` edges them in `border`.
+// The `outlined` surface style, which the theme root carries, edges filled
+// surfaces in `border`.
 const variantStyles = stylex.create({
   filled: {
     borderColor: {
@@ -158,20 +157,7 @@ const variantStyles = stylex.create({
         presentationMarker
       )]: color.border,
     },
-    backgroundColor: {
-      default: color.surface,
-      [stylex.when.ancestor(
-        '[data-sk-surface-style="elevated"]',
-        presentationMarker
-      )]: color.surfaceRaised,
-    },
-    boxShadow: {
-      default: null,
-      [stylex.when.ancestor(
-        '[data-sk-surface-style="elevated"]',
-        presentationMarker
-      )]: elevation.raised,
-    },
+    backgroundColor: color.surface,
   },
   outline: {
     borderColor: color.borderStrong,
@@ -191,20 +177,9 @@ const variantStyles = stylex.create({
     backgroundColor: {
       default: color.surface,
       [stylex.when.ancestor(
-        '[data-sk-surface-style="elevated"]',
-        presentationMarker
-      )]: color.surfaceRaised,
-      [stylex.when.ancestor(
         '[data-sk-surface-style="outlined"]',
         presentationMarker
       )]: color.background,
-    },
-    boxShadow: {
-      default: null,
-      [stylex.when.ancestor(
-        '[data-sk-surface-style="elevated"]',
-        presentationMarker
-      )]: elevation.raised,
     },
   },
   raised: {
@@ -213,17 +188,11 @@ const variantStyles = stylex.create({
   },
 });
 
-// The hover rule's `:not(:disabled)` outranks the ancestor condition, so a
-// hovered elevated card still moves to the hover surface.
 const hoverStyles = stylex.create({
   filled: {
     backgroundColor: {
       default: color.surface,
       ":hover:not(:disabled)": color.surfaceHover,
-      [stylex.when.ancestor(
-        '[data-sk-surface-style="elevated"]',
-        presentationMarker
-      )]: color.surfaceRaised,
     },
   },
   field: {

@@ -19,10 +19,6 @@ export const PickerTriggerCases = sampleCases("PickerTrigger", {
       PickerTrigger(h, { label: "Optimism", logo, size: "tabs" }),
       PickerTrigger(h, { label: "ETH", logo })
     ),
-  elevated: (h) =>
-    InSurfaceStyle(h, "elevated").children(
-      PickerTrigger(h, { label: "ETH", logo })
-    ),
   outlinedHeader: (h) =>
     InSurfaceStyle(h, "outlined").children(
       PickerTrigger(h, { label: "Ethereum", logo, size: "sm" })

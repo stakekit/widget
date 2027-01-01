@@ -131,10 +131,7 @@ export const externalRequestsKit = Effect.fn("externalRequestsKit")(function* ({
   const visibility = Query.makeSignal();
   const wallet = makeConnectedWalletState(hostWallet.scope);
   const kit = yield* makeTransactionWorkflowTestKit({
-    initialWalletState: {
-      ...wallet,
-      connection: { ...wallet.connection, chain: hostWallet.chain },
-    },
+    initialWalletState: { ...wallet, chain: hostWallet.chain },
     yieldOperations,
   });
   return {

@@ -27,9 +27,6 @@ const connectedWalletState = ({
   chain: {} as Chain,
   connector: {} as Connector,
   connectorChains: [],
-  isLedgerLive: false,
-  isLedgerLiveAccountPlaceholder: false,
-  ledgerAccounts: [],
   network: "ethereum",
   status: "connected",
 });

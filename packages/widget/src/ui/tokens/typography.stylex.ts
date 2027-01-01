@@ -1,19 +1,8 @@
 import * as stylex from "@stylexjs/stylex";
 
-const systemSans =
-  'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-
-/**
- * The system stacks; no webfont is loaded, and an Appearance Preset sets its
- * own system stack. `figure` sets amounts, rates and balances (the `display`
- * and `metric` roles, and tabular text): the sans stack unless a preset sets
- * figures apart, such as Porto's monospace numerals. A host's `sans`
- * replaces `figure` too, so the host's font wins over a preset's.
- */
+/** The system stack; no webfont is loaded. */
 export const font = stylex.defineVars({
-  sans: systemSans,
-  mono: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
-  figure: systemSans,
+  sans: 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
 });
 
 /**

@@ -38,21 +38,12 @@ export const WalletChainSelectionState = Schema.Struct({
 });
 
 type Selection = typeof WalletChainSelectionState.Type;
-type Request = Readonly<{
-  intent: "Picker" | "Recovery";
-  chainId: WalletRoutingId;
-}>;
 
 /** One selection, from the wallet it was made for to its network. */
 type Attempt = Readonly<{
   opening: WalletModalOpening;
   owner: WalletCommandIdentity;
   chainId: WalletRoutingId;
-  /**
-   * A picker's choice of a Ledger network without an account adds one,
-   * which can change the address as well as the network.
-   */
-  addsAccount: boolean;
   /** The host may bring another account with the network. */
   changesAccount: boolean;
   failed: boolean;
@@ -75,7 +66,7 @@ const addressFollowsNetwork = (
   !(isEvmWalletNetwork(owner.network) && isEvmWalletNetwork(now.network));
 
 const settlementOf = (
-  { owner, chainId, addsAccount, changesAccount }: Attempt,
+  { owner, chainId, changesAccount }: Attempt,
   connection: NormalizedWalletState
 ): Settlement => {
   // Reconnecting, such as across a network change, decides nothing yet.
@@ -89,7 +80,6 @@ const settlementOf = (
   }
   const arrived = now.status === "connected" && now.chainId === chainId;
   const sameAccount =
-    addsAccount ||
     changesAccount ||
     (owner.address !== null &&
       now.address !== null &&
@@ -118,7 +108,7 @@ const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
     > = Effect.gen(function* () {
       const current = yield* SubscriptionRef.get(attempt);
       if (!current) return {};
-      const { connection } = yield* wallet.state;
+      const connection = yield* wallet.state;
       if (settlementOf(current, connection) !== "Waiting") return {};
       return current.failed
         ? { failedChainId: current.chainId }
@@ -127,7 +117,7 @@ const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
     const clear = SubscriptionRef.set(attempt, null);
     const settlement = (current: Attempt) =>
       wallet.states.pipe(
-        Stream.map(({ connection }) => settlementOf(current, connection)),
+        Stream.map((connection) => settlementOf(current, connection)),
         Stream.filter((result) => result !== "Waiting"),
         Stream.runHead,
         Effect.map(Option.getOrElse(() => "Stale" as const))
@@ -140,19 +130,16 @@ const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
      */
     const attemptSwitch = (
       opening: WalletModalOpening,
-      { intent, chainId }: Request,
+      chainId: WalletRoutingId,
       onSwitched: Effect.Effect<void>
     ) =>
       Effect.gen(function* () {
         yield* FiberHandle.clear(lateArrival);
-        const { connection, ledger } = yield* wallet.state;
+        const connection = yield* wallet.state;
         const current: Attempt = {
           opening,
           owner: walletCommandIdentity(connection),
           chainId,
-          addsAccount:
-            intent === "Picker" &&
-            ledger.disabledChains.some(({ id }) => id === chainId),
           changesAccount: isRawExternalProvider(connection.connector),
           failed: false,
         };
@@ -165,18 +152,14 @@ const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
         // Bind the request itself to the opening: closing it must interrupt
         // the connector immediately, not after the race's child fibers unwind.
         const request = opening.run(
-          wallet.selectNetwork({ intent, chainId, expected: current.owner })
+          wallet.selectNetwork({ chainId, expected: current.owner })
         );
         const outcome = yield* Effect.raceFirst(
           request.pipe(
             Effect.matchEffect({
               onFailure: () => Effect.succeed("Failed" as const),
-              onSuccess: (changed) =>
-                !changed && current.addsAccount
-                  ? Effect.succeed("Unchanged" as const)
-                  : Effect.sleep("5 seconds").pipe(
-                      Effect.as("Failed" as const)
-                    ),
+              onSuccess: () =>
+                Effect.sleep("5 seconds").pipe(Effect.as("Failed" as const)),
             })
           ),
           settlement(current)
@@ -207,11 +190,11 @@ const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
 
     const selectIn = (
       opening: WalletModalOpening,
-      request: Request,
+      chainId: WalletRoutingId,
       onSwitched: Effect.Effect<void>
     ) =>
       operations
-        .run(opening.run(attemptSwitch(opening, request, onSwitched)))
+        .run(opening.run(attemptSwitch(opening, chainId, onSwitched)))
         .pipe(
           switchPermit.withPermitsIfAvailable(1),
           Effect.map(Option.getOrNull)
@@ -227,19 +210,15 @@ const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
         chainId: WalletRoutingId
       ) {
         const opening = yield* modal.chainOpen.opening;
-        yield* selectIn(
-          opening,
-          { intent: "Picker", chainId },
-          modal.closeChain
-        );
+        yield* selectIn(opening, chainId, modal.closeChain);
       }),
       /** A local picker or direct recovery owns its selection until interrupted.
        * Retain any failure until then, without holding the switch permit. */
-      selectScoped: (request: Request) =>
+      selectScoped: (chainId: WalletRoutingId) =>
         Effect.scoped(
           Effect.gen(function* () {
             const opening = yield* makeScopedWalletModalOpening;
-            const watcher = yield* selectIn(opening, request, Effect.void);
+            const watcher = yield* selectIn(opening, chainId, Effect.void);
             if (watcher) yield* Fiber.join(watcher);
           })
         ),

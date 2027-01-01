@@ -27,7 +27,7 @@ import {
   walletScopeOwnerKey,
 } from "../../src/domain/wallet/wallet-scope.ts";
 import type { WidgetDomainEvent } from "../../src/services/events/widget-domain-events.ts";
-import type { WalletState } from "../../src/services/wallet/wallet-state.ts";
+import type { NormalizedWalletState } from "../../src/services/wallet/wallet-state.ts";
 import { RevealedBalances } from "../../src/services/zama/revealed-balances.ts";
 import { ZamaService } from "../../src/services/zama/zama-service.ts";
 import {
@@ -180,7 +180,7 @@ const permitFor = async (
 const makeLayer = Effect.fn("makeZamaTestLayer")(function* (options: {
   readonly apiKey?: string;
   readonly canSignPermit?: boolean;
-  readonly state?: SubscriptionRef.SubscriptionRef<WalletState>;
+  readonly state?: SubscriptionRef.SubscriptionRef<NormalizedWalletState>;
   readonly request?: (args: unknown) => Promise<unknown>;
   readonly signPermit?: (input: unknown) => Effect.Effect<WalletSignature>;
 }) {
@@ -194,7 +194,7 @@ const makeLayer = Effect.fn("makeZamaTestLayer")(function* (options: {
     canSignPermit: Effect.succeed(options.canSignPermit ?? true),
     state:
       options.state ??
-      (yield* SubscriptionRef.make<WalletState>(
+      (yield* SubscriptionRef.make<NormalizedWalletState>(
         makeConnectedWalletState(scope)
       )),
     getEvmChain: (chainId) =>
@@ -667,7 +667,7 @@ describe("ZamaService", () => {
 
   it.effect("forgets revealed values when the wallet account changes", () =>
     Effect.gen(function* () {
-      const state = yield* SubscriptionRef.make<WalletState>(
+      const state = yield* SubscriptionRef.make<NormalizedWalletState>(
         makeConnectedWalletState(scope)
       );
       const { layer } = yield* makeLayer({ state });
@@ -705,7 +705,7 @@ describe("ZamaService", () => {
         const signPermit = vi.fn(() =>
           Effect.succeed(WalletSignature.make("0x5167"))
         );
-        const state = yield* SubscriptionRef.make<WalletState>(
+        const state = yield* SubscriptionRef.make<NormalizedWalletState>(
           makeConnectedWalletState(scope)
         );
         const { layer } = yield* makeLayer({ signPermit, state });
@@ -752,7 +752,7 @@ describe("ZamaService", () => {
         const balance = Promise.withResolvers<bigint>();
         sdk.decryptValues.mockReturnValueOnce(decrypted.promise);
         sdk.balanceOf.mockReturnValueOnce(balance.promise);
-        const state = yield* SubscriptionRef.make<WalletState>(
+        const state = yield* SubscriptionRef.make<NormalizedWalletState>(
           makeConnectedWalletState(scope)
         );
         const { layer } = yield* makeLayer({ state });

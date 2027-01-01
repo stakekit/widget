@@ -11,8 +11,6 @@ import type { Connection, PublicKey } from "@solana/web3.js";
 import { createConnector } from "@wagmi/core";
 import { Effect, Stream } from "effect";
 
-import portoIcon from "../../../../../shared/assets/porto.svg";
-import type { HostProfile } from "../../../../config/host-profile.ts";
 import type {
   Chain,
   WalletAvailability,
@@ -22,7 +20,6 @@ import type {
 import { WalletNotAvailableError } from "../../../wallet-errors.ts";
 import { getWalletNetworkLogo } from "../../runtime/assets.ts";
 import type { SolanaWalletDescriptor } from "../../runtime/solana-runtime.ts";
-import { WalletConnectSolanaAdapter } from "../../runtime/solana-wallet-connect-adapter.ts";
 import { toWagmiAccount } from "../../wagmi-seam.ts";
 import { solana } from "../configured-chains.ts";
 import {
@@ -206,40 +203,30 @@ const availability = ({
 export const getSolanaConnectors = ({
   wallets,
   connection,
-  walletCatalogue,
   runWalletEffect,
   walletModal,
 }: {
   wallets: ReadonlyArray<SolanaWalletDescriptor>;
   connection: Connection;
-  walletCatalogue: HostProfile["walletCatalogue"];
-} & SdkDialogOptions): WalletList[number] => {
-  const porto = walletCatalogue === "porto";
-
-  return {
-    groupName: "Solana",
-    wallets: wallets
-      .filter((w) =>
-        porto ? w.adapter instanceof WalletConnectSolanaAdapter : true
-      )
-      .map((w) => () => ({
-        id: w.adapter.name,
-        name: porto ? "Porto" : w.adapter.name,
-        iconUrl: porto ? portoIcon : w.adapter.icon,
-        iconBackground: porto ? "#000" : "#fff",
-        chainGroup: {
-          iconUrl: getWalletNetworkLogo("solana"),
-          title: "Solana",
-          id: "solana",
-        },
-        availability: availability(w),
-        createConnector: (walletDetailsParams) =>
-          createSolanaConnector({
-            solanaWallet: w,
-            walletDetailsParams,
-            connection,
-            dialogs: { runWalletEffect, walletModal },
-          }),
-      })),
-  };
-};
+} & SdkDialogOptions): WalletList[number] => ({
+  groupName: "Solana",
+  wallets: wallets.map((w) => () => ({
+    id: w.adapter.name,
+    name: w.adapter.name,
+    iconUrl: w.adapter.icon,
+    iconBackground: "#fff",
+    chainGroup: {
+      iconUrl: getWalletNetworkLogo("solana"),
+      title: "Solana",
+      id: "solana",
+    },
+    availability: availability(w),
+    createConnector: (walletDetailsParams) =>
+      createSolanaConnector({
+        solanaWallet: w,
+        walletDetailsParams,
+        connection,
+        dialogs: { runWalletEffect, walletModal },
+      }),
+  })),
+});

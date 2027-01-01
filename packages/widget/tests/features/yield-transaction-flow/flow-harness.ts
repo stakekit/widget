@@ -35,7 +35,6 @@ import type { TransactionFlowTrail } from "../../../src/features/transaction-flo
 import { WalletShareSchema } from "../../../src/features/wallet/components/wallet-key.ts";
 import { WalletKey } from "../../../src/features/wallet/views.ts";
 import {
-  OpenLedgerLiveEarn,
   ReportDone,
   RefreshPositions,
 } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
@@ -74,7 +73,6 @@ import {
 } from "../../../src/services/translation/widget-translation.ts";
 import {
   type WalletOutcomeUnknownError,
-  WalletProposalPendingError,
   WalletRequestCancelledError,
 } from "../../../src/services/wallet/wallet-errors.ts";
 import type {
@@ -207,7 +205,6 @@ export const flowOf = (
   Component.provide(YieldFlowNoDeps, [
     preview,
     ...reviewPageLayers,
-    OpenLedgerLiveEarn.layer,
     ReportDone.layer,
     RefreshPositions.layer,
     plans,
@@ -312,10 +309,7 @@ export const scenarioOver =
           HostEvents.layer(new EventTarget()),
           Layer.succeed(
             ExternalNavigation,
-            ExternalNavigation.of({
-              assign: () => Effect.void,
-              openTab: () => Effect.void,
-            })
+            ExternalNavigation.of({ openTab: () => Effect.void })
           ),
           TrackEvent.layer.pipe(
             Layer.provideMerge(
@@ -341,9 +335,7 @@ export const scenario = scenarioOver(Layer.empty);
 /** How the wallet answers a signature request. */
 export type WalletAnswer = Effect.Effect<
   WalletTransactionResult,
-  | WalletOutcomeUnknownError
-  | WalletProposalPendingError
-  | WalletRequestCancelledError
+  WalletOutcomeUnknownError | WalletRequestCancelledError
 >;
 
 /** The wallet signs, for the API to broadcast. */
@@ -356,11 +348,6 @@ export const signed: WalletAnswer = Effect.succeed({
 export const heldByHost: WalletAnswer = Effect.succeed({
   externalId: ExternalRequestId.make("host-request"),
 });
-
-/** The Safe's owners have not approved the proposal when polling ends. */
-export const proposed: WalletAnswer = Effect.fail(
-  new WalletProposalPendingError()
-);
 
 /** The user turns the request down in the wallet. */
 export const cancelled: WalletAnswer = Effect.fail(

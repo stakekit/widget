@@ -729,17 +729,6 @@ describe("Yield Entry call to action", () => {
       expected: { _tag: "ConnectWallet", disabled: true, loading: true },
     },
     {
-      name: "Ledger account is a placeholder",
-      input: {
-        ...valid,
-        wallet: walletShare({
-          ...connectedWallet(),
-          isLedgerLiveAccountPlaceholder: true,
-        }),
-      },
-      expected: { _tag: "AddLedgerAccount", disabled: false, loading: false },
-    },
-    {
       name: "entry is blocked",
       input: { ...valid, readiness: "Ineligible" },
       expected: submit(null),

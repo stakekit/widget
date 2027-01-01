@@ -14,9 +14,9 @@ describe("Position details actions", () => {
   it("opens Claim review when the reward token and provider share a name", async ({
     worker,
   }) => {
-    const { account, avaxLiquidStaking, customConnectors, setUrl } =
+    const { avaxLiquidStaking, customConnectors, setUrl } =
       await setupClaim(worker);
-    setUrl({ accountId: account, yieldId: avaxLiquidStaking.id });
+    setUrl({ yieldId: avaxLiquidStaking.id });
     const app = await mountWidget(
       { layout: "dashboard" },
       { wallets: customConnectors }
@@ -42,7 +42,7 @@ describe("Position details actions", () => {
   it("says that a refused action may be restricted in the user's region, without a retry", async ({
     worker,
   }) => {
-    const { account, avaxLiquidStaking, customConnectors, setUrl } =
+    const { avaxLiquidStaking, customConnectors, setUrl } =
       await setupClaim(worker);
     // As the Yield API's geolocation guard answers.
     worker.use(
@@ -58,7 +58,7 @@ describe("Position details actions", () => {
         )
       )
     );
-    setUrl({ accountId: account, yieldId: avaxLiquidStaking.id });
+    setUrl({ yieldId: avaxLiquidStaking.id });
     const app = await mountWidget(
       { layout: "dashboard" },
       { wallets: customConnectors }
@@ -95,11 +95,10 @@ describe("Position details actions", () => {
   it("opens on the exit and switches to entering further without changing the URL", async ({
     worker,
   }) => {
-    const { account, customConnectors, yieldId, setUrl } = await setup(worker, {
+    const { customConnectors, yieldId, setUrl } = await setup(worker, {
       editableAmounts: true,
     });
     setUrl({
-      accountId: account,
       balanceId: "default",
       yieldId,
     });
@@ -151,12 +150,11 @@ describe("Position details actions", () => {
   it("leads with the summary and opens the details at first", async ({
     worker,
   }) => {
-    const { account, customConnectors, yieldId, setUrl } = await setup(worker, {
+    const { customConnectors, yieldId, setUrl } = await setup(worker, {
       cappedCampaign: true,
       editableAmounts: true,
     });
     setUrl({
-      accountId: account,
       balanceId: "default",
       yieldId,
     });
@@ -194,12 +192,11 @@ describe("Position details actions", () => {
   it("keeps both amount actions primary alongside Claim and estimates each fee as the amount changes", async ({
     worker,
   }) => {
-    const { account, customConnectors, yieldId, setUrl } = await setup(worker, {
+    const { customConnectors, yieldId, setUrl } = await setup(worker, {
       claimableRewards: true,
       editableAmounts: true,
     });
     setUrl({
-      accountId: account,
       balanceId: "default",
       yieldId,
     });
@@ -264,14 +261,10 @@ describe("Position details actions", () => {
     it(`${layout}: Back from Review restores the deposit and amount`, async ({
       worker,
     }) => {
-      const { account, customConnectors, yieldId, setUrl } = await setup(
-        worker,
-        {
-          editableAmounts: true,
-        }
-      );
+      const { customConnectors, yieldId, setUrl } = await setup(worker, {
+        editableAmounts: true,
+      });
       setUrl({
-        accountId: account,
         balanceId: "default",
         yieldId,
       });

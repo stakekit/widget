@@ -3,7 +3,6 @@ import { Cause, Effect, Schema } from "effect";
 import type { Chain } from "viem";
 
 import { connectorChains } from "../../wallet-connectors.ts";
-import { configMeta as safeConfigMeta } from "../adapters/safe/safe-connector-meta.ts";
 import { WagmiOperations } from "../platform/wagmi-operations.ts";
 
 class WalletInitialConnectionError extends Schema.TaggedError<
@@ -17,7 +16,6 @@ class WalletInitialConnectionError extends Schema.TaggedError<
 export type WalletInitialConnectionInput = {
   readonly evmChains: ReadonlyArray<Chain>;
   readonly hasExternalProvider: boolean;
-  readonly isLedgerDappBrowser: boolean;
   readonly isMobileWallet: boolean;
   /** Ends once every wallet the page injects late is offered. */
   readonly lateListing: Effect.Effect<void>;
@@ -46,7 +44,6 @@ export const makeInitializeWallet = Effect.gen(function* () {
   return Effect.fn("initializeWallet")(function* ({
     evmChains,
     hasExternalProvider,
-    isLedgerDappBrowser,
     isMobileWallet,
     lateListing,
     queryParamsInitChainId,
@@ -85,15 +82,12 @@ export const makeInitializeWallet = Effect.gen(function* () {
     });
 
     return Effect.gen(function* () {
-      // A wallet app's browser or a Safe holds one wallet: the user's.
+      // A wallet app's browser holds one wallet: the user's.
       const ownConnector =
         wagmiConfig.state.current === null &&
         !hasExternalProvider &&
-        !isLedgerDappBrowser &&
         isMobileWallet
-          ? offered.find(
-              ({ id }) => id === "injected" || id === safeConfigMeta.id
-            )
+          ? offered.find(({ id }) => id === "injected")
           : undefined;
       if (ownConnector) {
         yield* (

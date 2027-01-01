@@ -1,7 +1,6 @@
 /**
- * Complete's Stories: Done finishes the flow, or leaves for Ledger Live's
- * Earn dashboard on its desktop app; the position it left opens; an opened
- * transaction is recorded.
+ * Complete's Stories: Done finishes the flow, unless the host leaves the page
+ * itself; the position it left opens; an opened transaction is recorded.
  */
 import { describe, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
@@ -12,11 +11,9 @@ import { Story } from "effect/ui/testing";
 import { EarnPosition } from "../../../src/domain/earn/balance.ts";
 import { BalanceDataKey } from "../../../src/domain/portfolio/positions.ts";
 import { TrackEvent } from "../../../src/features/tracking/views.ts";
-import { WalletKey } from "../../../src/features/wallet/views.ts";
 import { WidgetInstanceKey } from "../../../src/features/widget-instance/index.ts";
 import {
   CompletePage,
-  OpenLedgerLiveEarn,
   RefreshPositions,
   ReportDone,
 } from "../../../src/features/yield-transaction-flow/components/complete-page.ts";
@@ -26,7 +23,6 @@ import { instanceShare } from "../../support/instance-share.ts";
 import { unreachable } from "../../support/queries.ts";
 import { executionFixture } from "../../support/transaction-workflow.ts";
 import { walletPositions } from "../../support/wallet-positions.ts";
-import { connectedWallet, walletShare } from "../../support/wallet.ts";
 import { enterFlow, owner, previewedAction, subject } from "./fixtures.ts";
 
 const flow = enterFlow();
@@ -42,26 +38,21 @@ const completed = executionFixture(
   "completed"
 );
 
-/** Complete of the default stake, its wallet in Ledger Live or not. */
-const completeOf = (ledgerLive: boolean) =>
-  Effect.gen(function* () {
-    const s = yield* Story.make(CompletePage, {
-      flow,
-      subject,
-      state: completed,
-      completedAt: null,
-      position: null,
-      owner,
-    });
-    s.shared(WidgetInstanceKey, yield* instanceShare())
-      .shared(
-        WalletKey,
-        walletShare({ ...connectedWallet(), isLedgerLive: ledgerLive })
-      )
-      .loaded("positions", walletPositions([]))
-      .resolve(RefreshPositions, Component.noop);
-    return s;
+/** Complete of the default stake. */
+const complete = Effect.gen(function* () {
+  const s = yield* Story.make(CompletePage, {
+    flow,
+    subject,
+    state: completed,
+    completedAt: null,
+    position: null,
+    owner,
   });
+  s.shared(WidgetInstanceKey, yield* instanceShare())
+    .loaded("positions", walletPositions([]))
+    .resolve(RefreshPositions, Component.noop);
+  return s;
+});
 
 /** Done, told to the host for the flow's yield. */
 const reportDone = ReportDone.make({ yieldId: subject.yieldDto.id });
@@ -69,7 +60,7 @@ const reportDone = ReportDone.make({ yieldId: subject.yieldDto.id });
 describe("Complete", () => {
   it.effect("tells the host of Done, then finishes the flow", () =>
     Effect.gen(function* () {
-      const s = yield* completeOf(false);
+      const s = yield* complete;
 
       s.send({ _tag: "PressedDone" })
         .expectExact(reportDone)
@@ -79,33 +70,20 @@ describe("Complete", () => {
     })
   );
 
-  it.effect.each([false, true])(
-    "stays on the page when the host leaves it itself (Ledger Live: %s)",
-    (ledgerLive) =>
-      Effect.gen(function* () {
-        const s = yield* completeOf(ledgerLive);
-
-        s.send({ _tag: "PressedDone" })
-          .resolve(ReportDone, false)
-          // An event emitted here would fail the Story.
-          .expectNone();
-      })
-  );
-
-  it.effect("leaves for Ledger Live's Earn dashboard on its desktop app", () =>
+  it.effect("stays on the page when the host leaves it itself", () =>
     Effect.gen(function* () {
-      const s = yield* completeOf(true);
+      const s = yield* complete;
 
       s.send({ _tag: "PressedDone" })
-        .resolve(ReportDone, true)
-        .expectExact(OpenLedgerLiveEarn)
-        .resolve(OpenLedgerLiveEarn, Component.noop);
+        .resolve(ReportDone, false)
+        // An event emitted here would fail the Story.
+        .expectNone();
     })
   );
 
   it.effect("opens the position the flow left", () =>
     Effect.gen(function* () {
-      const s = yield* completeOf(false);
+      const s = yield* complete;
       const balanceId = BalanceDataKey.make("default");
 
       s.send({ _tag: "PressedViewPosition", balanceId })
@@ -116,7 +94,7 @@ describe("Complete", () => {
 
   it.effect("records an opened transaction", () =>
     Effect.gen(function* () {
-      const s = yield* completeOf(false);
+      const s = yield* complete;
 
       s.send({ _tag: "OpenedTransaction" })
         .expectExact(TrackEvent)
@@ -139,9 +117,7 @@ describe("Complete", () => {
         position: null,
         owner,
       });
-      return s
-        .shared(WidgetInstanceKey, yield* instanceShare())
-        .shared(WalletKey, walletShare(connectedWallet()));
+      return s.shared(WidgetInstanceKey, yield* instanceShare());
     });
 
     it.effect("leads to it once a read after the transaction has it", () =>

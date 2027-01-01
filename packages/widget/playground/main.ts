@@ -14,7 +14,6 @@ import { readConnectionSettings } from "./connection-settings.ts";
 import { installDevConsole, logWalletEntry } from "./dev-console.ts";
 import { Gallery } from "./gallery/gallery.ts";
 import {
-  mountedWallet,
   type PlaygroundSetup,
   readPlaygroundSetup,
 } from "./playground-setup.ts";
@@ -32,7 +31,7 @@ const scriptedWalletDelayMs = 800;
 const startHostWallet = async (
   setup: PlaygroundSetup
 ): Promise<PlaygroundWallet | undefined> => {
-  switch (mountedWallet(setup)) {
+  switch (setup.wallet) {
     case "builtin":
       return undefined;
     case "scripted":

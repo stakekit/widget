@@ -28,17 +28,6 @@ describe("Yield Entry submission", () => {
       name: "wallet connection in progress with a retained scope",
     },
     {
-      expected: "AddLedgerAccount",
-      input: {
-        ...eligible,
-        wallet: walletShare({
-          ...connectedWallet(),
-          isLedgerLiveAccountPlaceholder: true,
-        }),
-      },
-      name: "connected Ledger placeholder",
-    },
-    {
       expected: "ConnectWallet",
       input: { ...eligible, wallet: walletShare() },
       name: "disconnected wallet",
@@ -51,9 +40,7 @@ describe("Yield Entry submission", () => {
           ...connectedWallet(),
           network: null,
           status: "unsupported",
-          ledgerAccounts: null,
           additionalAddresses: null,
-          isLedgerLiveAccountPlaceholder: false,
         }),
       },
       name: "wallet with an address but no supported scope",

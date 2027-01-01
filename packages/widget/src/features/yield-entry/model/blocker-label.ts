@@ -19,8 +19,6 @@ export const blockerLabel = (
       return t("details.cta_blocker.enter_amount");
     case "InsufficientBalance":
       return t("details.cta_blocker.insufficient_token", { symbol });
-    case "PositionUnavailable":
-      return t("borrow.position_unavailable");
     case "SelectProvider":
       return t("details.cta_blocker.select_provider");
     case "SelectValidator":
@@ -29,8 +27,6 @@ export const blockerLabel = (
       return t("details.cta_blocker.too_many_validators");
     case "VerifyIdentity":
       return t("details.cta_blocker.verify_identity");
-    case "WalletUnsupported":
-      return t("details.cta_blocker.wallet_unsupported");
     case "YieldClosed":
       return t("details.cta_blocker.yield_closed");
   }
@@ -38,8 +34,6 @@ export const blockerLabel = (
 
 /** The second action beside a blocked button, when reading again may unblock it. */
 export const blockerRetry = <M>(cta: YieldEntryCta, t: TFunction, onPress: M) =>
-  cta._tag === "Submit" &&
-  (cta.blocker === "BalanceUnavailable" ||
-    cta.blocker === "PositionUnavailable")
+  cta._tag === "Submit" && cta.blocker === "BalanceUnavailable"
     ? { label: t("shared.retry"), disabled: false, loading: false, onPress }
     : null;

@@ -2,11 +2,7 @@ import { Schema } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import {
-  controlledCases,
-  InSurfaceStyle,
-  sampleCases,
-} from "../case-samples.ts";
+import { controlledCases, sampleCases } from "../case-samples.ts";
 import { Button, Card, Stack, Text, WidgetFrame } from "../index.ts";
 
 const footer = { poweredByLabel: "Powered by", brandName: "StakeKit" };
@@ -26,10 +22,6 @@ const page = <M>(h: Html.H<M>, title: string, ...rest: View.Input<M>[]) =>
 export const WidgetFrameCases = sampleCases("WidgetFrame", {
   default: (h) =>
     WidgetFrame(h, { ...footer, header: header(h), page: page(h, "Earn") }),
-  elevated: (h) =>
-    InSurfaceStyle(h, "elevated").children(
-      WidgetFrame(h, { ...footer, header: header(h), page: page(h, "Earn") })
-    ),
   wide: (h) =>
     WidgetFrame(h, {
       ...footer,

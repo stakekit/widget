@@ -27,9 +27,6 @@ describe("Borrow wallet view", () => {
     chain: mainnet,
     connector,
     connectorChains: [mainnet, base],
-    isLedgerLive: false,
-    isLedgerLiveAccountPlaceholder: false,
-    ledgerAccounts: [],
     network: "ethereum",
     status: "connected",
   } satisfies NormalizedWalletState;

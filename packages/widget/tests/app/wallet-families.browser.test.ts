@@ -24,18 +24,6 @@ const walletOptions = { appName: "Yield", projectId: "test" };
 /** Loads `module` as the wallet services do: lazily. */
 const load = <A>(module: () => Promise<A>) => Effect.promise(module);
 
-const evmTransaction = JSON.stringify({
-  data: "0xa9059cbb",
-  to: "0x0000000000000000000000000000000000000001",
-  from: "0x0000000000000000000000000000000000000002",
-  gasLimit: "21000",
-  value: "1",
-  type: 2,
-  maxFeePerGas: "3",
-  maxPriorityFeePerGas: "2",
-  chainId: 1,
-});
-
 /** A bag of cells holding one empty cell, and that cell's hash. */
 const emptyCellBoc = "te6cckEBAQEAAgAAAEysuc0=";
 const emptyCellHash =
@@ -70,32 +58,6 @@ describe("wallet families without Node polyfills", () => {
       );
 
       expect(yield* tonCellHash(emptyCellBoc)).toBe(emptyCellHash);
-    })
-  );
-
-  it.effect("prepares an EVM transaction for Ledger Live", () =>
-    Effect.gen(function* () {
-      yield* load(
-        () =>
-          import("../../src/services/wallet/internal/adapters/ledger/ledger-connector.ts")
-      );
-      const { makePrepareLedgerLiveTransaction } = yield* load(
-        () =>
-          import("../../src/services/wallet/internal/adapters/ledger/prepare-ledger-live-transaction.ts")
-      );
-
-      const prepare = yield* makePrepareLedgerLiveTransaction;
-      const prepared = yield* prepare({
-        family: "yield",
-        network: "ethereum",
-        tx: evmTransaction,
-      });
-
-      expect(prepared).toMatchObject({
-        family: "ethereum",
-        data: "a9059cbb",
-        recipient: "0x0000000000000000000000000000000000000001",
-      });
     })
   );
 
@@ -154,9 +116,9 @@ describe("wallet families without Node polyfills", () => {
     })
   );
 
-  it.effect("loads the Cosmos, Substrate and Safe connectors", () =>
+  it.effect("loads the Cosmos and Substrate connectors", () =>
     Effect.gen(function* () {
-      const [cosmos, substrate, safe] = yield* Effect.all([
+      const [cosmos, substrate] = yield* Effect.all([
         load(
           () =>
             import("../../src/services/wallet/internal/adapters/cosmos/cosmos-wallets.ts")
@@ -165,15 +127,10 @@ describe("wallet families without Node polyfills", () => {
           () =>
             import("../../src/services/wallet/internal/adapters/substrate/substrate-connector.ts")
         ),
-        load(
-          () =>
-            import("../../src/services/wallet/internal/adapters/safe/safe-connector.ts")
-        ),
       ]);
 
       expect(cosmos.getCosmosConnectors).toEqual(expect.any(Function));
       expect(substrate).toBeDefined();
-      expect(safe.safeConnector().wallets).not.toHaveLength(0);
     })
   );
 });

@@ -546,7 +546,7 @@ const styles = stylex.create({
       ":disabled": color.textMuted,
     },
     flexGrow: 1,
-    fontFamily: font.figure,
+    fontFamily: font.sans,
     fontVariantNumeric: "tabular-nums",
     fontWeight: figureWeight.display,
     letterSpacing: tracking.display,
@@ -557,7 +557,7 @@ const styles = stylex.create({
   },
   // An off-screen copy of the text at the first step, measured to pick one.
   measure: {
-    fontFamily: font.figure,
+    fontFamily: font.sans,
     fontVariantNumeric: "tabular-nums",
     fontWeight: figureWeight.display,
     letterSpacing: tracking.display,

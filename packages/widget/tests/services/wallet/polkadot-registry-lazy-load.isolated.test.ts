@@ -1,33 +1,23 @@
 import { describe, expect, it } from "@effect/vitest";
-import type { RawTransaction } from "@ledgerhq/wallet-api-core";
-import { Effect, Result } from "effect";
+import { Effect } from "effect";
 import { vi } from "vitest";
 
 import type { Network } from "../../../src/domain/network/network.ts";
-import { makePrepareLedgerLiveTransaction } from "../../../src/services/wallet/internal/adapters/ledger/prepare-ledger-live-transaction.ts";
 import { getConfig as getSubstrateConfig } from "../../../src/services/wallet/internal/adapters/substrate/config.ts";
-import type { YieldTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
 import { signWithConnector } from "../../support/connector-signer.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
 
 /**
  * `@polkadot/types` inflates a large network registry when it is evaluated, and
- * these two modules are the only ones that import it. Counting how often their
- * mock factories run is therefore the assertion that matters: a connector that
- * has merely been constructed must leave both counters at zero.
+ * this module is the only one that imports it. Counting how often its mock
+ * factory runs is therefore the assertion that matters: a connector that has
+ * merely been constructed must leave the counter at zero.
  */
-const evaluated = vi.hoisted(() => ({
-  extrinsicEncoding: 0,
-  polkadotLedgerTransaction: 0,
-}));
+const evaluated = vi.hoisted(() => ({ extrinsicEncoding: 0 }));
 
 const encodeSignedExtrinsic = vi.hoisted(() =>
   vi.fn(() => "0xencoded-extrinsic")
-);
-
-const buildPolkadotLedgerTransaction = vi.hoisted(() =>
-  vi.fn(() => Result.succeed({ family: "polkadot" } as RawTransaction))
 );
 
 vi.mock(
@@ -36,15 +26,6 @@ vi.mock(
     evaluated.extrinsicEncoding += 1;
 
     return { encodeSignedExtrinsic };
-  }
-);
-
-vi.mock(
-  "../../../src/services/wallet/internal/adapters/ledger/polkadot-ledger-transaction.ts",
-  () => {
-    evaluated.polkadotLedgerTransaction += 1;
-
-    return { buildPolkadotLedgerTransaction };
   }
 );
 
@@ -135,27 +116,6 @@ const signWithSubstrateConnector = (
     Effect.map((result) => ("signedTx" in result ? result.signedTx : result))
   );
 
-const txMeta = {
-  actionId: "action-id",
-  actionType: "STAKE",
-  address: "address",
-  amount: "1",
-  amountRaw: "1000",
-  annotatedTransaction: null,
-  gasEstimate: undefined,
-  inputToken: {
-    decimals: 10,
-    name: "Polkadot",
-    network: "polkadot",
-    symbol: "DOT",
-  },
-  providersDetails: [],
-  rawArguments: null,
-  structuredTransaction: null,
-  txId: "tx-id",
-  txType: "STAKE",
-} as unknown as YieldTransactionMeta;
-
 describe("Polkadot registry lazy load", () => {
   it.live(
     "builds Substrate wallets and signs pre-encoded transactions without the registry",
@@ -202,73 +162,17 @@ describe("Polkadot registry lazy load", () => {
       })
   );
 
-  it.live(
-    "prepares non-Polkadot Ledger transactions without the Polkadot builder",
-    () =>
-      Effect.gen(function* () {
-        const prepareTransaction = yield* makePrepareLedgerLiveTransaction;
-
-        expect(evaluated.polkadotLedgerTransaction).toBe(0);
-
-        yield* prepareTransaction({
-          family: "yield",
-          network: "cosmos",
-          tx: "{}",
-          txMeta: {
-            ...txMeta,
-            rawArguments: { validatorAddress: "cosmosvaloper1validator" },
-          } as YieldTransactionMeta,
-        });
-
-        expect(evaluated.polkadotLedgerTransaction).toBe(0);
-      })
-  );
-
-  it.live(
-    "loads the Polkadot Ledger builder once, on the first Polkadot transaction",
-    () =>
-      Effect.gen(function* () {
-        const prepareTransaction = yield* makePrepareLedgerLiveTransaction;
-
-        yield* prepareTransaction({
-          family: "yield",
-          network: "polkadot",
-          tx: polkadotTx,
-          txMeta,
-        });
-
-        expect(evaluated.polkadotLedgerTransaction).toBe(1);
-        expect(buildPolkadotLedgerTransaction).toHaveBeenCalledTimes(1);
-
-        yield* prepareTransaction({
-          family: "yield",
-          network: "polkadot",
-          tx: polkadotTx,
-          txMeta,
-        });
-
-        expect(evaluated.polkadotLedgerTransaction).toBe(1);
-        expect(buildPolkadotLedgerTransaction).toHaveBeenCalledTimes(2);
-      })
-  );
-
-  /** The module's chunk, which fails to load the first time. */
-  const failingOnce = <Module extends object>(module: Module) => {
-    const load = vi
-      .fn(() => module)
-      .mockImplementationOnce(() => {
-        throw new Error("chunk unavailable");
-      });
-    vi.resetModules();
-    return load;
-  };
-
   it.live("loads the extrinsic encoder again after a failed load", () =>
     Effect.gen(function* () {
       const connector = yield* makeSubstrateConnector();
+      vi.resetModules();
       vi.doMock(
         "../../../src/services/wallet/internal/adapters/substrate/extrinsic-encoding.ts",
-        failingOnce({ encodeSignedExtrinsic })
+        vi
+          .fn(() => ({ encodeSignedExtrinsic }))
+          .mockImplementationOnce(() => {
+            throw new Error("chunk unavailable");
+          })
       );
 
       expect(
@@ -277,27 +181,6 @@ describe("Polkadot registry lazy load", () => {
       expect(yield* signWithSubstrateConnector(connector)).toBe(
         "0xencoded-extrinsic"
       );
-    })
-  );
-
-  it.live("loads the Polkadot Ledger builder again after a failed load", () =>
-    Effect.gen(function* () {
-      const prepareTransaction = yield* makePrepareLedgerLiveTransaction;
-      vi.doMock(
-        "../../../src/services/wallet/internal/adapters/ledger/polkadot-ledger-transaction.ts",
-        failingOnce({ buildPolkadotLedgerTransaction })
-      );
-      const prepare = prepareTransaction({
-        family: "yield",
-        network: "polkadot",
-        tx: polkadotTx,
-        txMeta,
-      });
-
-      expect(yield* Effect.flip(prepare)).toMatchObject({
-        message: "Could not load Polkadot transaction support",
-      });
-      expect(yield* prepare).toEqual({ family: "polkadot" });
     })
   );
 });

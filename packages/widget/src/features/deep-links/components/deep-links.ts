@@ -36,10 +36,7 @@ import {
   WalletScopeKeySchema,
 } from "../../../domain/wallet/wallet-scope.ts";
 import { walletScopeOwnerArgs } from "../../../queries/conventions.ts";
-import {
-  heldEarnPositions,
-  heldInYield,
-} from "../../../queries/earn-positions/earn-positions.ts";
+import { heldEarnPositions } from "../../../queries/earn-positions/earn-positions.ts";
 import { SingleYieldBalances } from "../../../queries/single-yield-balances/single-yield-balances.ts";
 import {
   isUnderMaintenance,
@@ -53,9 +50,7 @@ import { YieldPositions } from "../../../queries/yield-positions/yield-positions
 import { YieldProviders } from "../../../queries/yield-provider/yield-provider.ts";
 import { DeepLinkCoordinator } from "../../../services/navigation/deep-link-coordinator.ts";
 import { yieldRoutes } from "../../../services/navigation/routes.ts";
-import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
 import { toPositionItems } from "../../portfolio/index.ts";
-import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import {
   type DeepLinkTarget,
@@ -148,7 +143,7 @@ const DeepLinksNoDeps = Html.component({
     ),
   }),
   message: DeepLinksMessage,
-  reads: { wallet: WalletKey, instance: WidgetInstanceKey },
+  reads: { instance: WidgetInstanceKey },
   queries: {
     health: { query: WidgetHealth, args: () => ({}) },
     providers: {
@@ -170,16 +165,11 @@ const DeepLinksNoDeps = Html.component({
       query: SingleYieldBalances,
       // Another account's balances never stand in for the connected one's.
       dropPrevious: true,
-      // An action the wallet can't sign leads nowhere, as one not offered.
-      args: ({ props, reads }) => {
+      args: ({ props }) => {
         const { pendingaction, yieldId } = props.link;
         return pendingaction === null ||
           yieldId === null ||
-          props.wallet === null ||
-          !yieldActionSupport(reads.wallet.connection).pendingAction(
-            { id: yieldId, network: props.wallet.network },
-            pendingaction
-          )
+          props.wallet === null
           ? undefined
           : { owner: walletScopeOwnerArgs(props.wallet), yieldId };
       },
@@ -220,8 +210,7 @@ const DeepLinksNoDeps = Html.component({
       // Of several positions in the yield, the one Manage lists first.
       const [first] = toPositionItems(
         toPositionsData(held),
-        $.reads.instance.configuration.hostProfile.prioritizePendingClaims,
-        yieldActionSupport($.reads.wallet.connection)
+        $.reads.instance.configuration.hostProfile.prioritizePendingClaims
       );
       return $.evolve({
         // Without a position on the yield's network, plain Earn it is: an
@@ -229,7 +218,9 @@ const DeepLinksNoDeps = Html.component({
         toClosedYield:
           first !== undefined ||
           link.yieldId === null ||
-          !heldInYield(positions, link.yieldId).upToDate ||
+          !AsyncResult.isSuccess(positions) ||
+          positions.waiting ||
+          positions.value.uncheckedYieldIds.includes(link.yieldId) ||
           !isOnYieldNetwork(opportunity, scope),
         held: { scope, balanceId: first?.balanceId ?? null },
       });

@@ -54,17 +54,12 @@ import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../src/services/wallet/wallet-service.ts";
 import type {
   WalletCoreState,
-  WalletState,
+  NormalizedWalletState,
 } from "../../../src/services/wallet/wallet-state.ts";
 import type { YieldTransactionMeta } from "../../../src/services/wallet/wallet-transactions.ts";
 import * as wallets from "../../support/signer-wallets.ts";
 import { makeWalletServiceLayer } from "../../support/wallet-service-layer.ts";
 import { makeWalletTestController } from "./wallet-test-controller.ts";
-
-vi.mock("@safe-global/safe-apps-sdk", async (original) => ({
-  ...(await original<object>()),
-  default: (await import("../../support/wallet-sdk-fakes.ts")).FakeSafeAppsSdk,
-}));
 
 vi.mock("@tonconnect/ui", async (original) => ({
   ...(await original<object>()),
@@ -188,10 +183,9 @@ const connected = Effect.fn("connectedSignerWallet")(function* (
   const { connector } = wallet;
 
   const connection = (
-    matches: (connection: WalletState["connection"]) => boolean
+    matches: (connection: NormalizedWalletState) => boolean
   ) =>
     service.states.pipe(
-      Stream.map((state) => state.connection),
       Stream.filter(matches),
       Stream.runHead,
       Effect.map(Option.getOrThrow),
@@ -212,7 +206,6 @@ const connected = Effect.fn("connectedSignerWallet")(function* (
   const command = {
     execution: Symbol("Execution"),
     family: "yield" as const,
-    ledgerHwAppId: null,
     network: wallet.network,
     tx: wallet.payload,
     txMeta: { txId: "transaction" } as unknown as YieldTransactionMeta,
@@ -308,32 +301,6 @@ const rows: Readonly<Record<string, ContractRow>> = {
       "a closed AppKit": new Error("Modal closed"),
       "a closed wallet": new Error("User closed modal"),
     },
-  },
-  Safe: {
-    wallet: wallets.safeWallet,
-    declines: {
-      "safe-wallet-monorepo, useAppCommunicator": new Error(
-        "Transaction was rejected"
-      ),
-    },
-    noAccountChange: "changing the Safe reloads the app",
-    noDisconnect: "the Safe app's provider emits only `connect`",
-  },
-  "Ledger Live": {
-    wallet: wallets.ledgerLive,
-    mayHaveSent: true,
-    declines: {
-      "refused on the device": Object.assign(new Error("UserRefusedOnDevice"), {
-        name: "UserRefusedOnDevice",
-      }),
-      "refused on the device, by its status": Object.assign(
-        new Error("TransactionRefusedOnDevice"),
-        { name: "TransactionRefusedOnDevice" }
-      ),
-      "closed the signing dialog": new Error("Signature interrupted by user"),
-    },
-    noAccountChange: "the widget chooses the account itself",
-    noDisconnect: "Ledger Live is the page's own browser",
   },
   "the host's External Provider": {
     wallet: wallets.hostWallet,
@@ -727,7 +694,7 @@ describe.each(Object.entries(rows))("Wallet Signer of %s", (_name, row) => {
     () =>
       Effect.gen(function* () {
         const wallet = yield* connected(row.wallet);
-        const { connection } = yield* wallet.state;
+        const connection = yield* wallet.state;
         const next = wallet.switchAccount?.();
         yield* Effect.promise(() =>
           vi.waitFor(() => {

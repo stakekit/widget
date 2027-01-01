@@ -327,7 +327,7 @@ describe("API responses with values added after client generation", () => {
   );
 
   it.effect(
-    "rejects a required exit argument that only the enter builder supplies",
+    "rejects a required enter argument that only the exit builder supplies",
     () =>
       Effect.gen(function* () {
         const yieldDto = yieldApiYieldDtoFixture();
@@ -337,13 +337,13 @@ describe("API responses with values added after client generation", () => {
             mechanics: {
               ...yieldDto.mechanics,
               arguments: {
-                exit: {
+                enter: {
                   fields: [
                     {
-                      label: "Ledger wallet",
-                      name: "ledgerWalletApiCompatible",
+                      label: "Output token",
+                      name: "outputToken",
                       required: true,
-                      type: "boolean",
+                      type: "string",
                     },
                   ],
                 },
@@ -353,7 +353,7 @@ describe("API responses with values added after client generation", () => {
         );
 
         expect(failure.message).toContain(
-          "required exit argument ledgerWalletApiCompatible is not supported"
+          "required enter argument outputToken is not supported"
         );
       })
   );

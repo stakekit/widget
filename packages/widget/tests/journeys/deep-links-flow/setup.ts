@@ -420,7 +420,6 @@ export const setup = async (
     params:
       | {
           yieldId: string;
-          accountId: string;
           balanceId?: string;
           pendingaction?: string;
           network?: never;
@@ -428,7 +427,6 @@ export const setup = async (
       | {
           network: string;
           yieldId?: never;
-          accountId?: never;
           balanceId?: never;
           pendingaction?: never;
         }

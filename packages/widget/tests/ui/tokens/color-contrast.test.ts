@@ -162,27 +162,7 @@ it("checks every preset in the schemes it presents, but the exempt ones", () => 
     cases.map(({ colorScheme, preset }) => `${preset} ${colorScheme}`)
   );
 
-  expect([...checked].sort()).toEqual([
-    "default dark",
-    "default light",
-    "finery dark",
-    "finery light",
-    "porto dark",
-  ]);
-});
-
-// White fails on their light accents (Porto 2.48:1, Finery light 3.50:1 and
-// dark 2.14:1).
-it.each([
-  ["porto", "dark"],
-  ["finery", "light"],
-  ["finery", "dark"],
-] as const)("sets dark onAccent text on %s's %s accent", (preset, scheme) => {
-  const roles = resolveColorRoles(scheme, preset);
-
-  expect(luminance(parseColor(roles.onAccent))).toBeLessThan(
-    luminance(parseColor(roles.accent))
-  );
+  expect([...checked].sort()).toEqual(["default dark", "default light"]);
 });
 
 describe("onAccent over a host accent", () => {
@@ -199,7 +179,7 @@ describe("onAccent over a host accent", () => {
   );
 
   it("falls back to the scheme's onAccent for an accent it cannot measure", () => {
-    const roles = resolveColorRoles("dark", "porto", {
+    const roles = resolveColorRoles("dark", "default", {
       accent: "var(--brand)",
     });
 
@@ -225,18 +205,14 @@ describe("Color Role contrast", () => {
 // A filled card, row or input is `surface` straight on the canvas, with no
 // edge of its own, so its fill alone has to set it off `background`. The
 // ratio is far below a text threshold: it is what keeps a card's edge visible
-// on a dim display, not a legibility bar. Finery's Host Profile presents
-// elevated surfaces, which lift its cards off the canvas as `surfaceRaised`
-// with the `raised` elevation, so its `surface` does not bound a card.
-// Utila's presents outlined surfaces, which edge every filled card in
-// `border`, so that edge, not the fill, sets a card off the canvas there.
+// on a dim display, not a legibility bar. Utila's Host Profile presents
+// outlined surfaces, which edge every filled card in `border`, so that edge,
+// not the fill, sets a card off the canvas there.
 const surfaceSeparation = 1.15;
-const elevatedPresets: ReadonlyArray<string> = ["finery"];
 const outlinedPresets: ReadonlyArray<string> = ["utila"];
 
 const filledSurfaceThemes = themes.filter(
-  ({ preset }) =>
-    !elevatedPresets.includes(preset) && !outlinedPresets.includes(preset)
+  ({ preset }) => !outlinedPresets.includes(preset)
 );
 const outlinedSurfaceThemes = allThemes.filter(({ preset }) =>
   outlinedPresets.includes(preset)
@@ -306,10 +282,7 @@ describe("accent hover", () => {
 // A disabled primary or soft button is a `textMuted` label on a
 // `surfaceHover` fill at full opacity: the label often says why it is
 // disabled, so it keeps text contrast, and the fill stands off the canvas
-// the button sits on. Finery's canvas is near its surfaces, as its cards are
-// lifted by elevation, so the fill's bar is lower than a card's.
-const disabledFillSeparation = 1.1;
-
+// the button sits on, as a card's does.
 describe("disabled button", () => {
   it.each(themes)(
     "$colorScheme $preset, $accent: the label reads on the disabled fill",
@@ -322,7 +295,7 @@ describe("disabled button", () => {
       ).toBeGreaterThanOrEqual(textContrast);
       expect(
         contrast(fill, parseColor(roles.background))
-      ).toBeGreaterThanOrEqual(disabledFillSeparation);
+      ).toBeGreaterThanOrEqual(surfaceSeparation);
     }
   );
 });
@@ -375,10 +348,9 @@ describe("pressed button contrast", () => {
 });
 
 // A soft badge mixes its tone's text color into `surface`, the fill of the
-// rows and cards it sits on, by the `badgeTint` weights; under elevated
-// surfaces, whose cards are `surfaceRaised`, its fill mixes into that. Its
-// 1px edge, not its faint fill, sets it off the surface; a hairline needs
-// more than the 1.3:1 a filled area would.
+// rows and cards it sits on, by the `badgeTint` weights. Its 1px edge, not
+// its faint fill, sets it off the surface; a hairline needs more than the
+// 1.3:1 a filled area would.
 const badgeEdgeContrast = 1.5;
 
 // Each soft badge tone: the text color it mixes and its edge's weight.
@@ -394,24 +366,23 @@ const badgeTones = {
 >;
 
 const badgeCases = themes.flatMap((theme) =>
-  Object.entries(badgeTones).flatMap(([tone, badge]) =>
-    (elevatedPresets.includes(theme.preset)
-      ? (["surface", "surfaceRaised"] as const)
-      : (["surface"] as const)
-    ).map((base) => ({ ...theme, ...badge, base, tone }))
-  )
+  Object.entries(badgeTones).map(([tone, badge]) => ({
+    ...theme,
+    ...badge,
+    tone,
+  }))
 );
 
 describe("soft badge contrast", () => {
   it.each(badgeCases)(
-    "$colorScheme $preset, $accent: $tone badge filled over $base reads on every surface",
-    ({ colorScheme, preset, hostColors, textRole, edgeWeight, base }) => {
+    "$colorScheme $preset, $accent: $tone badge reads on every surface",
+    ({ colorScheme, preset, hostColors, textRole, edgeWeight }) => {
       const roles = resolveColorRoles(colorScheme, preset, hostColors);
       const toneText = parseColor(roles[textRole]);
       const fill = mix(
         toneText,
         Number.parseFloat(badgeTint.fill),
-        parseColor(roles[base])
+        parseColor(roles.surface)
       );
       const edge = mix(
         toneText,
@@ -571,8 +542,7 @@ describe("info", () => {
 });
 
 // Hover is a pointer's only cue on a filled row or card, so `surfaceHover`
-// stands this far off the fill it replaces: `surface`, or `surfaceRaised`
-// where the Host Profile lifts cards off the canvas.
+// stands this far off `surface`, the fill it replaces.
 const hoverSeparation = 1.12;
 
 describe("hover surface", () => {
@@ -580,12 +550,9 @@ describe("hover surface", () => {
     "$colorScheme $preset, $accent: hover stands off the fill it replaces",
     ({ colorScheme, preset, hostColors }) => {
       const roles = resolveColorRoles(colorScheme, preset, hostColors);
-      const fill = elevatedPresets.includes(preset)
-        ? roles.surfaceRaised
-        : roles.surface;
 
       expect(
-        contrast(parseColor(roles.surfaceHover), parseColor(fill))
+        contrast(parseColor(roles.surfaceHover), parseColor(roles.surface))
       ).toBeGreaterThanOrEqual(hoverSeparation);
     }
   );

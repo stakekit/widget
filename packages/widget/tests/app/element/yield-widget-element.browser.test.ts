@@ -355,7 +355,7 @@ describe("Host Configuration properties and attributes", () => {
   it("keeps mount-fixed and Wallet Topology fields, warning once each", async () => {
     const widget = await mountYieldWidget(base);
 
-    await widget.update({ apiKey: "other", isSafe: true });
+    await widget.update({ apiKey: "other", institutionalWallets: true });
     await widget.update({ apiKey: "another", hideGasFee: true });
 
     expect(withoutMountAnimation(widget.events)).toEqual([
@@ -369,7 +369,7 @@ describe("Host Configuration properties and attributes", () => {
       {
         type: "yield-config-warning",
         detail: {
-          path: "isSafe",
+          path: "institutionalWallets",
           message:
             "is read when the wallets start; replace the element to change it",
         },

@@ -29,11 +29,10 @@ import {
 } from "./internal/runtime/bootstrap.ts";
 import { installExternalProviderSynchronization } from "./internal/runtime/external-provider-sync.ts";
 import { makeWalletLifecyclePolicy } from "./internal/runtime/lifecycle.ts";
-import { makeNetworkSelection } from "./internal/runtime/network-selection.ts";
+import { makeSelectNetwork } from "./internal/runtime/network-selection.ts";
 import type { WalletRoutingContext } from "./internal/runtime/router.ts";
 import {
   canRouteWalletPermit,
-  routeWalletAccountSwitch,
   routeWalletMessage,
   routeWalletPermit,
   routeWalletTransaction,
@@ -48,7 +47,6 @@ import type {
   WalletSignBorrowTypedDataInput,
   WalletSignMessageInput,
   WalletSignPermitInput,
-  WalletSwitchAccountInput,
 } from "./wallet-commands.ts";
 import { connectorChains } from "./wallet-connectors.ts";
 import {
@@ -118,12 +116,7 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
 
   yield* installExternalProviderSynchronization({ bootstrap, state });
   yield* state.contexts.pipe(
-    Stream.runForEach((context) =>
-      lifecycle.transition({
-        actions: context.routing.actions,
-        state: context.state.connection,
-      })
-    ),
+    Stream.runForEach(({ routing }) => lifecycle.transition(routing)),
     Effect.forkScoped({ startImmediately: true })
   );
 
@@ -170,12 +163,6 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
     Effect.forkScoped({ startImmediately: true })
   );
 
-  const withContext = Effect.fn("withContext")(function* <A, E>(
-    use: (routing: WalletRoutingContext) => Effect.Effect<A, E>
-  ) {
-    const context = yield* state.context;
-    return yield* use(context.routing);
-  });
   /**
    * Runs a signing command on one captured Wallet Command Context once it
    * belongs to the expected Wallet Scope Owner. Later Wallet State changes do
@@ -277,7 +264,7 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
   });
 
   return {
-    ...(yield* makeNetworkSelection(state)),
+    selectNetwork: makeSelectNetwork(state),
     connect: Effect.fn("connect")(function* (request: ConnectRequest) {
       const input = yield* connectionInput(request);
       const opening = yield* modal.connectOpen.opening;
@@ -299,7 +286,7 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
       const alreadyConnected = Effect.gen(function* () {
         // A wallet event passes through connecting before the network is known.
         const settled = yield* state.contexts.pipe(
-          Stream.map((context) => context.state.connection.status),
+          Stream.map((context) => context.routing.state.status),
           Stream.filter((status) => status !== "connecting"),
           Stream.runHead
         );
@@ -394,8 +381,8 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
         (routing, owner) => routeWalletTypedData(routing, { ...input, owner })
       );
     }),
-    canSignPermit: withContext((routing) =>
-      Effect.succeed(canRouteWalletPermit(routing))
+    canSignPermit: state.context.pipe(
+      Effect.map(({ routing }) => canRouteWalletPermit(routing))
     ),
     signPermit: Effect.fn("signPermit")(function* ({
       expectedOwner,
@@ -417,15 +404,8 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
         (routing, owner) => routeWalletTransaction(routing, { ...input, owner })
       );
     }),
-    state: state.context.pipe(Effect.map((context) => context.state)),
-    states: state.contexts.pipe(Stream.map((context) => context.state)),
-    switchAccount: Effect.fn("switchAccount")(function* (
-      input: WalletSwitchAccountInput
-    ) {
-      return yield* withContext((routing) =>
-        routeWalletAccountSwitch(routing, input)
-      );
-    }),
+    state: state.context.pipe(Effect.map(({ routing }) => routing.state)),
+    states: state.contexts.pipe(Stream.map(({ routing }) => routing.state)),
     /** The Wallet Runtime's chain metadata, independent of the connected account. */
     getEvmChain: (chainId: EvmChainIds) =>
       bootstrap.controller.wagmiConfig.chains.find(({ id }) => id === chainId),

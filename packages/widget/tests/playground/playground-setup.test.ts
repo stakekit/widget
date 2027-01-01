@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   defaultPlaygroundSetup,
-  mountedWallet,
   readPlaygroundSetup,
   writePlaygroundSetup,
 } from "../../playground/playground-setup.ts";
@@ -52,15 +51,5 @@ describe("Playground setup link", () => {
         `?playground=${encodeURIComponent('{"wallet":"unknown"}')}`
       )
     ).toEqual(defaultPlaygroundSetup);
-  });
-
-  it("mounts the Finery variant on the built-in wallet list", () => {
-    expect(
-      mountedWallet({
-        ...defaultPlaygroundSetup,
-        wallet: "scripted",
-        configuration: { variant: "finery" },
-      })
-    ).toBe("builtin");
   });
 });

@@ -1,11 +1,10 @@
 import { Data } from "effect";
 
-type WalletSwitchCommand = "account" | "chain";
 type WalletSigningCommand = "message" | "transaction" | "typed-data";
 
 type WalletCapability =
   | "connect"
-  | WalletSwitchCommand
+  | "chain"
   | WalletSigningCommand
   | "decode-transaction"
   | "broadcast-transaction"
@@ -20,8 +19,8 @@ export class WalletConnectionError extends Data.TaggedError(
 
 export class WalletSwitchError extends Data.TaggedError("WalletSwitchError")<{
   readonly cause: unknown;
-  readonly operation: WalletSwitchCommand;
-  readonly target: number | string;
+  readonly operation: "chain";
+  readonly target: number;
 }> {}
 
 export class WalletSigningError extends Data.TaggedError("WalletSigningError")<{
@@ -49,25 +48,6 @@ export class WalletOutcomeUnknownError extends Data.TaggedError(
 )<{
   readonly cause: unknown;
 }> {}
-
-/**
- * The wallet proposed the transaction to its Safe, whose owners have yet to
- * approve it. It can still be sent, so asking again must follow this proposal
- * instead of making another.
- */
-export class WalletProposalPendingError extends Data.TaggedError(
-  "WalletProposalPendingError"
-) {}
-
-/**
- * Whether the wallet may have sent the transaction, or can still send it,
- * although it answered with `failure`.
- */
-export const mayStillBeSent = (
-  failure: unknown
-): failure is WalletOutcomeUnknownError | WalletProposalPendingError =>
-  failure instanceof WalletOutcomeUnknownError ||
-  failure instanceof WalletProposalPendingError;
 
 /**
  * The host's wallet can never sign this request, so asking again cannot help;
@@ -111,7 +91,6 @@ export type WalletSignFailure =
   | WalletDecodeError
   | WalletOutcomeUnknownError
   | WalletOwnerMismatchError
-  | WalletProposalPendingError
   | WalletRequestCancelledError
   | WalletRequestUnsupportedError
   | WalletSigningError;

@@ -22,7 +22,6 @@ const makeCatalogue = Effect.gen(function* () {
   const catalogue = yield* getConfig({
     enabledNetworks: new Set(["ethereum"]),
     institutionalWallets: false,
-    walletCatalogue: "default",
     walletConnectPresentation,
     runWalletEffect,
     walletConnectProvider: async () => makeFakeEvmProvider({ accounts: [] }),

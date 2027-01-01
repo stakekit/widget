@@ -247,31 +247,25 @@ describe("decodeHostConfiguration", () => {
     }
   });
 
-  it.each([
-    { institutionalWallets: true, variant: "default" },
-    { variant: "finery" },
-  ] as const)(
-    "rejects an external provider with institutional wallets (%o)",
-    (settings) => {
-      const result = decodeHostConfiguration({
-        apiKey: "api-key",
-        externalProviders: {
-          currentAddress: "0xWallet",
-          provider: decliningHostWallet,
-          type: "generic",
-        },
-        ...settings,
-      });
+  it("rejects an external provider with institutional wallets", () => {
+    const result = decodeHostConfiguration({
+      apiKey: "api-key",
+      externalProviders: {
+        currentAddress: "0xWallet",
+        provider: decliningHostWallet,
+        type: "generic",
+      },
+      institutionalWallets: true,
+    });
 
-      expect(Result.isFailure(result)).toBe(true);
-      if (Result.isFailure(result)) {
-        expect(result.failure.issues).toEqual([
-          "institutional-wallets-with-external-provider",
-        ]);
-        expect(result.failure.issuePaths).toEqual(["externalProviders"]);
-      }
+    expect(Result.isFailure(result)).toBe(true);
+    if (Result.isFailure(result)) {
+      expect(result.failure.issues).toEqual([
+        "institutional-wallets-with-external-provider",
+      ]);
+      expect(result.failure.issuePaths).toEqual(["externalProviders"]);
     }
-  );
+  });
 
   it("drops a validatorsConfig entry under an unknown network and keeps the rest", () => {
     const result = decodeHostConfiguration({

@@ -30,7 +30,6 @@ import {
   manageSummary,
 } from "../../../../src/features/portfolio/model/summary.ts";
 import { standaloneTranslator } from "../../../../src/services/translation/widget-translation.ts";
-import { yieldActionSupport } from "../../../../src/services/wallet/yield-action-support.ts";
 import {
   type Presentable,
   toPresentable,
@@ -105,11 +104,7 @@ const makePosition = ({
           { yieldDto, usdPrice: exactDecimal(amountUsd ?? 0) }
         )
       : decoded;
-  const item = toPositionItems(
-    toPositionsData([position]),
-    false,
-    yieldActionSupport({ connector: null })
-  )[0]!;
+  const item = toPositionItems(toPositionsData([position]), false)[0]!;
 
   return { item, yieldDto };
 };
@@ -217,8 +212,7 @@ describe("what the total leaves out", () => {
             yieldId: id,
           }),
         ]),
-        false,
-        yieldActionSupport({ connector: null })
+        false
       );
     const priced = { amount: "1", amountUsd: "100" };
     const other = {
@@ -286,11 +280,7 @@ describe("claimable rewards", () => {
 
     expect(
       getClaimableRewardsUsd([
-        ...toPositionItems(
-          toPositionsData([position]),
-          false,
-          yieldActionSupport({ connector: null })
-        ),
+        ...toPositionItems(toPositionsData([position]), false),
         unclaimable.item,
       ]).toFixed()
     ).toBe("2.5");
@@ -426,8 +416,7 @@ describe("summary derivations", () => {
           yieldId: yieldDto.id,
         }),
       ]),
-      false,
-      yieldActionSupport({ connector: null })
+      false
     );
 
     expect(getPositionsTotal(positions).toFixed()).toBe("1000");
@@ -628,8 +617,7 @@ describe("a holding both Earn and Borrow list", () => {
               yieldId: yieldDto.id,
             }),
           ]),
-          false,
-          yieldActionSupport({ connector: null })
+          false
         )
       ),
       shownCampaignOf: () => null,

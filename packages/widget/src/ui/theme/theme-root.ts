@@ -39,8 +39,8 @@ type GutterSize = "md" | "lg";
 export type TabsIndicator = SkAttributeValue<"data-sk-tabs-indicator">;
 
 /**
- * How surfaces sit on the canvas: as fills, lifted off it with a shadow, or
- * as fills edged in the `border` role.
+ * How surfaces sit on the canvas: as fills, or as fills edged in the `border`
+ * role.
  */
 export type SurfaceStyle = SkAttributeValue<"data-sk-surface-style">;
 
@@ -132,7 +132,7 @@ export const themeRootAttributes = ({
   const colorScheme = presetColorScheme(appearancePreset, requested);
   const { className = "" } = stylex.props(
     colorSchemeThemes[colorScheme],
-    appearancePresetThemes(appearancePreset, colorScheme),
+    appearancePresetThemes(appearancePreset),
     callToActionThemes[presentation.callToActionSize],
     gutterThemes[presentation.gutter],
     presentationMarker,

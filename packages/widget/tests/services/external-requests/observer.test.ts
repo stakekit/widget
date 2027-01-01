@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { observerOf } from "../../../src/services/external-requests/internal/observer.ts";
-import { disconnectedLedgerConnectorState } from "../../../src/services/wallet/wallet-state.ts";
 import { decliningHostWallet } from "../../support/host-wallet.ts";
 import { connectedWallet } from "../../support/wallet.ts";
 
@@ -22,13 +21,10 @@ const hostReporting = (currentChain: number) => ({
 describe("observerOf", () => {
   it("follows requests after a switch the host has not reported", () => {
     const switched = {
-      connection: {
-        ...connection,
-        connector: Object.assign(Object.create(connection.connector), {
-          hostChainFor: (reported: number) => (reported === 10 ? 1 : reported),
-        }),
-      },
-      ledger: disconnectedLedgerConnectorState,
+      ...connection,
+      connector: Object.assign(Object.create(connection.connector), {
+        hostChainFor: (reported: number) => (reported === 10 ? 1 : reported),
+      }),
     };
 
     expect(observerOf(switched, hostReporting(10))).not.toBeNull();

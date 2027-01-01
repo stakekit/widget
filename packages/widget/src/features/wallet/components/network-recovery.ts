@@ -14,7 +14,6 @@ import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { unsupportedNetworkBody } from "../model/network-recovery.ts";
 import { SelectChainHere, WalletChainPicker } from "./chain-dialog.ts";
 import { DisconnectButton } from "./wallet-header.ts";
-import { WalletKey } from "./wallet-key.ts";
 
 const RecoverySchema = opaque(
   "WalletNetworkRecovery",
@@ -55,9 +54,8 @@ type NetworkRecoveryView = Readonly<{
 
 /**
  * How a wallet gets back to a network a feature accepts, as `view` draws it:
- * a switch to its one such network, or a picker of several or of one that
- * still needs a Ledger account, which only a picker adds.
- * Leaving it interrupts a switch it started.
+ * a switch to its one such network, or a picker of several. Leaving it
+ * interrupts a switch it started.
  */
 export const makeNetworkRecovery = <
   V extends View.Content<typeof NetworkRecoveryMessage.Type, any>,
@@ -80,7 +78,7 @@ export const makeNetworkRecovery = <
         selection: WalletChainSelectionState,
       }),
       message: NetworkRecoveryMessage,
-      reads: { instance: WidgetInstanceKey, wallet: WalletKey },
+      reads: { instance: WidgetInstanceKey },
     }).make({
       init: () => ({ pickerOpen: false, selection: {} }),
       update: {
@@ -88,16 +86,8 @@ export const makeNetworkRecovery = <
           const { recovery } = $.props;
           if (recovery._tag !== "SwitchChain") return $.model;
           const [onlyChain] = recovery.chains;
-          const { accountRequired } = $.reads.wallet.choices;
-          return recovery.chains.length === 1 &&
-            onlyChain !== undefined &&
-            !accountRequired?.has(onlyChain.id)
-            ? $.run(
-                SelectChainHere.make({
-                  chainId: onlyChain.id,
-                  intent: "Recovery",
-                })
-              )
+          return recovery.chains.length === 1 && onlyChain !== undefined
+            ? $.run(SelectChainHere.make({ chainId: onlyChain.id }))
             : $.evolve({ pickerOpen: true });
         },
         ClosedPicker: ($) => $.evolve({ pickerOpen: false }),

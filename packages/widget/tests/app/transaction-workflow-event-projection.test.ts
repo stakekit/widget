@@ -44,10 +44,8 @@ import type { TransactionWorkflowState } from "../../src/services/transaction-wo
 import { BorrowTransactionWorkflowInput } from "../../src/services/transaction-workflow/transaction-workflow-model.ts";
 import { TransactionWorkflowService } from "../../src/services/transaction-workflow/transaction-workflow-service.ts";
 import {
-  disconnectedLedgerConnectorState,
   disconnectedNormalizedWalletState,
   type NormalizedWalletState,
-  type WalletState,
 } from "../../src/services/wallet/wallet-state.ts";
 import {
   makeScriptedWallet,
@@ -64,25 +62,14 @@ const owner = walletScopeOwnerKey(
   })
 );
 
-const connectedWalletState: WalletState = {
-  connection: {
-    additionalAddresses: null,
-    address: owner.address,
-    chain: {} as never,
-    connector: {} as never,
-    connectorChains: [],
-    isLedgerLive: false,
-    isLedgerLiveAccountPlaceholder: false,
-    ledgerAccounts: [],
-    network: owner.network,
-    status: "connected",
-  } satisfies NormalizedWalletState,
-  ledger: disconnectedLedgerConnectorState,
-};
-
-const disconnectedWalletState: WalletState = {
-  connection: disconnectedNormalizedWalletState,
-  ledger: disconnectedLedgerConnectorState,
+const connectedWalletState: NormalizedWalletState = {
+  additionalAddresses: null,
+  address: owner.address,
+  chain: {} as never,
+  connector: {} as never,
+  connectorChains: [],
+  network: owner.network,
+  status: "connected",
 };
 
 type WorkflowKind = Extract<
@@ -91,7 +78,7 @@ type WorkflowKind = Extract<
 >["workflowKind"];
 
 const makeProjectionHarness = Effect.fn("makeProjectionHarness")(function* (
-  initialWalletState: WalletState
+  initialWalletState: NormalizedWalletState
 ) {
   const eventRef = yield* SubscriptionRef.make<WidgetDomainEvent>({
     _tag: "TransactionWorkflowStarted",
@@ -162,7 +149,7 @@ const makeProjectionHarness = Effect.fn("makeProjectionHarness")(function* (
       owner,
     }),
     invalidations: SubscriptionRef.get(invalidationRef),
-    setWalletState: (state: WalletState) =>
+    setWalletState: (state: NormalizedWalletState) =>
       wallet.setState(state).pipe(Effect.andThen(Effect.yieldNow)),
   } as const;
 });
@@ -346,7 +333,7 @@ describe("Transaction Workflow resource event projection", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const projection = yield* makeProjectionHarness(
-          disconnectedWalletState
+          disconnectedNormalizedWalletState
         );
 
         yield* projection.endWorkflow("Yield");
@@ -487,7 +474,7 @@ describe("Transaction Workflow resource event projection", () => {
           yield* projection.awaitInvalidationCount(1);
 
           yield* projection.advanceTime("5 seconds");
-          yield* projection.setWalletState(disconnectedWalletState);
+          yield* projection.setWalletState(disconnectedNormalizedWalletState);
           yield* projection.advanceTime("40 seconds");
 
           expect(yield* projection.invalidations).toHaveLength(1);

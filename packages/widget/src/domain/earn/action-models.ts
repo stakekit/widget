@@ -39,9 +39,7 @@ const PendingActionArgumentField = Schema.Struct({
   minimum: Schema.optionalKey(Schema.NullOr(ExactDecimal)),
 });
 
-// Request bodies keep every generated field: the widget writes them, and a
-// listed action's `rawArguments` is forwarded whole to host wallets as
-// `SKActionArguments`.
+// Request bodies keep every generated field: the widget writes them.
 const ActionArguments = Schema.Struct({
   ...YieldApi.ActionArgumentsDto.fields,
   providerId: Schema.optionalKey(ProviderOption),
@@ -67,8 +65,10 @@ const RecordedTokenArgument = Schema.Union([
   )
 );
 
+// Forwarded whole to host wallets as `SKActionArguments`, which has no flag for
+// the payload format an older client asked for.
 const RecordedActionArguments = Schema.Struct({
-  ...ActionArguments.fields,
+  ...Struct.omit(ActionArguments.fields, ["ledgerWalletApiCompatible"]),
   inputToken: Schema.optionalKey(RecordedTokenArgument),
   outputToken: Schema.optionalKey(RecordedTokenArgument),
 });

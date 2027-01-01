@@ -145,7 +145,6 @@ const campaignSetup = async (
       }
     )
   );
-  base.setUrl({ accountId: base.account });
 
   return {
     base,

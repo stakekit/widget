@@ -5,22 +5,18 @@ import {
   checkHostConfiguration,
   type HostInput,
 } from "../../src/services/config/host-configuration.ts";
-import type { ConnectContext } from "../../src/services/config/widget-config.ts";
 import { WidgetConfigService } from "../../src/services/config/widget-config.ts";
 
-/** A document without init params, outside Ledger Live. */
-export const plainConnect: ConnectContext = {
-  href: "https://host.test/",
-  isLedgerLive: false,
-};
+/** A document URL without init params. */
+export const plainHref = "https://host.test/";
 
 /** The Widget Instance the element starts for `host`, as on its first flush. */
 export const instanceSeed = (
   host: HostInput,
-  connect: ConnectContext = plainConnect
+  href = plainHref
 ): Effect.Effect<InstanceSeed> =>
   Effect.gen(function* () {
-    const check = checkHostConfiguration(host, undefined, connect);
+    const check = checkHostConfiguration(host, undefined, href);
     if (check._tag !== "Accepted") {
       return yield* Effect.die(new Error("expected an accepted configuration"));
     }

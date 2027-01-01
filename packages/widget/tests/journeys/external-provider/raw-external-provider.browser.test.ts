@@ -193,7 +193,7 @@ describe("Raw External Provider", () => {
     const { account, setUrl, yieldId } = await setupPosition(worker, {
       editableAmounts: true,
     });
-    setUrl({ accountId: account, yieldId });
+    setUrl({ yieldId });
     const app = await mountWidget({
       externalProviders: { ...rawHost(account), enterableYieldIds: [] },
     });

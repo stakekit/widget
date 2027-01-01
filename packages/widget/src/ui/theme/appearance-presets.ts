@@ -8,7 +8,6 @@ import { controlRadius, radius } from "../tokens/radius.stylex.ts";
 import { controlHeight } from "../tokens/size.stylex.ts";
 import {
   figureWeight,
-  font,
   fontWeight,
   roleWeight,
 } from "../tokens/typography.stylex.ts";
@@ -17,103 +16,32 @@ import {
   type ColorScheme,
   colorSchemeRoles,
   type PresetPalette,
-  presetPalettes,
+  utilaPalette,
 } from "./color-schemes.ts";
 
 /**
  * The Appearance Presets a Host Profile can name. `default` sets no values:
  * it is the base color scheme.
  */
-export const appearancePresets = [
-  "default",
-  "finery",
-  "porto",
-  "utila",
-] as const;
+export const appearancePresets = ["default", "utila"] as const;
 
 export type AppearancePreset = (typeof appearancePresets)[number];
 
 type PresetTheme = StyleXArray<CompiledStyles | null>;
 
 /**
- * A preset's values: a palette per color scheme it supports (in
- * `color-schemes.ts`, beside the schemes' roles its dark palettes build on)
- * and the themes it applies in any scheme, over the radius, font, weight,
- * control height and elevation variables. A preset with one palette fixes the
- * color scheme to it, whatever the host requests.
+ * A preset's values: its themes over the radius, weight, control height and
+ * elevation variables, and, for one with its own palette (in
+ * `color-schemes.ts`), the color scheme it fixes whatever the host requests.
  */
-type PresetDefinition = Readonly<{ theme: PresetTheme }> &
-  (
-    | Readonly<{
-        fixedColorScheme?: undefined;
-        palettes: Readonly<Record<ColorScheme, PresetPalette>>;
-      }>
-    | Readonly<{ fixedColorScheme: ColorScheme; palette: PresetPalette }>
-  );
+type PresetDefinition = Readonly<{
+  theme: PresetTheme;
+  fixed?: Readonly<{ colorScheme: ColorScheme; palette: PresetPalette }>;
+}>;
 
-const basePalette: PresetPalette = { colors: {}, theme: null };
-
-// Each preset's identity beyond its colors. Finery is airy: softer, larger
-// radii, lighter headings and a humanist sans. Porto is tight and flat: small
-// radii, pill controls cornered as its controls, a lighter weight scale, a
-// geometric sans over monospace figures, and every raised part edged in a
-// line instead of a shadow. Utila is crisp and compact: small radii, pill
+// Utila's identity beyond its colors is crisp and compact: small radii, pill
 // controls cornered as its controls, shorter controls, and raised parts
-// edged in its border over a faint shadow. The fonts are system stacks; a
-// host's `font` replaces them (see `appearanceProperties`).
-const fineryRadius = stylex.createTheme(radius, {
-  badge: "8px",
-  control: "14px",
-  controlInner: "10px",
-  card: "20px",
-  overlay: "24px",
-  shell: "24px",
-});
-
-const fineryFontWeight = stylex.createTheme(fontWeight, {
-  semibold: "500",
-});
-
-// Big figures follow each preset's lighter semibold.
-const fineryFigureWeight = stylex.createTheme(figureWeight, { display: "500" });
-
-const finerySans =
-  'Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", source-sans-pro, sans-serif';
-
-const fineryFont = stylex.createTheme(font, {
-  sans: finerySans,
-  figure: finerySans,
-});
-
-const portoRadius = stylex.createTheme(radius, {
-  badge: "4px",
-  control: "4px",
-  controlInner: "2px",
-  card: "6px",
-  overlay: "8px",
-  shell: "8px",
-  pillControl: "4px",
-});
-
-const portoFontWeight = stylex.createTheme(fontWeight, {
-  regular: "300",
-  medium: "400",
-  semibold: "500",
-});
-
-const portoFigureWeight = stylex.createTheme(figureWeight, { display: "500" });
-
-const portoFont = stylex.createTheme(font, {
-  sans: 'Avenir, Montserrat, Corbel, "URW Gothic", source-sans-pro, sans-serif',
-  figure: font.mono,
-});
-
-// Applied after the dark scheme's elevation, which it replaces.
-const portoElevation = stylex.createTheme(elevation, {
-  raised: `0 0 0 1px ${color.borderStrong}`,
-  overlay: `0 0 0 1px ${color.border}, 0 16px 40px rgb(0 0 0 / 0.6)`,
-  shell: `0 0 0 1px ${color.border}`,
-});
+// edged in its border over a faint shadow.
 
 // Utila's corners and main button, as on `main`: 12px cards, a 14px frame,
 // and a 40px call to action.
@@ -184,38 +112,10 @@ const sizedControlRadius = stylex.createTheme(controlRadius, {
 const presetDefinitions: Readonly<Record<AppearancePreset, PresetDefinition>> =
   {
     default: {
-      palettes: { light: basePalette, dark: basePalette },
       theme: [raisedPickerTrigger, sizedControlRadius, mediumHeading],
     },
-    finery: {
-      palettes: presetPalettes.finery,
-      theme: [
-        fineryRadius,
-        fineryFontWeight,
-        fineryFigureWeight,
-        fineryFont,
-        raisedPickerTrigger,
-        sizedControlRadius,
-        mediumHeading,
-      ],
-    },
-    porto: {
-      fixedColorScheme: "dark",
-      palette: presetPalettes.porto.dark,
-      theme: [
-        portoRadius,
-        portoFontWeight,
-        portoFigureWeight,
-        portoFont,
-        portoElevation,
-        raisedPickerTrigger,
-        sizedControlRadius,
-        mediumHeading,
-      ],
-    },
     utila: {
-      fixedColorScheme: "light",
-      palette: presetPalettes.utila.light,
+      fixed: { colorScheme: "light", palette: utilaPalette },
       theme: [
         utilaRadius,
         utilaControlHeight,
@@ -235,29 +135,18 @@ const presetDefinitions: Readonly<Record<AppearancePreset, PresetDefinition>> =
 export const presetColorScheme = (
   preset: AppearancePreset,
   requested: ColorScheme
-): ColorScheme => presetDefinitions[preset].fixedColorScheme ?? requested;
-
-const presetPalette = (
-  preset: AppearancePreset,
-  colorScheme: ColorScheme
-): PresetPalette => {
-  const definition = presetDefinitions[preset];
-  return definition.fixedColorScheme === undefined
-    ? definition.palettes[colorScheme]
-    : definition.palette;
-};
+): ColorScheme => presetDefinitions[preset].fixed?.colorScheme ?? requested;
 
 /**
- * The themes the theme root applies for a preset in the color scheme the
- * preset presents (see `presetColorScheme`), after the scheme's own themes.
+ * The themes the theme root applies for a preset, after those of the color
+ * scheme the preset presents (see `presetColorScheme`).
  */
 export const appearancePresetThemes = (
-  preset: AppearancePreset,
-  colorScheme: ColorScheme
-): PresetTheme => [
-  presetDefinitions[preset].theme,
-  presetPalette(preset, colorScheme).theme,
-];
+  preset: AppearancePreset
+): PresetTheme => {
+  const { fixed, theme } = presetDefinitions[preset];
+  return [theme, fixed?.palette.theme ?? null];
+};
 
 /**
  * Every Color Role's value for a requested color scheme and Appearance
@@ -274,7 +163,7 @@ export const resolveColorRoles = (
     colorScheme,
     {
       ...colorSchemeRoles[colorScheme],
-      ...presetPalette(preset, colorScheme).colors,
+      ...presetDefinitions[preset].fixed?.palette.colors,
     },
     hostColors
   );

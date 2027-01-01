@@ -44,7 +44,7 @@ export interface SKAppearance {
     Record<"badge" | "control" | "card" | "overlay" | "shell", string>
   >;
   readonly controlHeight?: Partial<Record<"sm" | "md" | "lg", string>>;
-  readonly font?: Partial<Record<"sans" | "mono", string>>;
+  readonly font?: Partial<Record<"sans", string>>;
   readonly fontWeight?: Partial<
     Record<"regular" | "medium" | "semibold", string>
   >;

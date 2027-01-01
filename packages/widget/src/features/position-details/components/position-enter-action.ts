@@ -54,13 +54,6 @@ export const enterView = (h: H, input: EnterView) => {
     switch (enter.cta._tag) {
       case "Hidden":
         return null;
-      case "AddLedgerAccount":
-        return {
-          disabled: enter.cta.disabled,
-          loading: enter.cta.loading,
-          label: t("init.ledger_add_account"),
-          onPress: Msg.PressedEnter(),
-        };
       case "ConnectWallet":
       case "Submit":
         return {

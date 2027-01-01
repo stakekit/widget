@@ -43,7 +43,7 @@ import { WalletService } from "../../src/services/wallet/wallet-service.ts";
 import type { NormalizedWalletState } from "../../src/services/wallet/wallet-state.ts";
 import { yieldApiRoute } from "../mocks/api-routes.ts";
 import { network } from "../mocks/network.ts";
-import { instanceSeed, plainConnect } from "../support/instance-seed.ts";
+import { instanceSeed, plainHref } from "../support/instance-seed.ts";
 
 const firstAddress = "0x0000000000000000000000000000000000000001";
 const secondAddress = "0x0000000000000000000000000000000000000002";
@@ -163,7 +163,7 @@ const mountWallet = Effect.fn("mountWallet")(function* (
     chainsEnabled?: boolean;
   } = {};
   const connectedIdentities: Array<ConnectedIdentity> = [];
-  yield* Stream.runForEach(service.states, ({ connection }) =>
+  yield* Stream.runForEach(service.states, (connection) =>
     Effect.sync(() => {
       latest.wallet = connection;
       if (connection.status === "connected") {
@@ -203,7 +203,7 @@ const mountWallet = Effect.fn("mountWallet")(function* (
     }),
     updateProvider: (next) =>
       Effect.suspend(() => {
-        const check = checkHostConfiguration(host(next), mounted, plainConnect);
+        const check = checkHostConfiguration(host(next), mounted, plainHref);
         if (check._tag !== "Accepted") {
           return Effect.die(new Error("rejected configuration"));
         }
@@ -217,7 +217,6 @@ const mountWallet = Effect.fn("mountWallet")(function* (
     switchTo: (chainId) =>
       Effect.suspend(() =>
         service.selectNetwork({
-          intent: "Picker",
           chainId,
           expected: walletCommandIdentity(latest.wallet!),
         })
@@ -909,7 +908,7 @@ describe("a Raw External Provider's runtime", () => {
         )
       );
       published.resolve();
-      expect(yield* Fiber.join(switching)).toBe(true);
+      yield* Fiber.join(switching);
       yield* waitForIdentity(mounted, secondAddress, optimism.id);
 
       expect(switchNetwork.mock.calls).toEqual([["optimism"]]);
@@ -943,7 +942,7 @@ describe("a Raw External Provider's runtime", () => {
       yield* poll(() => expect.poll(() => switchNetwork).toHaveBeenCalled());
       yield* mounted.updateProvider(unnamed("cosmos1second"));
       published.resolve();
-      expect(yield* Fiber.join(switching)).toBe(true);
+      yield* Fiber.join(switching);
       yield* waitForWallet(mounted, {
         status: "connected",
         network: "cosmos",

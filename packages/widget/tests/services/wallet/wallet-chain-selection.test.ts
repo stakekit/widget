@@ -12,24 +12,18 @@ import { toWagmiChainId } from "../../../src/services/wallet/internal/wagmi-seam
 import { WalletChainSelection } from "../../../src/services/wallet/wallet-chain-selection.ts";
 import { WalletSwitchError } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
-import {
-  disconnectedLedgerConnectorState,
-  type WalletState,
-} from "../../../src/services/wallet/wallet-state.ts";
+import type { NormalizedWalletState } from "../../../src/services/wallet/wallet-state.ts";
 import {
   makeTestWallet,
   type TestWalletBehaviorOptions,
 } from "../../support/services/wallet-service.ts";
 import {
   connectedWallet,
-  mockConnector,
   rawConnector,
+  unsupportedWallet,
 } from "../../support/wallet.ts";
 
-const initialState = {
-  connection: connectedWallet({ connectorChains: [mainnet, avalanche] }),
-  ledger: disconnectedLedgerConnectorState,
-};
+const initialState = connectedWallet({ connectorChains: [mainnet, avalanche] });
 
 it.effect(
   "interrupts a network switch when its dialog closes and keeps the reopened dialog open",
@@ -47,8 +41,7 @@ it.effect(
               Effect.sync(() => {
                 continued.value = true;
               })
-            ),
-            Effect.as(true)
+            )
           ),
       });
       const layer = WalletChainSelection.layer.pipe(
@@ -83,18 +76,15 @@ it.effect(
   "clears a direct recovery failure with its owner and never closes the header from another picker",
   () =>
     Effect.gen(function* () {
+      const declined = { value: true };
       const wallet = yield* makeTestWallet({
         initialState,
-        selectNetwork: ({ intent, chainId }) =>
-          intent === "Recovery"
-            ? Effect.fail(
-                new WalletSwitchError({
-                  cause: "declined",
-                  operation: "chain",
-                  target: chainId,
-                })
-              )
-            : Effect.succeed(true),
+        selectNetwork: () =>
+          Effect.suspend(() =>
+            declined.value
+              ? Effect.fail(switchFailure(avalanche.id))
+              : Effect.void
+          ),
       });
       const layer = WalletChainSelection.layer.pipe(
         Layer.provideMerge(Layer.mergeAll(wallet.layer, WalletModal.layer))
@@ -104,19 +94,17 @@ it.effect(
         const modal = yield* WalletModal;
         yield* modal.chainOpen.set(true);
         const recovery = yield* Effect.forkChild(
-          selection.selectScoped({ intent: "Recovery", chainId: avalanche.id })
+          selection.selectScoped(avalanche.id)
         );
-        const failed = yield* selection.selection.pipe(
-          Stream.filter(({ failedChainId }) => failedChainId !== undefined),
-          Stream.runHead
-        );
+        const failed = yield* failedSelection;
         expect(failed).toEqual(Option.some({ failedChainId: avalanche.id }));
         yield* Fiber.interrupt(recovery);
         expect(yield* Stream.runHead(selection.selection)).toEqual(
           Option.some({})
         );
+        declined.value = false;
         const picker = yield* Effect.forkChild(
-          selection.selectScoped({ intent: "Picker", chainId: avalanche.id })
+          selection.selectScoped(avalanche.id)
         );
         yield* selection.selection.pipe(
           Stream.filter(
@@ -149,10 +137,7 @@ it.effect(
       yield* Effect.gen(function* () {
         const chainSelection = yield* WalletChainSelection;
         const owner = yield* Effect.forkChild(
-          chainSelection.selectScoped({
-            intent: "Picker",
-            chainId: avalanche.id,
-          })
+          chainSelection.selectScoped(avalanche.id)
         );
         yield* Deferred.await(started);
         expect(yield* Stream.runHead(chainSelection.selection)).toEqual(
@@ -167,15 +152,12 @@ it.effect(
     })
 );
 
-const onAvalanche = {
-  ...initialState,
-  connection: connectedWallet({
-    chain: avalanche,
-    connectorChains: [mainnet, avalanche],
-  }),
-};
+const onAvalanche = connectedWallet({
+  chain: avalanche,
+  connectorChains: [mainnet, avalanche],
+});
 
-const switchFailure = (chainId: number | string) =>
+const switchFailure = (chainId: number) =>
   new WalletSwitchError({
     cause: "declined",
     operation: "chain",
@@ -184,7 +166,8 @@ const switchFailure = (chainId: number | string) =>
 
 /** The selection service over a test wallet, with the header dialog open. */
 const withHeaderDialog = <A, E>(
-  options: TestWalletBehaviorOptions & Readonly<{ initialState?: WalletState }>,
+  options: TestWalletBehaviorOptions &
+    Readonly<{ initialState?: NormalizedWalletState }>,
   use: (
     wallet: Effect.Success<ReturnType<typeof makeTestWallet>>
   ) => Effect.Effect<A, E, WalletChainSelection | WalletModal>
@@ -216,10 +199,10 @@ const failedSelection = Effect.flatMap(WalletChainSelection, (selection) =>
 /** An answer from the connector alone must never close the dialog. */
 const settleSwitch = (options: {
   readonly chosen?: WalletRoutingId;
-  readonly from?: WalletState;
-  readonly to: WalletState;
+  readonly from?: NormalizedWalletState;
+  readonly to: NormalizedWalletState;
   readonly closes: boolean;
-  readonly answer: Effect.Effect<boolean>;
+  readonly answer: Effect.Effect<void>;
   readonly recovery?: boolean;
 }) =>
   Effect.gen(function* () {
@@ -239,10 +222,7 @@ const settleSwitch = (options: {
           const modal = yield* WalletModal;
           const pending = yield* Effect.forkChild(
             options.recovery
-              ? selection.selectScoped({
-                  intent: "Recovery",
-                  chainId: chosen,
-                })
+              ? selection.selectScoped(chosen)
               : selection.select(chosen)
           );
           yield* Deferred.await(started);
@@ -267,29 +247,14 @@ it.effect(
 );
 
 it.effect("waits for the network after the connector answers", () =>
-  settleSwitch({
-    answer: Effect.succeed(true),
-    to: onAvalanche,
-    closes: true,
-  })
+  settleSwitch({ answer: Effect.void, to: onAvalanche, closes: true })
 );
 
-it.effect("closes when a reconnect finishes after the switch request", () =>
-  settleSwitch({
-    answer: Effect.succeed(false),
-    to: onAvalanche,
-    closes: true,
-  })
-);
-
-const anotherAccount = {
-  ...initialState,
-  connection: connectedWallet({
-    address: "0x2222222222222222222222222222222222222222",
-    chain: avalanche,
-    connectorChains: [mainnet, avalanche],
-  }),
-};
+const anotherAccount = connectedWallet({
+  address: "0x2222222222222222222222222222222222222222",
+  chain: avalanche,
+  connectorChains: [mainnet, avalanche],
+});
 
 it.effect("does not close another account's network dialog", () =>
   settleSwitch({ answer: Effect.never, to: anotherAccount, closes: false })
@@ -301,10 +266,7 @@ it.effect(
     settleSwitch({
       from: {
         ...initialState,
-        connection: {
-          ...initialState.connection,
-          connector: rawConnector,
-        },
+        connector: rawConnector,
       },
       answer: Effect.never,
       to: anotherAccount,
@@ -317,22 +279,19 @@ const onNetwork = (
   network: WalletNetwork,
   address: string,
   networks: ReadonlyArray<WalletNetwork>
-): WalletState => {
+): NormalizedWalletState => {
   const chainOf = (each: WalletNetwork) => ({
     ...mainnet,
     id: toWagmiChainId(getWalletRoutingId(each)),
     name: each,
   });
   return {
-    ...initialState,
-    connection: {
-      ...connectedWallet({
-        address,
-        chain: chainOf(network),
-        connectorChains: networks.map(chainOf),
-      }),
-      network,
-    },
+    ...connectedWallet({
+      address,
+      chain: chainOf(network),
+      connectorChains: networks.map(chainOf),
+    }),
+    network,
   };
 };
 
@@ -379,56 +338,23 @@ it.effect("does not close when a Cosmos wallet lands on another network", () =>
   })
 );
 
-it.effect("adding a Ledger account may also change the address", () =>
-  settleSwitch({
-    from: {
-      ...initialState,
-      ledger: {
-        ...disconnectedLedgerConnectorState,
-        disabledChains: [avalanche],
-      },
-    },
-    answer: Effect.never,
-    to: anotherAccount,
-    closes: true,
-  })
-);
-
 it.effect(
   "ends an unsupported wallet's direct recovery without closing the header",
-  () => {
-    const connected = connectedWallet({
-      address: "0xB6c5273e79E2aDD234EBC07d87F3824e0f94B2F7",
-      chain: avalanche,
-      connectorChains: [mainnet, avalanche],
-    });
-    return settleSwitch({
-      from: {
-        ...initialState,
-        connection: {
-          ...connected,
-          additionalAddresses: null,
-          chain: null,
-          connector: mockConnector,
-          isLedgerLiveAccountPlaceholder: false,
-          ledgerAccounts: null,
-          network: null,
-          status: "unsupported",
-        },
-      },
+  () =>
+    settleSwitch({
+      from: unsupportedWallet({ connectorChains: [mainnet, avalanche] }),
       answer: Effect.never,
-      to: { ...initialState, connection: connected },
+      to: onAvalanche,
       closes: false,
       recovery: true,
-    });
-  }
+    })
 );
 
 it.effect(
   "an old failure cannot close the dialog after another selection",
   () =>
     withHeaderDialog(
-      { selectNetwork: ({ chainId }) => Effect.fail(switchFailure(chainId)) },
+      { selectNetwork: () => Effect.fail(switchFailure(avalanche.id)) },
       (wallet) =>
         Effect.gen(function* () {
           const selection = yield* WalletChainSelection;
@@ -449,7 +375,7 @@ it.effect(
   "closes even when the network arrives long after a connector error",
   () =>
     withHeaderDialog(
-      { selectNetwork: ({ chainId }) => Effect.fail(switchFailure(chainId)) },
+      { selectNetwork: () => Effect.fail(switchFailure(avalanche.id)) },
       (wallet) =>
         Effect.gen(function* () {
           const selection = yield* WalletChainSelection;
