@@ -2,6 +2,7 @@ import { Effect, Layer, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { canAskHostToConnect } from "../../../services/config/external-provider-snapshot.ts";
 import { TrackingService } from "../../../services/tracking/tracking-service.ts";
 import { trackEventDetail } from "../../../services/tracking/types.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
@@ -10,9 +11,13 @@ import { WalletCommandIdentity } from "../../../services/wallet/wallet-command-i
 import { WalletModal } from "../../../services/wallet/wallet-modal.ts";
 import { WalletService } from "../../../services/wallet/wallet-service.ts";
 import { Box, Button, EmptyState, Stack } from "../../../ui/index.ts";
-import { WidgetInstanceKey } from "../../widget-instance/index.ts";
+import {
+  WidgetInstanceKey,
+  type WidgetInstanceShare,
+} from "../../widget-instance/index.ts";
 import { unsupportedNetworkRecovery } from "../model/network-recovery.ts";
 import type { WalletShare } from "../model/wallet-share.ts";
+import { ConnectHostWallet } from "./connect-host-wallet.ts";
 import {
   NetworkRecoveryAction,
   NetworkRecoveryState,
@@ -74,10 +79,22 @@ export class AddAccount extends Command.Service<AddAccount>()(
 }
 
 /**
- * What connecting a wallet takes from here: Ledger Live's placeholder
- * account adds an account on its network, anything else opens the picker.
+ * What connecting a wallet takes from here: Ledger Live's placeholder account
+ * adds an account on its network, a host that owns the wallet is asked, and
+ * anything else opens the picker. Null for a host that can't be asked.
  */
-const connectAction = (wallet: WalletShare, { t }: Translator) => {
+const connectAction = (
+  wallet: WalletShare,
+  {
+    configuration: { externalProviders },
+    translator: { t },
+  }: Pick<WidgetInstanceShare, "configuration" | "translator">
+) => {
+  if (externalProviders !== undefined) {
+    return canAskHostToConnect(externalProviders)
+      ? { label: t("init.connect_wallet"), command: ConnectHostWallet.make() }
+      : null;
+  }
   const { addAccount } = wallet.choices;
   return addAccount === null
     ? { label: t("init.connect_wallet"), command: OpenConnectDialog.make() }
@@ -97,16 +114,16 @@ const afterConnectMessage = (
     instance,
   }: {
     readonly wallet: WalletShare;
-    readonly instance: { readonly translator: Translator };
+    readonly instance: Parameters<typeof connectAction>[1];
   },
   { _tag }: typeof ConnectActionMessage.Type
-) => ({
-  model: { addFailed: _tag === "FailedAddAccount" },
-  commands:
-    _tag === "Pressed"
-      ? [connectAction(wallet, instance.translator).command]
-      : [],
-});
+) => {
+  const action = _tag === "Pressed" ? connectAction(wallet, instance) : null;
+  return {
+    model: { addFailed: _tag === "FailedAddAccount" },
+    commands: action === null ? [] : [action.command],
+  };
+};
 
 /** Says that no account was added, while there is still one to add. */
 const addAccountAlert = <M>(
@@ -119,12 +136,17 @@ const addAccountAlert = <M>(
   choices.addAccount !== null &&
   WalletAlert(h, t("wallet_modal.add_account_error"));
 
-const connectLayer = Layer.mergeAll(OpenConnectDialog.layer, AddAccount.layer);
+const connectLayer = Layer.mergeAll(
+  OpenConnectDialog.layer,
+  ConnectHostWallet.layer,
+  AddAccount.layer
+);
 
 /**
  * The primary call to action that connects a wallet, adds a Ledger account
  * or gets a wallet back from a network the Widget does not support. A host
- * that connects through its External Provider gets only the last.
+ * that connects through its External Provider gets only the last, unless it
+ * can be asked to connect (`canAskHostToConnect`).
  */
 const ConnectButtonNoDeps = Html.component({
   name: "ConnectButton",
@@ -151,11 +173,12 @@ const ConnectButtonNoDeps = Html.component({
         props: { recovery, canDisconnect: wallet.choices.canDisconnect },
       });
     }
-    if (instance.configuration.externalProviders !== undefined) return Box(h);
+    const action = connectAction(wallet, instance);
+    if (action === null) return Box(h);
     return Stack(h, { gap: 12 }).children(
       addAccountAlert(h, model, wallet, instance.translator),
       Button(h, {
-        label: connectAction(wallet, instance.translator).label,
+        label: action.label,
         variant: "primary",
         size: h.props.size ?? "cta",
         onPress: ConnectActionMessage.Pressed(),
@@ -172,8 +195,9 @@ export const ConnectButton = Component.provide(
 /**
  * Stands in for what a section shows once a wallet is connected, such as
  * positions or activity: a wallet spot, `title`, and the connect action,
- * which a host that connects through its External Provider does not get. A
- * wallet on a network the Widget does not support gets its way back instead.
+ * which a host that connects through its External Provider gets only where it
+ * can be asked to. A wallet on a network the Widget does not support gets its
+ * way back instead.
  */
 const ConnectWalletStateNoDeps = Html.component({
   name: "ConnectWalletState",
@@ -204,6 +228,7 @@ const ConnectWalletStateNoDeps = Html.component({
         },
       });
     }
+    const action = connectAction(h.reads.wallet, h.reads.instance);
     return Stack(h, { grow: true }).children(
       addAccountAlert(h, model, h.reads.wallet, translator),
       EmptyState(h, {
@@ -212,12 +237,12 @@ const ConnectWalletStateNoDeps = Html.component({
         title: h.props.title,
         testId: h.props.testId,
         action:
-          configuration.externalProviders === undefined
-            ? {
-                label: connectAction(h.reads.wallet, translator).label,
+          action === null
+            ? undefined
+            : {
+                label: action.label,
                 onPress: ConnectActionMessage.Pressed(),
-              }
-            : undefined,
+              },
       })
     );
   },

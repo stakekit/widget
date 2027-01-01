@@ -124,16 +124,30 @@ const variantWalletsWarning: ConfigurationIssue = {
 };
 
 const supportedChainsPath = "externalProviders.supportedChainIds";
+const supportedNetworksPath = "externalProviders.supportedNetworks";
 
 /**
  * The host wallet names no chain the widget supports. The wallet still
  * applies, on an unsupported network: keeping the last one would show, and
  * ask to sign with, an account the host may have left.
  */
-const noSupportedChainError: ConfigurationIssue = {
-  path: supportedChainsPath,
-  message: "names no chain the widget supports",
-};
+const noSupportedChainErrors = {
+  generic: {
+    path: supportedChainsPath,
+    message: "names no chain the widget supports",
+  },
+  raw: {
+    path: supportedNetworksPath,
+    message: "names no network the widget supports",
+  },
+} as const satisfies Record<
+  NonNullable<WidgetConfig["externalProviders"]>["type"],
+  ConfigurationIssue
+>;
+
+const isNoSupportedChainError = (error: ConfigurationIssue) =>
+  error === noSupportedChainErrors.generic ||
+  error === noSupportedChainErrors.raw;
 
 const mountFixedMessage = "is read at mount; replace the element to change it";
 const walletTopologyMessage =
@@ -152,6 +166,10 @@ const semanticIssues: Record<SemanticIssue, ConfigurationIssue> = {
   "borrow-requires-dashboard": {
     path: "layout",
     message: 'Borrow needs layout "dashboard"',
+  },
+  "borrow-with-raw-external-provider": {
+    path: "externalProviders.type",
+    message: 'Borrow needs an external provider of type "generic"',
   },
   "institutional-wallets-with-external-provider": {
     path: "externalProviders",
@@ -221,6 +239,11 @@ const warningOf = (warning: HostConfigurationWarning): ConfigurationIssue => {
         path: supportedChainsPath,
         message: `${warning.chainId} is not a chain the widget supports; entry dropped`,
       };
+    case "UnsupportedNetwork":
+      return {
+        path: supportedNetworksPath,
+        message: `${warning.network} is not a network the widget supports; entry dropped`,
+      };
   }
 };
 
@@ -287,6 +310,7 @@ export const checkHostConfiguration = (
     decoded.success.configuration,
     mounted?.configuration.isLedgerLive ?? connect.isLedgerLive
   );
+  const { externalProviders } = configuration;
   const changesWallets =
     mounted !== undefined &&
     walletProfileFields.some(
@@ -300,7 +324,7 @@ export const checkHostConfiguration = (
     initParams:
       mounted?.initParams ??
       decodeInitParams({
-        externalProviderInitToken: configuration.externalProviders?.initToken,
+        externalProviderInitToken: externalProviders?.initToken,
         href: connect.href,
       }),
     host,
@@ -310,8 +334,8 @@ export const checkHostConfiguration = (
       ...decoded.success.warnings.map(warningOf),
     ],
     errors:
-      configuration.externalProviders?.supportedChainIds?.length === 0
-        ? [...errors, noSupportedChainError]
+      externalProviders?.supportedChainIds?.length === 0
+        ? [...errors, noSupportedChainErrors[externalProviders.type]]
         : errors,
   };
 };
@@ -384,7 +408,7 @@ type AppliedConfiguration = MountedConfiguration &
 /**
  * The last host wallet once an invalid one replaces it: disconnected, as the
  * host may have left its account, unless the invalid one still names that
- * account and chain. EVM addresses compare case-insensitively, others exactly.
+ * account and network. EVM addresses compare case-insensitively, others exactly.
  */
 const afterInvalidWallet = <Wallet extends object>(
   last: Wallet,
@@ -399,7 +423,8 @@ const afterInvalidWallet = <Wallet extends object>(
         (to) =>
           addressIdentity(to.currentAddress) ===
             addressIdentity(from.currentAddress) &&
-          to.currentChain === from.currentChain
+          to.currentChain === from.currentChain &&
+          to.currentNetwork === from.currentNetwork
       )
   );
   return stays ? last : { ...last, currentAddress: "" };
@@ -418,7 +443,9 @@ const checkWalletAlone = (
 ): AcceptedConfiguration | undefined => {
   const { applied, host, initParams } = mounted;
   const last = applied.externalProviders;
-  if (last === undefined) return undefined;
+  if (last === undefined || !Predicate.isObject(host.externalProviders)) {
+    return undefined;
+  }
   const check = checkHostConfiguration(
     { ...host, externalProviders: wallet },
     mounted,
@@ -436,11 +463,14 @@ const checkWalletAlone = (
       ? undefined
       : check;
   }
-  const externalProviders = afterInvalidWallet(last, wallet);
-  if (externalProviders === last) return undefined;
+  const externalProviders = afterInvalidWallet(host.externalProviders, wallet);
+  if (externalProviders === host.externalProviders) return undefined;
   return {
     _tag: "Accepted",
-    configuration: { ...applied, externalProviders },
+    configuration: {
+      ...applied,
+      externalProviders: { ...last, currentAddress: "" },
+    },
     initParams,
     host: { ...host, externalProviders },
     warnings: [],
@@ -609,7 +639,7 @@ export class HostConfigurationStore {
     };
     // Reported once while it lasts: no later write is at fault.
     const reportedNoSupportedChain = this.#noSupportedChain;
-    this.#noSupportedChain = errors.includes(noSupportedChainError);
+    this.#noSupportedChain = errors.some(isNoSupportedChainError);
     return {
       _tag: "Accepted",
       configuration,
@@ -617,7 +647,7 @@ export class HostConfigurationStore {
       errors: dedupe([
         ...issues,
         ...(reportedNoSupportedChain
-          ? errors.filter((error) => error !== noSupportedChainError)
+          ? errors.filter((error) => !isNoSupportedChainError(error))
           : errors),
       ]),
       warnings:

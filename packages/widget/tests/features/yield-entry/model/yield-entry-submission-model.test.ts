@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { projectYieldEntry } from "../../../../src/features/yield-entry/index.ts";
+import { genericHost } from "../../../support/host-wallet.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import { entryInput, nativeYield } from "./entry-fixture.ts";
 
@@ -14,7 +15,7 @@ describe("Yield Entry submission", () => {
       input: {
         ...eligible,
         wallet: walletShare(),
-        configuration: { hideGasFee: false, externalProviders: [] },
+        configuration: { hideGasFee: false, externalProviders: genericHost() },
       },
       name: "external provider owns connection",
     },

@@ -537,7 +537,10 @@ export type SKExternalProviders = {
    * `yield-config-error`.
    */
   supportedChainIds?: ReadonlyArray<number>;
-  /** Provider kind. Only `"generic"` is supported. */
+  /**
+   * Provider kind: the widget converts each transaction to an `SKTx`. For a
+   * host that takes the API's own payload, see `SKRawExternalProviders`.
+   */
   type: "generic";
   /** Wallet adapter the widget calls. Its presence is fixed at mount; its callbacks may change. */
   provider: SKWallet;
@@ -549,4 +552,98 @@ export type SKBorrowExternalProviders = Readonly<
 > & {
   /** Wallet adapter the widget calls, including the Borrow callbacks. */
   readonly provider: SKBorrowWallet;
+};
+
+/** A transaction exactly as the Yield API returned it for signing. */
+export type SKRawTx = {
+  readonly network: SKNetwork;
+  /** The API's `unsignedTransaction`, byte for byte; never parsed, re-encoded or trimmed. */
+  readonly unsignedTransaction: string;
+};
+
+/**
+ * Outcome of `SKRawWallet.sendTransaction`. A rejected promise, or a result
+ * of any other shape, counts as `unknown`.
+ */
+export type SKRawTransactionResult =
+  /** The transaction was broadcast, with its hash. */
+  | { readonly type: "success"; readonly txHash: string }
+  /** The user declined; nothing was broadcast. Retry allowed. */
+  | { readonly type: "cancelled" }
+  /**
+   * Known to have failed before broadcast (retry allowed), or after it when
+   * `txHash` is given (tracked, never signed again). `error` is shown to the
+   * user.
+   */
+  | {
+      readonly type: "error";
+      readonly error: string;
+      readonly txHash?: string;
+    }
+  /** The host can never sign this payload. No retry is offered. `message` is shown to the user. */
+  | { readonly type: "unsupported"; readonly message?: string }
+  /** It may have been broadcast. No retry; the user is told to check their history. */
+  | { readonly type: "unknown" };
+
+/** Host wallet adapter that signs the Yield API's own payloads. */
+export type SKRawWallet = {
+  /**
+   * Resolve after publishing the new network. The account MAY change with it,
+   * also between EVM networks.
+   */
+  readonly switchNetwork: (network: SKNetwork) => Promise<void>;
+  /**
+   * Signs and broadcasts a transaction. Resolve once it is broadcast; reject,
+   * or resolve to `unknown`, only when it may have been.
+   */
+  readonly sendTransaction: (
+    tx: SKRawTx,
+    txMeta: SKTxMeta
+  ) => Promise<SKRawTransactionResult>;
+  /**
+   * Asks the host to let the user choose an account: the connect button while
+   * disconnected, the header's wallet control while connected. Settle it once
+   * the user chose or closed the choice; until then it is not called again.
+   */
+  readonly connect?: () => Promise<void>;
+  /** Without it, an action step that is a message is `unsupported`. */
+  readonly signMessage?: (message: string) => Promise<SKSignMessageResult>;
+};
+
+/**
+ * Connects the widget to a host that owns its wallet integration completely:
+ * networks are names and each transaction is the Yield API's own payload.
+ * Borrow needs `SKBorrowExternalProviders` instead.
+ */
+export type SKRawExternalProviders = {
+  readonly type: "raw";
+  /** Wallet adapter the widget calls. Its presence is fixed at mount; its callbacks may change. */
+  readonly provider: SKRawWallet;
+  /** Connected account address. Pass `""` while disconnected; do not remove the provider. */
+  readonly currentAddress: string;
+  /**
+   * Network the host wallet is on. On one the widget does not support, it
+   * shows the account on an unsupported network and asks for no signature.
+   */
+  readonly currentNetwork?: SKNetwork;
+  /**
+   * Networks the host wallet supports. Omit to allow every network the widget
+   * has a wallet network for. Any other name is dropped with a
+   * `yield-config-warning`; a list that leaves none is a `yield-config-error`.
+   */
+  readonly supportedNetworks?: ReadonlyArray<SKNetwork>;
+  /** Public key of `currentAddress` on a Cosmos network, sent to the API with its reads and actions. */
+  readonly publicKeys?: {
+    readonly cosmosPubKey?: string;
+  };
+  /**
+   * Yields the user may enter. Omit for every yield the API opens. Never
+   * limits viewing, exits or pending actions.
+   */
+  readonly enterableYieldIds?: ReadonlyArray<string>;
+  /**
+   * Token to preselect when the page URL has no `token` parameter, as
+   * `${network}-${address}` (`${network}-` for a native token). Read at mount.
+   */
+  readonly initToken?: `${string}-${string}`;
 };

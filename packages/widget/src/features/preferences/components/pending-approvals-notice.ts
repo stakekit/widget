@@ -1,6 +1,6 @@
 import type { Html } from "effect/ui/html";
 
-import type { SKWallet } from "../../../domain/wallet/contract.ts";
+import type { ExternalProviderSnapshot } from "../../../services/config/external-provider-snapshot.ts";
 import type { HostProfile } from "../../../services/config/host-profile.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { canTrackExternalRequests } from "../../../services/wallet/external-provider.ts";
@@ -25,9 +25,7 @@ export const PendingApprovalsNotice = <M>(
     translator: Translator;
     acceptsExternalRequest: boolean;
     configuration: Readonly<{
-      externalProviders?:
-        | Readonly<{ provider: Pick<SKWallet, "getTransactionStatus"> }>
-        | undefined;
+      externalProviders?: ExternalProviderSnapshot | undefined;
       hostProfile: Pick<HostProfile, "showsPendingApprovalsNotice">;
     }>;
   }>

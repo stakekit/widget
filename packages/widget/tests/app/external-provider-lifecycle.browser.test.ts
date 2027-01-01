@@ -10,6 +10,7 @@ import {
   Context,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Option,
   Scope,
@@ -22,8 +23,13 @@ import { afterAll, afterEach, beforeAll, vi } from "vitest";
 
 import { instanceLayer, walletLayer } from "../../src/app/instance-layer.ts";
 import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
+import type { WalletRoutingId } from "../../src/domain/wallet/network.ts";
 import type { WalletScopeOwner } from "../../src/domain/wallet/wallet-scope.ts";
-import type { SKExternalProviders } from "../../src/public-api/types.ts";
+import type {
+  SKExternalProviders,
+  SKNetwork,
+  SKRawExternalProviders,
+} from "../../src/public-api/types.ts";
 import {
   checkHostConfiguration,
   type HostInput,
@@ -65,7 +71,9 @@ const externalProvider = (
   },
 });
 
-const host = (externalProviders: SKExternalProviders): HostInput => ({
+type HostWallet = SKExternalProviders | SKRawExternalProviders;
+
+const host = (externalProviders: HostWallet): HostInput => ({
   apiKey: "key",
   borrowEnabled: false,
   externalProviders,
@@ -104,9 +112,11 @@ type MountedWallet = Readonly<{
     authorized: boolean;
   }>;
   /** Applies the host's new External Provider, as the element does. */
-  updateProvider: (next: SKExternalProviders) => Effect.Effect<void>;
+  updateProvider: (next: HostWallet) => Effect.Effect<void>;
+  /** Asks the host for an account, as a connect button does. */
+  connectHost: Effect.Effect<void>;
   /** Switches the wallet as the widget's picker does. */
-  switchTo: (chainId: number) => Effect.Effect<unknown>;
+  switchTo: (chainId: WalletRoutingId) => Effect.Effect<unknown>;
   /** Asks `owner`'s wallet for a signature, as a flow it started does. */
   signFor: (owner: WalletScopeOwner) => Effect.Effect<string, unknown>;
   /** Ends this generation, as removing the Widget Instance does. */
@@ -118,7 +128,7 @@ type MountedWallet = Readonly<{
  * ends with `unmount` or with the test.
  */
 const mountWallet = Effect.fn("mountWallet")(function* (
-  initialProvider: SKExternalProviders
+  initialProvider: HostWallet
 ) {
   network.use(
     http.get(yieldApiRoute("/v1/networks"), () =>
@@ -126,6 +136,7 @@ const mountWallet = Effect.fn("mountWallet")(function* (
         { id: "ethereum" },
         { id: "optimism" },
         { id: "avalanche-c" },
+        { id: "cosmos" },
       ])
     )
   );
@@ -184,6 +195,7 @@ const mountWallet = Effect.fn("mountWallet")(function* (
     chainsEnabled: () => latest.chainsEnabled,
     connectedIdentities,
     connector,
+    connectHost: service.connectHost,
     account: async () => ({
       address: (await connector.getAccounts())[0],
       chainId: await connector.getChainId(),
@@ -818,5 +830,169 @@ describe("external provider runtime generations", () => {
           )
         ).toBe(true);
       })
+  );
+});
+
+describe("a Raw External Provider's runtime", () => {
+  const raw = (
+    wallet: Partial<SKRawExternalProviders>,
+    provider: Partial<SKRawExternalProviders["provider"]> = {}
+  ): SKRawExternalProviders => ({
+    type: "raw",
+    currentAddress: firstAddress,
+    currentNetwork: "ethereum",
+    provider: {
+      sendTransaction: async () => ({ type: "cancelled" }),
+      switchNetwork: async () => {},
+      ...provider,
+    },
+    ...wallet,
+  });
+  const waitForWallet = (
+    mounted: MountedWallet,
+    expected: Partial<NormalizedWalletState>
+  ) => poll(() => expect.poll(() => mounted.wallet()).toMatchObject(expected));
+
+  it.live("reads Cosmos with the host's public key of that account only", () =>
+    Effect.gen(function* () {
+      const cosmos = raw({
+        currentAddress: "cosmos1first",
+        currentNetwork: "cosmos",
+        publicKeys: { cosmosPubKey: "first-key" },
+      });
+      const mounted = yield* mountWallet(cosmos);
+      yield* waitForWallet(mounted, {
+        status: "connected",
+        network: "cosmos",
+        address: WalletAddress.make("cosmos1first"),
+        additionalAddresses: { cosmosPubKey: "first-key" },
+      });
+
+      yield* mounted.updateProvider(
+        raw({ currentAddress: "cosmos1second", currentNetwork: "cosmos" })
+      );
+      yield* waitForWallet(mounted, {
+        status: "connected",
+        address: WalletAddress.make("cosmos1second"),
+        additionalAddresses: null,
+      });
+
+      // Its own key can follow later, without another account change.
+      yield* mounted.updateProvider({
+        ...cosmos,
+        currentAddress: "cosmos1second",
+        publicKeys: { cosmosPubKey: "second-key" },
+      });
+      yield* waitForWallet(mounted, {
+        address: WalletAddress.make("cosmos1second"),
+        additionalAddresses: { cosmosPubKey: "second-key" },
+      });
+    })
+  );
+
+  it.live("arrives on another EVM network with another account at once", () =>
+    Effect.gen(function* () {
+      const published = Promise.withResolvers<void>();
+      const switchNetwork = vi.fn<
+        SKRawExternalProviders["provider"]["switchNetwork"]
+      >(() => published.promise);
+      const mounted = yield* mountWallet(raw({}, { switchNetwork }));
+      yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+      mounted.connectedIdentities.length = 0;
+
+      const switching = yield* Effect.forkChild(mounted.switchTo(optimism.id));
+      yield* poll(() => expect.poll(() => switchNetwork).toHaveBeenCalled());
+      yield* mounted.updateProvider(
+        raw(
+          { currentAddress: secondAddress, currentNetwork: "optimism" },
+          { switchNetwork }
+        )
+      );
+      published.resolve();
+      expect(yield* Fiber.join(switching)).toBe(true);
+      yield* waitForIdentity(mounted, secondAddress, optimism.id);
+
+      expect(switchNetwork.mock.calls).toEqual([["optimism"]]);
+      // Neither the old account on the new network nor the reverse was read.
+      for (const identity of mounted.connectedIdentities) {
+        expect([
+          { address: firstAddress, chainId: mainnet.id },
+          { address: secondAddress, chainId: optimism.id },
+        ]).toContainEqual(identity);
+      }
+    })
+  );
+
+  it.live("counts the switch for a host that reports no network", () =>
+    Effect.gen(function* () {
+      const unnamed = (currentAddress: string) =>
+        Struct.omit(raw({ currentAddress }, { switchNetwork }), [
+          "currentNetwork",
+        ]);
+      const published = Promise.withResolvers<void>();
+      const switchNetwork = vi.fn<
+        SKRawExternalProviders["provider"]["switchNetwork"]
+      >(() => published.promise);
+      const mounted = yield* mountWallet(unnamed(firstAddress));
+      yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+
+      // The switch brings another account, which the host does publish.
+      const switching = yield* Effect.forkChild(
+        mounted.switchTo("cosmoshub-4")
+      );
+      yield* poll(() => expect.poll(() => switchNetwork).toHaveBeenCalled());
+      yield* mounted.updateProvider(unnamed("cosmos1second"));
+      published.resolve();
+      expect(yield* Fiber.join(switching)).toBe(true);
+      yield* waitForWallet(mounted, {
+        status: "connected",
+        network: "cosmos",
+        address: WalletAddress.make("cosmos1second"),
+      });
+
+      // It stays there as the host renders again.
+      yield* mounted.updateProvider(unnamed("cosmos1second"));
+      yield* Effect.sleep("50 millis");
+      expect(mounted.wallet()).toMatchObject({ network: "cosmos" });
+    })
+  );
+
+  it.live("is unsupported on a network the widget does not know", () =>
+    Effect.gen(function* () {
+      const mounted = yield* mountWallet(
+        raw({ currentNetwork: "dogecoin" as SKNetwork })
+      );
+      yield* waitForUnsupported(mounted);
+
+      yield* mounted.updateProvider(raw({}));
+      yield* waitForIdentity(mounted, firstAddress, mainnet.id);
+    })
+  );
+
+  it.live("asks the host once at a time and takes a rejection quietly", () =>
+    Effect.gen(function* () {
+      const closed = Promise.withResolvers<void>();
+      const connect = vi.fn(() => closed.promise);
+      const mounted = yield* mountWallet(
+        raw({ currentAddress: "" }, { connect })
+      );
+
+      const first = yield* Effect.forkChild(mounted.connectHost, {
+        startImmediately: true,
+      });
+      yield* mounted.connectHost;
+      expect(connect).toHaveBeenCalledOnce();
+
+      // The page of the button pressed goes, and its request with it.
+      yield* Fiber.interrupt(first);
+      yield* mounted.connectHost;
+      expect(connect).toHaveBeenCalledOnce();
+
+      closed.reject(new Error("The user closed the account list"));
+      yield* Effect.sleep("1 millis");
+      yield* mounted.connectHost;
+      expect(connect).toHaveBeenCalledTimes(2);
+      yield* waitForDisconnected(mounted);
+    })
   );
 });

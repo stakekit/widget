@@ -163,7 +163,7 @@ describe("decodeHostConfiguration", () => {
       const decoded = result.success.configuration.externalProviders;
       expect(decoded?.borrow).toBe(true);
       expect(decoded?.provider).toBe(wallet);
-      await decoded?.provider.switchChain(10);
+      if (decoded?.borrow) await decoded.provider.switchChain(10);
       expect(wallet.chains).toEqual([10]);
     }
   });

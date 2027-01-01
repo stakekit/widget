@@ -11,13 +11,14 @@ import { isHostWalletNetwork } from "../../../../../domain/wallet/host-wallet-ne
 import {
   getWalletRoutingId,
   isEvmWalletNetwork,
+  type WalletRoutingId,
 } from "../../../../../domain/wallet/network.ts";
 import type { WalletScopeOwner } from "../../../../../domain/wallet/wallet-scope.ts";
 import type { ExternalProviderSnapshot } from "../../../../config/external-provider-snapshot.ts";
 import type {
   ExternalProvider,
-  ExternalProviderCancelled,
   ExternalProviderError,
+  ExternalProviderFailure,
 } from "../../../external-provider.ts";
 import {
   WalletBroadcastError,
@@ -25,6 +26,7 @@ import {
   type WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
   WalletRequestCancelledError,
+  WalletRequestUnsupportedError,
   WalletSigningError,
 } from "../../../wallet-errors.ts";
 import { decodeWalletPayload } from "../decode-wallet-payload.ts";
@@ -46,27 +48,43 @@ import { requireOwnerAccount } from "../transaction-signing.ts";
 import { unsignedTronTransactionCodec } from "../tron/transaction.ts";
 import type { WalletSigner } from "../wallet-signer.ts";
 
-type HostFailure = ExternalProviderCancelled | ExternalProviderError;
+/** The host's failure as the wallet's; `failed` words one it can retry. */
+const toWalletError =
+  <Failed>(
+    operation: WalletRequestCancelledError["operation"],
+    failed: (cause: ExternalProviderError) => Failed
+  ) =>
+  (failure: ExternalProviderFailure) => {
+    switch (failure._tag) {
+      case "ExternalProviderCancelled":
+        return new WalletRequestCancelledError({ operation });
+      case "ExternalProviderUnsupported":
+        return new WalletRequestUnsupportedError({
+          customMessage: failure.customMessage,
+        });
+      case "ExternalProviderError":
+        return failed(failure);
+    }
+  };
 
-const toSendError = (cause: HostFailure | WalletOutcomeUnknownError) => {
-  switch (cause._tag) {
-    case "ExternalProviderCancelled":
-      return new WalletRequestCancelledError({ operation: "transaction" });
-    case "ExternalProviderError":
-      return new WalletBroadcastError({
-        cause,
-        customMessage: cause.customMessage,
-      });
-    case "WalletOutcomeUnknownError":
-      return cause;
-  }
-};
+const toBroadcastError = toWalletError(
+  "transaction",
+  (cause) =>
+    new WalletBroadcastError({ cause, customMessage: cause.customMessage })
+);
 
-const toSigningError =
-  (operation: "message" | "typed-data") => (cause: HostFailure) =>
-    cause._tag === "ExternalProviderCancelled"
-      ? new WalletRequestCancelledError({ operation })
-      : new WalletSigningError({ cause, operation });
+const toSendError = (
+  failure: ExternalProviderFailure | WalletOutcomeUnknownError
+) =>
+  failure._tag === "WalletOutcomeUnknownError"
+    ? failure
+    : toBroadcastError(failure);
+
+const toSigningError = (operation: "message" | "typed-data") =>
+  toWalletError(
+    operation,
+    (cause) => new WalletSigningError({ cause, operation })
+  );
 
 const decodeExternalProviderTransaction = ({
   address,
@@ -174,7 +192,7 @@ type HostWalletNow = Pick<
   ExternalProviderSnapshot,
   "currentAddress" | "supportedChainIds"
 > &
-  Readonly<{ currentChain?: number | undefined }>;
+  Readonly<{ currentChain?: WalletRoutingId | undefined }>;
 
 /** Whether the host's wallet is on `network`, and still supports it. */
 const isOnNetwork = (
@@ -196,9 +214,11 @@ export const makeExternalProviderSigner = (
     | "canSignZamaPermit"
     | "sendBorrowTransaction"
     | "sendTransaction"
+    | "sendUnsignedPayload"
     | "signMessage"
     | "signTypedData"
     | "signZamaPermit"
+    | "takesUnsignedPayloads"
   >,
   /** The host's wallet now; Wallet State follows it a moment later. */
   current: () => HostWalletNow
@@ -271,6 +291,18 @@ export const makeExternalProviderSigner = (
         yield* requireOwner("transaction", owner);
         const signedTx = yield* provider
           .sendBorrowTransaction(decodedTx, input.txMeta)
+          .pipe(Effect.mapError(toSendError));
+        return { broadcasted: true, signedTx } as const;
+      }
+
+      // Before any decoder: the host signs exactly what the API built.
+      if (provider.takesUnsignedPayloads()) {
+        yield* requireOwner("transaction", owner);
+        const signedTx = yield* provider
+          .sendUnsignedPayload(
+            { network: input.network, unsignedTransaction: input.tx },
+            input.txMeta
+          )
           .pipe(Effect.mapError(toSendError));
         return { broadcasted: true, signedTx } as const;
       }

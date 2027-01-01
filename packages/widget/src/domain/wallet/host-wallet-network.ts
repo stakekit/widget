@@ -15,9 +15,9 @@ const nonEvmNetworks = [
 ] as const satisfies ReadonlyArray<WalletNetwork>;
 
 /**
- * A network whose transactions a host wallet can be handed, as an `SKTx`. The
- * External Provider's decoder handles each one; the Widget offers a host
- * wallet no other network.
+ * A network whose transactions a `generic` host wallet can be handed, as an
+ * `SKTx`. The External Provider's decoder handles each one; the Widget offers
+ * such a wallet no other network. A Raw External Provider has no such limit.
  */
 export type HostWalletNetwork =
   | WalletEvmNetwork

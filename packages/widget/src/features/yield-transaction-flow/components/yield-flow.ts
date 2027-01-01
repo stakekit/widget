@@ -8,17 +8,26 @@
  * Subscription keyed by the Handoff while it runs; leaving it while it is
  * leave-guarded asks first (Leave Confirmation, `Router.blocked`).
  */
-import { Schema } from "effect";
-import { Command, Component, Route, UiSchema, type View } from "effect/ui";
+import { Effect, Schema, Stream } from "effect";
+import {
+  Command,
+  Component,
+  Route,
+  Subscription,
+  UiSchema,
+  type View,
+} from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { otherReceiver } from "../../../domain/activity/action-capabilities.ts";
 import { YieldAction } from "../../../domain/earn/action-models.ts";
 import { WalletScopeKeySchema } from "../../../domain/wallet/wallet-scope.ts";
+import { hostClosesYield } from "../../../services/config/external-provider-snapshot.ts";
 import {
   borrowRoutes,
   yieldRoutes,
 } from "../../../services/navigation/routes.ts";
+import { TransactionExecutions } from "../../../services/transaction-workflow/transaction-executions.ts";
 import { canTrackExternalRequests } from "../../../services/wallet/external-provider.ts";
 import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
 import { Card, Notice, Stack } from "../../../ui/index.ts";
@@ -59,6 +68,7 @@ import { plannedStepsOf, workflowInputOf } from "../model/workflow-input.ts";
 import {
   CompletePage,
   OpenLedgerLiveEarn,
+  ReportDone,
   RefreshPositions,
 } from "./complete-page.ts";
 import {
@@ -167,6 +177,8 @@ const flow = defineTransactionFlow({
 const continuedActionOf = (route: YieldFlowRoute) =>
   "actionId" in route.params ? route.params.actionId : null;
 
+const WalletRequestStatus = Schema.Literals(["Unanswered", "Sent", "Unsent"]);
+
 const YieldFlowModel = Schema.Struct({
   ...flow.fields,
   /** What Review read about the handed-off action. */
@@ -175,6 +187,8 @@ const YieldFlowModel = Schema.Struct({
   reviewStatus: Schema.Array(ReviewStatusKey),
   /** A confidential Handoff is being planned: Confirm is refused meanwhile. */
   planning: Schema.Boolean,
+  /** What became of the account's latest requests to a Raw External Provider. */
+  walletRequest: Schema.NullOr(WalletRequestStatus),
 });
 
 export const YieldFlowMessage = UiSchema.TaggedEnum({
@@ -186,6 +200,7 @@ export const YieldFlowMessage = UiSchema.TaggedEnum({
     subject: ExecutionSubjectSchema,
   },
   PlannedHandoff: { source: ExecutionSourceSchema },
+  ChangedWalletRequest: { status: WalletRequestStatus },
   ChangedReviewStatus: { status: Schema.Array(ReviewStatusKey) },
   /** Activity read the action on its details again, or its wait ran out. */
   ChangedContinuation: {},
@@ -261,6 +276,7 @@ export const YieldFlowNoDeps = flow.component(
         subject: null,
         reviewStatus: [],
         planning: false,
+        walletRequest: null,
       }).run(...commands);
     },
     onPropsChange: ({ continuation }, previous) =>
@@ -305,6 +321,7 @@ export const YieldFlowNoDeps = flow.component(
           if (
             $.model.handoff !== null ||
             $.model.planning ||
+            $.model.walletRequest === "Unanswered" ||
             owner === null ||
             !flow.owns(owner, $.model)
           )
@@ -331,6 +348,18 @@ export const YieldFlowNoDeps = flow.component(
                 action,
                 previewedAt,
               });
+        }
+        case "ChangedWalletRequest": {
+          const { handoff, walletRequest } = $.model;
+          const next = $.evolve({ walletRequest: message.status });
+          // The user left its Steps, and only then let the wallet send it.
+          // Confirming the same on a new Review would send it twice, and another
+          // action's Review shows old balances, so the flow ends.
+          return handoff === null &&
+            walletRequest === "Unanswered" &&
+            message.status === "Sent"
+            ? flow.leave(next)
+            : next;
         }
         case "PlannedHandoff":
           return flow.handOff(
@@ -383,10 +412,31 @@ export const YieldFlowNoDeps = flow.component(
     },
     subscriptions: ({ model, props }) => {
       const { subject, intake } = model;
+      const { owner } = props;
+      const page = flow.pageOf(model.route);
       return [
+        // A continuation asks for the same transaction again, which joins it.
+        owner !== null &&
+          intake !== null &&
+          intake._tag !== "Continue" &&
+          (page === "Review" || page === "Steps") &&
+          Subscription.make(
+            "wallet-request",
+            [owner.address, owner.network],
+            () =>
+              Stream.unwrap(
+                Effect.map(TransactionExecutions, (executions) =>
+                  executions.walletRequest(owner)
+                )
+              ).pipe(
+                Stream.map((status) =>
+                  YieldFlowMessage.ChangedWalletRequest({ status })
+                )
+              )
+          ),
         ...flow.subscriptions(
           model,
-          props.owner,
+          owner,
           subject === null
             ? null
             : (intake, source, owner) =>
@@ -397,7 +447,7 @@ export const YieldFlowNoDeps = flow.component(
                   subject,
                 })
         ),
-        flow.pageOf(model.route) === "Steps" &&
+        page === "Steps" &&
           intake !== null &&
           trackPage(trackedPages.Steps[trackedTag(intake)]),
       ];
@@ -471,7 +521,17 @@ export const YieldFlowNoDeps = flow.component(
               header,
               ReviewPage(h, {
                 key: YieldFlowRoute.print(model.shown),
-                props: { flow: intake, owner },
+                props: {
+                  flow: intake,
+                  owner,
+                  closed:
+                    intake._tag === "Enter" &&
+                    hostClosesYield(
+                      configuration.externalProviders,
+                      intake.intake.request.yieldId
+                    ),
+                  walletUnanswered: model.walletRequest === "Unanswered",
+                },
                 onEmit: {
                   Confirmed: ({ action, preparation, previewedAt, subject }) =>
                     YieldFlowMessage.ConfirmedReview({
@@ -591,5 +651,6 @@ export const YieldFlow = Component.provide(YieldFlowNoDeps, [
   PlanReviewConversion.layer,
   PlanConfidentialHandoff.layer,
   OpenLedgerLiveEarn.layer,
+  ReportDone.layer,
   RefreshPositions.layer,
 ]);

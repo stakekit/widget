@@ -21,6 +21,7 @@ import {
   type WalletCommandIdentity,
   walletCommandIdentity,
 } from "./wallet-command-identity.ts";
+import { isRawExternalProvider } from "./wallet-connectors.ts";
 import type { WalletRuntimeInvariantError } from "./wallet-errors.ts";
 import {
   makeScopedWalletModalOpening,
@@ -52,6 +53,8 @@ type Attempt = Readonly<{
    * which can change the address as well as the network.
    */
   addsAccount: boolean;
+  /** The host may bring another account with the network. */
+  changesAccount: boolean;
   failed: boolean;
 }>;
 
@@ -72,7 +75,7 @@ const addressFollowsNetwork = (
   !(isEvmWalletNetwork(owner.network) && isEvmWalletNetwork(now.network));
 
 const settlementOf = (
-  { owner, chainId, addsAccount }: Attempt,
+  { owner, chainId, addsAccount, changesAccount }: Attempt,
   connection: NormalizedWalletState
 ): Settlement => {
   // Reconnecting, such as across a network change, decides nothing yet.
@@ -87,6 +90,7 @@ const settlementOf = (
   const arrived = now.status === "connected" && now.chainId === chainId;
   const sameAccount =
     addsAccount ||
+    changesAccount ||
     (owner.address !== null &&
       now.address !== null &&
       addressIdentity(owner.address) === addressIdentity(now.address)) ||
@@ -149,6 +153,7 @@ const makeWalletChainSelection = Effect.fn("makeWalletChainSelection")(
           addsAccount:
             intent === "Picker" &&
             ledger.disabledChains.some(({ id }) => id === chainId),
+          changesAccount: isRawExternalProvider(connection.connector),
           failed: false,
         };
         yield* SubscriptionRef.set(attempt, current);

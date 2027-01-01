@@ -430,6 +430,7 @@ describe("Yield flow", () => {
                   return Stream.never;
                 }),
               retry: () => Effect.void,
+              walletRequest: () => Stream.make("Unsent" as const),
             })
           );
           const staking = enterIntake();
@@ -545,6 +546,7 @@ describe("Yield flow", () => {
                 return Stream.never;
               }),
             retry: () => Effect.void,
+            walletRequest: () => Stream.make("Unsent" as const),
           })
         );
         const seed = yield* instanceSeed({ apiKey: "key" });

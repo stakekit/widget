@@ -33,7 +33,8 @@ type UntrackedExternalRequest = {
 
 /**
  * Every event the element dispatches, by DOM event name, with its `detail`.
- * Each is a `CustomEvent` that bubbles and crosses shadow roots.
+ * Each is a `CustomEvent` that bubbles and crosses shadow roots. Only
+ * `yield-done` is cancelable.
  */
 export type HostEventDetails = {
   /** A tracked widget event, by its display name, with its properties. */
@@ -44,7 +45,8 @@ export type HostEventDetails = {
   readonly "yield-mount-animation-complete": null;
   /**
    * The chain the connected wallet is on and the chains it can switch to, for
-   * a host picker in the `chain-picker` slot. Dispatched when either changes.
+   * a host picker in the `chain-picker` slot. Dispatched when either changes,
+   * never for a Raw External Provider: its networks have no public chain ID.
    */
   readonly "yield-chain-state": ChainState;
   /**
@@ -55,6 +57,12 @@ export type HostEventDetails = {
   readonly "yield-config-error": {
     readonly issues: ReadonlyArray<ConfigurationIssue>;
   };
+  /**
+   * The user pressed Done on a yield flow's Complete page. With
+   * `preventDefault()` the host leaves the page itself, and the widget does
+   * not finish the flow.
+   */
+  readonly "yield-done": { readonly yieldId: string };
   /** A value was dropped or a change was ignored; the rest applies. */
   readonly "yield-config-warning": ConfigurationIssue;
   /**

@@ -55,8 +55,8 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 /**
  * What became of a request the wallet did not sign. Once its step `expired`,
  * only a fresh Review can replace it, whatever the wallet says, but a decline
- * is still the user's own, and one it may have sent, or still may, did not
- * expire before.
+ * is still the user's own, one it may have sent, or still may, did not expire
+ * before, and a fresh one is no use to a host that can never sign it.
  */
 const walletSignFailureReason = (
   cause: WalletRequestFailure,
@@ -68,6 +68,10 @@ const walletSignFailureReason = (
   }
   if (cause._tag === "WalletProposalPendingError") {
     return { _tag: "WalletProposalPending" };
+  }
+  if (cause._tag === "WalletRequestUnsupportedError") {
+    const { customMessage } = cause;
+    return { _tag: "WalletRequestUnsupported", customMessage };
   }
   if (expired && cause._tag !== "WalletRequestCancelledError") {
     return { _tag: "NextStepExpired" };

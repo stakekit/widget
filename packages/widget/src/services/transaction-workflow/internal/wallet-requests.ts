@@ -6,9 +6,11 @@ import {
   Exit,
   Fiber,
   FiberSet,
+  HashMap,
   Option,
   Ref,
   Stream,
+  SubscriptionRef,
 } from "effect";
 
 import {
@@ -19,12 +21,14 @@ import {
 import {
   type ExecutedProposal,
   isConnectorWithProposals,
+  isRawExternalProvider,
 } from "../../wallet/wallet-connectors.ts";
 import {
   mayStillBeSent,
   type WalletOutcomeUnknownError,
   type WalletOwnerMismatchError,
   type WalletProposalPendingError,
+  type WalletRequestUnsupportedError,
   type WalletRuntimeInvariantError,
 } from "../../wallet/wallet-errors.ts";
 import { requireWalletOwner } from "../../wallet/wallet-owner-check.ts";
@@ -47,6 +51,7 @@ export type WalletRequestFailure =
   | WalletOutcomeUnknownError
   | WalletOwnerMismatchError
   | WalletProposalPendingError
+  | WalletRequestUnsupportedError
   | WalletRuntimeInvariantError;
 
 /** What the wallet is asked to sign. */
@@ -127,6 +132,37 @@ export type JoinedAnswer = Readonly<{
 /** Why a request got no answer, or could not be prepared. */
 type RequestFailure = TransactionSignError | WalletRequestFailure;
 
+/** Whether the host or the wallet took the transaction to broadcast it. */
+const wasSent = (answer: WalletAnswer): boolean =>
+  "externalId" in answer || answer.broadcasted;
+
+/** Whether the wallet may have sent, or can still send, what it did not answer. */
+const mayHaveSent = (exit: Exit.Exit<WalletAnswer, RequestFailure>): boolean =>
+  Exit.isFailure(exit) &&
+  Option.exists(Cause.findErrorOption(exit.cause), mayStillBeSent);
+
+/**
+ * What became of an account's latest requests to a Raw External Provider,
+ * whether or not an Execution still waits for them: one is `Unanswered`, or
+ * the last ones were answered and something was, or may have been, `Sent`, or
+ * nothing was (`Unsent`). Another wallet's always read `Unsent`: a prompt the
+ * user abandons there may never answer, and must not hold them back.
+ */
+export type WalletRequestStatus = "Unanswered" | "Sent" | "Unsent";
+
+/** An account's unanswered requests, and whether one asked beside them went out. */
+type AskedOfWallet = Readonly<{ unanswered: number; sent: boolean }>;
+
+const nothingAsked: AskedOfWallet = { unanswered: 0, sent: false };
+
+const requestStatusOf = ({
+  unanswered,
+  sent,
+}: AskedOfWallet): WalletRequestStatus => {
+  if (unanswered > 0) return "Unanswered";
+  return sent ? "Sent" : "Unsent";
+};
+
 /**
  * Asks the wallet for the Execution given: the one that opened the request,
  * or the one that follows its proposal.
@@ -168,6 +204,43 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
     DirectTransactionLedger | "Borrow" | "Yield",
     Map<string, WalletRequest>
   >();
+  const askedRawHost = yield* SubscriptionRef.make(
+    HashMap.empty<ReturnType<typeof walletScopeOwnerKey>, AskedOfWallet>()
+  );
+  const askedOf = (
+    all: HashMap.HashMap<ReturnType<typeof walletScopeOwnerKey>, AskedOfWallet>,
+    owner: WalletScopeOwner
+  ) =>
+    Option.getOrElse(
+      HashMap.get(all, walletScopeOwnerKey(owner)),
+      () => nothingAsked
+    );
+  const changeAsked = (
+    owner: WalletScopeOwner,
+    change: (current: AskedOfWallet) => AskedOfWallet
+  ) =>
+    SubscriptionRef.update(askedRawHost, (all) =>
+      HashMap.set(all, walletScopeOwnerKey(owner), change(askedOf(all, owner)))
+    );
+  /** Asks a raw host, counting the request as unanswered until it answers. */
+  const askRawHost = (
+    owner: WalletScopeOwner,
+    send: Effect.Effect<WalletAnswer, WalletRequestFailure>
+  ) =>
+    changeAsked(owner, ({ unanswered, sent }) => ({
+      unanswered: unanswered + 1,
+      sent: unanswered > 0 && sent,
+    })).pipe(
+      Effect.andThen(send),
+      Effect.onExit((exit) =>
+        changeAsked(owner, ({ unanswered, sent }) => ({
+          unanswered: unanswered - 1,
+          sent:
+            sent ||
+            (Exit.isSuccess(exit) ? wasSent(exit.value) : mayHaveSent(exit)),
+        }))
+      )
+    );
   /** What each Execution holds, also once others can no longer join it. */
   const holding = new Map<Holder, WalletRequest>();
   const scopeOf = ({ ledger, source }: WalletRequester) =>
@@ -209,8 +282,7 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
       const { answer, holders, requester, settled } = request;
       if (answer === null || settled || holders.size > 0) return Effect.void;
       const { expectedOwner, source } = requester;
-      const sent = "externalId" in answer || answer.broadcasted;
-      if (source._tag === "Direct" || !sent) {
+      if (source._tag === "Direct" || !wasSent(answer)) {
         close(request);
         return Effect.void;
       }
@@ -261,11 +333,7 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
         Effect.onExit((exit) =>
           Effect.suspend(() => {
             if (Exit.isSuccess(exit)) request.answer = exit.value;
-            else if (
-              !Option.exists(Cause.findErrorOption(exit.cause), mayStillBeSent)
-            ) {
-              forget(request);
-            }
+            else if (!mayHaveSent(exit)) forget(request);
             return leaveUnattended(request);
           }).pipe(
             Effect.andThen(Deferred.succeed(asked, false)),
@@ -381,7 +449,12 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
         // Everyone may leave while it is prepared: then nobody asked.
         Effect.flatMap((send) => {
           if (request.holders.size > 0) {
-            return askWallet(request, send, execution);
+            const asking = askWallet(request, send, execution);
+            return Effect.flatMap(wallet.state, ({ connection }) =>
+              isRawExternalProvider(connection.connector)
+                ? askRawHost(requester.expectedOwner, asking)
+                : asking
+            );
           }
           forget(request);
           return Effect.interrupt;
@@ -519,6 +592,12 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
      */
     registerExternalRequest: heldHashes.registerCurrentRequest,
     release,
+    /** What became of `owner`'s latest requests to a raw host, as it changes. */
+    statusOf: (owner: WalletScopeOwner): Stream.Stream<WalletRequestStatus> =>
+      SubscriptionRef.changes(askedRawHost).pipe(
+        Stream.map((all) => requestStatusOf(askedOf(all, owner))),
+        Stream.changes
+      ),
     /** Who opened what `holder` holds, whose payload the wallet was shown. */
     openedBy: (holder: Holder): WalletRequester | undefined =>
       holding.get(holder)?.requester,

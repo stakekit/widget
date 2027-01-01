@@ -39,8 +39,23 @@ Routing ID is an unsupported network, never a Wallet Network.
 `SupportedSKChainIds` is the public type of the IDs the Widget itself uses.
 
 Built-in support for a Wallet Network does not imply support in host-supplied
-External Providers. A host wallet is offered only a `HostWalletNetwork`, one
-whose transactions `SKTx` can carry; Host Configuration, the External
-Provider's chains and its decoder share that definition. Stellar is outside it:
-its numeric routing ID is private to the Widget and stays out of the public
-chain-ID contracts.
+External Providers. A `generic` host wallet is offered only a
+`HostWalletNetwork`, one whose transactions `SKTx` can carry; Host
+Configuration, the External Provider's chains and its decoder share that
+definition. Stellar is outside it: its numeric routing ID is private to the
+Widget and stays out of the public chain-ID contracts.
+
+## Raw External Providers
+
+A Raw External Provider (`type: "raw"`) names networks by Network and receives
+each transaction's Unsigned Payload, so neither limit above applies to it.
+`SKTx` converts a payload for common wallet SDKs and loses what they don't
+take, such as a zero EVM priority fee or a TON message's bounce flag. A host
+that must sign exactly what the API built, or on a network `SKTx` has no
+transaction for, needs the original.
+
+It is a separate mode rather than more `SKTx` variants and wider chain IDs so
+that existing hosts are never offered a network they cannot sign for, and so
+that a new Network needs no new public transaction type. The cost is that the
+host decodes each chain's payload itself and follows any change the API makes
+to it.

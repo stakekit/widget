@@ -20,7 +20,11 @@ import {
   makeTestWallet,
   type TestWalletBehaviorOptions,
 } from "../../support/services/wallet-service.ts";
-import { connectedWallet, mockConnector } from "../../support/wallet.ts";
+import {
+  connectedWallet,
+  mockConnector,
+  rawConnector,
+} from "../../support/wallet.ts";
 
 const initialState = {
   connection: connectedWallet({ connectorChains: [mainnet, avalanche] }),
@@ -289,6 +293,23 @@ const anotherAccount = {
 
 it.effect("does not close another account's network dialog", () =>
   settleSwitch({ answer: Effect.never, to: anotherAccount, closes: false })
+);
+
+it.effect(
+  "closes when a raw host brings another account with the network",
+  () =>
+    settleSwitch({
+      from: {
+        ...initialState,
+        connection: {
+          ...initialState.connection,
+          connector: rawConnector,
+        },
+      },
+      answer: Effect.never,
+      to: anotherAccount,
+      closes: true,
+    })
 );
 
 /** A wallet of another protocol on `network`, one of `networks`. */

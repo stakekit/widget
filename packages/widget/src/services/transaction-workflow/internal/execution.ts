@@ -65,6 +65,8 @@ export const projectTransactionFailure = (
                 _tag: "WalletFailed",
                 detail: getTransactionSignCustomMessage(error),
               };
+        case "WalletRequestUnsupported":
+          return { _tag: "WalletUnsupported", detail: reason.customMessage };
         case "WalletOutcomeUnknown":
           return { _tag: "WalletOutcomeUnknown" };
         case "WalletProposalPending":

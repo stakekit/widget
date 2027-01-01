@@ -3,11 +3,15 @@ import { Base64 } from "effect/encoding";
 import type { Chain } from "viem";
 
 import {
+  addressIdentity,
   WalletAddress,
   type WalletAddress as WalletAddressType,
 } from "../../../../domain/identity/identifiers.ts";
 import { AdditionalAddresses } from "../../../../domain/wallet/address.ts";
-import type { WalletNetwork } from "../../../../domain/wallet/network.ts";
+import {
+  isCosmosWalletNetwork,
+  type WalletNetwork,
+} from "../../../../domain/wallet/network.ts";
 import { sameWalletScopeOwner } from "../../../../domain/wallet/wallet-scope.ts";
 import { config } from "../../../../shared/config/widget-defaults.ts";
 import type { WidgetPersistence } from "../../../persistence/widget-persistence.ts";
@@ -27,32 +31,15 @@ import {
   isCosmosConnector,
 } from "../adapters/cosmos/cosmos-connector-meta.ts";
 import type { EvmChainsMap } from "../adapters/evm/chains.ts";
-import { isExternalProviderConnector } from "../adapters/external-provider/index.ts";
+import {
+  type HostAccount,
+  isExternalProviderConnector,
+} from "../adapters/external-provider/index.ts";
 import { isLedgerLiveConnector } from "../adapters/ledger/ledger-live-connector-meta.ts";
 import type { SubstrateChainsMap } from "../adapters/substrate/chains.ts";
 import { answerLimit } from "../platform/wagmi-operations.ts";
 import type { WalletRoutingContext } from "./router.ts";
 import type { WalletController } from "./wagmi-config.ts";
-
-const wagmiNetworkToSKNetwork = ({
-  chain,
-  cosmosChainsMap,
-  evmChainsMap,
-  miscChainsMap,
-  substrateChainsMap,
-}: {
-  chain: Chain;
-  evmChainsMap: Partial<EvmChainsMap>;
-  cosmosChainsMap: Partial<CosmosChainsMap>;
-  miscChainsMap: Partial<MiscChainsMap>;
-  substrateChainsMap: Partial<SubstrateChainsMap>;
-}): WalletNetwork | null =>
-  Object.values({
-    ...evmChainsMap,
-    ...cosmosChainsMap,
-    ...miscChainsMap,
-    ...substrateChainsMap,
-  }).find((c) => c.wagmiChain.id === chain.id)?.network ?? null;
 
 export type WalletStateController = {
   readonly cosmosConfig: { readonly cosmosChainsMap: Partial<CosmosChainsMap> };
@@ -65,6 +52,17 @@ export type WalletStateController = {
     readonly substrateChainsMap: Partial<SubstrateChainsMap>;
   };
 };
+
+const wagmiNetworkToSKNetwork = (
+  chain: Chain,
+  controller: WalletStateController
+): WalletNetwork | null =>
+  Object.values({
+    ...controller.evmConfig.evmChainsMap,
+    ...controller.cosmosConfig.cosmosChainsMap,
+    ...controller.miscConfig.miscChainsMap,
+    ...controller.substrateConfig.substrateChainsMap,
+  }).find((c) => c.wagmiChain.id === chain.id)?.network ?? null;
 
 type WalletProjectionInput = {
   readonly additionalAddresses: AdditionalAddresses | null;
@@ -102,13 +100,7 @@ const decodeProjectionFacts = ({
     !connectorChains.some((supportedChain) => supportedChain.id === chain.id);
   const network =
     chain && !isChainExcluded
-      ? wagmiNetworkToSKNetwork({
-          chain,
-          cosmosChainsMap: controller.cosmosConfig.cosmosChainsMap,
-          evmChainsMap: controller.evmConfig.evmChainsMap,
-          miscChainsMap: controller.miscConfig.miscChainsMap,
-          substrateChainsMap: controller.substrateConfig.substrateChainsMap,
-        })
+      ? wagmiNetworkToSKNetwork(chain, controller)
       : null;
 
   return {
@@ -436,6 +428,39 @@ const readAdditionalAddresses = Effect.fn("readAdditionalAddresses")(
   }
 );
 
+const makeHostAccountStream = (
+  connector: WalletCoreState["connection"]["connector"]
+) =>
+  connector && isExternalProviderConnector(connector)
+    ? connector.$hostAccount
+    : Stream.succeed<HostAccount | null>(null);
+
+/**
+ * The public key a Raw External Provider reports for the connected account on
+ * the connected network. Its keys belong to the account it reports, which
+ * wagmi's connection follows a moment later: another account's are never used.
+ */
+const hostAdditionalAddresses = (
+  host: HostAccount | null,
+  { address, chain }: WalletCoreState["connection"],
+  controller: WalletStateController
+): AdditionalAddresses | null => {
+  if (
+    !host?.publicKeys ||
+    !address ||
+    !chain ||
+    addressIdentity(address) !== addressIdentity(host.address)
+  ) {
+    return null;
+  }
+  const network = wagmiNetworkToSKNetwork(chain, controller);
+  if (network === null) return null;
+  const { cosmosPubKey } = host.publicKeys;
+  return cosmosPubKey && isCosmosWalletNetwork(network)
+    ? { cosmosPubKey }
+    : null;
+};
+
 type CompleteWalletState = {
   readonly routing: WalletRoutingContext;
   readonly state: WalletState;
@@ -491,9 +516,10 @@ export const makeCompleteWalletStateStream = ({
   return Stream.zipLatestAll(
     connectorChains,
     ledgerState,
-    cosmosChainWallet
+    cosmosChainWallet,
+    makeHostAccountStream(connector)
   ).pipe(
-    Stream.switchMap(([chains, ledger, chainWallet]) => {
+    Stream.switchMap(([chains, ledger, chainWallet, hostAccount]) => {
       const input = {
         connection: projection.connection,
         connectorChains: chains,
@@ -527,7 +553,16 @@ export const makeCompleteWalletStateStream = ({
               addresses.pipe(
                 Effect.map((additionalAddresses) =>
                   complete(
-                    normalizeWalletState({ ...input, additionalAddresses })
+                    normalizeWalletState({
+                      ...input,
+                      additionalAddresses:
+                        additionalAddresses ??
+                        hostAdditionalAddresses(
+                          hostAccount,
+                          projection.connection,
+                          controller
+                        ),
+                    })
                   )
                 )
               )

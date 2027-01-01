@@ -209,6 +209,8 @@ export const buildWagmiConfig = (
             getMiscConfig({
               buildConnectors,
               enabledNetworks: opts.enabledNetworks,
+              hostTakesUnsignedPayloads:
+                opts.externalProviders?.current.type === "raw",
               stellarWalletsKitPlatform,
               runWalletEffect,
               walletConnectProtocol,

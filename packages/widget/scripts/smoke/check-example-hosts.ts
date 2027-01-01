@@ -282,6 +282,7 @@ const recordWidgetEvents = () => {
     "yield-chain-state",
     "yield-config-error",
     "yield-config-warning",
+    "yield-done",
     "yield-error",
     "yield-mount-animation-complete",
     "yield-page-view",

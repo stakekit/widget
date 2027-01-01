@@ -8,7 +8,9 @@ import {
   WalletScopeKeySchema,
 } from "../domain/wallet/wallet-scope.ts";
 import { connectDialogId } from "../features/wallet/index.ts";
+import { hostClosesYield } from "../services/config/external-provider-snapshot.ts";
 import type { InitParams } from "../services/config/init-params.ts";
+import type { WidgetConfig } from "../services/config/widget-config-model.ts";
 import { PageTransition, WidgetFrame } from "../ui/index.ts";
 import { PageIntents, PageSlot, TabIntent } from "./lazy-pages.ts";
 import { scrollMessages, type WindowPosition } from "./return-scroll.ts";
@@ -88,6 +90,8 @@ export const layoutFrame = <M, R = never, RH = never>(
     walletConnected: boolean;
     /** The init params a deep link names, led to once the mount is done. */
     initParams: InitParams;
+    /** Says which yields the host closes to entering. */
+    configuration: Pick<WidgetConfig, "externalProviders">;
     header?: View.Content<M, RH> | undefined;
     onRevealed: M;
     onExitComplete: M;
@@ -109,6 +113,12 @@ export const layoutFrame = <M, R = never, RH = never>(
         pendingaction: options.initParams.pendingaction,
         validator: options.initParams.validator,
       },
+      closedYield:
+        options.initParams.yieldId !== null &&
+        hostClosesYield(
+          options.configuration.externalProviders,
+          options.initParams.yieldId
+        ),
       wallet: props.walletScope,
       ready: options.mountAnimation.finished,
     },

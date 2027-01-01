@@ -13,8 +13,9 @@ export type YieldWidgetHelpType = "getInTouch" | "whatIsStakeKit";
 /**
  * The events `<yield-widget>` dispatches, by name, each a `CustomEvent` with
  * the `detail` the widget dispatches it with. Each bubbles and crosses shadow
- * roots. Narrow `yield-track` on `detail.event`, and `yield-page-view` on
- * `detail.page`, to read their `properties`.
+ * roots; only `yield-done` is cancelable. Narrow `yield-track` on
+ * `detail.event`, and `yield-page-view` on `detail.page`, to read their
+ * `properties`.
  */
 export type YieldWidgetEventMap = {
   -readonly [Type in keyof HostEventDetails]: CustomEvent<

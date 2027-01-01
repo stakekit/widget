@@ -68,6 +68,11 @@ import {
   unseenYieldIds,
 } from "../../../queries/earn-positions/earn-positions.ts";
 import {
+  canAskHostToConnect,
+  hostClosesYield,
+} from "../../../services/config/external-provider-snapshot.ts";
+import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
+import {
   type YieldEntrySupport,
   yieldActionSupport,
 } from "../../../services/wallet/yield-action-support.ts";
@@ -84,7 +89,7 @@ import { getNetworkFeeEstimate, projectEntryMax } from "./network-fee.ts";
 
 export type YieldEntryContext = Readonly<{
   wallet: Pick<WalletShare, "connection" | "ready">;
-  configuration: Readonly<{ externalProviders?: unknown; hideGasFee: boolean }>;
+  configuration: Pick<WidgetConfig, "externalProviders" | "hideGasFee">;
   kyc: Readonly<{ blocking: boolean; loading: boolean }>;
   campaign: CampaignAtTime | null;
   queries: Readonly<{
@@ -200,7 +205,12 @@ const resolveYieldEntrySelection = (
   entry: YieldEntryInput,
   validators: ReadonlyArray<EarnValidator>
 ) => {
-  if (!selectedYield.status.enter) return blockedSelection("YieldClosed");
+  // The yield read last can predate the host's latest list.
+  if (
+    !selectedYield.status.enter ||
+    hostClosesYield(entry.configuration.externalProviders, selectedYield.id)
+  )
+    return blockedSelection("YieldClosed");
   if (
     getYieldActionArg(selectedYield, "enter", "providerId")?.required &&
     !entry.selectedProviderOption
@@ -365,7 +375,7 @@ const getWalletLimit = (
 const getYieldEntryCta = ({
   blocker,
   connected,
-  externalProviders,
+  hostConnects,
   kycBlocking,
   kycLoading,
   ledgerAccountPlaceholder,
@@ -375,7 +385,8 @@ const getYieldEntryCta = ({
 }: {
   readonly blocker: YieldEntryCtaBlocker | null;
   readonly connected: boolean;
-  readonly externalProviders: boolean;
+  /** The host connects its own wallet, and can't be asked to. */
+  readonly hostConnects: boolean;
   readonly kycBlocking: boolean;
   readonly kycLoading: boolean;
   readonly ledgerAccountPlaceholder: boolean;
@@ -397,8 +408,8 @@ const getYieldEntryCta = ({
       loading,
     };
   }
-  // The host connects its own wallet, but the user can still switch it.
-  if (externalProviders && !unsupportedNetwork) return { _tag: "Hidden" };
+  // The user can still switch the host's wallet back from here.
+  if (hostConnects && !unsupportedNetwork) return { _tag: "Hidden" };
   const appLoading = readiness === "Loading";
   return {
     _tag: ledgerAccountPlaceholder ? "AddLedgerAccount" : "ConnectWallet",
@@ -731,6 +742,7 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
     yield: selectedYield,
     wallet: { connection, ready },
   } = input;
+  const { externalProviders } = input.configuration;
   const connected = connection.status === "connected";
   const wrongNetwork =
     connected &&
@@ -842,7 +854,9 @@ const resolveEntry = (input: YieldEntryInput, confidential: boolean) => {
   const cta = getYieldEntryCta({
     blocker,
     connected,
-    externalProviders: input.configuration.externalProviders !== undefined,
+    hostConnects:
+      externalProviders !== undefined &&
+      !canAskHostToConnect(externalProviders),
     kycBlocking: input.kyc.blocking,
     kycLoading: input.kyc.loading,
     ledgerAccountPlaceholder:

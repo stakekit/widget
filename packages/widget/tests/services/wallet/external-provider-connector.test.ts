@@ -311,9 +311,11 @@ describe("external-provider connector", () => {
           mainnet,
           solana,
         ]);
-        expect(areExternalProviderChainsEnabled([cosmosHub, cardano], {})).toBe(
-          false
-        );
+        expect(
+          areExternalProviderChainsEnabled([cosmosHub, cardano], {
+            type: "generic",
+          })
+        ).toBe(false);
       });
     }
   );

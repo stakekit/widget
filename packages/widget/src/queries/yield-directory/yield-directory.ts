@@ -71,7 +71,10 @@ export class YieldDirectory extends Query.Service<YieldDirectory>()(
     success: YieldDirectoryResult,
     error: ApiReadError,
     staleTime: "5 minutes",
-    reactivityKeys: () => resourceInvalidationKeys.yieldCatalog(),
+    reactivityKeys: () => [
+      ...resourceInvalidationKeys.yieldCatalog(),
+      ...resourceInvalidationKeys.enterableYields(),
+    ],
   }
 ) {
   static readonly layer = this.toLayer(

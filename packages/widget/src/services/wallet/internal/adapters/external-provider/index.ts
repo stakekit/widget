@@ -1,12 +1,16 @@
 import type { Connector, CreateConnectorFn } from "@wagmi/core";
 import { createConnector } from "@wagmi/core";
-import { Array as EArray, Effect, Option } from "effect";
+import { Array as EArray, Effect, Equal, Option, type Stream } from "effect";
 import type { Chain } from "viem/chains";
 
 import { addressIdentity } from "../../../../../domain/identity/identifiers.ts";
 import { isHostWalletChainId } from "../../../../../domain/wallet/host-wallet-network.ts";
+import type { WalletRoutingId } from "../../../../../domain/wallet/network.ts";
 import { config } from "../../../../../shared/config/widget-defaults.ts";
-import type { ExternalProviderSnapshot } from "../../../../config/external-provider-snapshot.ts";
+import type {
+  ExternalProviderSnapshot,
+  RawExternalProviderSnapshot,
+} from "../../../../config/external-provider-snapshot.ts";
 import {
   externalProviderConnectorId,
   isHostExternalProvider,
@@ -22,6 +26,7 @@ import type {
 import type { WalletList } from "../../../wallet-descriptors.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import {
+  fromWagmiChainId,
   parseWalletRoutingId,
   toWagmiAccounts,
   toWagmiChainId,
@@ -37,14 +42,35 @@ const configMeta = {
   type: "externalProvider",
 } as const;
 
+/** The account the host reports, with the public keys it reports for it. */
+export type HostAccount = Readonly<{
+  address: string;
+  publicKeys: RawExternalProviderSnapshot["publicKeys"];
+}>;
+
+const hostAccountOf = (host: ExternalProviderSnapshot): HostAccount => ({
+  address: host.currentAddress,
+  publicKeys: host.type === "raw" ? host.publicKeys : undefined,
+});
+
 type ExtraProps = ConnectorWithFilteredChains &
   ConnectorWithHostChain &
   WidgetConnector & {
+    /**
+     * The host's account with its public keys, which can change without it.
+     * Wagmi's connection may still be on the account before.
+     */
+    $hostAccount: Stream.Stream<HostAccount>;
+    /** The host reports another account on another chain, as one change. */
+    onAccountMoved: (account: {
+      address: string;
+      chainId: WalletRoutingId;
+    }) => void;
     /** The host's External Provider was replaced, maybe with another account or chain. */
     onHostReported: () => void;
     onSupportedChainsChanged: (args: {
-      supportedChainIds: ReadonlyArray<number> | undefined;
-      currentChainId: number;
+      supportedChainIds: ReadonlyArray<WalletRoutingId> | undefined;
+      currentChainId: WalletRoutingId;
     }) => void;
   };
 
@@ -56,17 +82,22 @@ export const isExternalProviderConnector = (
 
 /**
  * The configured chains a host wallet can be handed transactions for and the
- * host's supported chain IDs keep, in configured order. Every such chain is
- * kept when the host names none; host chain IDs that are not configured, such
- * as networks not enabled for the API key, are dropped.
+ * host's supported chain IDs keep, in configured order. A Raw External
+ * Provider takes any chain's. Every such chain is kept when the host names
+ * none; host chain IDs that are not configured, such as networks not enabled
+ * for the API key, are dropped.
  */
 const selectExternalProviderChains = (
   configured: ReadonlyArray<Chain>,
-  supportedChainIds: ReadonlyArray<number> | undefined
+  type: ExternalProviderSnapshot["type"],
+  supportedChainIds: ReadonlyArray<WalletRoutingId> | undefined
 ): Chain[] => {
-  const supported = supportedChainIds && new Set(supportedChainIds);
+  const supported =
+    supportedChainIds && new Set<WalletRoutingId>(supportedChainIds);
   return configured.filter(
-    ({ id }) => isHostWalletChainId(id) && (supported?.has(id) ?? true)
+    ({ id }) =>
+      (type === "raw" || isHostWalletChainId(id)) &&
+      (supported?.has(id) ?? true)
   );
 };
 
@@ -77,9 +108,12 @@ const selectExternalProviderChains = (
  */
 export const areExternalProviderChainsEnabled = (
   configured: ReadonlyArray<Chain>,
-  { supportedChainIds }: Pick<ExternalProviderSnapshot, "supportedChainIds">
+  {
+    supportedChainIds,
+    type,
+  }: Pick<ExternalProviderSnapshot, "supportedChainIds" | "type">
 ): boolean =>
-  selectExternalProviderChains(configured, supportedChainIds).length > 0;
+  selectExternalProviderChains(configured, type, supportedChainIds).length > 0;
 
 /**
  * Host chain IDs, current or supported, that are not configured, such as
@@ -91,8 +125,8 @@ export const ignoredExternalProviderChainIds = (
     currentChain,
     supportedChainIds = [],
   }: Pick<ExternalProviderSnapshot, "currentChain" | "supportedChainIds">
-): number[] => {
-  const hostChainIds = new Set(supportedChainIds);
+): WalletRoutingId[] => {
+  const hostChainIds = new Set<WalletRoutingId>(supportedChainIds);
   if (currentChain !== undefined) hostChainIds.add(currentChain);
   return [...hostChainIds].filter(
     (chainId) => !configured.some((chain) => chain.id === chainId)
@@ -122,8 +156,12 @@ export const externalProviderConnector = (
           const filteredChains = makeCurrentValueStream(
             selectExternalProviderChains(
               connectorConfig.chains,
+              variant.current.type,
               variant.current.supportedChainIds
             )
+          );
+          const hostAccount = makeCurrentValueStream(
+            hostAccountOf(variant.current)
           );
 
           const provider = new ExternalProvider(variant);
@@ -132,11 +170,16 @@ export const externalProviderConnector = (
           // switched that account to since. Another report ends the switches
           // asked for before it.
           let account = addressIdentity(variant.current.currentAddress);
-          let reported = variant.current.currentChain;
+          let reported: WalletRoutingId | undefined =
+            variant.current.currentChain;
           let untilReport = new AbortController();
-          let switchedTo: number | undefined;
+          let switchedTo: WalletRoutingId | undefined;
 
           const onHostReported: ExtraProps["onHostReported"] = () => {
+            const nextHostAccount = hostAccountOf(variant.current);
+            if (!Equal.equals(nextHostAccount, hostAccount.get())) {
+              hostAccount.set(nextHostAccount);
+            }
             const { currentAddress, currentChain } = variant.current;
             const nextAccount = addressIdentity(currentAddress);
             if (currentChain === reported && nextAccount === account) return;
@@ -149,6 +192,9 @@ export const externalProviderConnector = (
 
           const hostChainFor: ExtraProps["hostChainFor"] = (chain) =>
             chain === reported ? (switchedTo ?? chain) : chain;
+
+          const isRawExternalProvider: ExtraProps["isRawExternalProvider"] =
+            () => variant.current.type === "raw";
 
           const hostChain = () => hostChainFor(variant.current.currentChain);
 
@@ -169,7 +215,7 @@ export const externalProviderConnector = (
 
           // Preserve the host's identity even when the topology cannot route it.
           const getChainId: ReturnType<CreateConnectorFn>["getChainId"] =
-            async () => hostChain() ?? getFallbackChain().id;
+            async () => toWagmiChainId(hostChain() ?? getFallbackChain().id);
 
           const connect: ReturnType<CreateConnectorFn>["connect"] = async (
             args
@@ -199,6 +245,24 @@ export const externalProviderConnector = (
 
               if (!chain) throw new Error("Chain not found");
 
+              onHostReported();
+              if (isRawExternalProvider()) {
+                await runWalletEffect(
+                  provider.switchChain({ chainId: fromWagmiChainId(chainId) })
+                );
+                onHostReported();
+                // The switch may bring another account, which only the host's
+                // next report names: until then the wallet is where it was. A
+                // host that reports no network resolves once it published it.
+                const { currentAddress } = variant.current;
+                if (reported === undefined && currentAddress) {
+                  onAccountMoved({
+                    address: currentAddress,
+                    chainId: fromWagmiChainId(chainId),
+                  });
+                }
+                return chain;
+              }
               const { signal } = untilReport;
               const adopt = Effect.sync(() => {
                 // A host that reports no chain leaves the connection's in place.
@@ -207,7 +271,9 @@ export const externalProviderConnector = (
               });
               try {
                 await runWalletEffect(
-                  provider.switchChain({ chainId }).pipe(Effect.andThen(adopt)),
+                  provider
+                    .switchChain({ chainId: fromWagmiChainId(chainId) })
+                    .pipe(Effect.andThen(adopt)),
                   { signal }
                 );
               } catch (error) {
@@ -252,11 +318,22 @@ export const externalProviderConnector = (
               });
             };
 
+          const onAccountMoved: ExtraProps["onAccountMoved"] = ({
+            address,
+            chainId,
+          }) => {
+            connectorConfig.emitter.emit("change", {
+              accounts: toWagmiAccounts([address]),
+              chainId: toWagmiChainId(chainId),
+            });
+          };
+
           const onSupportedChainsChanged: ExtraProps["onSupportedChainsChanged"] =
             ({ currentChainId, supportedChainIds }) => {
               filteredChains.set(
                 selectExternalProviderChains(
                   connectorConfig.chains,
+                  variant.current.type,
                   supportedChainIds
                 )
               );
@@ -294,7 +371,10 @@ export const externalProviderConnector = (
               releaseListeners: () => {},
             }),
             $filteredChains: filteredChains.changes,
+            $hostAccount: hostAccount.changes,
+            isRawExternalProvider,
             hostChainFor,
+            onAccountMoved,
             onHostReported,
             onSupportedChainsChanged,
           };

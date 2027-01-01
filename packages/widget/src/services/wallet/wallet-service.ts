@@ -2,8 +2,10 @@ import { ConnectorAlreadyConnectedError } from "@wagmi/core";
 import {
   Context,
   Effect,
+  Fiber,
   Layer,
   Option,
+  Semaphore,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -14,6 +16,7 @@ import { type WalletScopeOwner } from "../../domain/wallet/wallet-scope.ts";
 import { makeScopedSerialOperations } from "../../shared/effect/scoped-serial-operations.ts";
 import { WidgetConfigService } from "../config/widget-config.ts";
 import { WidgetPersistence } from "../persistence/widget-persistence.ts";
+import { ExternalProvider } from "./external-provider.ts";
 import { areExternalProviderChainsEnabled } from "./internal/adapters/external-provider/index.ts";
 import { SolanaPlatform } from "./internal/platform/solana-platform.ts";
 import { WagmiPlatform } from "./internal/platform/wagmi-platform.ts";
@@ -239,6 +242,25 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
 
   yield* bootstrap.prompts.pipe(Effect.forkScoped);
 
+  const hostChoice = yield* Semaphore.make(1);
+  const scope = yield* Effect.scope;
+  // The host tells of the account chosen by publishing it, and words its own
+  // failures. A user who closes the choice can reject the promise too. It runs
+  // in the service's scope: the button pressed can go before the host answers.
+  const connectHost = bootstrap.externalProviders
+    ? new ExternalProvider(bootstrap.externalProviders).connect().pipe(
+        Effect.catch((cause) =>
+          Effect.logDebug("The host connected no account").pipe(
+            Effect.annotateLogs({ cause })
+          )
+        ),
+        hostChoice.withPermitsIfAvailable(1),
+        Effect.forkIn(scope, { startImmediately: true }),
+        Effect.flatMap(Fiber.join),
+        Effect.asVoid
+      )
+    : Effect.void;
+
   // Request the host's initial chain only when supported.
   const connectionInput = Effect.fn("connectionInput")(function* ({
     connector,
@@ -314,6 +336,11 @@ const makeWalletService = Effect.fn("makeWalletService")(function* () {
           )
       );
     }),
+    /**
+     * Asks a Raw External Provider to let the user choose an account, unless it
+     * is already asking.
+     */
+    connectHost,
     connectionAttempt: currentConnectionAttempt,
     /** Wallet connectors as they are added and replaced. */
     connectors,

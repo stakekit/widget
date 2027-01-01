@@ -18,6 +18,7 @@ const details: HostEventDetails = {
   "yield-config-error": {
     issues: [{ path: "layout", message: "invalid value" }],
   },
+  "yield-done": { yieldId: "ethereum-eth-lido-staking" },
   "yield-config-warning": { path: "apiKey", message: "is read at mount" },
   "yield-external-request-untracked": {
     externalId: "workspace:request-28",
@@ -57,6 +58,7 @@ describe("HostEvents", () => {
           "yield-config-error",
           details["yield-config-error"]
         );
+        yield* events.dispatch("yield-done", details["yield-done"]);
         yield* events.dispatch(
           "yield-config-warning",
           details["yield-config-warning"]
@@ -73,4 +75,21 @@ describe("HostEvents", () => {
       }).pipe(Effect.provide(HostEvents.layer(target)));
     }
   );
+
+  it.effect("lets a host prevent only what follows yield-done", () => {
+    const target = new EventTarget();
+    for (const type of Object.keys(details)) {
+      target.addEventListener(type, (event) => event.preventDefault());
+    }
+
+    return Effect.gen(function* () {
+      const events = yield* HostEvents;
+      expect(yield* events.dispatch("yield-done", details["yield-done"])).toBe(
+        false
+      );
+      expect(
+        yield* events.dispatch("yield-track", details["yield-track"])
+      ).toBe(true);
+    }).pipe(Effect.provide(HostEvents.layer(target)));
+  });
 });

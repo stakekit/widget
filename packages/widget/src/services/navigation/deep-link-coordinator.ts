@@ -40,7 +40,8 @@ export type DeepLinkObservation<Target> = Readonly<{
     target: Target;
   }> | null;
   position: Readonly<{
-    balanceId: BalanceDataKey;
+    /** Null for a link that names only the yield. */
+    balanceId: BalanceDataKey | null;
     yieldId: YieldId;
     target: Target;
   }> | null;
@@ -69,7 +70,7 @@ const pendingActionClaimKey = (intent: PendingActionIntent) => {
 const positionClaimKey = ({
   balanceId,
   yieldId,
-}: Readonly<{ balanceId: BalanceDataKey; yieldId: YieldId }>) =>
+}: Readonly<{ balanceId: BalanceDataKey | null; yieldId: YieldId }>) =>
   compositeKey(["position", yieldId, balanceId]);
 
 /**

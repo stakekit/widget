@@ -899,6 +899,7 @@ const canSignAgain = (reason: TransactionSignFailureReason): boolean => {
     case "OutsideWalletScope":
     case "UnsupportedBorrowSigningFormat":
     case "WalletOutcomeUnknown":
+    case "WalletRequestUnsupported":
       return false;
     case "WalletRequestCancelled":
       return !reason.expired;

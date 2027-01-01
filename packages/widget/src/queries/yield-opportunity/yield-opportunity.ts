@@ -8,6 +8,7 @@ import {
 } from "../../domain/earn/yield-schema.ts";
 import { YieldId } from "../../domain/identity/identifiers.ts";
 import { YieldResourceSource } from "../../services/api/resource-sources.ts";
+import { resourceInvalidationKeys } from "../../services/resource-invalidation.ts";
 import { ApiReadError } from "../conventions.ts";
 import {
   type LiveCampaignRate,
@@ -28,6 +29,7 @@ export class YieldOpportunity extends Query.Service<YieldOpportunity>()(
     success: Schema.toType(EarnYield),
     error: ApiReadError,
     staleTime: "5 minutes",
+    reactivityKeys: () => resourceInvalidationKeys.enterableYields(),
   }
 ) {
   static readonly layer = this.toLayer(

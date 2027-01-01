@@ -64,6 +64,26 @@ describe("Transaction failure copy", () => {
     });
   });
 
+  it.each([null, "Update the Cosmos app"])(
+    "says the wallet can never sign it, with the host's message %j",
+    (customMessage) => {
+      expect(
+        describeTransactionFailure(
+          t,
+          executionFailures.sign({
+            _tag: "WalletRequestUnsupported",
+            customMessage,
+          })
+        )
+      ).toEqual({
+        cancelled: false,
+        detail: customMessage,
+        message:
+          "Your wallet doesn't support this transaction. Nothing was sent.",
+      });
+    }
+  );
+
   it.each([
     [
       "network-changed",

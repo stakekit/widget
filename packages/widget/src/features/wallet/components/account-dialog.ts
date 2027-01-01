@@ -7,6 +7,7 @@ import {
   GasTokenBalances,
   walletScopeGasTokenBalancesArgs,
 } from "../../../queries/gas-token-balances/gas-token-balances.ts";
+import { canAskHostToConnect } from "../../../services/config/external-provider-snapshot.ts";
 import { explorerAddressUrl } from "../../../services/evm-rpc/evm-rpc.ts";
 import { TrackingService } from "../../../services/tracking/tracking-service.ts";
 import { trackEventDetail } from "../../../services/tracking/types.ts";
@@ -42,12 +43,14 @@ import {
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import type { WalletShare } from "../model/wallet-share.ts";
 import { DisconnectWallet } from "./chain-dialog.ts";
+import { ConnectHostWallet } from "./connect-host-wallet.ts";
 import { WalletAlert } from "./wallet-alert.ts";
 import { WalletIcon } from "./wallet-icon.ts";
 import { WalletKey } from "./wallet-key.ts";
 
-/** What the account dialog does once the user answers its Leave Confirmation. */
+/** What the account pill or dialog does once the user answers its Leave Confirmation. */
 const HeldAccountAction = Schema.Union([
+  Schema.TaggedStruct("ConnectHost", {}),
   Schema.TaggedStruct("Disconnect", {}),
   Schema.TaggedStruct("SwitchAccount", { address: Schema.String }),
 ]);
@@ -160,8 +163,9 @@ const copiedFor = "1500 millis";
  * support it says so, without a balance or explorer link. Disconnecting or
  * switching accounts would end a leave-guarded Execution, so it asks first
  * (Leave Confirmation); staying returns to the dialog. The dialog closes once
- * the account switched, and says so when it could not. `size` sizes the pill
- * to its header's row.
+ * the account switched, and says so when it could not. A host that can be
+ * asked for an account (`canAskHostToConnect`) is, in place of the dialog.
+ * `size` sizes the pill to its header's row.
  */
 const AccountModalNoDeps = Html.component({
   name: "AccountModal",
@@ -211,10 +215,17 @@ const AccountModalNoDeps = Html.component({
     switchFailed: false,
   }),
   update: {
-    PressedTrigger: ($) =>
-      $.evolve({ open: true, switchFailed: false }).run(
-        TrackAccountDialog.make()
-      ),
+    PressedTrigger: ($) => {
+      const { externalProviders } = $.reads.instance.configuration;
+      if (!canAskHostToConnect(externalProviders)) {
+        return $.evolve({ open: true, switchFailed: false }).run(
+          TrackAccountDialog.make()
+        );
+      }
+      return $.model.guarded
+        ? $.evolve({ held: { _tag: "ConnectHost" } })
+        : $.run(ConnectHostWallet.make());
+    },
     RequestedClose: ($) => $.evolve({ open: false }),
     PressedCopy: ($) => $.run(CopyAddress.make()),
     CopiedAddress: ($, { owner }) =>
@@ -249,6 +260,8 @@ const AccountModalNoDeps = Html.component({
       const { held } = $.model;
       if (held === null) return $.model;
       const answered = $.evolve({ held: null, switchFailed: false });
+      if (held._tag === "ConnectHost")
+        return answered.run(ConnectHostWallet.make());
       if (held._tag === "Disconnect")
         return answered.evolve({ open: false }).run(DisconnectWallet.make());
       const command = switchTo($.reads.wallet, held.address);
@@ -470,6 +483,7 @@ export const AccountModal = Component.provide(
     TrackAccountDialog.layer,
     CopyAddress.layer,
     SwitchAccount.layer,
+    ConnectHostWallet.layer,
     DisconnectWallet.layer
   )
 );

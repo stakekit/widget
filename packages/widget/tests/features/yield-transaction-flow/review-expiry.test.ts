@@ -103,6 +103,7 @@ const scripted = (
             return Stream.never;
           }),
         retry: () => Effect.void,
+        walletRequest: () => Stream.make("Unsent" as const),
       })
     ),
   };

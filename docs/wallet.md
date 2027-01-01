@@ -167,6 +167,8 @@ Callers pass `WalletService.selectNetwork` a chain ID and an intent. Only
 Wallet State confirms a picker's switch, not the connector's answer. A wallet
 on an unsupported network stays connected so it can switch back, and
 `walletNetworkRecovery` decides how from the networks a feature accepts.
+A Raw External Provider may bring another account with the network, so its
+switch is confirmed by the network alone.
 
 ## Reading and signing
 
@@ -252,6 +254,9 @@ a rejected Promise is a failure, whatever its code.
   minutes, and registers the hash of one executed after the user left. A step
   whose payload expired follows its stored proposal. A message the Safe would sign
   on-chain fails, and it signs no confidential-balance permit.
+- Raw External Provider: the signer hands over the Unsigned Payload before any
+  decoder reads it. A rejected promise or an unreadable result is an unknown
+  outcome.
 - External Provider: the host broadcasts. It may accept a request to broadcast
   later only when the Transaction Workflow opts in
   ([ADR 0017](adr/0017-external-transaction-requests.md)). A bare string is

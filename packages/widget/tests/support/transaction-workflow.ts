@@ -4,6 +4,7 @@
  * die on any call a test did not script, recorded tracking and domain events.
  * Ported from the old package's `transaction-workflow-test-kit.ts`.
  */
+import type { Connector } from "@wagmi/core";
 import { Effect, Layer, PubSub, Ref, Stream, SubscriptionRef } from "effect";
 
 import type { DirectTransaction } from "../../src/domain/action/direct-transaction.ts";
@@ -61,13 +62,16 @@ const unexpected = <A>(method: string): Effect.Effect<A> =>
   Effect.die(`transaction workflow test kit: unexpected call to ${method}`);
 
 /** A wallet connected as `scope`'s owner, through no particular connector. */
-export const ownerWalletState = (scope: WalletScopeKey): WalletState => ({
+export const ownerWalletState = (
+  scope: WalletScopeKey,
+  connector: Connector = {} as never
+): WalletState => ({
   connection: {
     status: "connected",
     additionalAddresses: scope.additionalAddresses,
     address: scope.address,
     chain: {} as never,
-    connector: {} as never,
+    connector,
     connectorChains: [],
     isLedgerLive: false,
     isLedgerLiveAccountPlaceholder: false,
@@ -99,6 +103,7 @@ export const makeScriptedWallet = Effect.fn("makeScriptedWallet")(function* (
   const service = WalletService.of({
     addAccount: () => unexpected("addAccount"),
     connect: () => unexpected("connect"),
+    connectHost: unexpected("connectHost"),
     connectionAttempt: Effect.succeed({ _tag: "Idle" }),
     connectionAttempts: Stream.succeed({ _tag: "Idle" }),
     availability: Stream.succeed(new Map()),

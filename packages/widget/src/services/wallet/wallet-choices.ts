@@ -9,6 +9,7 @@ import {
   type WalletCommandIdentity,
   walletCommandIdentity,
 } from "./wallet-command-identity.ts";
+import { isRawExternalProvider } from "./wallet-connectors.ts";
 import type { Chain } from "./wallet-descriptors.ts";
 import type { NormalizedWalletState, WalletState } from "./wallet-state.ts";
 
@@ -40,7 +41,8 @@ const otherAccounts = (
 
 /**
  * The choices for one Wallet State. Hosts see the connector's chain IDs in
- * connector order. In a picker, networks still needing an account come last.
+ * connector order, except a Raw External Provider, whose networks have no
+ * public chain ID. In a picker, networks still needing an account come last.
  * A wallet on an unsupported network can still offer a way back.
  */
 export const walletChoices = ({
@@ -49,7 +51,9 @@ export const walletChoices = ({
 }: WalletState): WalletChoices => {
   const { connector, connectorChains, chain } = connection;
   const host: ChainState | null =
-    connection.status === "connected" && canSwitchNetwork(connection)
+    connection.status === "connected" &&
+    canSwitchNetwork(connection) &&
+    !isRawExternalProvider(connector)
       ? {
           selectedChainId: connection.chain.id,
           chainIds: connectorChains.map(({ id }) => id),

@@ -215,6 +215,15 @@ export const getProtocolChainIdentity = <NetworkId extends WalletNetwork>(
 ): (typeof walletNetworkCatalog)[NetworkId]["protocolChainIdentity"] =>
   walletNetworkCatalog[network].protocolChainIdentity;
 
+const networkByRoutingId: ReadonlyMap<WalletRoutingId, WalletNetwork> = new Map(
+  walletNetworks.map((network) => [getWalletRoutingId(network), network])
+);
+
+/** The network a Wallet Routing ID names; `undefined` for any other id. */
+export const walletNetworkOf = (
+  routingId: WalletRoutingId
+): WalletNetwork | undefined => networkByRoutingId.get(routingId);
+
 export const isWalletNetwork = Schema.is(WalletNetwork);
 
 export const isEvmWalletNetwork = (

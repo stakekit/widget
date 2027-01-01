@@ -302,6 +302,11 @@ export type TransactionSignFailureReason =
       readonly cause: TransactionSignWalletOperationCause;
       readonly operation: "message" | "transaction" | "typed-data";
     }
+  /** The host can never sign it, so it is not asked again; nothing was sent. */
+  | {
+      readonly _tag: "WalletRequestUnsupported";
+      readonly customMessage: string | null;
+    }
   /** The wallet may have sent it and can't say, so it is never asked again. */
   | {
       readonly _tag: "WalletOutcomeUnknown";
@@ -359,6 +364,7 @@ const transactionSignFailureMessage = (
       "The transaction is outside its captured wallet scope.",
     EstimateFailed: () => "The transaction could not be estimated.",
     WalletRequestCancelled: () => "The request was cancelled in the wallet.",
+    WalletRequestUnsupported: () => "The wallet can never sign the request.",
     WalletOutcomeUnknown: () =>
       "The wallet may have sent the transaction without saying so.",
     WalletProposalPending: () =>

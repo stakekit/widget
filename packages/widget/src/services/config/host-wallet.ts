@@ -2,9 +2,15 @@ import { Equal, Schema } from "effect";
 import { memoize } from "effect/Function";
 
 import type { ConfigurationIssue } from "../../domain/host-events/contract.ts";
+import type {
+  SKBorrowWallet,
+  SKRawWallet,
+  SKWallet,
+} from "../../domain/wallet/contract.ts";
+import type { ExternalProviderSnapshot } from "./external-provider-snapshot.ts";
 import type { WidgetConfig } from "./widget-config-model.ts";
 
-type HostWallet = NonNullable<WidgetConfig["externalProviders"]>["provider"];
+type HostWallet = ExternalProviderSnapshot["provider"];
 
 /** What a host wallet call resolves to: a kind, and its tagged shape. */
 type TaggedResult = Readonly<{
@@ -76,23 +82,23 @@ export const hostWalletGuard = (
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the handler answers every read from `wallet`.
       new Proxy<Wallet>({} as Wallet, handler(wallet))
     );
-  const guardPlain = memoize(guard);
-  const guardBorrow = memoize(guard);
+  const guardPlain = memoize(guard<SKWallet>);
+  const guardBorrow = memoize(guard<SKBorrowWallet>);
+  const guardRaw = memoize(guard<SKRawWallet>);
+  // Per member, so each keeps its own wallet type.
+  const guarded = (
+    host: ExternalProviderSnapshot
+  ): ExternalProviderSnapshot => {
+    if (host.type === "raw")
+      return { ...host, provider: guardRaw(host.provider) };
+    return host.borrow
+      ? { ...host, provider: guardBorrow(host.provider) }
+      : { ...host, provider: guardPlain(host.provider) };
+  };
   return (configuration) => {
     const { externalProviders } = configuration;
-    if (externalProviders === undefined) return configuration;
-    // Per member, so each keeps its own wallet type.
-    return {
-      ...configuration,
-      externalProviders: externalProviders.borrow
-        ? {
-            ...externalProviders,
-            provider: guardBorrow(externalProviders.provider),
-          }
-        : {
-            ...externalProviders,
-            provider: guardPlain(externalProviders.provider),
-          },
-    };
+    return externalProviders === undefined
+      ? configuration
+      : { ...configuration, externalProviders: guarded(externalProviders) };
   };
 };

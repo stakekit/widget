@@ -6,6 +6,10 @@ submit transactions. A raw EIP-1193 provider or wallet SDK client is not an
 adapter. For the widget's own picker, omit `externalProviders` and configure
 [`walletPolicy`](configuration.md#properties-and-attributes) instead.
 
+The adapter comes in two types. This page describes `type: "generic"`, except
+for [`type: "raw"`](#raw-external-provider), which hands your app each
+transaction exactly as the Yield API returned it.
+
 ```ts
 import "@stakekit/widget/define";
 import { EvmChainIds, type SKWallet } from "@stakekit/widget";
@@ -236,6 +240,149 @@ for example with Angular, a CDN or a cross-origin Next.js `assetPrefix`, it
 tries an inlined worker (`worker-src blob:` or `data:`). If neither works,
 encryption runs on the main thread. It always compiles WebAssembly, which a
 `script-src` policy must allow with `'wasm-unsafe-eval'`.
+
+## Raw External Provider
+
+Set `type: "raw"` and supply an `SKRawWallet` when your app builds and signs
+each network's transactions itself. Choose it over `generic` when:
+
+- you must sign exactly what the API built. `SKTx` is converted for common
+  wallet SDKs and can lose details such as a zero EVM priority fee or a TON
+  message's bounce flag; or
+- you support networks `generic` never offers: Cosmos, Stellar, Cardano, NEAR,
+  Tezos or Polkadot.
+
+In return your app decodes every network's payload, and follows any change the
+API makes to it.
+
+```ts
+import type { SKRawExternalProviders, SKRawWallet } from "@stakekit/widget";
+
+const wallet: SKRawWallet = {
+  switchNetwork: async (network) => {
+    await myWallet.selectAccountOn(network);
+    // Publish the new currentNetwork and currentAddress before resolving.
+  },
+  sendTransaction: async ({ network, unsignedTransaction }, txMeta) => {
+    // Your wallet can have moved on since you published `currentAddress`.
+    if (myWallet.addressOn(network) !== txMeta.address) {
+      return { type: "error", error: "Switch back to the account you chose." };
+    }
+    // Asked before, maybe before a reload: answer as you did, never ask twice.
+    const recorded = await myRecords.resultOf(txMeta.txId);
+    if (recorded) return recorded;
+    if (!myWallet.canSign(network)) {
+      return {
+        type: "unsupported",
+        message: "Update your wallet to continue.",
+      };
+    }
+    // Until it answers, a reload leaves the outcome unknown.
+    await myRecords.save(txMeta.txId, { type: "unknown" });
+    try {
+      const txHash = await myWallet.signAndSend(network, unsignedTransaction);
+      const result = { type: "success", txHash } as const;
+      await myRecords.save(txMeta.txId, result);
+      return result;
+    } catch (error) {
+      if (!myWallet.isUserDecline(error)) return { type: "unknown" };
+      // Nothing was sent: the same transaction may be asked for again.
+      await myRecords.remove(txMeta.txId);
+      return { type: "cancelled" };
+    }
+  },
+  connect: () => myWallet.chooseAccount(),
+};
+
+widget.externalProviders = {
+  type: "raw",
+  provider: wallet,
+  currentAddress: "cosmos1…",
+  currentNetwork: "cosmos",
+  supportedNetworks: ["cosmos", "ethereum"],
+  publicKeys: { cosmosPubKey },
+} satisfies SKRawExternalProviders;
+```
+
+`unsignedTransaction` is the API's string for `network`, never parsed or
+encoded again. `myWallet` and `myRecords` stand for your own code.
+
+**Remember each `txMeta.txId` across reloads and never ask the user to sign the
+same one twice**, unless you know that nothing was sent. The widget forgets
+unanswered requests when the page closes, and the user can continue the same
+transaction from Activity.
+
+### Raw account and networks
+
+Presence, disconnecting and snapshots work as in
+[account and chain changes](#account-and-chain-changes), with these
+differences:
+
+- Keep the `type` you mounted with. To change it, replace the element: some
+  wallet setup is fixed when the widget mounts.
+- Networks are `SKNetwork` names, not chain IDs. Omit `supportedNetworks` to
+  allow every network the widget has a wallet network for and your project
+  enables. Unknown names are dropped with `yield-config-warning`. A list that
+  leaves none reports `yield-config-error` and applies the new wallet.
+- `switchNetwork(network)` may bring another account, also between EVM
+  networks. Publish `currentNetwork` and `currentAddress` in one snapshot, then
+  resolve. When you report `currentNetwork`, the widget stays on the previous
+  network until you publish the new one. If you never report it, publish the
+  new address before you resolve: the widget then takes the switch as done.
+  Reject the promise when the switch failed.
+- The widget sends no `yield-chain-state` event, and the element's
+  `switchChain` method doesn't apply: these networks have no public chain ID.
+- `publicKeys.cosmosPubKey` belongs to `currentAddress`. The API needs it on
+  Cosmos networks. Replace or remove it in the same snapshot as the address.
+- `connect()` is optional. With it, the connect buttons ask your app for an
+  account, and so do the header's account and network controls while connected.
+  Publish the chosen account. The widget ignores a rejected promise, so show
+  your own error. It isn't called again until the promise settles, so settle it
+  when the user closes the choice too. Without it, a disconnected user gets no
+  connect button.
+
+### Raw transaction results
+
+| Outcome                     | Resolve `sendTransaction` with      | What the user can do                              |
+| --------------------------- | ----------------------------------- | ------------------------------------------------- |
+| Broadcast                   | `{ type: "success", txHash }`       | Follow the transaction.                           |
+| Declined, nothing broadcast | `{ type: "cancelled" }`             | Try again.                                        |
+| Failed before broadcast     | `{ type: "error", error }`          | Read `error` and try again.                       |
+| Failed after broadcast      | `{ type: "error", error, txHash }`  | Follow the transaction. It is never signed again. |
+| Can never be signed         | `{ type: "unsupported", message? }` | Read `message`. No retry.                         |
+| May have been broadcast     | `{ type: "unknown" }`               | Check their history, then start again. No retry.  |
+
+**A rejected `sendTransaction` promise means `unknown`**, unlike with `generic`:
+the transaction may have been broadcast. Resolve with `cancelled` or `error`
+when you know that nothing was sent. Results of another shape are read as for
+`generic`: an `error` without `txHash` counts as not sent, a bare string is
+followed as the hash, and anything else is `unknown`.
+
+Always settle the promise. The user can leave the steps while you are being
+asked, but can't confirm another action for that account until you answer.
+Continuing an earlier action from Activity isn't held back, so a second request
+can arrive meanwhile. If
+the transaction was, or may have been, sent, the widget then leaves any review
+that is open for the account.
+
+`signMessage(message)` is optional and returns the same results as for
+`generic`. Nothing is broadcast, so a rejected promise can be retried. Without
+the callback, a step that is a message is `unsupported`.
+
+### Choosing which yields can be entered
+
+`enterableYieldIds` lists the yields the user may enter. Omit it for every
+yield the API opens. Other yields, and tokens with no listed yield, are left
+out of Earn and can't be topped up. Positions, exits, pending actions and
+activity stay available. A link with only the `yieldId` of an unlisted yield
+opens the position the user holds in it, or else Earn. A changed list applies
+live, also to a deposit under review.
+
+### What raw does not support
+
+Borrow with `raw` is a configuration error. Zama deposits are blocked, as they
+need a permit the raw contract has no callback for. External Transaction
+Requests are never offered: resolve with a hash once broadcast.
 
 ## Wallet dialogs
 

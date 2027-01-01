@@ -13,6 +13,7 @@ import { validatorAddressIdentities } from "../../domain/earn/validator.ts";
 import { yieldCategories } from "../../domain/earn/yield.ts";
 import { Network } from "../../domain/network/network.ts";
 import { config } from "../../shared/config/widget-defaults.ts";
+import type { ExternalProviderSnapshot } from "./external-provider-snapshot.ts";
 import { type DecodedHostConfiguration, hostLayout } from "./host-decode.ts";
 import { type HostProfile, variantHostProfiles } from "./host-profile.ts";
 import type { InitParams } from "./init-params.ts";
@@ -81,6 +82,19 @@ const shown = ({ applied, heldLayout }: ConfigState): WidgetConfig =>
     ? applied
     : { ...applied, ...applied.layouts[heldLayout] };
 
+/** A `generic` provider's chains once each and in order; a raw one's are already. */
+const orderedChains = (
+  externalProviders: ExternalProviderSnapshot
+): ExternalProviderSnapshot =>
+  externalProviders.type === "raw" || !externalProviders.supportedChainIds
+    ? externalProviders
+    : {
+        ...externalProviders,
+        supportedChainIds: [
+          ...new Set(externalProviders.supportedChainIds),
+        ].sort((first, second) => first - second),
+      };
+
 /** A decoded Host Configuration with every default applied. */
 export const normalizeWidgetConfig = (
   host: DecodedHostConfiguration,
@@ -141,14 +155,7 @@ export const normalizeWidgetConfig = (
       host.disableInjectedProviderDiscovery ?? false,
     disableResizingInputFontSize: host.disableResizingInputFontSize ?? false,
     ...(externalProviders && {
-      externalProviders: {
-        ...externalProviders,
-        ...(externalProviders.supportedChainIds && {
-          supportedChainIds: [
-            ...new Set(externalProviders.supportedChainIds),
-          ].sort((first, second) => first - second),
-        }),
-      },
+      externalProviders: orderedChains(externalProviders),
     }),
     hideAccountAndChainSelector: host.hideAccountAndChainSelector ?? false,
     hideChainSelector: host.hideChainSelector ?? false,

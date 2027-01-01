@@ -37,6 +37,7 @@ import { WalletService } from "../services/wallet/wallet-service.ts";
 import { held, opaque } from "../shared/effect/held-schema.ts";
 import { WalletModalKey } from "../ui/composition.ts";
 import { Box } from "../ui/index.ts";
+import { enterableYieldsRefresh } from "./enterable-yields-refresh.ts";
 import { instanceLayer, walletLayer } from "./instance-layer.ts";
 import { ShellNotice, unavailableNotice } from "./shell-notice.ts";
 import { transactionWorkflowResourceEventProjection } from "./transaction-workflow-event-projection.ts";
@@ -530,6 +531,7 @@ export const WidgetInstanceNoDeps = Html.component({
     !model.underMaintenance &&
       initialPath(props.seed) === CompactRoute.Earn.href() &&
       prefetchEarn,
+    Subscription.make("enterable-yields", Stream.drain(enterableYieldsRefresh)),
     Subscription.make(
       "path",
       Stream.unwrap(WidgetHistory.useSync((history) => history.current)).pipe(

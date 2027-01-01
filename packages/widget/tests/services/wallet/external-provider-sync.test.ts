@@ -17,6 +17,7 @@ import type {
 } from "../../../src/services/wallet/internal/runtime/state.ts";
 import type { WalletCoreState } from "../../../src/services/wallet/wallet-state.ts";
 import { disconnectedNormalizedWalletState } from "../../../src/services/wallet/wallet-state.ts";
+import { decliningRawWallet } from "../../support/host-wallet.ts";
 import {
   getTestWidgetConfig,
   widgetConfigLayer,
@@ -219,6 +220,47 @@ describe("external-provider synchronization", () => {
           supportedChainIds: [1, 10],
         });
       })
+  );
+
+  it.effect("filters the networks again for another type of provider", () =>
+    Effect.gen(function* () {
+      const supportedChanged = vi.fn();
+      const connector = {
+        hostChainFor: (reported: number | undefined) => reported,
+        id: "externalProviderConnector",
+        name: "External",
+        onHostReported: () => undefined,
+        onSupportedChainsChanged: supportedChanged,
+        type: "externalProvider",
+        uid: "external-uid",
+      } as unknown as Connector;
+      const harness = yield* makeHarness({ connector, connected: true });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* installExternalProviderSynchronization(harness);
+          yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+          expect(supportedChanged).toHaveBeenCalledOnce();
+          const config = yield* WidgetConfigService;
+          yield* config.apply(
+            getTestWidgetConfig({
+              apiKey: "api-key",
+              externalProviders: {
+                type: "raw",
+                currentAddress: firstAddress,
+                currentNetwork: "ethereum",
+                provider: decliningRawWallet,
+                supportedNetworks: ["ethereum"],
+              },
+              variant: "default",
+            })
+          );
+          yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        }).pipe(Effect.provide(harness.configLayer))
+      );
+
+      expect(supportedChanged).toHaveBeenCalledTimes(2);
+    })
   );
 
   it.effect(

@@ -69,6 +69,16 @@ export const mayStillBeSent = (
   failure instanceof WalletOutcomeUnknownError ||
   failure instanceof WalletProposalPendingError;
 
+/**
+ * The host's wallet can never sign this request, so asking again cannot help;
+ * nothing was signed or sent. `customMessage` is the host's own.
+ */
+export class WalletRequestUnsupportedError extends Data.TaggedError(
+  "WalletRequestUnsupportedError"
+)<{
+  readonly customMessage: string | null;
+}> {}
+
 /** The user declined the request in the wallet; nothing was signed or sent. */
 export class WalletRequestCancelledError extends Data.TaggedError(
   "WalletRequestCancelledError"
@@ -103,6 +113,7 @@ export type WalletSignFailure =
   | WalletOwnerMismatchError
   | WalletProposalPendingError
   | WalletRequestCancelledError
+  | WalletRequestUnsupportedError
   | WalletSigningError;
 
 /** The wallet connected with an account on a test network; it was refused. */

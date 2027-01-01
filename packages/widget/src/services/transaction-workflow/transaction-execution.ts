@@ -38,6 +38,8 @@ type ExecutionFailure =
   | { readonly _tag: "WalletFailed"; readonly detail: string | null }
   /** The wallet may have sent it without saying so: it is never asked again. */
   | { readonly _tag: "WalletOutcomeUnknown" }
+  /** The host can never sign it, with why in its own words. */
+  | { readonly _tag: "WalletUnsupported"; readonly detail: string | null }
   | { readonly _tag: "NotSent" }
   /** It was submitted, but nobody could say yet whether it went through. */
   | { readonly _tag: "OutcomeUnknown" }

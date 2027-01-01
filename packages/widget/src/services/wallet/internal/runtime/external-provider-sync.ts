@@ -1,5 +1,6 @@
 import { Effect, Ref, Result, type Scope, Stream } from "effect";
 
+import type { WalletRoutingId } from "../../../../domain/wallet/network.ts";
 import {
   diffWidgetWalletConfig,
   selectWidgetBootstrapSnapshot,
@@ -138,13 +139,14 @@ export const installExternalProviderSynchronization = Effect.fn(
 
     const snapshot = bootstrap.externalProviders.current;
     const currentChain = connector.hostChainFor(snapshot.currentChain);
-    const currentChainId =
+    const currentChainId: WalletRoutingId =
       currentChain ??
       connection.chainId ??
       bootstrap.controller.wagmiConfig.state.chainId;
     const supportedChainIds = snapshot.supportedChainIds;
     const currentMemory = yield* Ref.get(memory);
-    const supportedChainsKey = `${connector.uid}:${currentChainId}:${
+    // A raw host takes any network's transactions, a generic one only some.
+    const supportedChainsKey = `${connector.uid}:${snapshot.type}:${currentChainId}:${
       supportedChainIds?.join(",") ?? "all"
     }`;
     if (currentMemory.supportedChainsNotification !== supportedChainsKey) {
@@ -216,6 +218,36 @@ export const installExternalProviderSynchronization = Effect.fn(
       }));
     }
     const accountKey = `${connector.uid}:${connection.address ?? ""}:${snapshot.currentAddress}`;
+    const chainKey = `${connector.uid}:${connection.chainId ?? ""}:${
+      currentChain ?? ""
+    }`;
+    // A raw host's account belongs to its network: applied one by one, the new
+    // account would show, and be read, on the network before.
+    if (
+      snapshot.type === "raw" &&
+      snapshot.currentAddress &&
+      connection.address !== snapshot.currentAddress &&
+      currentChain !== undefined &&
+      connection.chainId !== currentChain
+    ) {
+      if (
+        currentMemory.accountNotification !== accountKey ||
+        currentMemory.chainNotification !== chainKey
+      ) {
+        yield* Ref.update(memory, (current) => ({
+          ...current,
+          accountNotification: accountKey,
+          chainNotification: chainKey,
+        }));
+        yield* runConnectorNotification(() =>
+          connector.onAccountMoved({
+            address: snapshot.currentAddress,
+            chainId: currentChain,
+          })
+        );
+      }
+      return;
+    }
     if (connection.address === snapshot.currentAddress) {
       yield* Ref.update(memory, (current) => ({
         ...current,
@@ -231,9 +263,6 @@ export const installExternalProviderSynchronization = Effect.fn(
       );
     }
 
-    const chainKey = `${connector.uid}:${connection.chainId ?? ""}:${
-      currentChain ?? ""
-    }`;
     if (currentChain === undefined || connection.chainId === currentChain) {
       yield* Ref.update(memory, (current) => ({
         ...current,
