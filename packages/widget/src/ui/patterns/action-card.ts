@@ -44,13 +44,13 @@ const actionButton = <M>(h: Html.H<M>, action: ActionCardAction<M>) =>
 
 /**
  * What a position offers on one of its balances, as a summary beside the
- * buttons that run it, such as a position's Claim and Restake or a borrow
- * position's Repay: a filled card, a muted label over the figure. The buttons
- * move below the figure together before wrapping onto separate lines. An
- * action offered several times is a row of its own under the title. With a
- * `tone` the card tints as the screen's lead. Sibling action cards stack 8px
- * apart. Returns the card's builder: `children` are what a button opened,
- * such as the amount its action takes.
+ * buttons that run it, such as Claim and Restake on its rewards: a filled
+ * card, a muted label over the figure. The buttons move below the figure
+ * together before wrapping onto separate lines. An action offered several
+ * times is a row of its own under the title. With a `tone` the card tints as
+ * the screen's lead. Sibling action cards stack 8px apart. Returns the card's
+ * builder; `content` is what a button opened, such as the amount its action
+ * takes.
  */
 export const ActionCard = <M>(
   h: Html.H<M>,
@@ -67,8 +67,8 @@ export const ActionCard = <M>(
     /** What the card is about, over its title, such as "Rewards". */
     label?: string | undefined;
     /**
-     * The card's figure or summary, such as "1.335 POL" or "84.95 USDC
-     * outstanding"; `TextStrong` marks its figure.
+     * The card's figure or summary, such as "1.335 POL"; `TextStrong` marks
+     * its figure.
      */
     title: View.Input<M>;
     /** Context under the title, such as what the action returns. */

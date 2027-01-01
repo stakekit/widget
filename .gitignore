@@ -18,6 +18,9 @@ test-results/
 *.tsbuildinfo
 next-env.d.ts
 
+# Local specifications and issue tracking
+.scratch/
+
 # Environment and local configuration
 .env
 .env.*

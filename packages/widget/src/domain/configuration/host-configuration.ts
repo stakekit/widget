@@ -56,7 +56,7 @@ export type SKYieldProviderOrder = Partial<
 /**
  * The Host Configuration: one `<yield-widget>` property per field (spec §2).
  * Each top-level string, boolean or enum also has a kebab-case attribute
- * (`apiKey` is `api-key`). Writes within one task are checked together.
+ * (`apiKey` is `api-key`). Synchronous writes are checked together in a microtask.
  */
 type ConfigurationFields = {
   /** StakeKit API key. Read at mount; replace the element to change it. */
