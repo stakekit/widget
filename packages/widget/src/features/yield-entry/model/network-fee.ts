@@ -72,15 +72,13 @@ export const getNetworkFeeEstimate = ({
   const usd = prices
     ? getTokenPriceInUSD({
         amount,
-        baseToken: null,
-        pricePerShare: null,
         prices,
         token,
       })
     : null;
   return {
     _tag: "Estimate",
-    fee: { amount, token, usd: usd?.isGreaterThan(0) ? usd : null },
+    fee: { amount, token, usd },
   };
 };
 

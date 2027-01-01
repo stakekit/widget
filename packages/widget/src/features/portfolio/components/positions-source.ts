@@ -44,6 +44,7 @@ import {
 } from "../../../queries/project-campaigns/project-campaigns.ts";
 import type { WidgetConfig } from "../../../services/config/widget-config-model.ts";
 import { walletScopeFromState } from "../../../services/wallet/wallet-scope-adapter.ts";
+import { yieldActionSupport } from "../../../services/wallet/yield-action-support.ts";
 import {
   type Presentable,
   toPresentable,
@@ -64,7 +65,7 @@ import {
 import { type PositionItem, toPositionItems } from "../model/positions.ts";
 
 /** The Wallet Scope whose positions show; none until the wallets started. */
-const walletScope = (wallet: WalletShare): WalletScopeKey | null =>
+export const walletScope = (wallet: WalletShare): WalletScopeKey | null =>
   wallet.ready ? walletScopeFromState(wallet.connection) : null;
 
 type Reads = Readonly<{
@@ -114,6 +115,8 @@ type BorrowSource = Readonly<{
   /** Its positions, then its balances in closed markets. */
   positions: Presentable<ReadonlyArray<BorrowListItem>, unknown>;
   totals: Presentable<BorrowPositions["totals"], unknown>;
+  /** The integrations it couldn't check: none until the positions load. */
+  unchecked: BorrowPositions["unchecked"];
 }>;
 
 /** What a positions view shows, derived from its queries. */
@@ -170,7 +173,8 @@ export const positionsSources = ({
   const earn = AsyncResult.map(positions, (loaded) =>
     toPositionItems(
       toPositionsData(loaded.items.map(({ position }) => position)),
-      configuration.hostProfile.earnPresentation.zerion
+      configuration.hostProfile.prioritizePendingClaims,
+      yieldActionSupport(reads.wallet.connection)
     )
   );
   const campaignsByYield = groupBy(
@@ -236,6 +240,10 @@ export const positionsSources = ({
             totals: toPresentable(
               AsyncResult.map(borrowPositions, ({ totals }) => totals)
             ),
+            unchecked: Option.match(AsyncResult.value(borrowPositions), {
+              onNone: () => [],
+              onSome: ({ unchecked }) => unchecked,
+            }),
           },
   };
 };

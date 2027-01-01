@@ -1,6 +1,7 @@
 import type BigNumber from "bignumber.js";
 import type { TFunction } from "i18next";
 
+import type { TokenAddress } from "../../../../domain/borrow/ids.ts";
 import {
   deriveMarketPositionOverview,
   type MarketPosition,
@@ -102,6 +103,16 @@ export type BorrowPositionAction = {
 
 type BorrowPositionActionDescriptor = Omit<BorrowPositionAction, "label">;
 
+/**
+ * The market's own terms for a supplied token; none for one it no longer
+ * takes, such as a frozen reserve. The API advertises such a token's
+ * withdrawal and then refuses it, so it isn't offered.
+ */
+const collateralTokenOf = (position: MarketPosition, address: TokenAddress) =>
+  position.market.collateralTokens.find(
+    (candidate) => candidate.token.address === address
+  );
+
 const getBorrowWithdrawTokenOptions = (
   position: MarketPosition
 ): BorrowWithdrawTokenOption[] =>
@@ -113,8 +124,9 @@ const getBorrowWithdrawTokenOptions = (
     const supplyBalance = position.balances.supply.find(
       (balance) => balance.tokenAddress === action.args.tokenAddress
     );
-    const collateralToken = position.market.collateralTokens.find(
-      (candidate) => candidate.token.address === action.args.tokenAddress
+    const collateralToken = collateralTokenOf(
+      position,
+      action.args.tokenAddress
     );
 
     if (!supplyBalance || !collateralToken) {
@@ -329,9 +341,7 @@ export const getBorrowPositionDetailsModel = ({
     },
   ];
   const collateralItems = supplyBalances.map((balance) => {
-    const collateralToken = position.market.collateralTokens.find(
-      (candidate) => candidate.token.address === balance.tokenAddress
-    );
+    const collateralToken = collateralTokenOf(position, balance.tokenAddress);
     const collateralToggleAction = balance.pendingActions.find(
       (action) =>
         action.type === "enableCollateral" ||
@@ -355,6 +365,14 @@ export const getBorrowPositionDetailsModel = ({
       supplyRate: t("borrow.position_details.collateral_supply_rate", {
         rate: formatRoundedPercent(balance.apy, locale),
       }),
+      /** Says a withdrawal the API advertises isn't possible here; else null. */
+      withdrawUnavailable:
+        collateralToken === undefined &&
+        balance.pendingActions.some((action) => action.type === "withdraw")
+          ? t("borrow.position_details.withdraw_unavailable", {
+              symbol: balance.tokenSymbol,
+            })
+          : null,
     };
   });
 

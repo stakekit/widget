@@ -12,6 +12,7 @@ import { Effect, Option, Schema } from "effect";
 import { Command, Component, Route, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { BorrowConstraintWarning } from "../../../domain/borrow-flow/review-intake.ts";
 import { ActionCommand } from "../../../domain/borrow/action-command.ts";
 import {
   Action,
@@ -22,28 +23,28 @@ import {
   BorrowOperations,
   getApiRejectionReason,
 } from "../../../services/api/operations.ts";
-import { borrowRoutes } from "../../../services/navigation/routes.ts";
+import {
+  borrowRoutes,
+  yieldRoutes,
+} from "../../../services/navigation/routes.ts";
 import { BorrowTransactionWorkflowInput } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import {
   formatTokenAmount,
   formatUsd,
 } from "../../../shared/lib/number-format.ts";
-import {
-  InlineIcon,
-  Notice,
-  PaneTransition,
-  Spinner,
-  Text,
-} from "../../../ui/index.ts";
+import { InlineIcon, Notice, Spinner, Text } from "../../../ui/index.ts";
 import { trackEvent, trackPage } from "../../tracking/views.ts";
 import {
   defineTransactionFlow,
-  TransactionFlowStepsPage,
+  transactionFlowStepsPage,
 } from "../../transaction-flow/views.ts";
 import { WalletKey } from "../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import { PageContainer } from "../../widget-shell/views.ts";
-import { getBorrowFlowHeadline } from "../model/completion.ts";
+import {
+  borrowCompleteTitle,
+  getBorrowFlowHeadline,
+} from "../model/completion.ts";
 import { ActionCreation } from "../model/confirmation.ts";
 import { projectBorrowExecution } from "../model/execution.ts";
 import {
@@ -51,24 +52,20 @@ import {
   getBorrowTransactionFlowTitle,
   projectBorrowTransactionFlowSummary,
 } from "../model/review.ts";
-import { BorrowFlowIntake, intakeOwner } from "../model/session.ts";
+import {
+  BorrowFlowIntake,
+  intakeOwner,
+  sameIntakeAction,
+} from "../model/session.ts";
 import { BorrowCompletePage, RefreshSettledPosition } from "./complete-page.ts";
 import { BorrowReviewPage, borrowFlowDestination } from "./review-page.ts";
 
 /**
- * The routes of the Borrow flows, and the pages they begin on: the Borrow
- * entry, and a market position, where its flows finish.
+ * Every route, not only the Borrow flows' own: the Router tells a flow
+ * nothing of a route its union lacks, and one the user left for would go
+ * unnoticed while the page still draws its exit.
  */
-export const BorrowFlowRoute = Route.union({
-  Borrow: borrowRoutes.Borrow,
-  BorrowReview: borrowRoutes.BorrowReview,
-  BorrowSteps: borrowRoutes.BorrowSteps,
-  BorrowComplete: borrowRoutes.BorrowComplete,
-  BorrowPosition: borrowRoutes.BorrowPosition,
-  BorrowPositionReview: borrowRoutes.BorrowPositionReview,
-  BorrowPositionSteps: borrowRoutes.BorrowPositionSteps,
-  BorrowPositionComplete: borrowRoutes.BorrowPositionComplete,
-});
+export const BorrowFlowRoute = Route.union({ ...yieldRoutes, ...borrowRoutes });
 export type BorrowFlowRoute = typeof BorrowFlowRoute.Type;
 
 /** The intake a Review route carries; null on any other route or without one. */
@@ -124,6 +121,7 @@ const flow = defineTransactionFlow({
   intake: BorrowFlowIntake,
   source: Schema.toType(Action),
   ownerOf: intakeOwner,
+  sameAction: sameIntakeAction,
   finished: (state) => state.phase === "completed",
 });
 
@@ -211,6 +209,8 @@ const BorrowFlowProps = Schema.Struct({
   route: BorrowFlowRoute,
   /** The connected wallet's scope; a flow it does not own leaves. */
   owner: Schema.NullOr(WalletScopeKeySchema),
+  /** What the page knows against the reviewed action, beyond its intake. */
+  warnings: Schema.optionalKey(Schema.Array(BorrowConstraintWarning)),
 });
 type BorrowFlowProps = typeof BorrowFlowProps.Type;
 
@@ -315,30 +315,42 @@ export const BorrowFlowNoDeps = flow.component(
       const { configuration, translator } = instance;
       const { t, language: locale } = translator;
       const { intake } = model;
-      const page = flow.pageOf(model.shown);
-      const content = flow.page(h, model, {
+      // A switch in the details can open another collateral's Review while
+      // Review is already showing. Only the action and token identify it.
+      const positionReview =
+        intake?.entry._tag === "MarketPosition" ? intake.review : null;
+      return flow.page(h, model, {
+        reviewKey:
+          positionReview === null
+            ? undefined
+            : `Review:${positionReview.summary.action}:${positionReview.command.args.tokenAddress ?? ""}`,
         owner: h.props.owner,
         stepsTestId: "borrow-steps",
         trail: "marketId" in model.shown.params ? "tabs.manage" : "tabs.borrow",
         translator,
         wallet: wallet.connection,
-        review: (header) =>
-          intake === null || !flow.owns(h.props.owner, model)
-            ? PageContainer(h)
-            : BorrowReviewPage(h, {
-                translator,
-                hideGasFee: configuration.hideGasFee,
-                review: intake.review,
-                header,
-                confirming: model.confirming || model.handoff !== null,
-                failure: model.failure,
-                gasTipOpen: model.gasTipOpen,
-                onGasTip: (open) => BorrowFlowMessage.ToggledGasTip({ open }),
-                onConfirm: BorrowFlowMessage.PressedConfirm(),
-                onTerms: BorrowFlowMessage.PressedTerms(),
-              }),
-        complete: ({ header, intake, state, owner }) =>
-          PageContainer(h).children(
+        // A failed confirmation is an alert of its own; nothing else changes.
+        review: (header) => ({
+          content:
+            intake === null || !flow.owns(h.props.owner, model)
+              ? PageContainer(h)
+              : BorrowReviewPage(h, {
+                  translator,
+                  hideGasFee: configuration.hideGasFee,
+                  review: intake.review,
+                  header,
+                  confirming: model.confirming || model.handoff !== null,
+                  failure: model.failure,
+                  warnings: h.props.warnings ?? [],
+                  gasTipOpen: model.gasTipOpen,
+                  onGasTip: (open) => BorrowFlowMessage.ToggledGasTip({ open }),
+                  onConfirm: BorrowFlowMessage.PressedConfirm(),
+                  onTerms: BorrowFlowMessage.PressedTerms(),
+                }),
+          status: "",
+        }),
+        complete: ({ header, intake, state, owner }) => ({
+          content: PageContainer(h).children(
             header,
             BorrowCompletePage(h, {
               key: "complete",
@@ -356,6 +368,12 @@ export const BorrowFlowNoDeps = flow.component(
               },
             })
           ),
+          status: borrowCompleteTitle(
+            intake.review.summary,
+            state.borrowResult?.metadata,
+            t
+          ),
+        }),
         steps: ({ intake, state, session, leave }) => {
           const { review } = intake;
           const { summary } = review;
@@ -375,7 +393,7 @@ export const BorrowFlowNoDeps = flow.component(
               : t("borrow.execution_page.partial_supplied", {
                   amount: `${formatTokenAmount(projected.collateral.amount, locale, "down")} ${projected.collateral.symbol}`,
                 });
-          return TransactionFlowStepsPage(h, {
+          return transactionFlowStepsPage(h, {
             translator,
             ...session,
             testId: "borrow-steps",
@@ -422,17 +440,6 @@ export const BorrowFlowNoDeps = flow.component(
           });
         },
       });
-      // A switch in the details can open another collateral's Review while
-      // Review is already showing. Only the action and token identify it.
-      const positionReview =
-        page === "Review" && intake?.entry._tag === "MarketPosition"
-          ? intake.review
-          : null;
-      const pageKey =
-        positionReview === null
-          ? page
-          : `Review:${positionReview.summary.action}:${positionReview.command.args.tokenAddress ?? ""}`;
-      return PaneTransition(h, { pageKey: pageKey ?? "", content });
     },
   })
 );

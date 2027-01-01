@@ -40,6 +40,7 @@ import {
 } from "../model/network-recovery.ts";
 import { resolveWalletIcon } from "../model/wallet-icon.ts";
 import type { WalletShare } from "../model/wallet-share.ts";
+import { pairingLinkSubscription } from "./pairing-link.ts";
 import { WalletIcon } from "./wallet-icon.ts";
 import { WalletKey } from "./wallet-key.ts";
 
@@ -126,8 +127,11 @@ const chainSheet = <M>(
     onQuery: (query: string) => M;
     onClose: NoInfer<M>;
     onSelect: (chainId: WalletRoutingId) => M;
-    /** Hidden, without closing, while the Leave Confirmation asks over it. */
-    suspended?: boolean;
+    /**
+     * Hidden, without closing, while the Leave Confirmation asks over it, or
+     * the wallet picker shows the pairing link a switch needs.
+     */
+    suspended: boolean;
   }>
 ) => {
   const { t } = options.translator;
@@ -186,9 +190,7 @@ const chainSheet = <M>(
         open: options.open,
         onClose: options.onClose,
         density: "condensed",
-        ...(options.suspended === undefined
-          ? {}
-          : { suspended: options.suspended }),
+        suspended: options.suspended,
         testIds: { container: "wallet-chain-dialog" },
         title: t("wallet_modal.network"),
         closeLabel: t("wallet_modal.close"),
@@ -258,7 +260,9 @@ export class CloseChainDialog extends Command.Service<CloseChainDialog>()(
 
 /**
  * Selects a network in the header's network dialog: closing the dialog
- * interrupts it, a selection that lands closes the dialog.
+ * interrupts it, a selection that lands closes the dialog. A switch that
+ * fails stays marked on its row (`WalletChainSelection`); only a broken Wallet
+ * Runtime fails the command, which the page shows as such.
  */
 export class SelectChain extends Command.Service<SelectChain>()(
   "@stakekit/widget/features/wallet/SelectChain",
@@ -270,7 +274,7 @@ export class SelectChain extends Command.Service<SelectChain>()(
       WalletChainSelection,
       (selection) =>
         ({ chainId }) =>
-          selection.select(chainId).pipe(Effect.orDie)
+          selection.select(chainId).pipe(Effect.ignore({ log: true }))
     )
   );
 }
@@ -285,10 +289,7 @@ export class DisconnectWallet extends Command.Service<DisconnectWallet>()(
   "@stakekit/widget/features/wallet/DisconnectWallet"
 ) {
   static readonly layer = this.toLayer(
-    Effect.map(
-      WalletService,
-      (wallet) => () => wallet.logout.pipe(Effect.orDie)
-    )
+    Effect.map(WalletService, (wallet) => () => wallet.logout)
   );
 }
 
@@ -312,7 +313,8 @@ export const ChainModalMessage = UiSchema.TaggedEnum({
   ChangedQuery: { query: Schema.String },
   ChoseChain: { chainId: WalletRoutingId },
   PressedDisconnect: {},
-  ChangedLeaveGuarded: { guarded: Schema.Boolean },
+  ChangedPairing: { pairing: Schema.Boolean },
+  ChangedLeaveGuarded: { guarded: Schema.Boolean, requestOpen: Schema.Boolean },
   ConfirmedLeave: {},
   CancelledLeave: {},
 });
@@ -356,8 +358,12 @@ const ChainModalNoDeps = Html.component({
     ),
     /** Ending a Transaction Flow's Execution would abandon work under way. */
     guarded: Schema.Boolean,
+    /** Its wallet could still send what it was asked for. */
+    requestOpen: Schema.Boolean,
     /** What the Leave Confirmation asks about, until the user answers. */
     held: Schema.NullOr(HeldChainAction),
+    /** The wallet picker shows a pairing link, such as for a switch. */
+    pairing: Schema.Boolean,
   }),
   message: ChainModalMessage,
   reads: {
@@ -377,7 +383,9 @@ const ChainModalNoDeps = Html.component({
     chain: null,
     icon: null,
     guarded: false,
+    requestOpen: false,
     held: null,
+    pairing: false,
   }),
   update: {
     ChangedOpen: ($, { open }) => {
@@ -388,6 +396,7 @@ const ChainModalNoDeps = Html.component({
     ChangedWallet: ($, { chain }) => $.evolve({ chain }),
     ChangedSelection: ($, { selection }) => $.evolve({ selection }),
     ResolvedIcon: ($, { chainId, src }) => $.evolve({ icon: { chainId, src } }),
+    ChangedPairing: ($, { pairing }) => $.evolve({ pairing }),
     PressedTrigger: ($) => $.run(OpenChainDialog.make()),
     RequestedClose: ($) => $.run(CloseChainDialog.make()),
     ChangedQuery: ($, { query }) => $.evolve({ query }),
@@ -406,8 +415,12 @@ const ChainModalNoDeps = Html.component({
         ? $.evolve({ held: { _tag: "Disconnect" } })
         : $.run(DisconnectWallet.make()),
     // Once nothing is guarded the question no longer applies.
-    ChangedLeaveGuarded: ($, { guarded }) =>
-      $.evolve({ guarded, held: guarded ? $.model.held : null }),
+    ChangedLeaveGuarded: ($, { guarded, requestOpen }) =>
+      $.evolve({
+        guarded,
+        requestOpen,
+        held: guarded ? $.model.held : null,
+      }),
     ConfirmedLeave: ($) => {
       const { held } = $.model;
       if (held === null) return $.model;
@@ -427,8 +440,11 @@ const ChainModalNoDeps = Html.component({
         WalletModal.useSync((modal) => modal.chainOpen.changes)
       ).pipe(Stream.map((open) => ChainModalMessage.ChangedOpen({ open })))
     ),
-    leaveGuardedSubscription((guarded) =>
-      ChainModalMessage.ChangedLeaveGuarded({ guarded })
+    leaveGuardedSubscription((guard) =>
+      ChainModalMessage.ChangedLeaveGuarded(guard)
+    ),
+    pairingLinkSubscription((link) =>
+      ChainModalMessage.ChangedPairing({ pairing: link !== null })
     ),
     Subscription.make(
       "selection",
@@ -502,12 +518,13 @@ const ChainModalNoDeps = Html.component({
         onQuery: (query) => ChainModalMessage.ChangedQuery({ query }),
         onClose: ChainModalMessage.RequestedClose(),
         onSelect: (chainId) => ChainModalMessage.ChoseChain({ chainId }),
-        suspended: model.held !== null,
+        suspended: model.held !== null || model.pairing,
       }),
       LeaveConfirmationDialog(h, {
         translator,
         open: model.held !== null,
         resumable: false,
+        requestOpen: model.requestOpen,
         onLeave: ChainModalMessage.ConfirmedLeave(),
         onStay: ChainModalMessage.CancelledLeave(),
       })
@@ -544,13 +561,14 @@ export class SelectChainHere extends Command.Service<SelectChainHere>()(
     Effect.map(
       WalletChainSelection,
       (selection) => (request) =>
-        selection.selectScoped(request).pipe(Effect.orDie)
+        selection.selectScoped(request).pipe(Effect.ignore({ log: true }))
     )
   );
 }
 
 export const WalletChainPickerMessage = UiSchema.TaggedEnum({
   ChangedSelection: { selection: WalletChainSelectionState },
+  ChangedPairing: { pairing: Schema.Boolean },
   ChangedQuery: { query: Schema.String },
   RequestedClose: {},
   ChoseChain: { chainId: WalletRoutingId },
@@ -562,7 +580,7 @@ export const WalletChainPickerEvents = UiSchema.TaggedEnum({
 
 /**
  * The network dialog limited to `chains`, for a surface that needs the
- * wallet on one of them, such as the network-not-supported notice. Mount it
+ * wallet on one of them, such as Earn on an unsupported network. Mount it
  * while it shows: it owns the selections made in it, and its unmount
  * interrupts a pending one.
  */
@@ -572,14 +590,17 @@ const WalletChainPickerNoDeps = Html.component({
   model: Schema.Struct({
     query: Schema.String,
     selection: WalletChainSelectionState,
+    /** The wallet picker shows the pairing link a selection needs. */
+    pairing: Schema.Boolean,
   }),
   message: WalletChainPickerMessage,
   events: WalletChainPickerEvents,
   reads: { wallet: WalletKey, instance: WidgetInstanceKey },
 }).make({
-  init: () => ({ query: "", selection: {} }),
+  init: () => ({ query: "", selection: {}, pairing: false }),
   update: {
     ChangedSelection: ($, { selection }) => $.evolve({ selection }),
+    ChangedPairing: ($, { pairing }) => $.evolve({ pairing }),
     ChangedQuery: ($, { query }) => $.evolve({ query }),
     RequestedClose: ($) => $.emit(WalletChainPickerEvents.Closed()),
     ChoseChain: ($, { chainId }) => {
@@ -600,6 +621,9 @@ const WalletChainPickerNoDeps = Html.component({
         )
       )
     ),
+    pairingLinkSubscription((link) =>
+      WalletChainPickerMessage.ChangedPairing({ pairing: link !== null })
+    ),
   ],
   view: (h, model) =>
     chainSheet(h, {
@@ -613,6 +637,7 @@ const WalletChainPickerNoDeps = Html.component({
       onQuery: (query) => WalletChainPickerMessage.ChangedQuery({ query }),
       onClose: WalletChainPickerMessage.RequestedClose(),
       onSelect: (chainId) => WalletChainPickerMessage.ChoseChain({ chainId }),
+      suspended: model.pairing,
     }),
 });
 

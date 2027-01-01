@@ -1,4 +1,5 @@
 import { HttpResponse, http } from "msw";
+import { parseUnits } from "viem";
 import { userEvent } from "vitest/browser";
 
 import {
@@ -37,15 +38,18 @@ type Rewards = Readonly<Record<string, unknown>> | "fail" | "hang";
  * A wallet with a deposit in a Trust vault that runs a campaign, its unpaid
  * rewards as a campaign `locked` balance, and `rewards` as the wallet's
  * rewards in it: an object, a failing request, or one that never answers.
+ * `balance` is what the wallet deposited.
  */
 const campaignSetup = async (
   worker: TestWorker,
   {
     rewards,
+    balance = "25000",
     payouts = 7,
     campaign,
   }: {
     readonly rewards: Rewards;
+    readonly balance?: string;
     readonly payouts?: number;
     /** Overrides of the yield's campaign. */
     readonly campaign?: Readonly<Record<string, unknown>>;
@@ -74,9 +78,9 @@ const campaignSetup = async (
               yieldBalanceFixture({
                 address: base.account,
                 type: "active",
-                amount: "25000",
-                amountRaw: "25000000000000000000000",
-                amountUsd: "25000",
+                amount: balance,
+                amountRaw: parseUnits(balance, usda.decimals).toString(),
+                amountUsd: balance,
                 token: usda,
                 pendingActions: [],
               }),
@@ -317,6 +321,7 @@ describe("Campaign rewards on positions", () => {
         totals: { earned: "0", paid: "0", unpaid: "0" },
         inputTokenTotals: { earned: "0", paid: "0", unpaid: "0" },
       },
+      balance: "6.5",
       payouts: 0,
     });
     const app = await openPositions();
@@ -340,6 +345,30 @@ describe("Campaign rewards on positions", () => {
     // Before the first payout, the payouts list is left out.
     await expect
       .element(app.getByTestId("campaign-rewards__payouts"))
+      .not.toBeInTheDocument();
+
+    await app.unmount();
+  });
+
+  it("asks for no second deposit while a top-up isn't counted yet", async ({
+    worker,
+  }) => {
+    // The position holds 25,000 USDA, but the rewards still count 2 of 10.
+    const { openPositions } = await campaignSetup(worker, {
+      rewards: qualification("below_threshold", "2", "0"),
+    });
+    const app = await openPositions();
+    await userEvent.click(app.getByText("Trust USDA Earn").first());
+
+    await expect
+      .element(
+        app
+          .getByTestId("campaign-rewards__notice-deposit-pending")
+          .getByText(/nothing more to deposit/)
+      )
+      .toBeVisible();
+    await expect
+      .element(app.getByTestId("campaign-rewards__notice-below-minimum"))
       .not.toBeInTheDocument();
 
     await app.unmount();
@@ -514,6 +543,8 @@ describe("Campaign rewards on positions", () => {
   }) => {
     const { openPositions, recoverRewards } = await campaignSetup(worker, {
       rewards: "fail",
+      // A paused campaign, whose rewards don't build up.
+      campaign: { status: "paused" },
     });
     const app = await openPositions();
     await userEvent.click(app.getByText("Trust USDA Earn").first());
@@ -522,7 +553,7 @@ describe("Campaign rewards on positions", () => {
     await expect
       .element(
         unavailable.getByText(
-          "Campaign rewards can't be loaded right now. Your rewards are safe and keep building up."
+          "Campaign rewards can't be loaded right now. Your rewards are safe."
         )
       )
       .toBeVisible();

@@ -68,6 +68,7 @@ export const walletShare = (
   connection: NormalizedWalletState = disconnectedNormalizedWalletState
 ): WalletShare => ({
   ready: true,
+  unavailable: false,
   connection,
   choices: walletChoices({
     connection,

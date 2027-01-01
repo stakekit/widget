@@ -15,9 +15,10 @@ import { WalletService } from "../services/wallet/wallet-service.ts";
 import type { WalletState } from "../services/wallet/wallet-state.ts";
 
 /**
- * Facts after which wallet-owned resources may differ on-chain: a workflow's
- * confirmations and settlement while it is open, its disposal, and a change
- * of the owner's External Transaction Requests.
+ * Facts after which wallet-owned resources may differ: a workflow's
+ * confirmations and settlement while it is open, its disposal, a Held Hash
+ * registered after it, and a change of the owner's External Transaction
+ * Requests.
  */
 type TransactionWorkflowResourceEvent = Extract<
   WidgetDomainEvent,
@@ -100,8 +101,8 @@ const isCurrentWalletScopeOwner = (
 
 /**
  * Refreshes what a Transaction Workflow or an External Transaction Request
- * changed on-chain: on each confirmation, when a workflow ends and when the
- * owner's requests change, the owner's balances, positions and activity at
+ * changed: on each confirmation, when a workflow ends, when a Held Hash is
+ * registered and when the owner's requests change, the owner's balances, positions and activity at
  * once, then a few rounds of reconciliation while that owner stays
  * connected. The Wallet Scope runs it as a Subscription.
  */

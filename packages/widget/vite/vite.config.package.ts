@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { defineConfig, mergeConfig } from "vite";
+import { defineConfig, mergeConfig, type Rolldown } from "vite";
 
 import { hostBundlerOutputPlugin } from "./host-bundler-output.ts";
 import { optionalPeerDependenciesPlugin } from "./optional-peer-dependencies.ts";
@@ -47,10 +47,15 @@ export default defineConfig(
       rolldownOptions: {
         output: {
           minify: true,
-          // Their own directory, so `sideEffects` in package.json can name
-          // them: AppKit's chunks register its dialog's elements on import,
-          // and a host drops them if the package calls them side-effect-free.
-          chunkFileNames: "chunks/[name]-[hash].js",
+          // Lazy chunks get their own directory, so `sideEffects` in
+          // package.json can name them: AppKit's register its dialog's
+          // elements on import, and a host drops them if the package calls
+          // them side-effect-free. Naming the static chunks too would make
+          // esbuild hosts keep the whole element for one imported constant.
+          chunkFileNames: ({ isDynamicEntry }: Rolldown.PreRenderedChunk) =>
+            isDynamicEntry
+              ? "chunks/lazy/[name]-[hash].js"
+              : "chunks/[name]-[hash].js",
         },
       },
       sourcemap: false,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Fiber, Layer, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 
 import {
@@ -22,6 +22,7 @@ import {
   YieldResourceSource,
 } from "../../../src/services/api/resource-sources.ts";
 import { yieldApiYieldFixture } from "../../fixtures/index.ts";
+import { advance, flush } from "../../support/queries.ts";
 import { makeTestStakeKitApiLayer } from "../../support/stakekit-api-layer.ts";
 
 const config = {
@@ -174,12 +175,52 @@ const countRequests = (call: ApiCall) =>
       );
     };
 
-    yield* call
+    const fiber = yield* call
       .run(context)
-      .pipe(Effect.flip, Effect.provideService(FetchHttpClient.Fetch, fetch));
+      .pipe(
+        Effect.flip,
+        Effect.provideService(FetchHttpClient.Fetch, fetch),
+        Effect.forkScoped
+      );
+    // One step per possible retry: a delay only starts once its request ends.
+    for (const _ of [1, 2, 3]) yield* advance("5 seconds");
+    yield* Fiber.join(fiber);
 
     return requests;
   }).pipe(Effect.scoped);
+
+/** The Health read against an API that answers with `responses` in turn. */
+const readHealth = (responses: ReadonlyArray<() => Promise<Response>>) =>
+  Effect.gen(function* () {
+    const context = yield* Layer.build(makeTestStakeKitApiLayer(config));
+    let requests = 0;
+    const fetch: typeof globalThis.fetch = () => {
+      const respond = responses[Math.min(requests, responses.length - 1)];
+      requests += 1;
+      return respond ? respond() : Promise.reject(new Error("no response"));
+    };
+    const fiber = yield* Context.get(
+      context,
+      YieldResourceSource
+    ).getHealth.pipe(
+      Effect.result,
+      Effect.provideService(FetchHttpClient.Fetch, fetch),
+      Effect.forkScoped
+    );
+    yield* flush;
+    return { fiber, requests: () => requests };
+  });
+
+const failing =
+  (status: number, headers: Record<string, string> = {}) =>
+  () =>
+    Promise.resolve(
+      Response.json({ message: "unavailable" }, { headers, status })
+    );
+const healthy = () =>
+  Promise.resolve(
+    Response.json({ status: "OK", timestamp: "2026-07-23T00:00:00.000Z" })
+  );
 
 describe("API transport retries", () => {
   for (const write of writes) {
@@ -197,4 +238,59 @@ describe("API transport retries", () => {
       })
     );
   }
+
+  it.effect.each([
+    { failure: "a 502", respond: failing(502) },
+    { failure: "a 429", respond: failing(429) },
+    {
+      failure: "a dropped connection",
+      respond: () => Promise.reject<Response>(new TypeError("Failed to fetch")),
+    },
+  ])("outlasts a second of $failure", ({ respond }) =>
+    Effect.gen(function* () {
+      const read = yield* readHealth([respond, respond, respond, healthy]);
+      expect(read.requests()).toBe(1);
+
+      yield* advance("200 millis");
+      expect(read.requests()).toBe(1);
+
+      for (const _ of [1, 2, 3]) yield* advance("1 second");
+      expect(read.requests()).toBeGreaterThan(1);
+      yield* advance("1 second");
+
+      expect(yield* Fiber.join(read.fiber)).toMatchObject({
+        _tag: "Success",
+        success: { status: "OK" },
+      });
+      expect(read.requests()).toBe(4);
+    })
+  );
+
+  it.effect("waits as long as a short Retry-After asks", () =>
+    Effect.gen(function* () {
+      const read = yield* readHealth([
+        failing(429, { "retry-after": "5" }),
+        healthy,
+      ]);
+
+      yield* advance("4900 millis");
+      expect(read.requests()).toBe(1);
+      yield* advance("100 millis");
+
+      expect(yield* Fiber.join(read.fiber)).toMatchObject({ _tag: "Success" });
+      expect(read.requests()).toBe(2);
+    })
+  );
+
+  it.effect("fails at once when Retry-After asks for longer than the cap", () =>
+    Effect.gen(function* () {
+      const read = yield* readHealth([
+        failing(429, { "retry-after": "60" }),
+        healthy,
+      ]);
+
+      expect(yield* Fiber.join(read.fiber)).toMatchObject({ _tag: "Failure" });
+      expect(read.requests()).toBe(1);
+    })
+  );
 });

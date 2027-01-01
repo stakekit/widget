@@ -20,20 +20,32 @@ import {
 } from "../../../domain/earn/confidential-vault.ts";
 import { fromBaseUnits } from "../../../domain/finance/base-units.ts";
 import { Token } from "../../../domain/token/token.ts";
+import {
+  type WalletScopeKey,
+  WalletScopeKeySchema,
+} from "../../../domain/wallet/wallet-scope.ts";
 import { EvmRpc } from "../../../services/evm-rpc/evm-rpc.ts";
+import { HistoryEntries } from "../../../services/navigation/router.ts";
+import { DirectTransactionLedgers } from "../../../services/transaction-workflow/direct-transaction-ledgers.ts";
 import type { DirectTransactionLedger } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import { ZamaService } from "../../../services/zama/zama-service.ts";
 import type { ExecutionSource } from "../model/workflow-input.ts";
 import {
   ConfidentialPreparationSchema,
   ExecutionSourceSchema,
-  LedgerSchema,
 } from "./execution-schemas.ts";
+
+/** The Ledger of the Review shown, for its Wallet Scope. */
+const reviewLedger = Effect.gen(function* () {
+  const history = yield* HistoryEntries;
+  const ledgers = yield* DirectTransactionLedgers;
+  return (owner: WalletScopeKey) => ledgers.of(history.current(), owner);
+});
 
 /**
  * The approve and wrap a confidential deposit of the underlying token needs.
  * Once the wrap was sent it spent what the approvals set, so what the
- * Session's ledger recorded is resumed without reading the allowance again.
+ * Ledger recorded is resumed without reading the allowance again.
  */
 const planConversion = (
   zama: ZamaService["Service"],
@@ -94,17 +106,27 @@ export const ReviewConversionPlan = Schema.Struct({
   gas: Schema.NullOr(Schema.String),
 });
 
+/** Leaves `fallback` for Review, whose price is advisory, and logs why. */
+const unpriced = <A>(fallback: A) =>
+  Effect.catch((cause: unknown) =>
+    Effect.logWarning("Review could not price the conversion.").pipe(
+      Effect.annotateLogs({ cause }),
+      Effect.as(fallback)
+    )
+  );
+
 /**
  * Plans and prices, for Review, the approve and wrap a confidential deposit
- * of the underlying token still needs: what the Session already sent is
- * left out. A plan or estimate that fails leaves the gas unknown.
+ * of the underlying token still needs: what this Review already sent is
+ * left out. A plan or estimate that fails leaves the gas unknown; only a
+ * failed plan leaves out the transactions.
  */
 export class PlanReviewConversion extends Command.Service<PlanReviewConversion>()(
   "@stakekit/widget/features/yield-transaction-flow/PlanReviewConversion",
   {
     args: {
       preparation: ConfidentialPreparationSchema,
-      ledger: LedgerSchema,
+      owner: WalletScopeKeySchema,
       gasFeeToken: Token,
     },
     success: ReviewConversionPlan,
@@ -114,8 +136,10 @@ export class PlanReviewConversion extends Command.Service<PlanReviewConversion>(
     Effect.gen(function* () {
       const zama = yield* ZamaService;
       const rpc = yield* EvmRpc;
-      return ({ preparation, ledger, gasFeeToken }) =>
+      const ledgerOf = yield* reviewLedger;
+      return ({ preparation, owner, gasFeeToken }) =>
         Effect.gen(function* () {
+          const ledger = ledgerOf(owner);
           const sent = yield* Ref.get(ledger);
           const pending = (yield* planConversion(
             zama,
@@ -129,16 +153,9 @@ export class PlanReviewConversion extends Command.Service<PlanReviewConversion>(
               preparation,
               pending,
               gasFeeToken
-            ),
+            ).pipe(unpriced(null)),
           };
-        }).pipe(
-          Effect.catch((cause) =>
-            Effect.logWarning("Review could not price the conversion.").pipe(
-              Effect.annotateLogs({ cause }),
-              Effect.as({ pending: [], gas: null })
-            )
-          )
-        );
+        }).pipe(unpriced({ pending: [], gas: null }));
     })
   );
 }
@@ -170,25 +187,27 @@ export class PlanConfidentialHandoff extends Command.Service<PlanConfidentialHan
     args: {
       preparation: ConfidentialPreparationSchema,
       prepared: Schema.NullOr(Schema.toType(YieldAction)),
-      ledger: LedgerSchema,
+      owner: WalletScopeKeySchema,
     },
     success: ExecutionSourceSchema,
   }
 ) {
   static readonly layer = this.toLayer(
-    Effect.map(
-      ZamaService,
-      (zama) =>
-        ({ preparation, prepared, ledger }) =>
-          Effect.gen(function* () {
-            return {
-              _tag: "Prepare",
-              conversion: yield* planConversion(zama, ledger, preparation),
-              preparation,
-              prepared,
-              plannedStepTypes: yield* readPlannedSteps(zama, preparation),
-            } satisfies ExecutionSource;
-          })
-    )
+    Effect.gen(function* () {
+      const zama = yield* ZamaService;
+      const ledgerOf = yield* reviewLedger;
+      return ({ preparation, prepared, owner }) =>
+        Effect.gen(function* () {
+          const ledger = ledgerOf(owner);
+          return {
+            _tag: "Prepare",
+            conversion: yield* planConversion(zama, ledger, preparation),
+            ledger,
+            preparation,
+            prepared,
+            plannedStepTypes: yield* readPlannedSteps(zama, preparation),
+          } satisfies ExecutionSource;
+        });
+    })
   );
 }

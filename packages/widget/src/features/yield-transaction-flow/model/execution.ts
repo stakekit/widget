@@ -2,6 +2,8 @@
 import type { TFunction } from "i18next";
 
 import type { TransactionType } from "../../../domain/action/rules.ts";
+import { getConfidentialAssetToken } from "../../../domain/earn/confidential.ts";
+import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import type {
   TransactionHash,
   YieldId,
@@ -46,6 +48,32 @@ export const isYieldTransactionWorkflowFinished = ({
   phase,
 }: TransactionExecution) => phase === "completed" || phase === "disabled";
 
+/** A failure Retry can't fix ends the action: nothing continues it later. */
+export const hasExecutionEnded = ({
+  failure,
+  retryable,
+}: TransactionExecution) => failure !== null && !retryable;
+
+/** The wallet has yet to answer, or Yield to record the request it accepted. */
+export const awaitsWallet = ({ phase, transactions }: TransactionExecution) =>
+  phase === "signing" ||
+  transactions.some(({ external }) => external?.registered === false);
+
+/**
+ * The symbol of the Confidential Token a deposit's tokens are already wrapped
+ * into, which the same deposit submitted again would wrap more of; null
+ * before its wrap confirmed.
+ */
+export const wrappedTokenOf = (
+  { transactions }: TransactionExecution,
+  yieldDto: EarnYieldWithProvider
+) =>
+  transactions.some(
+    ({ done, kind, type }) => done && kind === "Direct" && type === "WRAP"
+  )
+    ? (getConfidentialAssetToken(yieldDto)?.symbol ?? null)
+    : null;
+
 /** One row of Steps: a transaction, or the step that prepares the action. */
 export type YieldStepRow = Readonly<{
   readonly done: boolean;
@@ -57,8 +85,8 @@ export type YieldStepRow = Readonly<{
   readonly hash: TransactionHash | null;
   readonly id: string;
   readonly phases: TransactionPhaseProgress;
-  /** A preparation the API rejected: only going back can change it. */
-  readonly rejected?: boolean;
+  /** Why a preparation failed. */
+  readonly failure?: TransactionExecution["failure"];
   readonly type: TransactionType | "DECRYPT" | "ENCRYPT" | "RESET_APPROVAL";
 }>;
 
@@ -89,7 +117,7 @@ const toPreparationRow = (
     hash: null,
     id,
     phases: done ? preparationDone : pending,
-    rejected: active && failed && !execution.retryable,
+    failure: active ? execution.failure : null,
     type,
   };
 };
@@ -158,9 +186,10 @@ export const getYieldTransactionStepsView = (
     numbered: preparation === null,
     // A previous confirmation cannot recover a request Yield hasn't saved.
     resumable:
-      transactions.find(({ external }) => external !== null)?.external
+      !hasExecutionEnded(execution) &&
+      (transactions.find(({ external }) => external !== null)?.external
         ?.registered ??
-      transactions.some(({ done, kind }) => kind === "Yield" && done),
+        transactions.some(({ done, kind }) => kind === "Yield" && done)),
     txStates,
     yieldId,
   } as const;

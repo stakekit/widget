@@ -9,7 +9,10 @@ import { standaloneTranslator } from "../../../src/services/translation/widget-t
 /** A flow asking before it is left. */
 const AskingFlow = Html.component({
   name: "AskingFlow",
-  props: Schema.Struct({ resumable: Schema.Boolean }),
+  props: Schema.Struct({
+    resumable: Schema.Boolean,
+    requestOpen: Schema.Boolean,
+  }),
   model: Schema.Null,
   message: Schema.Literals(["Leave", "Stay"]),
 }).make({
@@ -19,7 +22,7 @@ const AskingFlow = Html.component({
     LeaveConfirmationDialog(h, {
       translator: standaloneTranslator(),
       open: true,
-      resumable: h.props.resumable,
+      ...h.props,
       onLeave: "Leave",
       onStay: "Stay",
     }),
@@ -34,16 +37,41 @@ describe("Leave Confirmation dialog", () => {
     "says an action that continues from Activity can be finished later",
     () =>
       Effect.gen(function* () {
-        const s = yield* HtmlScene.make(AskingFlow, { resumable: true });
+        const s = yield* HtmlScene.make(AskingFlow, {
+          requestOpen: false,
+          resumable: true,
+        });
         s.expect(dialog).toHaveText(
           /^(?![\s\S]*start again)[\s\S]*If you leave now, you can finish the remaining steps later from Activity\./
         );
       })
   );
 
+  it.effect.each([
+    [false, "any steps after it won't be completed."],
+    [true, "you can finish any steps after it later from Activity."],
+  ] as const)(
+    "says a request the wallet has not answered can still be approved there (resumable: %s)",
+    ([resumable, rest]) =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(AskingFlow, {
+          requestOpen: true,
+          resumable,
+        });
+        s.expect(dialog).toHaveText(
+          new RegExp(
+            `The request is still open in your wallet and can still be approved there\\. If you leave now, ${RegExp.escape(rest)}`
+          )
+        );
+      })
+  );
+
   it.effect("never tells the user to start again", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(AskingFlow, { resumable: false });
+      const s = yield* HtmlScene.make(AskingFlow, {
+        requestOpen: false,
+        resumable: false,
+      });
       s.expect(dialog).toHaveText(
         /^(?![\s\S]*(?:start again|Activity))[\s\S]*If you leave now, its remaining steps won't be completed\./
       );

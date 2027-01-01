@@ -49,11 +49,9 @@ const hostLocalStorage = {
   "host:wallet_connect:theme": '"dark"',
   "host:wc_settings": "{}",
 };
-// The widget's own: the chains its EVM WalletConnect session was requested
-// for, and the protocol's hint that it may hold sessions.
+// The widget's own: the chains its EVM WalletConnect session was requested for.
 const widgetLocalStorage = {
   "sk-widget@1//wagmi.walletConnect.requestedChains": "[1]",
-  "sk-widget@1//walletConnectSessions": "false",
 };
 
 it("keeps the page's localStorage keys naming WalletConnect when WalletConnect loads", async ({

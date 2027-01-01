@@ -12,6 +12,8 @@ import { Effect } from "effect";
 import { getSolanaConnectors } from "../../../src/services/wallet/internal/adapters/solana/solana-connector.ts";
 import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors.ts";
 import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
+import { runWalletEffect } from "../../support/run-wallet-effect.ts";
+import { stubWalletModal } from "../../support/wallet-modal.ts";
 
 /** A wallet-adapter whose readyState the test moves, as the SDK does when an extension injects late. */
 type FakeSolanaAdapter = {
@@ -53,7 +55,9 @@ const descriptorsFor = (adapters: ReadonlyArray<FakeSolanaAdapter>) =>
       source: "fallback",
     })),
     connection: new Connection("https://api.mainnet-beta.solana.com"),
+    runWalletEffect,
     walletCatalogue: "default",
+    walletModal: stubWalletModal(),
   }).wallets.map((createWallet) => createWallet({} as never));
 
 const detect = (wallet: WalletDescriptor | undefined) =>

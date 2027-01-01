@@ -43,14 +43,14 @@ export class DisconnectFromHeader extends Command.Service<DisconnectFromHeader>(
       return () =>
         tracking
           .trackEvent(trackEventDetail("Widget disconnect clicked"))
-          .pipe(Effect.andThen(wallet.logout), Effect.orDie);
+          .pipe(Effect.andThen(wallet.logout));
     })
   );
 }
 
 const DisconnectButtonMessage = UiSchema.TaggedEnum({
   Pressed: {},
-  ChangedLeaveGuarded: { guarded: Schema.Boolean },
+  ChangedLeaveGuarded: { guarded: Schema.Boolean, requestOpen: Schema.Boolean },
   ConfirmedLeave: {},
   CancelledLeave: {},
 });
@@ -69,30 +69,32 @@ const DisconnectButtonNoDeps = Html.component({
   model: Schema.Struct({
     /** A live Execution would be abandoned by disconnecting. */
     guarded: Schema.Boolean,
+    /** Its wallet could still send what it was asked for. */
+    requestOpen: Schema.Boolean,
     asking: Schema.Boolean,
   }),
   message: DisconnectButtonMessage,
   reads: { instance: WidgetInstanceKey },
 }).make({
-  init: () => ({ guarded: false, asking: false }),
+  init: () => ({ guarded: false, requestOpen: false, asking: false }),
   update: {
     Pressed: ($) =>
       $.model.guarded
         ? $.evolve({ asking: true })
         : $.run(DisconnectFromHeader.make()),
     // Once nothing is guarded the question no longer applies.
-    ChangedLeaveGuarded: ($, { guarded }) =>
-      $.evolve({ guarded, asking: guarded && $.model.asking }),
+    ChangedLeaveGuarded: ($, { guarded, requestOpen }) =>
+      $.evolve({ guarded, requestOpen, asking: guarded && $.model.asking }),
     ConfirmedLeave: ($) =>
       $.evolve({ asking: false }).run(DisconnectFromHeader.make()),
     CancelledLeave: ($) => $.evolve({ asking: false }),
   },
   subscriptions: () => [
-    leaveGuardedSubscription((guarded) =>
-      DisconnectButtonMessage.ChangedLeaveGuarded({ guarded })
+    leaveGuardedSubscription((guard) =>
+      DisconnectButtonMessage.ChangedLeaveGuarded(guard)
     ),
   ],
-  view: (h, { asking }) => {
+  view: (h, { asking, requestOpen }) => {
     const { translator } = h.reads.instance;
     const { size } = h.props;
     const button = {
@@ -108,6 +110,7 @@ const DisconnectButtonNoDeps = Html.component({
         translator,
         open: asking,
         resumable: false,
+        requestOpen,
         onLeave: DisconnectButtonMessage.ConfirmedLeave(),
         onStay: DisconnectButtonMessage.CancelledLeave(),
       })

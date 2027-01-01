@@ -3,7 +3,7 @@ export {
   EntryBalanceReveal,
 } from "./model/confidential-token-balance.ts";
 export { exitNetworkFeeNotes } from "./model/network-fee-notes.ts";
-export { blockerLabel } from "./model/blocker-label.ts";
+export { blockerLabel, blockerRetry } from "./model/blocker-label.ts";
 export {
   getYieldAmountConstraints,
   projectYieldEntry,

@@ -1,15 +1,15 @@
 import { isEvmWalletNetwork } from "../../../domain/wallet/network.ts";
 import {
-  sameWalletScopeOwner,
   walletScopeOwnerKey,
   type WalletScopeOwnerKey,
 } from "../../../domain/wallet/wallet-scope.ts";
 import type { ExternalProviderSnapshot } from "../../config/external-provider-snapshot.ts";
 import { canTrackExternalRequests } from "../../wallet/external-provider.ts";
+import { isConnectorWithHostChain } from "../../wallet/wallet-connectors.ts";
 import type { WalletState } from "../../wallet/wallet-state.ts";
 
-/** Whose requests are followed, and the host wallet that answers for them. */
-export type Observer = {
+/** Whose requests are followed, and the host wallet answering for them now. */
+type Observer = {
   readonly owner: WalletScopeOwnerKey;
   readonly host: ExternalProviderSnapshot;
 };
@@ -29,18 +29,14 @@ export const observerOf = (
   const address = isEvmWalletNetwork(owner.network)
     ? host.currentAddress.toLowerCase()
     : host.currentAddress;
+  const { chain, connector } = connection;
+  const hostChain = isConnectorWithHostChain(connector)
+    ? connector.hostChainFor(host.currentChain)
+    : host.currentChain;
   if (
     owner.address !== address ||
-    (host.currentChain !== undefined &&
-      host.currentChain !== connection.chain.id)
+    (hostChain !== undefined && hostChain !== chain.id)
   )
     return null;
   return { owner, host };
 };
-
-export const sameObserver = (left: Observer | null, right: Observer | null) =>
-  left === right ||
-  (left !== null &&
-    right !== null &&
-    left.host.provider === right.host.provider &&
-    sameWalletScopeOwner(left.owner, right.owner));

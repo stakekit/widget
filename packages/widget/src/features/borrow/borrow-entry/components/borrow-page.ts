@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -35,6 +35,7 @@ import {
   unavailableFigure,
 } from "../../../../shared/lib/number-format.ts";
 import {
+  Button,
   EmptyState,
   LoadingRegion,
   Notice,
@@ -91,6 +92,7 @@ export const BorrowPageMessage = UiSchema.TaggedEnum({
   ToggledDetails: { section: DetailsSectionSchema, open: Schema.Boolean },
   PressedRetryCatalog: {},
   PressedRetryRead: {},
+  PressedRetryPosition: {},
   SettledMarkets: {},
   PressedReview: {},
   ShowedReview: { intake: Schema.toType(BorrowEntryReviewIntake) },
@@ -154,12 +156,15 @@ const entryView = (
   queries: Results
 ): BorrowEntryView => {
   const form = borrowFormOf(reads.entry.form, owner);
-  const tokenBalances = AsyncResult.isSuccess(queries.tokenBalances)
-    ? queries.tokenBalances.value
-    : null;
+  const tokenBalances = Option.getOrNull(
+    AsyncResult.value(queries.tokenBalances)
+  );
   return {
     ...resolveBorrowEntryView({
-      integrationsResult: queries.integrations,
+      integrationsResult: AsyncResult.map(
+        queries.integrations,
+        ({ items }) => items
+      ),
       intent: form.intent,
       key: new BorrowEntryViewKey({
         network: owner.network,
@@ -204,7 +209,7 @@ export class RetryBorrowCatalog extends Command.Service<RetryBorrowCatalog>()(
 }
 
 /** Retry only the missing prerequisite, retaining the form and its choices. */
-class RetryBorrowRead extends Command.Service<RetryBorrowRead>()(
+export class RetryBorrowRead extends Command.Service<RetryBorrowRead>()(
   "@stakekit/widget/features/borrow/RetryBorrowRead",
   {
     args: {
@@ -312,6 +317,11 @@ export const BorrowEntryPageNoDeps = Html.component({
               }),
             })
           );
+    /** What the user chose; the form may show a default instead. */
+    const chosen =
+      owner === undefined
+        ? null
+        : borrowFormOf($.reads.entry.form, owner).intent;
     const view = () =>
       borrowScope === undefined
         ? null
@@ -357,6 +367,9 @@ export const BorrowEntryPageNoDeps = Html.component({
       case "ChangedSheetQuery":
         return $.evolve({ query: message.query });
       case "ChoseMarket":
+        if (chosen?.selectedMarketId === message.marketId) {
+          return $.evolve({ sheet: null, query: "" });
+        }
         return changeForm({ type: "market/select", marketId: message.marketId })
           .evolve({ sheet: null, query: "" })
           .run(
@@ -368,7 +381,11 @@ export const BorrowEntryPageNoDeps = Html.component({
           (option) =>
             decodeTokenId(option.collateralToken.token) === message.tokenId
         )?.collateralToken;
-        if (current === null || collateralToken === undefined) {
+        if (
+          current === null ||
+          collateralToken === undefined ||
+          chosen?.selectedCollateralTokenId === message.tokenId
+        ) {
           return $.evolve({ sheet: null, query: "" });
         }
         return changeForm({
@@ -398,6 +415,10 @@ export const BorrowEntryPageNoDeps = Html.component({
           ? $.run(RetryBorrowRead.make({ owner, read }))
           : $.model;
       }
+      case "PressedRetryPosition":
+        return owner === undefined
+          ? $.model
+          : $.run(RetryBorrowRead.make({ owner, read: "position" }));
       case "PressedRetryCatalog": {
         if (owner === undefined) return $.model;
         return $.run(
@@ -626,7 +647,7 @@ const flowDetails = (
     intake.details,
     AsyncResult.isSuccess(queries.markets) ? queries.markets.value.items : null,
     AsyncResult.isSuccess(queries.integrations)
-      ? queries.integrations.value
+      ? queries.integrations.value.items
       : null
   );
   return borrowMarketDetails(h, {
@@ -781,7 +802,7 @@ const borrowForm = (
             amount: amount.toString(10),
           }),
         max: view.canSelectCollateralMaxAmount
-          ? BorrowPageMessage.PressedCollateralMax()
+          ? { onPress: BorrowPageMessage.PressedCollateralMax() }
           : undefined,
         usdValue: selectedCollateralToken.priceUsd.gt(0)
           ? view.collateralAmount.multipliedBy(selectedCollateralToken.priceUsd)
@@ -790,6 +811,20 @@ const borrowForm = (
           ? t("borrow.form.validation.wallet_balance")
           : null,
       }),
+      !view.positionUpToDate &&
+        Notice(h, {
+          tone: "warning",
+          testId: "borrow-form-not-up-to-date",
+          title: t("positions.not_up_to_date"),
+          body: t("borrow.form.not_up_to_date"),
+          actions: [
+            Button(h, {
+              size: "sm",
+              label: t("shared.retry"),
+              onPress: BorrowPageMessage.PressedRetryPosition(),
+            }),
+          ],
+        }),
       borrowFormDetails(h, {
         translator,
         hasAmounts: validation.hasAmounts,
@@ -810,7 +845,8 @@ const borrowForm = (
           ? BorrowPageMessage.PressedRetryRead()
           : null;
       case "position":
-        return borrowPositionsFailed(queries)
+        return selectedMarket !== null &&
+          borrowPositionsFailed(queries, selectedMarket.integrationId)
           ? BorrowPageMessage.PressedRetryRead()
           : null;
       case "catalog":

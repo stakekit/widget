@@ -7,8 +7,10 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
 } from "vitest";
 
+import { skSelector } from "../../../src/ui/sk-attributes.ts";
 import { mockWalletListFactory } from "../../journeys/support/mock-connector.ts";
 import { yieldApiRoute } from "../../mocks/api-routes.ts";
 import { network } from "../../mocks/network.ts";
@@ -146,6 +148,126 @@ describe("yield-chain-state and switchChain", () => {
     });
   });
 
+  it("drops a supported chain it does not know with a warning", async () => {
+    const { externalProviders, setup } = hostWallet();
+    const widget = await mountYieldWidget(
+      {
+        ...base,
+        externalProviders: {
+          ...externalProviders,
+          supportedChainIds: [1, 10, 324],
+        },
+      },
+      { setup }
+    );
+    await onChain(widget, 1);
+
+    expect(chainStates(widget.events).at(-1)?.chainIds).toEqual([1, 10]);
+    expect(
+      widget.events.filter(({ type }) => type.startsWith("yield-config-"))
+    ).toEqual([
+      {
+        type: "yield-config-warning",
+        detail: {
+          path: "externalProviders.supportedChainIds",
+          message: "324 is not a chain the widget supports; entry dropped",
+        },
+      },
+    ]);
+    await widget.switchChain(324);
+    expect(widget.events.at(-1)).toMatchObject({
+      type: "yield-config-warning",
+      detail: { path: "switchChain" },
+    });
+  });
+
+  it("applies the wallet of a rejected update at once, and the rest once the host repairs it", async () => {
+    const { externalProviders, setup } = hostWallet();
+    const addresses: Array<string> = [];
+    const widget = await mountYieldWidget(
+      { ...base, language: "en", externalProviders },
+      {
+        setup,
+        listeners: {
+          "yield-track": ({ detail }) => {
+            if (detail.event === "Connected wallet") {
+              addresses.push(detail.properties.address);
+            }
+          },
+        },
+      }
+    );
+    await onChain(widget, 1);
+
+    // A framework writes only the props that changed.
+    const second = "0x0000000000000000000000000000000000000002";
+    await widget.update({
+      language: "de",
+      externalProviders: {
+        ...externalProviders,
+        currentAddress: second,
+        currentChain: 10,
+      },
+    });
+    await onChain(widget, 10);
+    await expect.poll(() => addresses.at(-1)).toBe(second);
+    const language = () =>
+      widget.root
+        .querySelector(skSelector("data-sk-root"))
+        ?.getAttribute("lang");
+    expect(language()).toBe("en");
+
+    await widget.update({ language: "fr" });
+    expect(language()).toBe("fr");
+    expect(
+      widget.events.filter(({ type }) => type === "yield-config-error")
+    ).toEqual([
+      {
+        type: "yield-config-error",
+        detail: { issues: [{ path: "language", message: "invalid value" }] },
+      },
+    ]);
+  });
+
+  it("disconnects the account an invalid wallet leaves, until a valid one arrives", async () => {
+    const { externalProviders, setup } = hostWallet();
+    const widget = await mountYieldWidget(
+      { ...base, externalProviders },
+      { setup }
+    );
+    const account = () =>
+      widget.root.querySelector('[data-testid="wallet-account-trigger"]')
+        ?.textContent ?? "";
+    await expect.poll(account).toContain("0x00…0001");
+
+    const second = {
+      ...externalProviders,
+      currentAddress: "0x0000000000000000000000000000000000000002",
+    };
+    await widget.update({
+      externalProviders: { ...second, currentChain: "0x1" },
+    });
+    await expect.poll(account).toBe("");
+
+    await widget.update({ externalProviders: second });
+    await expect.poll(account).toContain("0x00…0002");
+    expect(
+      widget.events.filter(({ type }) => type === "yield-config-error")
+    ).toEqual([
+      {
+        type: "yield-config-error",
+        detail: {
+          issues: [
+            {
+              path: "externalProviders.currentChain",
+              message: "invalid value",
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
   it("keeps the root across a synchronous move", async () => {
     const widget = await mountWithHostWallet();
     await onChain(widget, 1);
@@ -248,13 +370,28 @@ describe("the widget's own wallet", () => {
     await onChain(widget, 10);
   });
 
+  it.each(["embed=false", "embed=0", "embed="])(
+    "keeps its wallet list on a page opened with ?%s",
+    async (search) => {
+      const testPage = window.location.href;
+      onTestFinished(() => window.history.replaceState(null, "", testPage));
+      window.history.replaceState(null, "", `?${search}`);
+
+      const widget = await mountYieldWidget(base, {
+        wallets: ownWallet({ canSwitchChain: true }),
+      });
+
+      await onChain(widget, 1);
+    }
+  );
+
   it("reports no chain state for a wallet that cannot switch", async () => {
     const widget = await mountYieldWidget(base, {
       wallets: ownWallet({ canSwitchChain: false }),
     });
     // Connected: the wallet runs the instance's account reads.
     await expect
-      .poll(() => widget.root.querySelector("[data-sk-root]"))
+      .poll(() => widget.root.querySelector(skSelector("data-sk-root")))
       .not.toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 500));
 

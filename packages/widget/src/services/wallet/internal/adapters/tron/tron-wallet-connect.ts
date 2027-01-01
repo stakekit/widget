@@ -61,13 +61,9 @@ export const makeTronWalletConnect = ({
       })
   );
 
-  const restoredSession = protocol
-    .sessions("tron")
-    .pipe(
-      Effect.map((sessions) =>
-        sessions.find((session) => mainnetAddress(session) !== undefined)
-      )
-    );
+  const usable = (sessions: ReadonlyArray<WalletConnectSession>) =>
+    sessions.find((session) => mainnetAddress(session) !== undefined);
+  const restoredSession = protocol.sessions("tron").pipe(Effect.map(usable));
 
   const release = () => {
     connection?.unsubscribe();
@@ -91,27 +87,25 @@ export const makeTronWalletConnect = ({
       runWalletEffect(
         attempts.run(
           Effect.gen(function* () {
-            const session = yield* restoredSession.pipe(
-              Effect.filterOrElse(Predicate.isNotUndefined, () =>
-                isReconnecting
-                  ? Effect.fail(
+            const session = yield* isReconnecting
+              ? restoredSession.pipe(
+                  Effect.filterOrFail(
+                    Predicate.isNotUndefined,
+                    () =>
                       new WalletIntegrationError({
                         message: "No Tron WalletConnect session to restore",
                         operation: "tron-reconnect",
                       })
-                    )
-                  : protocol.connect({
-                      namespace: "tron",
-                      chains: [mainnet],
-                      requiredMethods: [],
-                      optionalMethods: [
-                        "tron_signTransaction",
-                        "tron_signMessage",
-                      ],
-                      events: ["accountsChanged"],
-                    })
-              )
-            );
+                  )
+                )
+              : protocol.connect({
+                  namespace: "tron",
+                  chains: [mainnet],
+                  requiredMethods: [],
+                  optionalMethods: ["tron_signTransaction", "tron_signMessage"],
+                  events: ["accountsChanged"],
+                  reuse: usable,
+                });
             const address = mainnetAddress(session);
             if (address === undefined) {
               return yield* new WalletIntegrationError({

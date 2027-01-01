@@ -1,4 +1,3 @@
-import type { Connector } from "@wagmi/core";
 import { Effect, Schema, Stream } from "effect";
 import { Base64 } from "effect/encoding";
 import type { Chain } from "viem";
@@ -12,7 +11,7 @@ import type { WalletNetwork } from "../../../../domain/wallet/network.ts";
 import { sameWalletScopeOwner } from "../../../../domain/wallet/wallet-scope.ts";
 import { config } from "../../../../shared/config/widget-defaults.ts";
 import type { WidgetPersistence } from "../../../persistence/widget-persistence.ts";
-import { isConnectorWithFilteredChains } from "../../wallet-connectors.ts";
+import { connectorChainsStream } from "../../wallet-connectors.ts";
 import {
   disconnectedLedgerConnectorState,
   disconnectedNormalizedWalletState,
@@ -31,6 +30,7 @@ import type { EvmChainsMap } from "../adapters/evm/chains.ts";
 import { isExternalProviderConnector } from "../adapters/external-provider/index.ts";
 import { isLedgerLiveConnector } from "../adapters/ledger/ledger-live-connector-meta.ts";
 import type { SubstrateChainsMap } from "../adapters/substrate/chains.ts";
+import { answerLimit } from "../platform/wagmi-operations.ts";
 import type { WalletRoutingContext } from "./router.ts";
 import type { WalletController } from "./wagmi-config.ts";
 
@@ -313,20 +313,6 @@ export const transitionalWalletState = (
   );
 };
 
-const makeConnectorChainsStream = ({
-  connector,
-  defaultEvmChains,
-}: {
-  readonly connector: Connector | undefined;
-  readonly defaultEvmChains: Chain[];
-}) => {
-  if (!connector || !isConnectorWithFilteredChains(connector)) {
-    return Stream.succeed(defaultEvmChains);
-  }
-
-  return connector.$filteredChains.pipe(Stream.changes);
-};
-
 const makeLedgerConnectorStateStream = (
   connector: WalletCoreState["connection"]["connector"]
 ) => {
@@ -351,6 +337,11 @@ const makeLedgerConnectorStateStream = (
   );
 };
 
+const logDegradedSlice = (slice: string, cause: unknown) =>
+  Effect.logWarning("Wallet state enrichment degraded").pipe(
+    Effect.annotateLogs({ cause, slice })
+  );
+
 const makeCosmosChainWalletStream = (
   connector: WalletCoreState["connection"]["connector"]
 ) => {
@@ -361,29 +352,53 @@ const makeCosmosChainWalletStream = (
   return connector.$chainWallet.pipe(Stream.changes);
 };
 
-const getCosmosAdditionalAddresses = Effect.fn("getCosmosAdditionalAddresses")(
-  function* ({
-    address,
-    chainWallet,
-    readStoredPublicKeys,
-  }: {
-    readonly address: WalletAddressType;
-    readonly chainWallet: CosmosChainWallet;
-    readonly readStoredPublicKeys: WidgetPersistence["Service"]["readStoredPublicKeys"];
-  }) {
-    const storedPublicKeys = yield* readStoredPublicKeys;
-    const storedPublicKey = storedPublicKeys[address];
-    const cosmosPubKey = storedPublicKey
-      ? storedPublicKey
-      : yield* chainWallet.getAccount.pipe(
-          Effect.map((account) => Base64.encode(account.pubkey))
-        );
+type AdditionalAddressesRead = {
+  readonly addresses: Effect.Effect<AdditionalAddresses | null>;
+  /** Whether `addresses` waits for the wallet, `answerLimit` at most. */
+  readonly asksWallet: boolean;
+};
 
-    return yield* Schema.decodeEffect(AdditionalAddresses)({ cosmosPubKey });
-  }
-);
+const noAdditionalAddresses: AdditionalAddressesRead = {
+  addresses: Effect.succeed(null),
+  asksWallet: false,
+};
 
-const makeAdditionalAddresses = Effect.fn("makeAdditionalAddresses")(
+const readCosmosAdditionalAddresses = Effect.fn(
+  "readCosmosAdditionalAddresses"
+)(function* ({
+  address,
+  chainWallet,
+  readStoredPublicKeys,
+}: {
+  readonly address: WalletAddressType;
+  readonly chainWallet: CosmosChainWallet;
+  readonly readStoredPublicKeys: WidgetPersistence["Service"]["readStoredPublicKeys"];
+}) {
+  const storedPublicKeys = yield* readStoredPublicKeys;
+  const storedPublicKey = storedPublicKeys[address];
+  const cosmosPubKey = storedPublicKey
+    ? Effect.succeed(storedPublicKey)
+    : chainWallet.getAccount.pipe(
+        Effect.timeout(answerLimit),
+        Effect.map((account) => Base64.encode(account.pubkey))
+      );
+
+  return {
+    addresses: cosmosPubKey.pipe(
+      Effect.flatMap((key) =>
+        Schema.decodeEffect(AdditionalAddresses)({ cosmosPubKey: key })
+      ),
+      Effect.catchCause((cause) =>
+        logDegradedSlice("cosmos-additional-addresses", cause).pipe(
+          Effect.as(null)
+        )
+      )
+    ),
+    asksWallet: !storedPublicKey,
+  } satisfies AdditionalAddressesRead;
+});
+
+const readAdditionalAddresses = Effect.fn("readAdditionalAddresses")(
   function* ({
     chainWallet,
     connection,
@@ -401,21 +416,20 @@ const makeAdditionalAddresses = Effect.fn("makeAdditionalAddresses")(
       !connector ||
       !isCosmosConnector(connector)
     ) {
-      return null;
+      return noAdditionalAddresses;
     }
 
     return yield* Schema.decodeEffect(WalletAddress)(connection.address).pipe(
       Effect.flatMap((address) =>
-        getCosmosAdditionalAddresses({
+        readCosmosAdditionalAddresses({
           address,
           chainWallet,
           readStoredPublicKeys,
         })
       ),
       Effect.catchCause((cause) =>
-        Effect.logWarning("Wallet state enrichment degraded").pipe(
-          Effect.annotateLogs({ cause, slice: "cosmos-additional-addresses" }),
-          Effect.as(null)
+        logDegradedSlice("cosmos-additional-addresses", cause).pipe(
+          Effect.as(noAdditionalAddresses)
         )
       )
     );
@@ -429,14 +443,14 @@ type CompleteWalletState = {
 
 const recoverWalletStateSlice = <A>(slice: string, fallback: A) =>
   Stream.catchCause((cause) =>
-    Stream.fromEffect(
-      Effect.logWarning("Wallet state enrichment degraded").pipe(
-        Effect.annotateLogs({ cause, slice }),
-        Effect.as(fallback)
-      )
-    )
+    Stream.fromEffect(logDegradedSlice(slice, cause).pipe(Effect.as(fallback)))
   );
 
+/**
+ * The wallet's complete states. Without a `previous` one this is the start,
+ * which a wallet that has to be asked for its public key does not hold up: it
+ * gets a connecting state, and the states after it ask the wallet.
+ */
 export const makeCompleteWalletStateStream = ({
   controller,
   previous,
@@ -449,14 +463,27 @@ export const makeCompleteWalletStateStream = ({
   readonly readStoredPublicKeys: WidgetPersistence["Service"]["readStoredPublicKeys"];
 }): Stream.Stream<CompleteWalletState> => {
   const connector = projection.connection.connector;
-  const connectorChains = makeConnectorChainsStream({
-    connector,
-    defaultEvmChains: controller.evmConfig.evmChains,
-  }).pipe(
-    recoverWalletStateSlice("connector-chains", controller.evmConfig.evmChains)
+  // Connectors hold their family's chains; wagmi's carry the host's icons.
+  const configuredChains = new Map<Chain["id"], Chain>(
+    controller.wagmiConfig.chains.map((chain) => [chain.id, chain])
+  );
+  const asConfigured = (chains: ReadonlyArray<Chain>): Chain[] =>
+    chains.map((chain) => configuredChains.get(chain.id) ?? chain);
+  const { evmChains } = controller.evmConfig;
+  const connectorChains = connectorChainsStream(connector, evmChains).pipe(
+    Stream.changes,
+    recoverWalletStateSlice<ReadonlyArray<Chain>>(
+      "connector-chains",
+      evmChains
+    ),
+    Stream.map(asConfigured)
   );
   const ledgerState = makeLedgerConnectorStateStream(connector).pipe(
-    recoverWalletStateSlice("ledger-state", disconnectedLedgerConnectorState)
+    recoverWalletStateSlice("ledger-state", disconnectedLedgerConnectorState),
+    Stream.map((ledger): LedgerConnectorState => ({
+      ...ledger,
+      disabledChains: asConfigured(ledger.disabledChains),
+    }))
   );
   const cosmosChainWallet = makeCosmosChainWalletStream(connector).pipe(
     recoverWalletStateSlice("cosmos-chain-wallet", null)
@@ -466,38 +493,49 @@ export const makeCompleteWalletStateStream = ({
     ledgerState,
     cosmosChainWallet
   ).pipe(
-    Stream.switchMap(([chains, ledger, chainWallet]) =>
-      Stream.fromEffect(
-        makeAdditionalAddresses({
+    Stream.switchMap(([chains, ledger, chainWallet]) => {
+      const input = {
+        connection: projection.connection,
+        connectorChains: chains,
+        controller,
+        forceAddress: config.env.forceAddress,
+        ledgerState: ledger,
+        ...(previous === undefined ? {} : { previous }),
+      };
+      const complete = (state: NormalizedWalletState): CompleteWalletState => ({
+        routing: { actions: controller.actions, state },
+        state: { connection: state, ledger },
+      });
+      return Stream.unwrap(
+        readAdditionalAddresses({
           chainWallet,
           connection: projection.connection,
           readStoredPublicKeys,
         }).pipe(
-          Effect.map((additionalAddresses) => {
-            const state = normalizeWalletState({
-              additionalAddresses,
-              connection: projection.connection,
-              connectorChains: chains,
-              controller,
-              forceAddress: config.env.forceAddress,
-              ledgerState: ledger,
-              ...(previous === undefined ? {} : { previous }),
-            });
-
-            return {
-              routing: {
-                actions: controller.actions,
-                state,
-              },
-              state: {
-                connection: state,
-                ledger,
-              },
-            } satisfies CompleteWalletState;
+          Effect.map(({ addresses, asksWallet }) => {
+            if (asksWallet && previous === undefined) {
+              return Stream.succeed(
+                complete(
+                  transitionalWalletState({
+                    ...input,
+                    additionalAddresses: null,
+                  })
+                )
+              );
+            }
+            return Stream.fromEffect(
+              addresses.pipe(
+                Effect.map((additionalAddresses) =>
+                  complete(
+                    normalizeWalletState({ ...input, additionalAddresses })
+                  )
+                )
+              )
+            );
           })
         )
-      )
-    ),
+      );
+    }),
     Stream.changes
   );
 };

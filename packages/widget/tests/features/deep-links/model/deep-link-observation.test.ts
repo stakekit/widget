@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vitest";
 
 import { EarnBalance } from "../../../../src/domain/earn/balance.ts";
@@ -27,6 +28,7 @@ const walletScope = new WalletScopeKey({
   address,
   network: "ethereum-sepolia",
 });
+const ethereumScope = new WalletScopeKey({ address, network: "ethereum" });
 const link = {
   balanceId: null,
   pendingaction: null,
@@ -114,7 +116,7 @@ describe("pendingActionTarget", () => {
           yieldId: integration.id,
         },
         integration,
-        walletScope,
+        walletScope: ethereumScope,
       })
     ).toEqual({
       _tag: "ValidatorSelection",
@@ -137,21 +139,50 @@ describe("pendingActionTarget", () => {
           yieldId: integration.id,
         },
         integration,
-        walletScope,
+        walletScope: ethereumScope,
       })
     ).toBeNull();
+  });
+
+  it("leads nowhere while the wallet is on another network than the yield", () => {
+    const integration = yieldApiYieldFixture();
+    const balance = Schema.decodeSync(EarnBalance)(
+      yieldBalanceFixture({
+        address,
+        type: "claimable",
+        pendingActions: [
+          { intent: "manage", passthrough: "claim", type: "CLAIM_REWARDS" },
+        ],
+      })
+    );
+    const targetOn = (network: "ethereum" | "polygon") =>
+      pendingActionTarget({
+        balances: [balance],
+        initParams: {
+          ...link,
+          pendingaction: "CLAIM_REWARDS",
+          yieldId: integration.id,
+        },
+        integration,
+        walletScope: new WalletScopeKey({ address, network }),
+      });
+
+    expect(targetOn("polygon")).toBeNull();
+    expect(targetOn("ethereum")?._tag).toBe("ManageReview");
   });
 });
 
 describe("deepLinkObservation", () => {
   const yieldId = Schema.decodeSync(YieldId)("yield-1");
   const balanceId = Schema.decodeSync(BalanceDataKey)("default");
+  const opportunity = AsyncResult.success({ network: walletScope.network });
 
   it("names a position-only link's position", () => {
     expect(
       deepLinkObservation({
         initParams: { ...link, yieldId, balanceId },
         maintenance: false,
+        opportunity,
         pendingAction: null,
         ready: true,
         wallet: walletScope,
@@ -176,6 +207,7 @@ describe("deepLinkObservation", () => {
           pendingaction: "CLAIM_REWARDS",
         },
         maintenance: false,
+        opportunity,
         pendingAction: null,
         ready: true,
         wallet: walletScope,

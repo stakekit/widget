@@ -5,7 +5,7 @@
  * and a wallet whose answers each scenario scripts.
  */
 import { assert, describe, it } from "@effect/vitest";
-import { Deferred, Effect } from "effect";
+import { DateTime, Deferred, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
@@ -15,6 +15,8 @@ import type { YieldAction } from "../../../src/domain/earn/action-models.ts";
 import { TransactionHash } from "../../../src/domain/identity/identifiers.ts";
 import { PreviewYieldAction } from "../../../src/features/yield-transaction-flow/components/review-page.ts";
 import { YieldFlowRoute } from "../../../src/features/yield-transaction-flow/components/yield-flow.ts";
+import type { HostInput } from "../../../src/services/config/host-configuration.ts";
+import { decliningHostWallet } from "../../support/host-wallet.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
 import { owner, previewedAction } from "./fixtures.ts";
 import {
@@ -22,6 +24,7 @@ import {
   cancelled,
   complete,
   confirm,
+  proposed,
   review,
   scenario,
   scriptedWorkflows,
@@ -36,13 +39,17 @@ const broadcast = (hash: string): WalletAnswer =>
 
 /**
  * The flow over the real Transaction Workflow service, the wallet answering
- * with `answers` (`scriptedWorkflows`).
+ * with `answers` (`scriptedWorkflows`), in a widget `host` configures.
  */
 const withWorkflows = Effect.fn("withWorkflows")(function* (
   answers: ReadonlyArray<WalletAnswer>,
-  action: YieldAction = previewedAction()
+  action: YieldAction = previewedAction(),
+  {
+    host = {},
+    confirms = true,
+  }: Readonly<{ host?: Omit<HostInput, "apiKey">; confirms?: boolean }> = {}
 ) {
-  const workflows = yield* scriptedWorkflows(answers, owner);
+  const workflows = yield* scriptedWorkflows(answers, owner, { confirms });
   return {
     ...workflows,
     /**
@@ -50,11 +57,15 @@ const withWorkflows = Effect.fn("withWorkflows")(function* (
      * Confirm.
      */
     stakeAndConfirm: Effect.gen(function* () {
-      const seed = yield* instanceSeed({ apiKey: "key" });
+      const seed = yield* instanceSeed({ apiKey: "key", ...host });
       const play = yield* HtmlPlay.make(
         app(
           PreviewYieldAction.toLayer(() =>
-            Effect.succeed({ _tag: "Previewed" as const, action })
+            Effect.map(DateTime.now, (previewedAt) => ({
+              _tag: "Previewed" as const,
+              action,
+              previewedAt,
+            }))
           ),
           seed
         ),
@@ -138,7 +149,7 @@ describe("Yield flow Execution", () => {
   );
 
   it.effect(
-    "leaving a guarded Execution asks first; leaving ends it and a late hash is held",
+    "leaving an open wallet request asks first, ends on Earn, and holds a late hash",
     () =>
       scenario((history) =>
         Effect.gen(function* () {
@@ -150,20 +161,26 @@ describe("Yield flow Execution", () => {
           yield* play.expect(steps).toHaveCount(1);
           yield* TestHost.settle;
           assert.deepStrictEqual(yield* flow.requests, ["transaction-0"]);
+          yield* play.expect(cancel).toBeAbsent();
 
           // Back while the wallet holds the request: blocked, and asked.
           history.go(-1);
-          yield* play.expect(leaveDialog).toHaveCount(1);
+          yield* play
+            .expect(leaveDialog)
+            .toHaveText(/still open in your wallet and can still be approved/);
           yield* play.expect(steps).toHaveCount(1);
           yield* play.click(inDialog("Stay"));
           yield* play.expect(leaveDialog).toBeAbsent();
           yield* play.expect(steps).toHaveCount(1);
 
-          // Back again, and leave: the Execution ends.
+          // Back again, and leave: the Execution ends on Earn, never on a
+          // Review that could ask for a second transaction.
           history.go(-1);
           yield* play.click(inDialog("Leave"));
-          yield* play.expect(confirm).toHaveCount(1);
+          yield* play.expect(stakeButton).toHaveCount(1);
+          yield* play.expect(confirm).toBeAbsent();
           yield* TestHost.settle;
+          assert.strictEqual(history.index(), 0);
           assert.strictEqual(yield* flow.ended, 1);
 
           // The wallet answers after the Execution ended: the service holds
@@ -172,13 +189,45 @@ describe("Yield flow Execution", () => {
           yield* TestHost.settle;
           yield* TestClock.adjust("1 second");
           assert.deepStrictEqual(yield* flow.heldHashes, ["0xheld"]);
+          assert.deepStrictEqual(yield* flow.requests, ["transaction-0"]);
           assert.strictEqual(yield* flow.started, 1);
+        })
+      )
+  );
 
-          // Review starts clean: confirming again hands off a new Execution.
-          yield* play.expect(confirm).toBeDisabled(false);
-          yield* play.click(confirm);
+  it.effect(
+    "waits for a Safe's owners, says so once, and follows the proposal on Retry",
+    () =>
+      scenario(() =>
+        Effect.gen(function* () {
+          const approved = yield* Deferred.make<void>();
+          const flow = yield* withWorkflows([
+            proposed,
+            Deferred.await(approved).pipe(Effect.andThen(broadcast("0xsafe"))),
+          ]);
+          const play = yield* flow.stakeAndConfirm;
+          const announced = Locator.and(
+            HtmlLocator.role("status"),
+            Locator.text(
+              "Step 1 of 2 · Approval. In progress. Waiting for the Safe's owners to approve",
+              { exact: false }
+            )
+          );
+          yield* play.expect(announced).toHaveCount(1);
+          yield* play.expect(retry).toHaveCount(1);
+          yield* play.expect(cancel).toBeAbsent();
+
+          // Looking again asks the user for nothing, so nothing new is said.
+          yield* play.click(retry);
+          yield* play.expect(announced).toHaveCount(1);
+          yield* play
+            .expect(Locator.testId("flow-steps-signature-prompt"))
+            .toBeAbsent();
+          yield* play.expect(cancel).toBeAbsent();
+
+          yield* Deferred.succeed(approved, undefined);
           yield* play.expect(complete).toHaveCount(1);
-          assert.strictEqual(yield* flow.started, 2);
+          assert.strictEqual(yield* flow.started, 1);
         })
       )
   );
@@ -216,7 +265,8 @@ describe("Yield flow Execution", () => {
           // A new navigation asks again, and Leave carries that one out.
           history.go(-1);
           yield* play.click(inDialog("Leave"));
-          yield* play.expect(confirm).toHaveCount(1);
+          yield* play.expect(stakeButton).toHaveCount(1);
+          yield* play.expect(confirm).toBeAbsent();
         })
       )
   );
@@ -233,6 +283,61 @@ describe("Yield flow Execution", () => {
     )
   );
 
+  it.effect.each([
+    ["shows", false],
+    ["leaves out", true],
+  ] as const)(
+    "%s the estimated gas, as Review does with hideGasFee %s",
+    ([, hideGasFee]) =>
+      scenario(() =>
+        Effect.gen(function* () {
+          const flow = yield* withWorkflows([Effect.never], undefined, {
+            host: { hideGasFee },
+          });
+          const play = yield* flow.stakeAndConfirm;
+          yield* play
+            .expect(Locator.testId("flow-steps-details"))
+            .toHaveCount(1);
+          yield* play
+            .expect(Locator.testId("steps-details-gas"))
+            .toHaveCount(hideGasFee ? 0 : 1);
+        })
+      )
+  );
+
+  it.effect("says approvals wait in a host's wallet until it answers", () =>
+    scenario(() =>
+      Effect.gen(function* () {
+        const answer = yield* Deferred.make<void>();
+        const flow = yield* withWorkflows(
+          [Deferred.await(answer).pipe(Effect.andThen(broadcast("0xsent")))],
+          undefined,
+          {
+            confirms: false,
+            host: {
+              externalProviders: {
+                type: "generic",
+                currentAddress: owner.address,
+                provider: {
+                  ...decliningHostWallet,
+                  getTransactionStatus: async () => ({ status: "pending" }),
+                },
+              },
+            },
+          }
+        );
+        const play = yield* flow.stakeAndConfirm;
+        const notice = Locator.text("Approvals happen in your wallet");
+        yield* play.expect(notice).toHaveCount(1);
+
+        // It sent the transaction itself: no request waits for anybody.
+        yield* Deferred.succeed(answer, undefined);
+        yield* play.expect(notice).toBeAbsent();
+        yield* play.expect(steps).toHaveCount(1);
+      })
+    )
+  );
+
   it.effect("an unguarded Execution ends on Back without asking", () =>
     scenario((history) =>
       Effect.gen(function* () {
@@ -245,6 +350,12 @@ describe("Yield flow Execution", () => {
         yield* play.expect(leaveDialog).toBeAbsent();
         yield* TestHost.settle;
         assert.strictEqual(yield* flow.ended, 1);
+
+        // Review starts clean: confirming again hands off a new Execution.
+        yield* play.expect(confirm).toBeDisabled(false);
+        yield* play.click(confirm);
+        yield* play.expect(complete).toHaveCount(1);
+        assert.strictEqual(yield* flow.started, 2);
       })
     )
   );

@@ -57,6 +57,12 @@ export const makeEvents = () => {
   };
 };
 
+/** Stands in for `MutationObserver` on a page no wallet SDK adds nodes to. */
+export class StillPageObserver {
+  observe() {}
+  disconnect() {}
+}
+
 /** The account every fake EVM wallet starts on. */
 export const evmAccount = "0x1111111111111111111111111111111111111111";
 export const evmHash = `0x${"ab".repeat(32)}`;
@@ -115,9 +121,24 @@ export const tonConnect = {
   },
 };
 
+/**
+ * Stands in for `TonConnect`, whose session the UI sends requests through. It
+ * has none stored.
+ */
+export class FakeTonConnect {
+  async restoreConnection() {}
+  sendTransaction(_request: object, _options?: unknown) {
+    return tonConnect.answer.give({ boc: "te6cckEBAQEAAgAAAEysuc0=" });
+  }
+}
+
 /** Stands in for `TonConnectUI`: a wallet connects as soon as it is asked. */
 export class FakeTonConnectUi {
-  readonly connectionRestored = Promise.resolve(false);
+  private readonly connector: FakeTonConnect;
+  constructor(options: { readonly connector: FakeTonConnect }) {
+    this.connector = options.connector;
+  }
+  readonly modalState = { status: "closed" };
   readonly openModal = async () => {
     // The wallet answers after the connector waits for it.
     setTimeout(() => {
@@ -126,8 +147,8 @@ export class FakeTonConnectUi {
       });
     }, 0);
   };
-  readonly sendTransaction = () =>
-    tonConnect.answer.give({ boc: "te6cckEBAQEAAgAAAEysuc0=" });
+  readonly sendTransaction = (request: object) =>
+    this.connector.sendTransaction(request);
   onStatusChange(listener: Listener) {
     const { status } = tonConnect;
     status.on("status", listener);

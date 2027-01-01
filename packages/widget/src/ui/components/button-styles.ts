@@ -94,6 +94,9 @@ export const buttonContent = <M>(
   ];
 };
 
+/** A loading button is disabled too, but busy: it keeps its full look. */
+const disabledLook = ":is([data-disabled]:not([aria-busy]))";
+
 const buttonStyles = stylex.create({
   root: {
     margin: 0,
@@ -105,17 +108,16 @@ const buttonStyles = stylex.create({
     textDecoration: "none",
     alignItems: "center",
     boxSizing: "border-box",
-    cursor: { default: "pointer", ":disabled": "not-allowed" },
+    cursor: { default: "pointer", ":is([data-disabled])": "not-allowed" },
     display: "inline-flex",
     fontFamily: font.sans,
     fontWeight: fontWeight.semibold,
     justifyContent: "center",
-    // A loading button is disabled too, but busy: it keeps its full look.
-    opacity: { default: 1, ":disabled:not([aria-busy])": opacity.disabled },
+    opacity: { default: 1, [disabledLook]: opacity.disabled },
     textAlign: "center",
     transform: {
       default: "none",
-      ":active:not(:disabled)": motion.press,
+      ":active:not([data-disabled])": motion.press,
     },
     transitionDuration: motion.fast,
     transitionProperty:
@@ -148,31 +150,29 @@ const buttonStyles = stylex.create({
 // changes while pressed (`pressTint`), on top of the press scale, which
 // reduced motion removes; its hover leaves off while pressed, as the two
 // share a specificity and StyleX does not order them.
-const disabledFill = ":disabled:not([aria-busy])";
-
 const buttonVariantStyles = stylex.create({
   primary: {
     backgroundColor: {
       default: color.accent,
-      [disabledFill]: color.surfaceHover,
-      ":active:not(:disabled)": `color-mix(in srgb, ${color.accentHover}, ${pressTint.ink} ${pressTint.shade})`,
-      ":hover:not(:disabled, :active)": color.accentHover,
+      [disabledLook]: color.surfaceHover,
+      ":active:not([data-disabled])": `color-mix(in srgb, ${color.accentHover}, ${pressTint.ink} ${pressTint.shade})`,
+      ":hover:not([data-disabled], :active)": color.accentHover,
     },
-    color: { default: color.onAccent, [disabledFill]: color.textMuted },
+    color: { default: color.onAccent, [disabledLook]: color.textMuted },
     opacity: 1,
   },
   secondary: {
     borderColor: color.borderStrong,
     backgroundColor: {
       default: color.surface,
-      ":hover:not(:disabled)": color.surfaceHover,
+      ":hover:not([data-disabled])": color.surfaceHover,
     },
     color: color.text,
   },
   ghost: {
     backgroundColor: {
       default: "transparent",
-      ":hover:not(:disabled)": color.surfaceHover,
+      ":hover:not([data-disabled])": color.surfaceHover,
     },
     color: color.text,
   },
@@ -184,11 +184,11 @@ const buttonVariantStyles = stylex.create({
     borderColor: `color-mix(in srgb, currentColor ${softControlTint.edge}, ${color.surface})`,
     backgroundColor: {
       default: color.accentSoft,
-      [disabledFill]: color.surfaceHover,
-      ":active:not(:disabled)": `color-mix(in srgb, currentColor ${pressTint.toneFill}, ${color.accentSoft})`,
-      ":hover:not(:disabled, :active)": `color-mix(in srgb, ${color.accentSoft}, ${color.surfaceHover})`,
+      [disabledLook]: color.surfaceHover,
+      ":active:not([data-disabled])": `color-mix(in srgb, currentColor ${pressTint.toneFill}, ${color.accentSoft})`,
+      ":hover:not([data-disabled], :active)": `color-mix(in srgb, ${color.accentSoft}, ${color.surfaceHover})`,
     },
-    color: { default: color.accentText, [disabledFill]: color.textMuted },
+    color: { default: color.accentText, [disabledLook]: color.textMuted },
     opacity: 1,
   },
   // Status colors stay text on their soft tint; hover outlines the button,
@@ -196,11 +196,11 @@ const buttonVariantStyles = stylex.create({
   danger: {
     borderColor: {
       default: "transparent",
-      ":hover:not(:disabled)": color.danger,
+      ":hover:not([data-disabled])": color.danger,
     },
     backgroundColor: {
       default: color.dangerSoft,
-      ":active:not(:disabled)": `color-mix(in srgb, currentColor ${pressTint.toneFill}, ${color.dangerSoft})`,
+      ":active:not([data-disabled])": `color-mix(in srgb, currentColor ${pressTint.toneFill}, ${color.dangerSoft})`,
     },
     color: color.danger,
   },
@@ -209,7 +209,7 @@ const buttonVariantStyles = stylex.create({
     borderColor: color.danger,
     backgroundColor: {
       default: color.surface,
-      ":hover:not(:disabled)": color.dangerSoft,
+      ":hover:not([data-disabled])": color.dangerSoft,
     },
     color: color.danger,
   },
@@ -217,7 +217,7 @@ const buttonVariantStyles = stylex.create({
   link: {
     textDecoration: {
       default: "none",
-      ":hover:not(:disabled)": "underline",
+      ":hover:not([data-disabled])": "underline",
     },
     backgroundColor: "transparent",
     color: color.accentText,

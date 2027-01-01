@@ -7,6 +7,9 @@ import {
   settle,
   withoutMountAnimation,
 } from "../../support/mount-yield-widget.ts";
+import { leaveApiUnanswered } from "../../support/unanswered-api.ts";
+
+leaveApiUnanswered();
 
 const base = { apiKey: "key" };
 
@@ -74,7 +77,7 @@ describe("Host Configuration properties and attributes", () => {
     expect(withoutMountAnimation(widget.events)).toEqual([]);
   });
 
-  it("rejects a bad patch atomically without poisoning the next patch", async () => {
+  it("applies a rejected patch with the write that makes the whole valid", async () => {
     const widget = await mountYieldWidget({
       ...base,
       layout: "dashboard",
@@ -83,20 +86,37 @@ describe("Host Configuration properties and attributes", () => {
     });
     widget.element.update({ layout: "compact", language: "fr" });
     await settle();
-    expect(ofType(widget.events, "yield-config-error")).toEqual([
-      {
-        issues: [
-          { path: "layout", message: 'Borrow needs layout "dashboard"' },
-        ],
-      },
-    ]);
+    const rejected = {
+      issues: [{ path: "layout", message: 'Borrow needs layout "dashboard"' }],
+    };
+    expect(ofType(widget.events, "yield-config-error")).toEqual([rejected]);
     const language = () =>
       widget.root.querySelector("[data-sk-root]")?.getAttribute("lang");
     expect(language()).toBe("en");
-    widget.element.update({ language: "fr" });
+    expect(widget.element.config).toMatchObject({
+      layout: "compact",
+      language: "fr",
+    });
+
+    // Moving the element writes nothing, so it reports nothing.
+    document.body
+      .appendChild(document.createElement("section"))
+      .append(widget.element);
+    await settle();
+    expect(ofType(widget.events, "yield-config-error")).toEqual([rejected]);
+
+    widget.element.update({ hideGasFee: true });
+    await settle();
+    expect(ofType(widget.events, "yield-config-error")).toEqual([
+      rejected,
+      rejected,
+    ]);
+
+    widget.element.update({ layout: "dashboard" });
     await settle();
     expect(language()).toBe("fr");
     expect(widget.frame()?.dataset.layout).toBe("Dashboard");
+    expect(ofType(widget.events, "yield-config-error")).toHaveLength(2);
   });
 
   it("rejects fixed fields in untyped patches even before the first flush", async () => {
@@ -154,6 +174,95 @@ describe("Host Configuration properties and attributes", () => {
     expect(widget.element.hideGasFee).toBe(false);
   });
 
+  it("reads the empty values frameworks write for an unset binding as unset", async () => {
+    const widget = await mountYieldWidget({
+      ...base,
+      language: "fr",
+      layout: "dashboard",
+      initialChain: 10,
+    });
+
+    // Vue, over two strings and a number.
+    await widget.update({ language: "", layout: "", initialChain: 0 });
+    expect(widget.frame()?.dataset.layout).toBe("Compact");
+    expect(widget.element.config).toEqual(base);
+
+    // Preact, over a number.
+    await widget.update({ initialChain: 10 });
+    await widget.update({ initialChain: "" });
+    expect(widget.element.config).toEqual(base);
+    expect(withoutMountAnimation(widget.events)).toEqual([]);
+  });
+
+  it("reads an empty boolean as Vue's bare attribute, or as Preact unsetting it", async () => {
+    const widget = await mountYieldWidget({ ...base, hideGasFee: "" });
+    expect(widget.element.hideGasFee).toBe(true);
+
+    for (const bound of [true, false]) {
+      await widget.update({ hideGasFee: bound });
+      await widget.update({ hideGasFee: "" });
+      expect(widget.element.hideGasFee).toBeUndefined();
+
+      // The same writes in one batch.
+      widget.element.hideGasFee = bound;
+      await widget.update({ hideGasFee: "" });
+      expect(widget.element.hideGasFee).toBeUndefined();
+    }
+    expect(withoutMountAnimation(widget.events)).toEqual([]);
+  });
+
+  it("reads an empty object or function field as unset, and applies later updates", async () => {
+    const widget = await mountYieldWidget({
+      ...base,
+      tokenIconMapping: { ETH: "https://icons.test/eth.svg" },
+    });
+    await widget.update({
+      appearance: "",
+      chainIconMapping: "",
+      customTranslations: "",
+      mapWalletFn: "",
+      preferredTokenYieldsPerNetwork: "",
+      tokenIconMapping: "",
+      validatorsConfig: "",
+      walletPolicy: "",
+      yieldCategoryOrder: "",
+      yieldProviderOrder: "",
+    });
+    expect(widget.element.config).toEqual(base);
+
+    await widget.update({ language: "fr" });
+    expect(
+      widget.root.querySelector("[data-sk-root]")?.getAttribute("lang")
+    ).toBe("fr");
+    expect(withoutMountAnimation(widget.events)).toEqual([]);
+  });
+
+  it("reports an empty host wallet as invalid", async () => {
+    const widget = await mountYieldWidget({ ...base, externalProviders });
+    await widget.update({ externalProviders: "" });
+
+    expect(ofType(widget.events, "yield-config-error")).toEqual([
+      { issues: [{ path: "externalProviders", message: "invalid value" }] },
+    ]);
+  });
+
+  it("rejects an empty value in `update()` and `config`", async () => {
+    const widget = await mountYieldWidget(base);
+    // @ts-expect-error A script host can pass a value that typed patches exclude.
+    widget.element.update({ language: "" });
+    await settle();
+    Reflect.set(widget.element, "config", { ...base, layout: "" });
+    await settle();
+    Reflect.set(widget.element, "config", { ...base, tokenIconMapping: "" });
+    await settle();
+
+    expect(ofType(widget.events, "yield-config-error")).toEqual([
+      { issues: [{ path: "language", message: "invalid value" }] },
+      { issues: [{ path: "layout", message: "invalid value" }] },
+      { issues: [{ path: "tokenIconMapping", message: "invalid value" }] },
+    ]);
+  });
+
   it("passes object and function properties by reference", async () => {
     const tokenIconMapping = () => "https://icons.test/token.svg";
     const appearance = { colorScheme: "dark" as const };
@@ -181,6 +290,23 @@ describe("Host Configuration properties and attributes", () => {
     expect(
       widget.root.querySelector("[data-sk-root]")?.getAttribute("lang")
     ).toBe("fr");
+  });
+
+  it("takes the box the page gives it, and hides with `hidden`", async () => {
+    const container = document.body.appendChild(document.createElement("div"));
+    container.style.width = "700px";
+    const style = document.createElement("style");
+    style.textContent = "yield-widget { width: 360px; margin: 24px auto }";
+    container.append(style);
+    const { element } = await mountYieldWidget(base, { container });
+
+    const box = element.getBoundingClientRect();
+    expect(box.width).toBe(360);
+    expect(box.left - container.getBoundingClientRect().left).toBe(170);
+    expect(box.height).toBeGreaterThan(0);
+
+    element.hidden = true;
+    expect(element.checkVisibility()).toBe(false);
   });
 
   it("mounts once, after the writes of the task that connected it", async () => {
@@ -461,6 +587,25 @@ describe("Widget Instance lifecycle", () => {
     expect(
       ofType(widget.events, "yield-config-warning").map(({ path }) => path)
     ).toEqual(["apiKey", "apiKey"]);
+  });
+
+  it("starts from what was last accepted when inserted again after a rejected update", async () => {
+    const widget = await mountYieldWidget({ ...base, language: "fr" });
+    await widget.update({ language: "de" });
+    await widget.unmount();
+
+    document.body.append(widget.element);
+    await settle();
+
+    expect(
+      widget.root.querySelector('[data-testid="widget-unavailable"]')
+    ).toBeNull();
+    expect(
+      widget.root.querySelector("[data-sk-root]")?.getAttribute("lang")
+    ).toBe("fr");
+    expect(ofType(widget.events, "yield-config-error")).toEqual([
+      { issues: [{ path: "language", message: "invalid value" }] },
+    ]);
   });
 
   it("refuses a second widget in the document", async () => {

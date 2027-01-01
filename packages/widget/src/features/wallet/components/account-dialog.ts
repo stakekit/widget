@@ -42,6 +42,7 @@ import {
 import { WidgetInstanceKey } from "../../widget-instance/index.ts";
 import type { WalletShare } from "../model/wallet-share.ts";
 import { DisconnectWallet } from "./chain-dialog.ts";
+import { WalletAlert } from "./wallet-alert.ts";
 import { WalletIcon } from "./wallet-icon.ts";
 import { WalletKey } from "./wallet-key.ts";
 
@@ -60,8 +61,10 @@ export const AccountModalMessage = UiSchema.TaggedEnum({
   FailedCopy: {},
   ExpiredCopy: { id: Schema.Number },
   PressedAccount: { address: Schema.String },
+  SwitchedAccount: {},
+  FailedSwitch: {},
   PressedDisconnect: {},
-  ChangedLeaveGuarded: { guarded: Schema.Boolean },
+  ChangedLeaveGuarded: { guarded: Schema.Boolean, requestOpen: Schema.Boolean },
   ConfirmedLeave: {},
   CancelledLeave: {},
 });
@@ -110,14 +113,26 @@ export class CopyAddress extends Command.Service<CopyAddress>()(
 }
 
 /** Switches the Ledger Live connector to another of its accounts. */
-class SwitchAccount extends Command.Service<SwitchAccount>()(
+export class SwitchAccount extends Command.Service<SwitchAccount>()(
   "@stakekit/widget/features/wallet/SwitchAccount",
-  { args: { address: Schema.String, expected: WalletCommandIdentity } }
+  {
+    args: { address: Schema.String, expected: WalletCommandIdentity },
+    success: AccountModalMessage,
+  }
 ) {
   static readonly layer = this.toLayer(
     Effect.map(
       WalletService,
-      (wallet) => (input) => wallet.switchAccount(input).pipe(Effect.orDie)
+      (wallet) => (input) =>
+        wallet.switchAccount(input).pipe(
+          Effect.as(AccountModalMessage.SwitchedAccount()),
+          Effect.catch((error) =>
+            Effect.logWarning("The Ledger account was not switched").pipe(
+              Effect.annotateLogs({ cause: error }),
+              Effect.as(AccountModalMessage.FailedSwitch())
+            )
+          )
+        )
     )
   );
 }
@@ -144,7 +159,8 @@ const copiedFor = "1500 millis";
  * the explorer link and disconnecting. On a network the Widget does not
  * support it says so, without a balance or explorer link. Disconnecting or
  * switching accounts would end a leave-guarded Execution, so it asks first
- * (Leave Confirmation); staying returns to the dialog. `size` sizes the pill
+ * (Leave Confirmation); staying returns to the dialog. The dialog closes once
+ * the account switched, and says so when it could not. `size` sizes the pill
  * to its header's row.
  */
 const AccountModalNoDeps = Html.component({
@@ -159,8 +175,12 @@ const AccountModalNoDeps = Html.component({
     copies: Schema.Number,
     /** Ending a Transaction Flow's Execution would abandon work under way. */
     guarded: Schema.Boolean,
+    /** Its wallet could still send what it was asked for. */
+    requestOpen: Schema.Boolean,
     /** What the Leave Confirmation asks about, until the user answers. */
     held: Schema.NullOr(HeldAccountAction),
+    /** The last account chosen could not be switched to. */
+    switchFailed: Schema.Boolean,
   }),
   message: AccountModalMessage,
   reads: { wallet: WalletKey, instance: WidgetInstanceKey },
@@ -169,6 +189,7 @@ const AccountModalNoDeps = Html.component({
     // is a detail of the dialog, not something to interrupt the user with.
     balances: {
       query: GasTokenBalances,
+      dropPrevious: true,
       args: ({ model, reads }) => {
         const { connection } = reads.wallet;
         return model.open &&
@@ -185,11 +206,15 @@ const AccountModalNoDeps = Html.component({
     copy: null,
     copies: 0,
     guarded: false,
+    requestOpen: false,
     held: null,
+    switchFailed: false,
   }),
   update: {
     PressedTrigger: ($) =>
-      $.evolve({ open: true }).run(TrackAccountDialog.make()),
+      $.evolve({ open: true, switchFailed: false }).run(
+        TrackAccountDialog.make()
+      ),
     RequestedClose: ($) => $.evolve({ open: false }),
     PressedCopy: ($) => $.run(CopyAddress.make()),
     CopiedAddress: ($, { owner }) =>
@@ -205,23 +230,29 @@ const AccountModalNoDeps = Html.component({
       if (command === null) return $.model;
       return $.model.guarded
         ? $.evolve({ held: { _tag: "SwitchAccount", address } })
-        : $.evolve({ open: false }).run(command);
+        : $.evolve({ switchFailed: false }).run(command);
     },
+    SwitchedAccount: ($) => $.evolve({ open: false }),
+    FailedSwitch: ($) => $.evolve({ switchFailed: true }),
     PressedDisconnect: ($) =>
       $.model.guarded
         ? $.evolve({ held: { _tag: "Disconnect" } })
         : $.evolve({ open: false }).run(DisconnectWallet.make()),
     // Once nothing is guarded the question no longer applies.
-    ChangedLeaveGuarded: ($, { guarded }) =>
-      $.evolve({ guarded, held: guarded ? $.model.held : null }),
+    ChangedLeaveGuarded: ($, { guarded, requestOpen }) =>
+      $.evolve({
+        guarded,
+        requestOpen,
+        held: guarded ? $.model.held : null,
+      }),
     ConfirmedLeave: ($) => {
       const { held } = $.model;
       if (held === null) return $.model;
-      const closed = $.evolve({ open: false, held: null });
+      const answered = $.evolve({ held: null, switchFailed: false });
       if (held._tag === "Disconnect")
-        return closed.run(DisconnectWallet.make());
+        return answered.evolve({ open: false }).run(DisconnectWallet.make());
       const command = switchTo($.reads.wallet, held.address);
-      return command === null ? closed : closed.run(command);
+      return command === null ? answered : answered.run(command);
     },
     CancelledLeave: ($) => $.evolve({ held: null }),
   },
@@ -234,8 +265,8 @@ const AccountModalNoDeps = Html.component({
           )
         )
       ),
-    leaveGuardedSubscription((guarded) =>
-      AccountModalMessage.ChangedLeaveGuarded({ guarded })
+    leaveGuardedSubscription((guard) =>
+      AccountModalMessage.ChangedLeaveGuarded(guard)
     ),
   ],
   view: (h, model) => {
@@ -389,6 +420,8 @@ const AccountModalNoDeps = Html.component({
                 )
               )
             ),
+            model.switchFailed &&
+              WalletAlert(h, t("wallet_modal.switch_account_error")),
             otherAccounts.length > 0 &&
               ListGroup(h, {
                 density: "condensed",
@@ -423,6 +456,7 @@ const AccountModalNoDeps = Html.component({
         translator,
         open: model.held !== null,
         resumable: false,
+        requestOpen: model.requestOpen,
         onLeave: AccountModalMessage.ConfirmedLeave(),
         onStay: AccountModalMessage.CancelledLeave(),
       })

@@ -12,6 +12,7 @@ import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import type { EarnYield } from "../../../../src/domain/earn/yield-schema.ts";
 import {
   selectValidator,
+  selectYield,
   setAmount,
 } from "../../../../src/features/earn/model/earn-selection/transitions.ts";
 import type { EarnSelectionView } from "../../../../src/features/earn/model/earn-selection/types.ts";
@@ -30,6 +31,7 @@ import {
   earnReads,
   type FakeEarnApi,
   type FakeValidators,
+  loading,
   shownEntry,
 } from "../../../support/earn-reads.ts";
 import { unreachable } from "../../../support/queries.ts";
@@ -195,6 +197,91 @@ describe("Earn initial validator", () => {
       _tag: "Submit",
       disabled: true,
     });
+  });
+});
+
+describe("Earn default validator", () => {
+  const first = validator("first", "First", true);
+  const second = validator("second", "Second", true);
+  const other: EarnYield = yieldApiYieldFixture({
+    id: "ethereum-eth-other-staking",
+    mechanics: validatorYieldMechanics,
+  });
+
+  it("waits for a newly chosen yield's own validators", () => {
+    const earn = earnOver();
+    const directory = {
+      ...api({ preferred: [first] }),
+      catalog: catalogOf([validatorYield, other]),
+      yields: [validatorYield, other],
+    };
+    expect(chosen(earn.resolve(directory).view)).toEqual(["first"]);
+
+    earn.change((entry, shown) => selectYield(entry, shown, other.id));
+    const { view, views } = earn.resolve(directory);
+
+    expect(views[0]?.selection.yield?.id).toBe(other.id);
+    expect(chosen(views[0]!)).toEqual([]);
+    expect(shownEntry(views[0]!).cta).toMatchObject({
+      blocker: null,
+      disabled: true,
+      loading: true,
+    });
+    expect(chosen(view)).toEqual(["first"]);
+  });
+
+  it("stays once an amount is typed, whatever order the API answers in", () => {
+    const earn = earnOver();
+    earn.resolve(api({ preferred: [first, second] }));
+    earn.change((entry, shown) => setAmount(entry, shown, "1"));
+
+    const { view } = earn.resolve(api({ preferred: [second, first] }));
+
+    expect(view.form.stakeAmount).toBe("1");
+    expect(chosen(view)).toEqual(["first"]);
+  });
+
+  it("stays from when it loads under an amount typed before", () => {
+    const earn = earnOver();
+    const loadingFirst = { preferred: loading<ReadonlyArray<EarnValidator>>() };
+    earn.resolve(api(loadingFirst));
+    earn.change((entry, shown) => setAmount(entry, shown, "1"));
+    expect(chosen(earn.resolve(api(loadingFirst)).view)).toEqual([]);
+    earn.resolve(api({ preferred: [first, second] }));
+
+    const { view } = earn.resolve(api({ preferred: [second, first] }));
+
+    expect(chosen(view)).toEqual(["first"]);
+  });
+
+  it("goes once it leaves the preferred validators, though the directory has more", () => {
+    const earn = earnOver();
+    const listing = { directory: [validator("other")], more: true };
+    earn.resolve(api({ ...listing, preferred: [first, second] }));
+    earn.change((entry, shown) => setAmount(entry, shown, "1"));
+
+    const { view } = earn.resolve(api({ ...listing, preferred: [second] }));
+
+    expect(view.form.stakeAmount).toBe("1");
+    expect(chosen(view)).toEqual([]);
+    expect(shownEntry(view).cta).toMatchObject({ disabled: true });
+  });
+
+  it("stays while the lookup of the validators the host prefers fails", () => {
+    const earn = earnOver({
+      validatorsConfig: { [network]: { preferred: ["named"] } },
+    });
+    const listing = { directory: [validator("other")], more: true };
+    earn.resolve(
+      api({ ...listing, atAddresses: () => [validator("named", "Named")] })
+    );
+    earn.change((entry, shown) => setAmount(entry, shown, "1"));
+
+    const { view } = earn.resolve(
+      api({ ...listing, atAddresses: () => offline })
+    );
+
+    expect(chosen(view)).toEqual(["named"]);
   });
 });
 

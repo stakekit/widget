@@ -137,8 +137,9 @@ export const installExternalProviderSynchronization = Effect.fn(
     }
 
     const snapshot = bootstrap.externalProviders.current;
+    const currentChain = connector.hostChainFor(snapshot.currentChain);
     const currentChainId =
-      snapshot.currentChain ??
+      currentChain ??
       connection.chainId ??
       bootstrap.controller.wagmiConfig.state.chainId;
     const supportedChainIds = snapshot.supportedChainIds;
@@ -231,9 +232,8 @@ export const installExternalProviderSynchronization = Effect.fn(
     }
 
     const chainKey = `${connector.uid}:${connection.chainId ?? ""}:${
-      snapshot.currentChain ?? ""
+      currentChain ?? ""
     }`;
-    const currentChain = snapshot.currentChain;
     if (currentChain === undefined || connection.chainId === currentChain) {
       yield* Ref.update(memory, (current) => ({
         ...current,
@@ -286,6 +286,11 @@ export const installExternalProviderSynchronization = Effect.fn(
 
         if (snapshot && bootstrap.externalProviders) {
           bootstrap.externalProviders.current = snapshot;
+          for (const connector of bootstrap.controller.wagmiConfig.connectors) {
+            if (isExternalProviderConnector(connector)) {
+              connector.onHostReported();
+            }
+          }
           yield* reportIgnoredWalletProps({
             event: "external_provider_chains_ignored",
             keys: ignoredExternalProviderChainIds(

@@ -3,13 +3,16 @@ import { Option } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
 import type { YieldCategory } from "../../../../domain/earn/contract.ts";
+import {
+  policyFor,
+  type ValidatorPolicy,
+  type ValidatorsConfig,
+} from "../../../../domain/earn/validator-policy.ts";
 import type { EarnValidator } from "../../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../../domain/earn/yield-schema.ts";
 import {
-  filterValidators,
   isDisplayOnlyYield,
   isYieldValidatorSelectionRequired,
-  type ValidatorsConfig,
 } from "../../../../domain/earn/yield.ts";
 import { exactZero } from "../../../../domain/finance/exact.ts";
 import { isFundedBalance } from "../../../../domain/finance/funded-balance.ts";
@@ -23,15 +26,12 @@ import type {
 } from "../../../../services/api/resource-sources.ts";
 import type { InitParams } from "../../../../services/config/init-params.ts";
 import { identityMemo } from "../../../../shared/identity-memo.ts";
-import {
-  listedValidators,
-  validatorListing,
-  type ValidatorListing,
-} from "../../../validator-selection/index.ts";
+import { listedValidators } from "../../../validator-selection/index.ts";
 import {
   defaultTokenCandidates,
   findInitToken,
   isDefaultTokenChoice,
+  isDirectoryOf,
   tokenYieldsRead,
 } from "./token.ts";
 import {
@@ -94,6 +94,14 @@ export type EarnObserved = Readonly<{
   previousDirectory: EarnResourceResult<ReadonlyArray<EarnYieldWithProvider>>;
   reachableYields: EarnResourceResult<ReadonlyArray<EarnYieldWithProvider>>;
   movedTokenYields: EarnResourceResult<ReadonlyArray<EarnYieldWithProvider>>;
+  /**
+   * The yields among `yieldIds` a token's list says nothing about yet: until
+   * its own loads, it shows the last token's.
+   */
+  awaitedYieldIds: (
+    read: "tokenYields" | "movedTokenYields",
+    yieldIds: ReadonlyArray<YieldId>
+  ) => ReadonlyArray<YieldId>;
   validators: Readonly<{
     preferred: EarnResourceResult<ReadonlyArray<EarnValidator>>;
     /** The directory's first pages and whether it has more. */
@@ -205,29 +213,59 @@ const positiveBalanceTokens = identityMemo(
       : []
 );
 
+/** Whether the wallet holds some of the token whose directory is on screen. */
+const holdsShownToken = (
+  {
+    balances,
+    catalog,
+  }: Readonly<{
+    balances: ReadonlyMap<string, BigNumber> | null;
+    catalog: ReadonlyArray<CatalogToken>;
+  }>,
+  shownDirectory: YieldCatalogRead | null
+) =>
+  shownDirectory !== null &&
+  catalog.some(
+    (listed) =>
+      isDirectoryOf(shownDirectory, listed) &&
+      balances?.get(tokenString(listed.token))?.isGreaterThan(0)
+  );
+
 /** The balances as Earn reads them: a failed scan with nothing to show reads as none. */
-const tokenPricing = (observed: EarnObserved) => {
+const tokenPricing = (
+  observed: EarnObserved,
+  shownDirectory: YieldCatalogRead | null
+) => {
   const { balances } = observed;
   const merged = AsyncResult.all({
     balances:
       AsyncResult.isFailure(balances) &&
       Option.isNone(AsyncResult.value(balances))
-        ? AsyncResult.success(null)
+        ? AsyncResult.success(null, { waiting: balances.waiting })
         : balances,
     catalog: observed.tokenCatalog,
   });
   const loaded = AsyncResult.value(merged).pipe(Option.getOrNull);
+  const loadedCatalog = AsyncResult.value(observed.tokenCatalog).pipe(
+    Option.getOrNull
+  );
   const tokens =
     loaded && positiveBalanceTokens(loaded.catalog, loaded.balances);
   const tokenList = tokens?.length ? tokens : undefined;
   return {
     tokenList,
-    // Wait for the first ranking's prices; later rankings keep the last prices.
+    // Wait for the prices that pick a token. One on screen that the wallet
+    // still holds stays while the balances rank anew, unpriced meanwhile.
     get options(): EarnResourceResult<ReadonlyArray<EarnTokenOption>> {
+      // Nothing to rank: the balances' next scan leaves it empty.
+      if (loadedCatalog?.length === 0) {
+        return AsyncResult.map(observed.tokenCatalog, () => []);
+      }
       if (
         AsyncResult.isSuccess(merged) &&
         tokenList !== undefined &&
-        AsyncResult.isInitial(observed.balancePrices)
+        AsyncResult.isInitial(observed.balancePrices) &&
+        !holdsShownToken(merged.value, shownDirectory)
       ) {
         return loading();
       }
@@ -356,15 +394,11 @@ const initialTokenYieldsRead = (
 
 /** List once, before deciding whether the requested validator needs its own query. */
 const validatorList = (
-  read: ValidatorListing,
+  policy: ValidatorPolicy,
   observed: EarnObserved,
   entered: EarnEntered
 ) => {
-  const listed = listedValidators(
-    read,
-    observed.validatorsConfig,
-    observed.validators
-  );
+  const listed = listedValidators(policy, observed.validators);
   const value = AsyncResult.value(listed).pipe(Option.getOrNull);
   const options = value?.items ?? [];
   const requested =
@@ -383,23 +417,25 @@ const validatorList = (
       return {
         _tag: "enabled",
         complete: value?.complete ?? false,
+        // The API's are read to the last page; the host's are looked up.
+        preferredComplete:
+          AsyncResult.isSuccess(observed.validators.preferred) &&
+          AsyncResult.isSuccess(observed.validators.named) &&
+          observed.validators.named.value.complete,
         options,
         requested: lookup
           ? AsyncResult.map(
               observed.validators.requested,
               (items) =>
-                filterValidators({
-                  network: read.network,
-                  validators: items,
-                  validatorsConfig: observed.validatorsConfig,
-                  yieldId: read.yieldId,
-                }).find((validator) =>
-                  matchesRequestedValidator(validator, lookup)
-                ) ?? null
+                policy
+                  .eligible(items, "preferredFirst")
+                  .find((validator) =>
+                    matchesRequestedValidator(validator, lookup)
+                  ) ?? null
             )
           : null,
         result: AsyncResult.map(listed, ({ items }) => items),
-        validatorsConfig: observed.validatorsConfig,
+        policy,
       };
     },
   };
@@ -432,7 +468,7 @@ const reachableDefaultRead = ({
   const token = view.selection.token;
   if (
     !token ||
-    !isDefaultTokenChoice(entry, chosen) ||
+    !isDefaultTokenChoice(entry, chosen, view.resources.tokenOptions.items) ||
     Option.isNone(AsyncResult.value(directory))
   ) {
     return none;
@@ -485,9 +521,9 @@ const lazy = <A extends object | null>(evaluate: () => A) => {
 
 const bindValidatorsKey = (
   view: EarnSelectionView,
-  read: ValidatorListing | undefined
+  policy: ValidatorPolicy | undefined
 ): EarnSelectionView =>
-  view.resources.validators.enabled && read
+  view.resources.validators.enabled && policy
     ? view
     : {
         ...view,
@@ -591,11 +627,15 @@ const resolveCategoryStage = (
   };
 };
 
-/** The Yield Categories with something to earn, and the one selected. */
+/**
+ * The Yield Categories with something to earn, the one selected, and whether
+ * the settled catalogs have none.
+ */
 export const resolveCategories = (inputs: EarnSelectionInputs) => {
   const { view } = resolveCategoryStage(inputs, null);
   return {
     available: view.availableCategories,
+    empty: view.empty.categories,
     selected: view.selection.category,
   };
 };
@@ -625,7 +665,9 @@ export const evaluateSelection = (
       ? undefined
       : { network, category: categoryView.selection.category };
 
-  const pricing = lazy(() => (tokenCatalog ? tokenPricing(observed) : null));
+  const pricing = lazy(() =>
+    tokenCatalog ? tokenPricing(observed, shownDirectory) : null
+  );
   const token = lazy(() => {
     const prices = pricing();
     if (!prices) return null;
@@ -763,15 +805,31 @@ export const evaluateSelection = (
       ? source.resolveNext(inputs)
       : source.view;
     const selected = view.selection.yield;
+    const { chosen, entered } = source.remaining.values;
+    const read = moved ?? source.directory;
+    // Another yield listed later never replaces one the user chose, nor holds
+    // up one this token's own list has already shown.
+    const settled =
+      (selected !== null && chosen?.yieldId === selected.id) ||
+      (shownDirectory?.network === read.network &&
+        shownDirectory.token === read.token);
+    const awaited = settled
+      ? []
+      : observed.awaitedYieldIds(
+          moved ? "movedTokenYields" : "tokenYields",
+          read.yieldIds
+        );
     const validators =
       selected && isYieldValidatorSelectionRequired(selected)
-        ? validatorListing(selected, observed.validatorsConfig)
+        ? policyFor(observed.validatorsConfig, selected)
         : undefined;
     return {
       view,
       inputs,
+      // A display-only yield still loading never replaces the one shown.
+      provisional: awaited.some((id) => !isDisplayOnlyYield(id)),
       validators,
-      entered: source.remaining.values.entered,
+      entered,
       resolveNext: source.resolveNext,
     };
   });
@@ -795,7 +853,10 @@ export const evaluateSelection = (
           validators: list.observation,
         })
       : selected.view;
-    return bindValidatorsKey(view, selected.validators);
+    const shown = bindValidatorsKey(view, selected.validators);
+    return selected.provisional
+      ? { ...shown, selection: { ...shown.selection, provisional: true } }
+      : shown;
   });
   return {
     tokenCatalog,

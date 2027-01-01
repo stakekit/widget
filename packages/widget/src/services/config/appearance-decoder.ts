@@ -40,25 +40,50 @@ const colorRoles = exhaustiveLiterals<SKColorRole>()([
   "scrim",
 ]);
 
-/** The value groups of an Appearance besides its colors, with their keys. */
+/** The keys that set one CSS property. */
+type ValueGroup<Key extends string> = Readonly<{
+  keys: ReadonlyArray<Key>;
+  property: string;
+}>;
+
+const colorGroup: ValueGroup<SKColorRole> = {
+  keys: colorRoles,
+  property: "color",
+};
+
+/** The value groups of an Appearance besides its colors. */
 const valueGroups = {
-  radius: exhaustiveLiterals<keyof NonNullable<SKAppearance["radius"]>>()([
-    "badge",
-    "control",
-    "card",
-    "overlay",
-    "shell",
-  ]),
-  controlHeight: exhaustiveLiterals<
-    keyof NonNullable<SKAppearance["controlHeight"]>
-  >()(["sm", "md", "lg"]),
-  font: exhaustiveLiterals<keyof NonNullable<SKAppearance["font"]>>()([
-    "sans",
-    "mono",
-  ]),
-  fontWeight: exhaustiveLiterals<
-    keyof NonNullable<SKAppearance["fontWeight"]>
-  >()(["regular", "medium", "semibold"]),
+  radius: {
+    keys: exhaustiveLiterals<keyof NonNullable<SKAppearance["radius"]>>()([
+      "badge",
+      "control",
+      "card",
+      "overlay",
+      "shell",
+    ]),
+    property: "border-radius",
+  },
+  controlHeight: {
+    keys: exhaustiveLiterals<
+      keyof NonNullable<SKAppearance["controlHeight"]>
+    >()(["sm", "md", "lg"]),
+    property: "height",
+  },
+  font: {
+    keys: exhaustiveLiterals<keyof NonNullable<SKAppearance["font"]>>()([
+      "sans",
+      "mono",
+    ]),
+    property: "font-family",
+  },
+  fontWeight: {
+    keys: exhaustiveLiterals<keyof NonNullable<SKAppearance["fontWeight"]>>()([
+      "regular",
+      "medium",
+      "semibold",
+    ]),
+    property: "font-weight",
+  },
 } as const;
 
 export type AppearanceDecodeWarning = Readonly<{
@@ -88,11 +113,22 @@ const invalidValue = (path: string): AppearanceDecodeWarning => ({
 });
 
 /**
- * The values under `keys` that are CSS values. Each other value, and a group
- * that is not an object, is a warning; unknown keys are ignored.
+ * Whether the browser parses `value` for `property`. It closes what the value
+ * leaves open (a function, a string or a comment), which in the theme root's
+ * style attribute would take in the declarations after it: such a value still
+ * parses with a `)` after it, and a closed one does not. Node has no CSS
+ * parser, so there every value passes.
+ */
+const isCssValue = (property: string, value: string) =>
+  typeof CSS === "undefined" ||
+  (CSS.supports(property, value) && !CSS.supports(property, `${value})`));
+
+/**
+ * The group's values that are CSS values for its property. Each other value,
+ * and a group that is not an object, is a warning; unknown keys are ignored.
  */
 const decodeValues = <Key extends string>(
-  keys: ReadonlyArray<Key>,
+  { keys, property }: ValueGroup<Key>,
   input: unknown,
   path: string,
   warnings: Warnings
@@ -109,7 +145,7 @@ const decodeValues = <Key extends string>(
     const value = record.value[key];
     if (value === undefined) continue;
     const decoded = decodeCssValue(value);
-    if (Option.isNone(decoded)) {
+    if (Option.isNone(decoded) || !isCssValue(property, decoded.value)) {
       warnings.push(invalidValue(`${path}.${key}`));
       continue;
     }
@@ -165,7 +201,7 @@ export const decodeAppearance = (input: unknown): AppearanceDecodeResult => {
       : Object.fromEntries(
           colorSchemeKeys.flatMap((scheme) => {
             const values = decodeValues(
-              colorRoles,
+              colorGroup,
               colorEntries[scheme],
               `colors.${scheme}`,
               warnings

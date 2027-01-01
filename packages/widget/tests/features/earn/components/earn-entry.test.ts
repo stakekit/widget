@@ -36,6 +36,7 @@ const typedEntry = Effect.gen(function* () {
     changedEarnEntry({
       owner: walletScopeOwnerKey(owner),
       categoryGrouping: false,
+      sort: "recommended",
       initialized: true,
       seed: null,
       chosen,

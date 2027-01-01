@@ -48,8 +48,10 @@ Widget. Popups open in the browser's top layer from inside the shadow tree, so
 they inherit the theme and need no portal. Kit parts that look nodes up on the
 document instead of their own root (Menu, Combobox with its input in the
 popup, NumberField's wheel scrubbing) are not used; the Tabs indicator is
-measured by the Design System. The modal is a Dialog above 520px and a Drawer
-below, with the Drawer's own dismiss thresholds. Every popup registers in an
+measured by the Design System. The modal is one Drawer, shown as a centered
+dialog above 520px, where no swipe closes it, and as a sheet below, with the
+Drawer's own dismiss thresholds: two parts would rebuild an open modal's content
+as the viewport crosses that width. Every popup registers in an
 overlay stack owned by the theme root: the element stops Escape at its
 boundary and closes only the top popup, so a host dialog around the Widget
 never closes first. While a wallet SDK's own modal is open, every Widget

@@ -142,6 +142,41 @@ const stakeWithHeldRequest = async (worker: TestWorker) => {
   };
 };
 
+/** Yield lists the held action until its hash arrives; returns what it was sent. */
+const listUntilBroadcast = (worker: TestWorker) => {
+  const reports: Array<unknown> = [];
+  worker.use(
+    http.get(yieldApiRoute("/v1/actions"), ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const pending =
+        params.get("pendingExternal") === "true" &&
+        params.get("network") === "ethereum" &&
+        params.get("address")?.toLowerCase() === address.toLowerCase() &&
+        reports.length === 0;
+      const items = pending ? [action] : [];
+      return HttpResponse.json({
+        items,
+        limit: 20,
+        offset: 0,
+        total: items.length,
+      });
+    }),
+    http.put(
+      yieldApiRoute(`/v1/transactions/${transaction.id}/submit-hash`),
+      async ({ request }) => {
+        reports.push(await request.json());
+        return HttpResponse.json({
+          ...transaction,
+          status: "BROADCASTED",
+          externalStatus: "BROADCASTED",
+          hash: txHash,
+        });
+      }
+    )
+  );
+  return reports;
+};
+
 describe("External Transaction Requests", () => {
   it("leaves for Earn on the header's Back while the host holds the request, never for a Review that sends it again", async ({
     worker,
@@ -170,7 +205,11 @@ describe("External Transaction Requests", () => {
     const { app, confirm, duplicateReports, registrations, sendTransaction } =
       await stakeWithHeldRequest(worker);
     await expect
-      .element(app.getByText("Approved. Waiting for your wallet to send it"))
+      .element(
+        app
+          .getByTestId("yield-steps")
+          .getByText("Approved. Waiting for your wallet to send it")
+      )
       .toBeVisible();
     expect(registrations).toEqual([{ externalId, status: "PENDING" }]);
     await expect.element(app.getByText("Transaction status")).toBeVisible();
@@ -198,25 +237,53 @@ describe("External Transaction Requests", () => {
         },
       },
     });
+    returnToPage();
     await expect.poll(() => denied).toHaveBeenCalledWith(externalId);
     await expect.element(walletLink).not.toBeInTheDocument();
     confirm();
     returnToPage();
     await expect
-      .element(app.getByText("Successfully staked 0.1 AVAX"))
+      .element(
+        app.getByRole("heading", { name: "Successfully staked 0.1 AVAX" })
+      )
       .toBeVisible();
     expect(duplicateReports).not.toHaveBeenCalled();
     expect(sendTransaction).toHaveBeenCalledTimes(1);
   });
-  it("ignores a replaced provider's late hash and waits through missing or denied lookups", async ({
+  it("registers the hash a provider answers with after the host rendered another for the same wallet", async ({
     worker,
   }) => {
+    const reports = listUntilBroadcast(worker);
     const held = Promise.withResolvers<{
       status: "broadcast";
       txHash: string;
     }>();
     const first = vi.fn(() => held.promise);
-    const second = vi
+    const app = await mountWidget({
+      externalProviders: {
+        ...externalProviders,
+        provider: {
+          ...externalProviders.provider,
+          getTransactionStatus: first,
+        },
+      },
+    });
+    await expect.poll(() => first).toHaveBeenCalledWith(externalId);
+    await app.update({
+      externalProviders: {
+        ...externalProviders,
+        provider: {
+          ...externalProviders.provider,
+          getTransactionStatus: async () => ({ status: "pending" }) as const,
+        },
+      },
+    });
+    held.resolve({ status: "broadcast", txHash });
+    await expect.poll(() => reports).toEqual([{ hash: txHash }]);
+  });
+
+  it("waits through missing or denied lookups", async ({ worker }) => {
+    const lookup = vi
       .fn<() => Promise<{ status: "rejected" | "not_found" }>>()
       .mockRejectedValueOnce(new Error("not authorized"))
       .mockResolvedValueOnce({ status: "not_found" })
@@ -237,29 +304,18 @@ describe("External Transaction Requests", () => {
         }
       )
     );
-    const app = await mountWidget({
+    await mountWidget({
       externalProviders: {
         ...externalProviders,
         provider: {
           ...externalProviders.provider,
-          getTransactionStatus: first,
+          getTransactionStatus: lookup,
         },
       },
     });
-    await expect.poll(() => first).toHaveBeenCalledWith(externalId);
-    await app.update({
-      externalProviders: {
-        ...externalProviders,
-        provider: {
-          ...externalProviders.provider,
-          getTransactionStatus: second,
-        },
-      },
-    });
-    await expect.poll(() => second).toHaveBeenCalledWith(externalId);
-    held.resolve({ status: "broadcast", txHash });
+    await expect.poll(() => lookup).toHaveBeenCalledWith(externalId);
     returnToPage();
-    await expect.poll(() => second).toHaveBeenCalledTimes(2);
+    await expect.poll(() => lookup).toHaveBeenCalledTimes(2);
     expect(outcomes).toEqual([]);
     returnToPage();
     await expect
@@ -270,38 +326,9 @@ describe("External Transaction Requests", () => {
   it("registers a broadcast from another session without visiting Activity or prompting the wallet", async ({
     worker,
   }) => {
-    const reports: Array<unknown> = [];
+    const reports = listUntilBroadcast(worker);
     const getTransactionStatus = vi.fn(
       async () => ({ status: "broadcast", txHash }) as const
-    );
-    worker.use(
-      http.get(yieldApiRoute("/v1/actions"), ({ request }) => {
-        const params = new URL(request.url).searchParams;
-        const pending =
-          params.get("pendingExternal") === "true" &&
-          params.get("network") === "ethereum" &&
-          params.get("address")?.toLowerCase() === address.toLowerCase() &&
-          reports.length === 0;
-        const items = pending ? [action] : [];
-        return HttpResponse.json({
-          items,
-          limit: 20,
-          offset: 0,
-          total: items.length,
-        });
-      }),
-      http.put(
-        yieldApiRoute(`/v1/transactions/${transaction.id}/submit-hash`),
-        async ({ request }) => {
-          reports.push(await request.json());
-          return HttpResponse.json({
-            ...transaction,
-            status: "BROADCASTED",
-            externalStatus: "BROADCASTED",
-            hash: txHash,
-          });
-        }
-      )
     );
     await mountWidget({
       externalProviders: {

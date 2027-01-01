@@ -102,6 +102,13 @@ const wallet: SKExternalProviders = {
   },
 };
 element.externalProviders = wallet;
+// The host wallet's chains are any chain IDs, as its own SDK reports them.
+declare const chainId: number;
+element.externalProviders = {
+  ...wallet,
+  currentChain: chainId,
+  supportedChainIds: [EvmChainIds.Ethereum, chainId],
+};
 
 declare const borrowWallet: SKBorrowExternalProviders;
 const dashboard = {

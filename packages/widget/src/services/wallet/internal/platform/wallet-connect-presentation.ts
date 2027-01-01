@@ -3,12 +3,13 @@ import {
   Cause,
   Context,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Option,
   Queue,
   Schema,
-  type Scope,
+  Scope,
   Semaphore,
   Stream,
   SubscriptionRef,
@@ -17,10 +18,21 @@ import {
 import { UserRejectedRequestError } from "viem";
 
 import { WalletIntegrationError } from "../../wallet-errors.ts";
-import { WalletModal } from "../../wallet-modal.ts";
-import { walletConnectPageClients } from "./wallet-connect-page-clients.ts";
+import { WalletModal, type WalletModalOpening } from "../../wallet-modal.ts";
+import {
+  openDeepLink,
+  type WalletApp,
+  walletAppChoice,
+} from "./wallet-connect-deep-link.ts";
+import {
+  AppKitModalTakenError,
+  canDrawAppKit,
+  drawnAppKitModal,
+  walletConnectPageClients,
+} from "./wallet-connect-page-clients.ts";
 
 export type WalletConnectModal = Readonly<{
+  /** Rejects with `AppKitModalTakenError` when nothing would show. */
   open: (options: { uri: string; namespace?: ChainNamespace }) => Promise<void>;
   close: () => Promise<void>;
   resetWcConnection: () => void;
@@ -57,7 +69,16 @@ type WalletConnectInput<A> = Readonly<{
    * once per distinct URI of a handoff, alongside the QR dialog.
    */
   deepLink?: (uri: string) => string | undefined;
+  /**
+   * The app `deepLink` leads to. Once it approved, each request reopens it,
+   * unless the user picked another wallet in the dialog.
+   */
+  app?: () => WalletApp | undefined;
+  /** What `walletAppChoice` knows the approved session by. */
+  appSession?: (approved: A) => string;
   namespace?: ChainNamespace;
+  /** The picker opening the attempt began in; the current one by default. */
+  opening?: WalletModalOpening;
 }>;
 
 export type WalletConnectPresentation = Readonly<{
@@ -85,7 +106,7 @@ export const makeWalletConnectPresentation = Effect.fn(
   "makeWalletConnectPresentation"
 )(function* (
   loadModal: Effect.Effect<WalletConnectModal, WalletIntegrationError>,
-  openDeepLink: (url: string) => void
+  openLink: (url: string) => void
 ) {
   const owner = yield* Effect.scope;
   const walletModal = yield* WalletModal;
@@ -94,7 +115,6 @@ export const makeWalletConnectPresentation = Effect.fn(
   // Keys this presentation's entries in each connection's `pending`.
   const presentationKey = {};
   let loadedModal: WalletConnectModal | undefined;
-  let presentationOwner: object | undefined;
   let loadingModal:
     | Fiber.Fiber<WalletConnectModal, WalletIntegrationError>
     | undefined;
@@ -166,21 +186,19 @@ export const makeWalletConnectPresentation = Effect.fn(
       return yield* presentationError("wallet-connect-disposed");
     }
 
-    const opening = yield* walletModal.connectOpen.opening;
-    const requestOwner = {};
-    const releasePresentation = Effect.gen(function* () {
-      if (presentationOwner !== requestOwner) return;
-      presentationOwner = undefined;
-      yield* walletModal.presentationOpen.set(false);
-    });
+    const opening = input.opening ?? (yield* walletModal.connectOpen.opening);
+    // Holds the picker aside while AppKit is open.
+    const suspension = yield* Scope.make();
+    const releaseSuspension = Scope.close(suspension, Exit.void);
     const cancelled = presentationError(
       "wallet-connect-cancelled",
       new UserRejectedRequestError(new Error("WalletConnect dialog closed"))
     );
     // Ending the picker opening hides this presentation at once; the request
     // itself is interrupted and closes the QR dialog as it unwinds.
-    yield* opening.onEnd(releasePresentation);
+    yield* opening.onEnd(releaseSuspension);
     const pending = yield* getConnection(input);
+    let presented = false;
     const request = Effect.gen(function* () {
       const events = yield* Queue.unbounded<PresentationEvent>();
       yield* Effect.addFinalizer(() =>
@@ -195,25 +213,32 @@ export const makeWalletConnectPresentation = Effect.fn(
         const first = yield* Queue.take(events);
         if (first.type !== "uri") return yield* Effect.never;
 
-        const loaded = yield* getModal;
-        const modal = yield* Effect.acquireRelease(
+        const modal = yield* getModal;
+        yield* Effect.acquireRelease(
           Effect.sync(() => {
-            presentationOwner = requestOwner;
-            return loaded;
+            presented = true;
+            const connectedApp = walletAppChoice.stored();
+            // The last pairing's wallet must not count as picked in this one.
+            modal.resetWcConnection();
+            return connectedApp;
           }),
-          (modal) =>
-            releasePresentation.pipe(
-              Effect.andThen(
-                Effect.tryPromise({
-                  try: () => modal.close(),
-                  catch: (cause) =>
-                    presentationError("wallet-connect-close", cause),
-                }).pipe(
-                  Effect.catch((error) => Effect.logError(error)),
-                  Effect.ensuring(Effect.sync(() => modal.resetWcConnection()))
-                )
-              )
-            )
+          (connectedApp, exit) =>
+            Effect.gen(function* () {
+              yield* releaseSuspension;
+              const app = Exit.isSuccess(exit) ? input.app?.() : undefined;
+              if (app) walletAppChoice.set(app);
+              yield* Effect.tryPromise({
+                try: () => modal.close(),
+                catch: (cause) =>
+                  presentationError("wallet-connect-close", cause),
+              }).pipe(Effect.catch((error) => Effect.logError(error)));
+              if (Exit.isSuccess(exit)) {
+                walletAppChoice.forgetWebsiteInIframe();
+                return;
+              }
+              modal.resetWcConnection();
+              walletAppChoice.restore(connectedApp);
+            })
         );
         let wasOpen = false;
         yield* Effect.acquireRelease(
@@ -225,7 +250,8 @@ export const makeWalletConnectPresentation = Effect.fn(
                   decodeModalState(state)
                 )?.open;
                 if (open === undefined) return;
-                if (open) Queue.offerUnsafe(events, { type: "opened" });
+                if (open && !wasOpen)
+                  Queue.offerUnsafe(events, { type: "opened" });
                 if (wasOpen && !open)
                   Queue.offerUnsafe(events, { type: "closed" });
                 wasOpen = open;
@@ -237,29 +263,42 @@ export const makeWalletConnectPresentation = Effect.fn(
         );
 
         let event: PresentationEvent = first;
+        // Whether the picker shows the pairing link, as AppKit cannot.
+        let linked = false;
         while (true) {
-          if (event.type === "closed") return yield* cancelled;
-          if (event.type === "opened") {
-            yield* walletModal.presentationOpen.set(true);
-          } else {
+          if (event.type === "uri") {
             const uri = event.uri;
             const deepLink = input.deepLink?.(uri);
             if (deepLink) {
               yield* Effect.try({
-                try: () => openDeepLink(deepLink),
+                try: () => openLink(deepLink),
                 catch: (cause) =>
                   presentationError("wallet-connect-deep-link", cause),
               }).pipe(Effect.catch((error) => Effect.logError(error)));
             }
             // Finish the SDK's non-abortable open before another request owns it.
-            yield* Effect.tryPromise({
+            linked = yield* Effect.tryPromise({
               try: () =>
                 modal.open({
                   uri,
                   ...(input.namespace && { namespace: input.namespace }),
                 }),
-              catch: (cause) => presentationError("wallet-connect-open", cause),
-            }).pipe(Effect.uninterruptible);
+              catch: (cause) =>
+                cause instanceof AppKitModalTakenError
+                  ? cause
+                  : presentationError("wallet-connect-open", cause),
+            }).pipe(
+              Effect.uninterruptible,
+              Effect.as(false),
+              Effect.catchTag("AppKitModalTakenError", () =>
+                walletModal.pairingLink.show(uri).pipe(Effect.as(true))
+              )
+            );
+          } else if (!linked) {
+            if (event.type === "closed") return yield* cancelled;
+            yield* walletModal.presentationOpen.hold.pipe(
+              Scope.provide(suspension)
+            );
           }
           event = yield* Queue.take(events);
         }
@@ -280,9 +319,15 @@ export const makeWalletConnectPresentation = Effect.fn(
       ),
       Effect.forkIn(owner)
     );
-    return yield* Fiber.join(fiber).pipe(
+    const approved = yield* Fiber.join(fiber).pipe(
       Effect.ensuring(Fiber.interrupt(fiber))
     );
+    const session = input.appSession?.(approved);
+    if (session === undefined) return approved;
+    // Without a pairing, the choice is still the last connected wallet's.
+    if (presented) walletAppChoice.keep(session);
+    else walletAppChoice.use(session);
+    return approved;
   });
 
   return { connect } satisfies WalletConnectPresentation;
@@ -293,19 +338,20 @@ export const makeWalletConnectPresentation = Effect.fn(
 const loadModal = Effect.tryPromise({
   try: async (): Promise<WalletConnectModal> => {
     const modal = await walletConnectPageClients.appKit();
-    // A previous Widget Instance may have left its request on the page's
-    // AppKit.
-    modal.resetWcConnection();
     let restoreViewport: (() => void) | undefined;
+    let drawable = false;
     return {
       open: async (options) => {
+        drawable = canDrawAppKit(modal);
+        if (!drawable) throw new AppKitModalTakenError();
         const network = options.namespace
           ? modal.getCaipNetwork(options.namespace)
           : undefined;
         if (network) modal.setCaipNetwork(network);
         await modal.open(options);
-        const element = document.querySelector<HTMLElement>("w3m-modal");
-        if (element && !restoreViewport) {
+        const element = drawnAppKitModal(modal);
+        if (!element) throw new AppKitModalTakenError();
+        if (!restoreViewport) {
           const { width, height } = element.style;
           // Host-page overflow must not enlarge AppKit's fixed mobile viewport.
           element.style.width = "100vw";
@@ -317,6 +363,9 @@ const loadModal = Effect.tryPromise({
         }
       },
       close: async () => {
+        // Closing loads AppKit's elements, among them ones the host's AppKit
+        // has yet to define.
+        if (!drawable) return;
         try {
           await modal.close();
         } finally {
@@ -344,7 +393,7 @@ export class WalletConnectPresentationPlatform extends Context.Service<
     Effect.gen(function* () {
       const presentation = yield* makeWalletConnectPresentation(
         loadModal,
-        (url) => window.location.assign(url)
+        openDeepLink
       );
       return WalletConnectPresentationPlatform.of({
         make: Effect.succeed(presentation),

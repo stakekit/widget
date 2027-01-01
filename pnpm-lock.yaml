@@ -46,9 +46,6 @@ catalogs:
     '@effect/openapi-generator':
       specifier: 4.2.3
       version: 4.2.3
-    '@effect/platform-browser':
-      specifier: 4.2.3
-      version: 4.2.3
     '@effect/platform-node':
       specifier: 4.2.3
       version: 4.2.3
@@ -441,9 +438,6 @@ importers:
       '@effect/openapi-generator':
         specifier: 'catalog:'
         version: 4.2.3(@effect/platform-node@4.2.3(bufferutil@4.1.0)(effect@4.2.3)(redis@6.3.1))(effect@4.2.3)
-      '@effect/platform-browser':
-        specifier: 'catalog:'
-        version: 4.2.3(effect@4.2.3)
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.2.3(bufferutil@4.1.0)(effect@4.2.3)(redis@6.3.1)
@@ -1107,11 +1101,6 @@ packages:
     hasBin: true
     peerDependencies:
       '@effect/platform-node': ^4.2.3
-      effect: ^4.2.3
-
-  '@effect/platform-browser@4.2.3':
-    resolution: {integrity: sha512-oW4dDJ8B1Sv6vPv07vcLDZpp3sRriuNnDETJYWfggETOr9nt3BJeOzoCbiD3pXlW9GIBIoU0EDYavdLG36ML7g==}
-    peerDependencies:
       effect: ^4.2.3
 
   '@effect/platform-node-shared@4.2.3':
@@ -8908,10 +8897,6 @@ snapshots:
       swagger2openapi: 7.0.8
     transitivePeerDependencies:
       - encoding
-
-  '@effect/platform-browser@4.2.3(effect@4.2.3)':
-    dependencies:
-      effect: 4.2.3
 
   '@effect/platform-node-shared@4.2.3(bufferutil@4.1.0)(effect@4.2.3)':
     dependencies:

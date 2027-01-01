@@ -117,7 +117,7 @@ describe("getMinStakeAmount", () => {
     );
   });
 
-  it("keeps a zero minimum for Polkadot holders without a subsequent minimum", () => {
+  it("holds Polkadot holders to the minimum the API enforces without a subsequent one", () => {
     const yieldDto = yieldWithEnterLimits({
       amountMinimum: "250",
       entryLimits: { maximum: null, minimum: "250", subsequentMinimum: null },
@@ -125,7 +125,7 @@ describe("getMinStakeAmount", () => {
       network: "polkadot",
     });
 
-    expect(getMinStakeAmount(yieldDto, true)).toEqual(new BigNumber(0));
+    expect(getMinStakeAmount(yieldDto, true)).toEqual(new BigNumber("250"));
     expect(getMinStakeAmount(yieldDto, false)).toEqual(new BigNumber("250"));
   });
 

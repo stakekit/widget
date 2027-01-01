@@ -11,7 +11,12 @@ import {
 } from "../tokens/presentation.stylex.ts";
 import { controlHeight } from "../tokens/size.stylex.ts";
 import { space } from "../tokens/space.stylex.ts";
-import { font, fontSize, lineHeight } from "../tokens/typography.stylex.ts";
+import {
+  font,
+  fontSize,
+  fontWeight,
+  lineHeight,
+} from "../tokens/typography.stylex.ts";
 import {
   type AppearancePreset,
   appearancePresetThemes,
@@ -77,14 +82,29 @@ const callToActionThemes = { md: mediumCallToAction, lg: largeCallToAction };
 const gutterThemes = { md: mediumGutter, lg: largeGutter };
 
 // A stacking context of its own, and the text defaults: host styles do not
-// cross the shadow boundary, but inherited properties do, and stop here.
+// cross the shadow boundary, but inherited properties do, and stop here. The
+// Widget's languages all read left to right.
 const rootStyles = stylex.create({
   root: {
     color: color.text,
+    direction: "ltr",
     fontFamily: font.sans,
     fontSize: fontSize.body,
+    fontStyle: "normal",
+    fontVariantCaps: "normal",
+    fontWeight: fontWeight.regular,
+    hyphens: "manual",
     isolation: "isolate",
+    letterSpacing: "normal",
     lineHeight: lineHeight.body,
+    overflowWrap: "normal",
+    textAlign: "start",
+    textIndent: 0,
+    textShadow: "none",
+    textTransform: "none",
+    whiteSpace: "normal",
+    wordBreak: "normal",
+    wordSpacing: "normal",
   },
 });
 
@@ -94,7 +114,9 @@ const rootStyles = stylex.create({
  * properties and the Presentation Setting attributes components read
  * through `presentationMarker`. A preset that fixes the color scheme
  * overrides the requested one. The host's Appearance is set over the scheme
- * and preset themes as inline custom properties.
+ * and preset themes as inline custom properties, which `BrowserHost` writes
+ * through the CSSOM: a host's Content Security Policy that allows no inline
+ * styles would drop the same `style` set with `setAttribute`.
  */
 export const themeRootAttributes = ({
   appearance,

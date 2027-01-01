@@ -1,27 +1,46 @@
 import {
   type IStorage,
+  type SendTransactionRequest,
+  type SendTransactionResponse,
   TonConnect,
   TonConnectUI,
+  type Traceable,
   toUserFriendlyAddress,
   type Wallet,
 } from "@tonconnect/ui";
 import { createConnector } from "@wagmi/core";
-import { Clock, Duration, Effect, Option, Schema, Stream } from "effect";
+import {
+  Clock,
+  Duration,
+  Effect,
+  Exit,
+  Option,
+  Schema,
+  Scope,
+  Stream,
+  Struct,
+} from "effect";
 import { type Chain, UserRejectedRequestError } from "viem";
 
+import { someWalletError } from "../../../wallet-cancellation.ts";
 import type {
   WalletDetailsParams,
   WalletList,
 } from "../../../wallet-descriptors.ts";
-import { WalletIntegrationError } from "../../../wallet-errors.ts";
-import type { WalletModal } from "../../../wallet-modal.ts";
+import {
+  WalletIntegrationError,
+  WalletOutcomeUnknownError,
+  WalletTestnetError,
+} from "../../../wallet-errors.ts";
 import { getWalletNetworkLogo } from "../../runtime/assets.ts";
-import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { toWagmiAccount } from "../../wagmi-seam.ts";
 import { ton } from "../configured-chains.ts";
+import { pageShownFor } from "../page-visible.ts";
+import type { SdkDialogOptions } from "../sdk-dialogs.ts";
 import {
   broadcastResult,
   requireOwnerAccount,
+  sendFailure,
 } from "../transaction-signing.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import {
@@ -41,21 +60,97 @@ import {
   unsignedTonTransactionTonConnectCodec,
 } from "./transaction.ts";
 
-type TonConnectorOptions = Readonly<{
-  runWalletEffect: RunWalletEffect;
-  tonConnectManifestUrl: string | undefined;
-  walletModal: WalletModal["Service"];
-}>;
+type TonConnectorOptions = SdkDialogOptions &
+  Readonly<{ tonConnectManifestUrl: string | undefined }>;
 
 const ModalState = Schema.Struct({
   status: Schema.Literals(["opened", "closed"]),
 });
 const decodeModalState = Schema.decodeUnknownOption(ModalState);
 
+const walletId = "tonconnect";
+
+/** TON mainnet's network id; a testnet wallet reports `-3`. */
+const mainnetId = "-239";
+
+/** How long a wallet can still send a requested transaction. */
+const requestLifetime = Duration.minutes(5);
+
+/**
+ * How long an answer may take to arrive after that. TonConnect receives none
+ * while the page is hidden, and reconnects once it is shown again.
+ */
+const answerDelivery = Duration.seconds(30);
+
 /** TonConnect's `UserRejectsError`; it sets each error's own class name. */
 const asTonRejection = asWalletRejection(
   ({ name }) => name === "UserRejectsError"
 );
+
+/**
+ * TonConnect's errors for a request its SDK or the wallet refused as such. Its
+ * `UnknownError` is not among them: Tonkeeper answers with it when the answer
+ * to a broadcast was lost. Nor is `WalletTransportError`, for a wallet that
+ * answered with something else than TonConnect's answers.
+ */
+const notSentErrors: ReadonlySet<string> = new Set([
+  "BadRequestError",
+  "MethodNotSupportedError",
+  "UnknownAppError",
+  "WalletNotConnectedError",
+  "WalletNotSupportFeatureError",
+  "WalletWrongNetworkError",
+]);
+
+/** How the SDK words what it refuses with its plain `TonConnectError`. */
+const notSentMessage =
+  /SendTransactionRequest validation failed|Trying to send bridge request without session/;
+
+/** Whether the wallet surely sent nothing. */
+const wasNotSent = (cause: unknown) =>
+  someWalletError(
+    cause,
+    ({ message, name }) =>
+      (name !== undefined && notSentErrors.has(name)) ||
+      (message !== undefined && notSentMessage.test(message))
+  );
+
+type SendOptions = Readonly<{
+  onRequestSent?: () => void;
+  signal?: AbortSignal;
+  traceId?: string;
+}>;
+
+/**
+ * Closing the dialog of a request makes TonConnect's UI abort it, although
+ * the wallet can still answer. Here the request goes on without the UI's
+ * signal, and its answer stays readable.
+ */
+class LastingTonConnect extends TonConnect {
+  private readonly answers = new WeakMap<
+    SendTransactionRequest,
+    Promise<Traceable<SendTransactionResponse>>
+  >();
+
+  /** The wallet's answer to `request`, if the UI has passed it on. */
+  answerTo(request: SendTransactionRequest) {
+    return this.answers.get(request);
+  }
+
+  override sendTransaction(
+    request: SendTransactionRequest,
+    options: SendOptions | (() => void) = {}
+  ): Promise<Traceable<SendTransactionResponse>> {
+    const answer = super.sendTransaction(
+      request,
+      typeof options === "function"
+        ? { onRequestSent: options }
+        : Struct.omit(options, ["signal"])
+    );
+    this.answers.set(request, answer);
+    return answer;
+  }
+}
 
 const createTonConnector = (
   walletDetailsParams: WalletDetailsParams,
@@ -84,16 +179,20 @@ const createTonConnector = (
           removeItem: async (key) => void memory.delete(key),
           setItem: async (key, value) => void memory.set(key, value),
         };
+    const tonConnect = new LastingTonConnect({
+      manifestUrl:
+        tonConnectManifestUrl ??
+        "https://dapp.stakek.it/tonconnect-manifest.json",
+      storage: tonConnectStorage,
+    });
     const tonconnectUI = new TonConnectUI({
-      connector: new TonConnect({
-        manifestUrl:
-          tonConnectManifestUrl ??
-          "https://dapp.stakek.it/tonconnect-manifest.json",
-        storage: tonConnectStorage,
-      }),
+      connector: tonConnect,
       // TON Connect UI 6 lists Gram Wallet among the other wallets by default;
       // keep its own mobile button.
       uiPreferences: { withSecondaryButton: true },
+      // The UI's own restore deletes `ton-connect-ui_wallet-info` when it finds
+      // no session. The page has one such record, which can be a host's.
+      restoreConnection: false,
     });
 
     let deferred: {
@@ -101,31 +200,43 @@ const createTonConnector = (
       reject: (reason: unknown) => void;
     } | null = null;
     let connectedWallet: Wallet | null = null;
-    // TON releases only the picker suspension it started, never AppKit's.
-    let ownsSuspension = false;
+    /** Holds the picker aside while TonConnect's modal needs it to. */
+    let suspension: Scope.Closeable | undefined;
     let connecting = false;
-    const releaseSuspension = () => {
-      if (!ownsSuspension) return Promise.resolve();
-      ownsSuspension = false;
-      return runWalletEffect(walletModal.presentationOpen.set(false));
+    const releaseSuspension = async () => {
+      const held = suspension;
+      suspension = undefined;
+      if (held) await runWalletEffect(Scope.close(held, Exit.void));
     };
 
     const events = makeWagmiConnectorEvents(config.emitter);
     const accounts = followAccounts(events);
-    const unsubscribeStatus = tonconnectUI.onStatusChange((wallet) => {
-      connectedWallet = wallet;
-      if (wallet) deferred?.resolve(wallet);
-      else accounts.reported([]);
-    });
+    const unsubscribeStatus = tonconnectUI.onStatusChange(
+      (wallet) => {
+        connectedWallet = wallet;
+        if (wallet) deferred?.resolve(wallet);
+        else accounts.reported([]);
+      },
+      (error) => {
+        // The dialog shows a refusal itself and lets the user try again. In a
+        // wallet's own browser there is no dialog.
+        if (tonconnectUI.modalState.status === "opened") return;
+        deferred?.reject(asTonRejection(error));
+      }
+    );
+    // After the subscription, which learns the restored wallet.
+    const connectionRestored = tonConnect.restoreConnection();
 
     // TonConnect renders its modal outside the picker, so the picker steps
     // aside while it is open. A connect in flight releases it once settled;
     // any other close (e.g. a transaction prompt) releases it at once.
     const unsubscribeModal = tonconnectUI.onModalStateChange((state) => {
       const status = Option.getOrUndefined(decodeModalState(state))?.status;
-      if (status === "opened") {
-        ownsSuspension = true;
-        void runWalletEffect(walletModal.presentationOpen.set(true));
+      if (status === "opened" && !suspension) {
+        suspension = Scope.makeUnsafe();
+        void runWalletEffect(
+          walletModal.presentationOpen.hold.pipe(Scope.provide(suspension))
+        );
       }
       if (status === "closed") {
         deferred?.reject(
@@ -142,7 +253,7 @@ const createTonConnector = (
     const connectedAddress = () =>
       connectedWallet && toUserFriendlyAddress(connectedWallet.account.address);
 
-    const sendTransaction = (tx: string) =>
+    const sendTransaction = (tx: string, from: string | undefined) =>
       Effect.gen(function* () {
         const { message } = yield* Schema.decodeEffect(
           Schema.fromJsonString(unsignedTonTransactionTonConnectCodec)
@@ -167,28 +278,70 @@ const createTonConnector = (
           )
         );
         const now = yield* Clock.currentTimeMillis;
+        const request: SendTransactionRequest = {
+          messages: [transfer],
+          network: mainnetId,
+          ...(from === undefined ? {} : { from }),
+          // Epoch seconds.
+          validUntil:
+            Math.floor(now / 1000) + Duration.toSeconds(requestLifetime),
+        };
 
         const result = yield* Effect.tryPromise({
           try: () =>
-            tonconnectUI.sendTransaction({
-              messages: [transfer],
-              validUntil: now + Duration.toMillis(Duration.days(1)),
-            }),
+            tonconnectUI
+              // Not `error`: a closed dialog would announce a cancelled
+              // transaction the wallet can still send.
+              .sendTransaction(request, {
+                notifications: ["before", "success"],
+              })
+              .catch((error: unknown) => {
+                const answer = tonConnect.answerTo(request);
+                if (!answer) throw error;
+                return answer;
+              }),
           catch: (cause) =>
             new WalletIntegrationError({
               cause: asTonRejection(cause),
               message: cause instanceof Error ? cause.message : String(cause),
               operation: "ton-send-transaction",
             }),
-        });
+        }).pipe(
+          Effect.mapError(
+            sendFailure(
+              (cause) =>
+                // The UI refused it before it reached the session.
+                tonConnect.answerTo(request) === undefined || wasNotSent(cause)
+            )
+          ),
+          Effect.raceFirst(
+            Effect.sleep(requestLifetime).pipe(
+              Effect.andThen(pageShownFor(answerDelivery)),
+              Effect.andThen(
+                Effect.fail(
+                  new WalletOutcomeUnknownError({
+                    cause: new WalletIntegrationError({
+                      message:
+                        "The wallet did not answer before the request expired",
+                      operation: "ton-send-transaction",
+                    }),
+                  })
+                )
+              )
+            )
+          )
+        );
 
+        // The wallet sent it, whatever its answer reads like.
         return yield* tonCellHash(result.boc).pipe(
           Effect.mapError(
             (cause) =>
-              new WalletIntegrationError({
-                cause,
-                message: cause.message,
-                operation: "ton-transaction-hash",
+              new WalletOutcomeUnknownError({
+                cause: new WalletIntegrationError({
+                  cause,
+                  message: cause.message,
+                  operation: "ton-transaction-hash",
+                }),
               })
           )
         );
@@ -196,7 +349,7 @@ const createTonConnector = (
 
     return {
       ...walletDetailsParams,
-      id: "tonconnect",
+      id: walletId,
       name: "TonConnect",
       type: configMeta.type,
       ...asWidgetConnector({
@@ -204,7 +357,13 @@ const createTonConnector = (
           signTransaction: ({ owner, tx }) =>
             Effect.suspend(() =>
               requireOwnerAccount("transaction", owner, connectedAddress())
-            ).pipe(Effect.andThen(broadcastResult(sendTransaction(tx)))),
+            ).pipe(
+              Effect.andThen(() =>
+                broadcastResult(
+                  sendTransaction(tx, connectedWallet?.account.address)
+                )
+              )
+            ),
         },
         releaseListeners,
       }),
@@ -218,12 +377,17 @@ const createTonConnector = (
           (await (async () => {
             connecting = true;
             try {
-              await tonconnectUI.openModal();
-              // Bridge TonConnect's status callbacks to wagmi's connect promise.
+              // Bridge TonConnect's status callbacks to wagmi's connect
+              // promise. A wallet's own browser may answer before `openModal`.
               // @effect-diagnostics-next-line newPromise:off
-              return await new Promise<Wallet>((resolve, reject) => {
+              const answered = new Promise<Wallet>((resolve, reject) => {
                 deferred = { resolve, reject };
               });
+              const [answer] = await Promise.all([
+                answered,
+                tonconnectUI.openModal(),
+              ]);
+              return answer;
             } finally {
               deferred = null;
               connecting = false;
@@ -231,6 +395,13 @@ const createTonConnector = (
               await releaseSuspension();
             }
           })());
+
+        if (wallet.account.chain !== mainnetId) {
+          // Without its session, the next attempt asks for a wallet again.
+          await tonconnectUI.disconnect().catch(() => undefined);
+          connectedWallet = null;
+          throw new WalletTestnetError({ walletId });
+        }
 
         const userFriendlyAddress = toUserFriendlyAddress(
           wallet.account.address
@@ -250,7 +421,7 @@ const createTonConnector = (
         connectedWallet = null;
       },
       getAccounts: async () => {
-        await tonconnectUI.connectionRestored;
+        await connectionRestored;
 
         if (!connectedWallet) throw new Error("No wallet connected");
 
@@ -263,14 +434,14 @@ const createTonConnector = (
       switchChain: async () => ton,
       getChainId: async () => ton.id,
       isAuthorized: async () => {
-        await tonconnectUI.connectionRestored;
+        await connectionRestored;
 
         const isDisconnected =
           await config.storage?.getItem("ton.disconnected");
 
         if (isDisconnected) return false;
 
-        return !!connectedWallet;
+        return connectedWallet?.account.chain === mainnetId;
       },
       ...events,
       getProvider: async () => ({}),
@@ -284,7 +455,7 @@ export const getTonConnectors = (
   groupName: "TON",
   wallets: [
     () => ({
-      id: "tonconnect",
+      id: walletId,
       name: "TonConnect",
       iconUrl: getWalletNetworkLogo("ton"),
       iconBackground: "transparent",

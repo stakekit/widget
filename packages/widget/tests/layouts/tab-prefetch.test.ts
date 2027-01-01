@@ -4,16 +4,13 @@ import { AsyncResult } from "effect/reactivity";
 
 import { WalletAddress } from "../../src/domain/identity/identifiers.ts";
 import { WalletScopeKey } from "../../src/domain/wallet/wallet-scope.ts";
-import { feedStatuses } from "../../src/features/activity/index.ts";
+import { feedArgs } from "../../src/features/activity/index.ts";
 import {
   shouldWarmTabs,
   tabPrefetchLanding,
   warmTabs,
 } from "../../src/layouts/tab-prefetch.ts";
-import {
-  ActivityHistory,
-  activityHistoryArgs,
-} from "../../src/queries/activity-history/activity-history.ts";
+import { ActivityHistory } from "../../src/queries/activity-history/activity-history.ts";
 import { walletScopeOwnerArgs } from "../../src/queries/conventions.ts";
 import { YieldPositions } from "../../src/queries/yield-positions/yield-positions.ts";
 import type { YieldResourceSource } from "../../src/services/api/resource-sources.ts";
@@ -110,28 +107,25 @@ describe("shouldWarmTabs", () => {
   });
 });
 
-/** The queries `warmTabs` reads ahead, over the given API reads. */
-const provideTabQueries = (reads: {
-  readonly getPositions: GetPositions;
-  readonly listActivity: ListActivity;
-}) =>
-  Effect.provide(
+describe("warmTabs", () => {
+  /** The tabs' queries over `sources`. */
+  const tabQueries = (
+    sources: Parameters<typeof yieldResourceSourceLayer>[0]
+  ) =>
     queryTestLayer(
       Layer.mergeAll(ActivityHistory.layer, YieldPositions.layer).pipe(
         Layer.provide([
-          yieldResourceSourceLayer(reads),
+          yieldResourceSourceLayer(sources),
           borrowResourceSourceLayer({}),
         ])
       )
-    )
-  );
-
-describe("warmTabs", () => {
-  it.effect("warms the Manage positions and the Activity All feed", () => {
-    const getPositions = vi.fn<GetPositions>(() =>
+    );
+  const emptyPositions = () =>
+    vi.fn<GetPositions>(() =>
       Effect.succeed({ items: [], uncheckedYieldIds: [] })
     );
-    const listActivity = vi.fn<ListActivity>((request) =>
+  const emptyActivity = () =>
+    vi.fn<ListActivity>((request) =>
       Effect.succeed({
         items: [],
         limit: request.limit ?? 50,
@@ -139,30 +133,62 @@ describe("warmTabs", () => {
         total: 0,
       })
     );
+
+  it.effect(
+    "warms the feed Activity reads for a host that tracks requests",
+    () => {
+      const listActivity = emptyActivity();
+      return Effect.gen(function* () {
+        yield* warmTabs({
+          borrowEnabled: false,
+          scope,
+          tracksExternalRequests: true,
+        });
+        yield* flush;
+        const warmed = listActivity.mock.calls.length;
+        expect(warmed).toBeGreaterThan(0);
+
+        yield* ActivityHistory.get(feedArgs(scope, "all", false, true)!);
+        expect(listActivity).toHaveBeenCalledTimes(warmed);
+      }).pipe(
+        Effect.provide(
+          tabQueries({ getPositions: emptyPositions(), listActivity })
+        )
+      );
+    }
+  );
+
+  it.effect("warms the Manage positions and the Activity All feed", () => {
+    const getPositions = emptyPositions();
+    const listActivity = emptyActivity();
     return Effect.gen(function* () {
-      yield* warmTabs({ borrowEnabled: false, scope });
+      yield* warmTabs({
+        borrowEnabled: false,
+        scope,
+        tracksExternalRequests: false,
+      });
       yield* flush;
 
       expect(getPositions).toHaveBeenCalledOnce();
       expect(listActivity).toHaveBeenCalledOnce();
       expect(listActivity.mock.calls[0]?.[0]).toMatchObject({ limit: 50 });
       expect(listActivity.mock.calls[0]?.[0]).not.toHaveProperty("yieldTypes");
-    }).pipe(provideTabQueries({ getPositions, listActivity }));
+    }).pipe(Effect.provide(tabQueries({ getPositions, listActivity })));
   });
 
   it.effect("reads again when a tab opens after its warming failed", () => {
-    const getPositions = vi
-      .fn<GetPositions>(() =>
-        Effect.succeed({ items: [], uncheckedYieldIds: [] })
-      )
-      .mockReturnValueOnce(Effect.fail(unreachable("yield-positions")));
-    const listActivity = vi
-      .fn<ListActivity>(() =>
-        Effect.succeed({ items: [], limit: 50, offset: 0, total: 0 })
-      )
-      .mockReturnValueOnce(Effect.fail(unreachable("activity-actions")));
+    const getPositions = emptyPositions().mockReturnValueOnce(
+      Effect.fail(unreachable("yield-positions"))
+    );
+    const listActivity = emptyActivity().mockReturnValueOnce(
+      Effect.fail(unreachable("activity-actions"))
+    );
     return Effect.gen(function* () {
-      yield* warmTabs({ borrowEnabled: false, scope });
+      yield* warmTabs({
+        borrowEnabled: false,
+        scope,
+        tracksExternalRequests: false,
+      });
       yield* flush;
       expect(getPositions).toHaveBeenCalledOnce();
       expect(listActivity).toHaveBeenCalledOnce();
@@ -171,14 +197,7 @@ describe("warmTabs", () => {
         YieldPositions.changes(walletScopeOwnerArgs(scope))
       );
       const activity = yield* watch(
-        ActivityHistory.changes(
-          activityHistoryArgs({
-            includeBorrow: false,
-            includeYield: true,
-            scope,
-            statuses: feedStatuses,
-          })
-        )
+        ActivityHistory.changes(feedArgs(scope, "all", false, false)!)
       );
 
       expect(getPositions).toHaveBeenCalledTimes(2);
@@ -187,6 +206,6 @@ describe("warmTabs", () => {
       expect(AsyncResult.isSuccess(activity.latest())).toBe(true);
       expect(positions.seen.some(AsyncResult.isFailure)).toBe(false);
       expect(activity.seen.some(AsyncResult.isFailure)).toBe(false);
-    }).pipe(provideTabQueries({ getPositions, listActivity }));
+    }).pipe(Effect.provide(tabQueries({ getPositions, listActivity })));
   });
 });

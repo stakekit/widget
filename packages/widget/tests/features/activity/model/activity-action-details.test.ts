@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { BorrowActivityAction } from "../../../../src/domain/borrow/responses.ts";
 import type { ActionTransaction } from "../../../../src/domain/earn/action-models.ts";
+import { ExternalRequest } from "../../../../src/domain/earn/external-request.ts";
 import { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import { TransactionHash } from "../../../../src/domain/identity/identifiers.ts";
 import { projectActivityActionDetails } from "../../../../src/features/activity/model/activity-action-details.ts";
@@ -121,6 +122,34 @@ describe("Activity action details projection", () => {
       transactionsSummary: { _tag: "total", count: 1 },
     });
   });
+
+  it.each([
+    { status: "WAITING_FOR_SIGNATURE", waits: true },
+    { status: "SKIPPED", waits: false },
+  ] as const)(
+    "waits for the host's approval of a $status step: $waits",
+    ({ status, waits }) => {
+      const [transaction] = projectActivityActionDetails({
+        item: makeItem({
+          transactions: [
+            yieldApiTransactionFixture({
+              external: ExternalRequest.cases.Pending.make({
+                id: "workspace:approval",
+              }),
+              status,
+              type: "APPROVAL",
+            }),
+          ],
+        }),
+        locale: "en-US",
+        presentationTime,
+      }).transactions;
+
+      expect(
+        transaction?._tag === "yield" && transaction.externalRequest !== null
+      ).toBe(waits);
+    }
+  );
 
   it("rounds the amount down with the Widget language separators", () => {
     const view = projectActivityActionDetails({
@@ -242,6 +271,30 @@ describe("Activity action details projection", () => {
 
     expect(view.statusLabel).toBe("expired");
     expect(view.canContinue).toBe(false);
+  });
+
+  it("asks for a fresh Review of an ordinary action whose next step expired", () => {
+    const view = projectActivityActionDetails({
+      item: makeItem({
+        createdAt: DateTime.makeUnsafe("2026-08-27T09:00:00.000Z"),
+        status: "WAITING_FOR_NEXT",
+        transactions: [
+          yieldApiTransactionFixture({
+            expiresAt: DateTime.makeUnsafe("2026-08-27T09:20:00.000Z"),
+            status: "CREATED",
+            unsignedTransaction: "0xpayload",
+          }),
+        ],
+      }),
+      locale: "en-US",
+      presentationTime,
+    });
+
+    expect(view).toMatchObject({
+      canContinue: false,
+      continuationExpired: true,
+      statusLabel: "expired",
+    });
   });
 
   it("keeps an action-only receipt when Yield metadata is unavailable", () => {

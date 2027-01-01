@@ -71,6 +71,7 @@ const makeActionsResult = ({
     items: [
       {
         actions,
+        borrowUnavailable: false,
         hasNextPage: !done,
         total,
       },
@@ -224,11 +225,13 @@ describe("Activity page projection", () => {
       items: [
         {
           actions: [first],
+          borrowUnavailable: false,
           hasNextPage: true,
           total: 3,
         },
         {
           actions: [second],
+          borrowUnavailable: false,
           hasNextPage: true,
           total: 3,
         },
@@ -530,6 +533,23 @@ describe("Activity page inputs", () => {
       })
     ).toBe("all");
   });
+
+  it.each([
+    { pendingCount: null, shown: "pending" },
+    { pendingCount: 0, shown: "all" },
+    { pendingCount: 1, shown: "pending" },
+  ])(
+    "shows $shown for Pending with $pendingCount pending, without the counts",
+    ({ pendingCount, shown }) => {
+      expect(
+        resolveActivityPageFilter({
+          filterOptionsResult: AsyncResult.initial(true),
+          pendingCount,
+          selectedFilter: "pending",
+        })
+      ).toBe(shown);
+    }
+  );
 
   it("distinguishes wallet bootstrap from a settled disconnect", () => {
     expect(

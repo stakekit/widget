@@ -91,7 +91,6 @@ const actions = () =>
   ({
     connect: vi.fn(() => Effect.die("unused")),
     disconnect: vi.fn(() => Effect.die("unused")),
-    reconnect: vi.fn(() => Effect.die("unused")),
     sendEvmTransaction: vi.fn(() =>
       Effect.succeed({
         broadcasted: true as const,

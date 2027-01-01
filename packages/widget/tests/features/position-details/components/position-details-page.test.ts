@@ -10,6 +10,7 @@ import {
   EarnPosition,
 } from "../../../../src/domain/earn/balance.ts";
 import { WalletAddress } from "../../../../src/domain/identity/identifiers.ts";
+import { BalanceDataKey } from "../../../../src/domain/portfolio/positions.ts";
 import { ConfidentialBalances } from "../../../../src/features/portfolio/views.ts";
 import { PositionDetailsPageNoDeps as CompactPage } from "../../../../src/features/position-details/components/compact/position-details-page.ts";
 import { PositionDetailsPageNoDeps as DashboardPage } from "../../../../src/features/position-details/components/dashboard/position-details-page.ts";
@@ -90,6 +91,23 @@ describe("Compact position details page", () => {
           .expect(summary)
           .toHaveText(/5\.00% APY/);
       })
+  );
+
+  it.effect("announces a reveal that failed", () =>
+    Effect.gen(function* () {
+      const s = yield* page(CompactPage);
+      s.loaded("opportunity", positionYield)
+        .loaded(
+          "positions",
+          walletPositions([earnPosition({ handle: `0x${"01".repeat(32)}` })])
+        )
+        .keepPending("prices")
+        .click(HtmlLocator.role("button", { name: "Reveal balance" }))
+        .expectExact(ConfidentialBalances)
+        .resolve(ConfidentialBalances, "failed")
+        .expect(HtmlLocator.role("alert"))
+        .toHaveText("Could not reveal the balance. Try again.");
+    })
   );
 
   it.effect("reports its view once its Yield loads, keyed by the Yield", () =>
@@ -442,6 +460,34 @@ describe("Position details sections", () => {
           .expect(Locator.text("Address"))
           .toExist();
       })
+  );
+
+  it.effect("names the mark of a preferred validator", () =>
+    Effect.gen(function* () {
+      const s = yield* page(CompactPage);
+      const validator = yieldApiValidatorFixture({
+        address: "0xa",
+        name: "Validator A",
+        preferred: true,
+      });
+      s.props({ ...props, balanceId: BalanceDataKey.make("validator::0xa") })
+        .loaded("opportunity", positionYield)
+        .loaded(
+          "positions",
+          walletPositions([
+            Schema.decodeSync(EarnPosition)({
+              balances: [
+                yieldBalanceFixture({ token: positionYield.token, validator }),
+              ],
+              outputTokenBalance: null,
+              yieldId: positionYield.id,
+            }),
+          ])
+        )
+        .keepPending("prices")
+        .expect(HtmlLocator.role("img", { name: "Preferred" }))
+        .toExist();
+    })
   );
 
   it.effect("splits a rate with a campaign part in the Details", () =>

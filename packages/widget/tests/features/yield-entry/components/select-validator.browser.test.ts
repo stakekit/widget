@@ -14,15 +14,15 @@ import {
 } from "../../../fixtures/index.ts";
 import { stubClipboard } from "../../../support/clipboard.ts";
 import { mountOverlayCase, step } from "../../../support/overlay-stage.ts";
+import { eligibleValidators } from "../../../support/validators.ts";
 
 const translator = standaloneTranslator();
 const selectedStake: EarnYieldWithProvider = yieldApiYieldFixture();
 
-const validator = (overrides: Parameters<typeof yieldApiValidatorFixture>[0]) =>
-  Schema.decodeSync(EarnValidator)(yieldApiValidatorFixture(overrides));
+const validator = yieldApiValidatorFixture;
 
 type Sheet = Readonly<{
-  validators: ReadonlyArray<EarnValidator>;
+  validators: ReadonlyArray<typeof EarnValidator.Encoded>;
   search?: string;
   loading?: boolean;
   hasMore?: boolean;
@@ -67,7 +67,7 @@ const mountSheet = ({
           onViewMore: "view-more",
           onLoadMore: "load-more",
           hasMore,
-          validators,
+          validators: eligibleValidators(validators),
           multiSelect,
           selectedStake,
           search: {

@@ -518,10 +518,7 @@ describe("generic external provider callback contract", () => {
             borrowTransactionMeta
           )
         );
-        expect(invalid).toMatchObject({
-          _tag: "ExternalProviderError",
-          message: "Invalid external provider result",
-        });
+        expect(invalid).toMatchObject({ _tag: "WalletOutcomeUnknownError" });
       })
   );
 });
@@ -561,6 +558,26 @@ describe("External Transaction Request status lookup", () => {
           status
         );
         expect(getTransactionStatus).toHaveBeenCalledWith("request-28");
+      })
+  );
+
+  it.effect.each([
+    {
+      status: "approved",
+      approvals: { received: 2, required: 3 },
+      url: undefined,
+    },
+    { status: "pending", approvals: undefined, url: "https://host.example/28" },
+  ])(
+    "reads an undefined approval count or link of a $status status as absent",
+    (answer) =>
+      Effect.gen(function* () {
+        // What a host without `exactOptionalPropertyTypes` may type-check.
+        const status = yield* statusOf(
+          async () => answer as never
+        ).getTransactionStatus("request-28");
+
+        expect(status).toEqual(answer);
       })
   );
 

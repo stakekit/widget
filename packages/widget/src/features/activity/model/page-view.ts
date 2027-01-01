@@ -21,6 +21,8 @@ export type ActivityPageWalletStatus =
 /** One loaded page of the Activity feed, its actions enriched. */
 export type ActivityActionsBatch = {
   readonly actions: ReadonlyArray<ActivityActionItem>;
+  /** Borrow actions failed to load, on this page or an earlier one. */
+  readonly borrowUnavailable: boolean;
   readonly hasNextPage: boolean;
   readonly total: number;
 };
@@ -49,6 +51,11 @@ type ActivityPagePagination =
 
 type ActivityPageReadyView = {
   readonly actions: Array<ActivityActionItem>;
+  /**
+   * The filter lists Borrow actions, and they or their count failed to load:
+   * never an empty state.
+   */
+  readonly borrowUnavailable: boolean;
   readonly filterOptions: Array<ActivityFilterOption>;
   readonly pagination: ActivityPagePagination;
   readonly selectedFilter: ActivityFilter;
@@ -78,13 +85,24 @@ export const resolveActivityPageWalletStatus = ({
   return connectionStatus === "connected" ? "connected" : "connect-wallet";
 };
 
+/**
+ * The filter that shows: the one chosen while it lists anything, else All.
+ * Pending goes by the requests themselves, which no count of the API's tells
+ * of.
+ */
 export const resolveActivityPageFilter = <E>({
   filterOptionsResult,
+  pendingCount = null,
   selectedFilter,
 }: {
   readonly filterOptionsResult: ActivityFilterOptionsResult<E>;
+  /** How many actions are pending; null while that isn't known. */
+  readonly pendingCount?: number | null;
   readonly selectedFilter: ActivityFilter;
 }): ActivityFilter => {
+  if (selectedFilter === "pending") {
+    return pendingCount === 0 ? "all" : "pending";
+  }
   const options = toPresentable(filterOptionsResult);
   if (
     selectedFilter === "all" ||
@@ -202,8 +220,8 @@ export const projectActivityPageView = <E, F>({
   readonly actionsResult: ActivityActionsResult<E>;
   readonly filterOptionsResult: ActivityFilterOptionsResult<F>;
   /**
-   * What the Pending filter shows, all at once as ExternalRequests holds
-   * them; null while their rows' facts load.
+   * What the Pending filter shows: the actions ExternalRequests holds whose
+   * rows' facts are known; null while none can show yet.
    */
   readonly pendingActions: ReadonlyArray<ActivityActionItem> | null;
   readonly selectedFilter: ActivityFilter;
@@ -221,6 +239,8 @@ export const projectActivityPageView = <E, F>({
     if (pendingActions === null) return { status: "loading" };
     return {
       actions: [...pendingActions],
+      // Only Yield actions go through External Requests.
+      borrowUnavailable: false,
       filterOptions: getVisibleFilterOptions(
         toPresentable(filterOptionsResult)
       ),
@@ -243,6 +263,12 @@ export const projectActivityPageView = <E, F>({
     filterOptions,
     selectedFilter,
   });
+  // Other reads the All feed but lists only Yield actions of it.
+  const listsBorrow = selectedFilter === "all" || selectedFilter === "borrow";
+  const borrowUnavailable =
+    listsBorrow &&
+    (history.value.items.some((batch) => batch.borrowUnavailable) ||
+      filterOptions.some(({ count }) => count === null));
   const refreshFailed = Option.isSome(history.refreshFailure);
   // Other loads the All feed's pages on its own until it has all its actions.
   const refreshing =
@@ -258,7 +284,10 @@ export const projectActivityPageView = <E, F>({
   }
 
   const hasReadyContent =
-    actions.length > 0 || filterOptions.length > 0 || selectedFilter !== "all";
+    actions.length > 0 ||
+    borrowUnavailable ||
+    filterOptions.length > 0 ||
+    selectedFilter !== "all";
 
   if (!hasReadyContent && filterOptionsView._tag !== "Failed") {
     if (filterOptionsView._tag === "Loading" || filterOptionsView.refreshing) {
@@ -271,6 +300,7 @@ export const projectActivityPageView = <E, F>({
 
   return {
     actions,
+    borrowUnavailable,
     filterOptions,
     pagination: projectPagination({
       hasActions: actions.length > 0,

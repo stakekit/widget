@@ -1,5 +1,5 @@
 import type { SignDoc } from "cosmjs-types/cosmos/tx/v1beta1/tx";
-import { Data, Effect, Option, Schema } from "effect";
+import { Data, Effect, Schema } from "effect";
 
 import { WalletAddress } from "../../../../../domain/identity/identifiers.ts";
 import { isWalletRejection } from "../../../wallet-cancellation.ts";
@@ -10,6 +10,7 @@ import {
 import { makeWalletConnectAttempts } from "../../platform/wallet-connect-attempts.ts";
 import type { RunWalletEffect } from "../../runtime/effect-runner.ts";
 import { InjectedMethod } from "../injected-method.ts";
+import { injectedOncePageLoaded } from "../page-loaded.ts";
 import { asWalletRejection, isWordedDecline } from "../wallet-decline.ts";
 import type { CosmosChain } from "./chains.ts";
 import type { KeplrChainInfo } from "./chains/keplr-chain-info.ts";
@@ -18,7 +19,6 @@ import type {
   CosmosWalletConnection,
 } from "./cosmos-connector-meta.ts";
 import {
-  CosmosExtensionChainRecord,
   type CosmosWallet,
   cosmosExtensionChainStorageKey,
 } from "./cosmos-connector.ts";
@@ -38,10 +38,7 @@ type CosmosExtension = Readonly<{
   keystoreChangeEvent: string;
 }>;
 
-/**
- * Ids match cosmos-kit's wallet names, so connections wagmi stored before the
- * widget owned these wallets still restore.
- */
+/** Ids are cosmos-kit's wallet names, which hosts' wallet settings use. */
 export const keplrExtension: CosmosExtension = {
   id: "keplr-extension",
   name: "Keplr",
@@ -119,32 +116,8 @@ const injectedProvider = (extension: CosmosExtension) => {
   return isKeplrProvider(provider) ? provider : undefined;
 };
 
-/**
- * The injected provider once the page has loaded. An extension may inject
- * after the widget starts, so its absence is final only when the document is
- * complete, as Keplr documents and cosmos-kit did.
- */
 const loadedProvider = (extension: CosmosExtension) =>
-  Effect.callback<KeplrProvider | undefined>((resume) => {
-    const provider = injectedProvider(extension);
-    if (
-      provider ||
-      typeof document === "undefined" ||
-      document.readyState === "complete"
-    ) {
-      resume(Effect.succeed(provider));
-      return;
-    }
-    const onReadyStateChange = () => {
-      if (document.readyState !== "complete") return;
-      document.removeEventListener("readystatechange", onReadyStateChange);
-      resume(Effect.sync(() => injectedProvider(extension)));
-    };
-    document.addEventListener("readystatechange", onReadyStateChange);
-    return Effect.sync(() =>
-      document.removeEventListener("readystatechange", onReadyStateChange)
-    );
-  });
+  injectedOncePageLoaded(() => injectedProvider(extension));
 
 /** Calls the injected provider; fails when the extension is missing. */
 const request = (
@@ -261,20 +234,13 @@ export const makeExtensionWallet = (
     installUrl: extension.installUrl,
   },
   makeSession: ({ chains, connectorId, storage, onAccountChanged }) => {
+    const storageKey = cosmosExtensionChainStorageKey(connectorId);
     /** The chain this connector last connected on, while the widget offers it. */
     const savedChainId = Effect.promise(async () =>
-      storage?.getItem(cosmosExtensionChainStorageKey)
+      storage?.getItem(storageKey)
     ).pipe(
-      Effect.map((stored) =>
-        Schema.decodeUnknownOption(CosmosExtensionChainRecord)(stored).pipe(
-          Option.filter(
-            (record) =>
-              record.connectorId === connectorId &&
-              chains.some((chain) => chain.chainId === record.chainId)
-          ),
-          Option.map((record) => record.chainId),
-          Option.getOrUndefined
-        )
+      Effect.map(
+        (stored) => chains.find(({ chainId }) => chainId === stored)?.chainId
       )
     );
 
@@ -357,10 +323,7 @@ export const makeExtensionWallet = (
             const next = yield* watchAndRead(chain.chainId);
             // Saved once connected, so a failed connect keeps the last chain.
             yield* Effect.promise(async () =>
-              storage?.setItem(cosmosExtensionChainStorageKey, {
-                connectorId,
-                chainId: chain.chainId,
-              })
+              storage?.setItem(storageKey, chain.chainId)
             );
             return next;
           })
@@ -395,9 +358,7 @@ export const makeExtensionWallet = (
       disconnect: () => {
         unwatch();
         return runWalletEffect(
-          Effect.promise(async () =>
-            storage?.removeItem(cosmosExtensionChainStorageKey)
-          )
+          Effect.promise(async () => storage?.removeItem(storageKey))
         );
       },
       release: () => {

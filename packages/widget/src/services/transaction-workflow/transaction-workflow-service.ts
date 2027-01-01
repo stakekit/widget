@@ -20,9 +20,11 @@ import {
 } from "./internal/model.ts";
 import { makeTransactionWorkflowProcessor } from "./internal/processor.ts";
 import {
+  getCurrentTransactionWorkflowTransaction,
   isTransactionWorkflowLeaveGuarded,
   type TransactionWorkflowState,
 } from "./internal/state.ts";
+import { makeWalletRequests } from "./internal/wallet-requests.ts";
 import type {
   TransactionWorkflowInput,
   TransactionWorkflowInputError,
@@ -35,20 +37,28 @@ export type TransactionWorkflowHandle = {
   readonly states: Stream.Stream<TransactionWorkflowState>;
 };
 
+/** What ending a live workflow now abandons, or can't take back. */
+type LiveWorkflow = Readonly<{ leaveGuarded: boolean; requestOpen: boolean }>;
+
 export class TransactionWorkflowService extends Context.Service<TransactionWorkflowService>()(
   "@stakekit/widget/services/transaction-workflow/transaction-workflow-service/TransactionWorkflowService",
   {
     make: Effect.gen(function* () {
       const heldHashes = yield* makeHeldHashRegistration;
-      const process = yield* makeTransactionWorkflowProcessor(heldHashes);
+      const walletRequests = yield* makeWalletRequests(heldHashes);
+      const process = yield* makeTransactionWorkflowProcessor(walletRequests);
       const events = yield* WidgetDomainEvents;
-      // The live workflows, and whether each is leave-guarded now.
-      const live = yield* SubscriptionRef.make<ReadonlyMap<object, boolean>>(
-        new Map()
-      );
-      const setLeaveGuarded = (workflow: object, guarded: boolean) =>
+      const live = yield* SubscriptionRef.make<
+        ReadonlyMap<object, LiveWorkflow>
+      >(new Map());
+      const setLive = (workflow: object, now: LiveWorkflow) =>
         SubscriptionRef.update(live, (current) =>
-          new Map(current).set(workflow, guarded)
+          new Map(current).set(workflow, now)
+        );
+      const anyLive = (is: (workflow: LiveWorkflow) => boolean) =>
+        SubscriptionRef.changes(live).pipe(
+          Stream.map((workflows) => [...workflows.values()].some(is)),
+          Stream.changes
         );
 
       const make = Effect.fn("TransactionWorkflowService.make")(function* (
@@ -64,12 +74,14 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
         // Live before anything forks, and the first finalizer registered, so
         // the last to run: whatever could mark it leave-guarded has ended.
         const workflow = {};
-        yield* Effect.acquireRelease(setLeaveGuarded(workflow, false), () =>
-          SubscriptionRef.update(live, (current) => {
-            const next = new Map(current);
-            next.delete(workflow);
-            return next;
-          })
+        yield* Effect.acquireRelease(
+          setLive(workflow, { leaveGuarded: false, requestOpen: false }),
+          () =>
+            SubscriptionRef.update(live, (current) => {
+              const next = new Map(current);
+              next.delete(workflow);
+              return next;
+            })
         );
 
         const queue = yield* Queue.dropping<TransactionWorkflowState>(16);
@@ -96,21 +108,24 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
         const workflowKind = input._tag === "Borrow" ? "Borrow" : "Yield";
 
         // Registered before the processor forks, so it runs after the processor
-        // is interrupted and reads the state the workflow was left in.
-        yield* Effect.addFinalizer(() =>
-          SubscriptionRef.get(stateRef).pipe(
-            Effect.flatMap(heldHashes.registerHeldState)
-          )
-        );
+        // is interrupted and asks for nothing more.
+        const execution = Symbol("TransactionWorkflow execution");
+        yield* Effect.addFinalizer(() => walletRequests.release(execution));
 
         yield* SubscriptionRef.changes(stateRef).pipe(
-          Stream.map(isTransactionWorkflowLeaveGuarded),
+          Stream.map((state): LiveWorkflow => ({
+            leaveGuarded: isTransactionWorkflowLeaveGuarded(state),
+            requestOpen:
+              getCurrentTransactionWorkflowTransaction(state.context)?.state
+                ._tag === "Asked",
+          })),
           Stream.changes,
-          Stream.runForEach((guarded) => setLeaveGuarded(workflow, guarded)),
+          Stream.runForEach((now) => setLive(workflow, now)),
           Effect.forkScoped
         );
 
         yield* process({
+          execution,
           input,
           queue,
           resourcesChanged: events.publish({
@@ -153,10 +168,12 @@ export class TransactionWorkflowService extends Context.Service<TransactionWorkf
 
       return {
         /** Whether any live workflow is leave-guarded, as that changes. */
-        leaveGuarded: SubscriptionRef.changes(live).pipe(
-          Stream.map((workflows) => [...workflows.values()].includes(true)),
-          Stream.changes
-        ),
+        leaveGuarded: anyLive(({ leaveGuarded }) => leaveGuarded),
+        /**
+         * Whether the wallet of any live workflow could still send what it was
+         * asked for, as that changes. Ending the workflow can't take it back.
+         */
+        requestOpen: anyLive(({ requestOpen }) => requestOpen),
         /** Whether any workflow is live: a flow is on Steps or Complete. */
         live: SubscriptionRef.changes(live).pipe(
           Stream.map((workflows) => workflows.size > 0),

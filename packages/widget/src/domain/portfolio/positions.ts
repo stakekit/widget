@@ -6,7 +6,11 @@ import type {
   EarnPosition,
   YieldBalanceType,
 } from "../earn/balance.ts";
-import { getBalanceShares, type TokenAmount } from "../earn/denomination.ts";
+import {
+  addUsd,
+  getBalanceShares,
+  type TokenAmount,
+} from "../earn/denomination.ts";
 import type { YieldRewardRate } from "../earn/reward-rate.ts";
 import { type EarnValidator, EarnValidatorKey } from "../earn/validator.ts";
 import { exactDecimal, exactZero } from "../finance/exact.ts";
@@ -187,7 +191,8 @@ export const getPositionBalances = (
 
 export type PositionTokenSum = Readonly<{
   readonly amount: BigNumber;
-  readonly amountUsd: BigNumber;
+  /** Null without a price. */
+  readonly amountUsd: BigNumber | null;
   readonly token: EarnBalance["token"];
 }>;
 
@@ -206,9 +211,7 @@ export const sumBalancesByToken = (
 
       sums.set(key, {
         amount: (previous?.amount ?? exactZero()).plus(balance.amount),
-        amountUsd: (previous?.amountUsd ?? exactZero()).plus(
-          balance.amountUsd ?? 0
-        ),
+        amountUsd: addUsd(previous?.amountUsd ?? null, balance.amountUsd),
         token: previous?.token ?? balance.token,
       });
 
@@ -274,9 +277,7 @@ export const groupPositionBalanceRows = (
           : (previous?.shares ?? balanceShares);
       rows.set(key, {
         amount: (previous?.amount ?? exactZero()).plus(balance.amount),
-        amountUsd: (previous?.amountUsd ?? exactZero()).plus(
-          balance.amountUsd ?? 0
-        ),
+        amountUsd: addUsd(previous?.amountUsd ?? null, balance.amountUsd),
         ...(balance.campaignId ? { campaignId: balance.campaignId } : {}),
         cancelling,
         date: balance.date,
@@ -350,7 +351,7 @@ export const sortBalancesByPriority = <
 
 /** The USD value of token sums, unpriced sums counting zero. */
 export const getTokenSumsUsd = (sums: ReadonlyArray<PositionTokenSum>) =>
-  sums.reduce((total, sum) => total.plus(sum.amountUsd), exactZero());
+  sums.reduce((total, sum) => total.plus(sum.amountUsd ?? 0), exactZero());
 
 /**
  * The balances whose value their USD total leaves out for want of a price. The API sends no USD value or zero for a token it has no price of;
@@ -363,7 +364,7 @@ export const unpricedBalances = (balances: ReadonlyArray<EarnBalance>) => {
   );
   const unpricedTokens = new Set(
     sumBalancesByToken(valued)
-      .filter(({ amountUsd }) => amountUsd.isZero())
+      .filter(({ amountUsd }) => amountUsd === null)
       .map(({ token }) => tokenString(token))
   );
   return valued.filter(
@@ -391,23 +392,23 @@ export const getPositionValueTotal = (
   if (!primary || others.length === 0) return sums;
 
   // Every balance needs a USD value to convert; a zero balance needs none.
+  const primaryUsd = primary.amountUsd;
   const priced =
     primary.amount.isGreaterThan(0) &&
-    primary.amountUsd.isGreaterThan(0) &&
     balances.every(
       (balance) =>
         balance.token.isPoints ||
         balance.amount.isZero() ||
         !!balance.amountUsd?.isGreaterThan(0)
     );
-  if (!priced) return sums;
+  if (!priced || !primaryUsd?.isGreaterThan(0)) return sums;
 
-  const price = primary.amountUsd.dividedBy(primary.amount);
+  const price = primaryUsd.dividedBy(primary.amount);
   const othersUsd = getTokenSumsUsd(others);
   return [
     {
       amount: primary.amount.plus(othersUsd.dividedBy(price)),
-      amountUsd: primary.amountUsd.plus(othersUsd),
+      amountUsd: primaryUsd.plus(othersUsd),
       token: primary.token,
     },
   ];

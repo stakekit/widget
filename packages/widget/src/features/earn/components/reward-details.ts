@@ -6,9 +6,7 @@ import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts
 import {
   getYieldOutputAmount,
   getYieldOutputToken,
-  hasYieldBearingOutputToken,
 } from "../../../domain/earn/yield.ts";
-import { equalTokens } from "../../../domain/token/token.ts";
 import {
   Avatar,
   Divider,
@@ -58,7 +56,7 @@ export const rewardDetails = (
   }>
 ) => {
   const { t, language: locale } = translator;
-  const showStrategy = !earnPresentation.zerion;
+  const showStrategy = earnPresentation.yieldDetail === "strategy";
   const outputToken = getYieldOutputToken(selected);
   const validators = [...entry.selectedValidators.values()];
   const providers = entry.providers ?? [];
@@ -90,16 +88,13 @@ export const rewardDetails = (
     entry.amountEntered &&
     !entry.validation.hasErrors &&
     entry.amount.isGreaterThan(0);
-  // A receipt token is not the principal. Without a conversion rate or
-  // with a different input, name the token but never assume a 1:1 trade.
+  // An amount that can't be computed leaves the token named alone.
   const output =
-    outputToken &&
-    hasAmount &&
-    entry.token &&
-    equalTokens(entry.token, selected.token) &&
-    hasYieldBearingOutputToken(selected) &&
-    !selected.mechanics.fee?.deposit?.isGreaterThan(0)
-      ? getYieldOutputAmount(selected, entry.amount)
+    hasAmount && entry.token
+      ? getYieldOutputAmount(selected, {
+          amount: entry.amount,
+          token: entry.token,
+        })
       : null;
   const outputFigure = output
     ? `≈ ${formatEntryFigure({
@@ -114,8 +109,12 @@ export const rewardDetails = (
     yieldDto: selected,
   });
   const { rewardToken } = entry;
+  // An Unchecked Yield's balance isn't known, so nothing is projected from it.
   const holdings =
-    entry.connected && positions && AsyncResult.isSuccess(positions)
+    entry.connected &&
+    positions &&
+    AsyncResult.isSuccess(positions) &&
+    !positions.value.uncheckedYieldIds.includes(selected.id)
       ? positions.value.items
       : null;
   const position = holdings?.find((item) => item.yieldId === selected.id);
@@ -161,7 +160,7 @@ export const rewardDetails = (
         translator,
       }),
     split && showStrategy && Divider(h),
-    earnPresentation.zerion &&
+    !showStrategy &&
       rewardToken &&
       Stack(h, {
         direction: "row",
@@ -215,7 +214,7 @@ export const rewardDetails = (
         locale,
         unit: entry.rewardsTokenSymbol,
       }),
-      rewardsWording: earnPresentation.zerion,
+      rewardsWording: earnPresentation.yearlyEarningsWording,
       translator,
     }),
     rewardRate &&

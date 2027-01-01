@@ -37,6 +37,7 @@ import {
   makeBorrowSupplyBalanceDto,
   usdcTokenAddress,
   wethTokenAddress,
+  emptyBorrowAccount,
 } from "../../../../fixtures/borrow.ts";
 
 const wbtcTokenAddress = "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599";
@@ -492,10 +493,279 @@ describe("a pooled account in e-mode", () => {
     });
   });
 
+  it("blocks a borrow behind more collateral only when it fails with that counted in full", () => {
+    // $950 of capacity and $2,000 more WETH, which e-mode lends $1,900 on.
+    expect(riskOf(borrow(positions, market, "1950", "1")).verdict).toEqual(
+      warn
+    );
+    expect(riskOf(borrow(positions, market, "2500", "1")).verdict).toEqual(
+      blockHealthFactor
+    );
+  });
+
   it("still blocks withdrawing everything behind the debt", () => {
     expect(riskOf(withdraw(positions, "0.5")).verdict).toEqual(
       blockHealthFactor
     );
+  });
+});
+
+describe("a pooled account in e-mode that holds only collateral outside its category", () => {
+  // DAI keeps its base 75% and 78%, so the account's limits don't show the
+  // e-mode that would lend 93% of wstETH, 78.5% at its base limits.
+  const wstEth = makeBorrowCollateralTokenDto({
+    liquidationThreshold: "0.81",
+    maxLtv: "0.785",
+    priceUsd: "4000",
+    token: {
+      address: "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0",
+      decimals: 18,
+      name: "Wrapped stETH",
+      symbol: "wstETH",
+    },
+  });
+  const market = makeBorrowMarket({
+    collateralTokens: [
+      wstEth,
+      makeBorrowCollateralTokenDto({
+        liquidationThreshold: "0.78",
+        maxLtv: "0.75",
+        priceUsd: "1",
+        token: {
+          address: daiTokenAddress,
+          decimals: 18,
+          name: "DAI",
+          symbol: "DAI",
+        },
+      }),
+    ],
+  });
+  const positions = accountOf(
+    {
+      availableToBorrowUsd: "650.00",
+      currentLtv: "0.1000",
+      debtBalances: [debtOf("100")],
+      healthFactor: "7.8",
+      liquidationThreshold: "0.78",
+      maxLtv: "0.75",
+      supplyBalances: [
+        supplyOf({
+          balance: "1000",
+          balanceUsd: "1000.00",
+          tokenAddress: daiTokenAddress,
+          tokenSymbol: "DAI",
+        }),
+      ],
+      totalBorrowedUsd: "100.00",
+      totalCollateralUsd: "1000.00",
+      totalSuppliedUsd: "1000.00",
+    },
+    market
+  );
+
+  it.each([
+    ["3700", allow],
+    ["4050", warn],
+    ["4200", warn],
+    // $780 and all $4,000 of the wstETH can't back $6,100.
+    ["6000", blockHealthFactor],
+  ])(
+    "gives a borrow of $%s behind 1 new wstETH its verdict",
+    (amount, verdict) => {
+      expect(riskOf(borrow(positions, market, amount, "1")).verdict).toEqual(
+        verdict
+      );
+    }
+  );
+});
+
+describe("a first borrow from a pooled account", () => {
+  const market = makeBorrowMarket({
+    collateralTokens: [
+      makeBorrowCollateralTokenDto(),
+      makeBorrowCollateralTokenDto({
+        liquidationThreshold: "0.78",
+        maxLtv: "0.75",
+        priceUsd: "1",
+        token: {
+          address: daiTokenAddress,
+          decimals: 18,
+          name: "DAI",
+          symbol: "DAI",
+        },
+      }),
+    ],
+  });
+  const debtFree = {
+    availableToBorrowUsd: "0",
+    currentLtv: "0",
+    debtBalances: [],
+    healthFactor: null,
+    totalBorrowedUsd: "0",
+  };
+
+  it("warns at most behind collateral that e-mode, which the API leaves out of an empty account, could value higher", () => {
+    const positions = accountOf(
+      { ...debtFree, liquidationThreshold: "0", maxLtv: "0" },
+      market
+    );
+
+    // $2,000 of WETH lends $1,900 at e-mode's 95%, $1,700 at its base 85%.
+    expect(riskOf(borrow(positions, market, "1850", "1"))).toEqual({
+      healthFactor: "0.9189",
+      ltv: "0.925",
+      verdict: warn,
+    });
+    // No category lends more than the collateral is worth.
+    expect(riskOf(borrow(positions, market, "2200", "1")).verdict).toEqual(
+      blockHealthFactor
+    );
+  });
+
+  it("warns at most behind collateral its current limits say nothing about", () => {
+    // DAI outside the account's e-mode category keeps its base limits.
+    const positions = accountOf(
+      {
+        ...debtFree,
+        liquidationThreshold: "0.78",
+        maxLtv: "0.75",
+        supplyBalances: [
+          supplyOf({
+            balance: "100",
+            balanceUsd: "100.00",
+            tokenAddress: daiTokenAddress,
+            tokenSymbol: "DAI",
+          }),
+        ],
+        totalCollateralUsd: "100.00",
+        totalSuppliedUsd: "100.00",
+      },
+      market
+    );
+
+    expect(riskOf(borrow(positions, market, "1900", "1")).verdict).toEqual(
+      warn
+    );
+  });
+
+  it("still blocks past the account's own limits", () => {
+    const positions = accountOf(
+      {
+        ...debtFree,
+        supplyBalances: [supplyOf()],
+        totalCollateralUsd: "1000.00",
+        totalSuppliedUsd: "1000.00",
+      },
+      market
+    );
+
+    expect(riskOf(borrow(positions, market, "900")).verdict).toEqual(
+      blockHealthFactor
+    );
+    expect(riskOf(borrow(positions, market, "2750", "1")).verdict).toEqual(
+      blockHealthFactor
+    );
+  });
+});
+
+describe("a pooled account in e-mode with collateral outside its category", () => {
+  // $90,000 of wstETH at e-mode's 93% and 95.5%, 78.5% and 81% at its base
+  // limits, and $10,000 of USDC at its own 75% and 78%.
+  const wstEthAddress = "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0";
+  const collaterals = [
+    {
+      tokenAddress: wstEthAddress,
+      amount: "22.5",
+      limits: ["0.785", "0.81"],
+      priceUsd: "4000",
+      symbol: "wstETH",
+      valueUsd: "90000.00",
+    },
+    {
+      tokenAddress: usdcTokenAddress,
+      amount: "10000",
+      limits: ["0.75", "0.78"],
+      priceUsd: "1",
+      symbol: "USDC",
+      valueUsd: "10000.00",
+    },
+  ] as const;
+  const market = makeBorrowMarket({
+    collateralTokens: collaterals.map(
+      ({
+        limits: [maxLtv, liquidationThreshold],
+        priceUsd,
+        symbol,
+        tokenAddress,
+      }) =>
+        makeBorrowCollateralTokenDto({
+          liquidationThreshold,
+          maxLtv,
+          priceUsd,
+          token: { address: tokenAddress, decimals: 18, name: symbol, symbol },
+        })
+    ),
+  });
+  const owing = (debt: string) =>
+    accountOf(
+      {
+        currentLtv: new BigNumber(debt).dividedBy(100_000).toFixed(4),
+        debtBalances: [debtOf(debt)],
+        healthFactor: new BigNumber(93_750).dividedBy(debt).toFixed(18),
+        liquidationThreshold: "0.9375",
+        maxLtv: "0.912",
+        supplyBalances: collaterals.map(
+          ({ amount, symbol, tokenAddress, valueUsd }) =>
+            supplyOf({
+              balance: amount,
+              balanceUsd: valueUsd,
+              tokenAddress,
+              tokenSymbol: symbol,
+            })
+        ),
+        totalBorrowedUsd: `${debt}.00`,
+        totalCollateralUsd: "100000.00",
+        totalSuppliedUsd: "100000.00",
+      },
+      market
+    );
+
+  it.each([
+    { debt: "5500", healthFactor: "1.4182", ltv: "0.55", verdict: allow },
+    { debt: "7000", healthFactor: "1.1143", ltv: "0.7", verdict: allow },
+    // Aave rejects it, but only its own prices are sure to.
+    { debt: "7900", healthFactor: "0.9873", ltv: "0.79", verdict: warn },
+  ])(
+    "counts the USDC left behind a debt of $debt at its own limits",
+    ({ debt, ...risk }) => {
+      expect(riskOf(withdraw(owing(debt), "22.5"))).toEqual(risk);
+      expect(riskOf(disable(owing(debt), wstEthAddress))).toEqual(risk);
+    }
+  );
+
+  it("takes e-mode's part out with the wstETH, however little leaves", () => {
+    // $15,000 at 95.5% and $10,000 at 78%: 22,125 behind $20,000.
+    expect(riskOf(withdraw(owing("20000"), "18.75"))).toEqual({
+      healthFactor: "1.1063",
+      ltv: "0.8",
+      verdict: allow,
+    });
+    // $1,000 of it leaves: 92,795 behind $80,000.
+    expect(riskOf(withdraw(owing("80000"), "0.25"))).toEqual({
+      healthFactor: "1.1599",
+      ltv: "0.8081",
+      verdict: allow,
+    });
+  });
+
+  it("never counts what stays for more than it surely makes", () => {
+    // The wstETH alone makes 85,950. The API doesn't say so: with the USDC
+    // counted in full, it makes at least 83,750 behind $80,000.
+    expect(riskOf(disable(owing("80000"), usdcTokenAddress))).toEqual({
+      healthFactor: "1.0469",
+      ltv: "0.8889",
+      verdict: allow,
+    });
   });
 });
 
@@ -532,24 +802,14 @@ describe("limits a withdrawal leaves an account in e-mode", () => {
   });
 
   it("is Risk Unavailable rather than above any limit the rest can have", () => {
-    // $500 of WETH counts at 95% and $500 of USDe at its own 90%. Taking out
-    // the WETH at its base 60% would leave the USDe at more than 100%.
+    // $500 of WETH counts at 95% and $500 of USDe, which the API doesn't
+    // describe, at 90%. Taking out the WETH at its base 60% would leave the
+    // USDe at more than 100%.
     const market = makeBorrowMarket({
       collateralTokens: [
         makeBorrowCollateralTokenDto({
           liquidationThreshold: "0.6",
           maxLtv: "0.5",
-        }),
-        makeBorrowCollateralTokenDto({
-          liquidationThreshold: "0.9",
-          maxLtv: "0.88",
-          priceUsd: "1",
-          token: {
-            address: usdeTokenAddress,
-            decimals: 18,
-            name: "USDe",
-            symbol: "USDe",
-          },
         }),
       ],
     });
@@ -829,24 +1089,143 @@ describe("isolated headroom priced at more places than the market shows", () => 
       riskIsEstimate: true,
     });
   });
+});
+
+describe("isolated headroom read at another moment than the market", () => {
+  const borrowing = (
+    amount: string,
+    collateralUsd: number,
+    headroom: string,
+    read: Partial<BorrowMarketDto>
+  ) => {
+    const market = isolatedMarket(read);
+    const positions = isolatedAccount(market, {
+      availableToBorrowUsd: headroom,
+      collateralUsd,
+      currentLtv: "0",
+      debt: "0",
+      healthFactor: null,
+    });
+    return borrow(positions, market, amount);
+  };
+
+  it("warns at most once the loan token's price has moved", () => {
+    // $17,200 at $1.00 is 17,200 tokens of capacity, not the 17,030 at $1.01.
+    expect(
+      riskOf(
+        borrowing("17150", 20_000, "17200.00", { loanTokenPriceUsd: "1.01" })
+      ).verdict
+    ).toEqual(warn);
+  });
+
+  it("estimates from display prices once the market has more to lend", () => {
+    // $1,000,000 of collateral, its headroom capped at the $100,000 left then.
+    const result = borrowing("150000", 1_000_000, "100000.00", {
+      availableLiquidity: "200000",
+      availableLiquidityRaw: "200000000000",
+    });
+
+    expect(riskOf(result)).toEqual({
+      healthFactor: "5.7333",
+      ltv: "0.15",
+      verdict: allow,
+    });
+    expect(result._tag === "Ready" && result.review.summary).toMatchObject({
+      riskIsEstimate: true,
+    });
+  });
+});
+
+describe("an isolated borrow whose fee the API only estimates", () => {
+  // Limits of 86%: each WETH lends 1,720 USDC.
+  const borrowing = (
+    fees: Partial<BorrowMarketDto>,
+    debt: string,
+    amount: string,
+    collateralAmount?: string
+  ) => {
+    const market = isolatedMarket(fees);
+    const positions = isolatedAccount(market, {
+      availableToBorrowUsd: "0.00",
+      collateralUsd: 2000,
+      currentLtv: new BigNumber(debt).dividedBy(2000).toFixed(4),
+      debt,
+      healthFactor: new BigNumber(1720).dividedBy(debt).toFixed(4),
+    });
+    return riskOf(borrow(positions, market, amount, collateralAmount)).verdict;
+  };
+  const allocator = {
+    originationFeeBps: "100",
+    originationFeeWrapperAddress: "0x3C778911B9e36eA8CE53dBF211a203e3300939b6",
+  };
+  const supplyFee = { supplyCollateralFeeBps: "100" };
+
+  it("warns when only an allocator's default fee takes it past the limit", () => {
+    // The market's own fee can be lower: 1,718 owed without one.
+    expect(borrowing(allocator, "1000", "718")).toEqual(warn);
+  });
+
+  it("warns when only a supply fee takes it past the limit", () => {
+    // A top-up can be free: 3,430 owed against 3,440 without the fee.
+    expect(borrowing(supplyFee, "100", "3330", "1")).toEqual(warn);
+  });
+
+  it("still blocks what no fee would save", () => {
+    expect(borrowing(allocator, "1000", "725")).toEqual(blockHealthFactor);
+    expect(borrowing(supplyFee, "100", "3345", "1")).toEqual(blockHealthFactor);
+  });
+
+  it("still blocks on a BlueBundle fee, which the API charges as published", () => {
+    expect(
+      borrowing({ blueBundleOriginationFeeBps: "100" }, "1000", "718")
+    ).toEqual(blockHealthFactor);
+  });
+});
+
+describe("an isolated position whose market lends less than it liquidates at", () => {
+  // Lista keeps max LTV 2% under the 86% it liquidates at.
+  const market = isolatedMarket({
+    collateralTokens: [
+      makeBorrowCollateralTokenDto({
+        liquidationThreshold: "0.86",
+        maxLtv: "0.8428",
+      }),
+    ],
+  });
+  const positions = isolatedAccount(market, {
+    availableToBorrowUsd: "720.00",
+    collateralUsd: 2000,
+    currentLtv: "0.5000",
+    debt: "1000",
+    healthFactor: "1.7200",
+  });
+
+  it("shows the market's max LTV now and after a borrow", () => {
+    expect(positions.items[0]!.risk.current?.maxLtv?.toFixed()).toBe("0.8428");
+    const result = borrow(positions, market, "100");
+    expect(result._tag === "Ready" && result.review.summary).toMatchObject({
+      maxLtv: "0.8428",
+    });
+  });
 
   it.each([
-    // $10,000 of headroom is 10,040 tokens at $0.996.
-    ["10030", warn],
-    ["10100", blockHealthFactor],
-  ])(
-    "gives a borrow of %s the rounding of a loan price at one dollar",
-    (amount, verdict) => {
-      const propose = holding(11_628, "5000000", "10000.00");
-      expect(riskOf(propose(amount)).verdict).toEqual(verdict);
-    }
-  );
+    ["685", allow],
+    ["715", warn],
+    ["730", blockHealthFactor],
+  ])("gives a borrow of %s over 1,000 its verdict", (amount, verdict) => {
+    expect(riskOf(borrow(positions, market, amount)).verdict).toEqual(verdict);
+  });
 });
 
 describe("a first borrow on an isolated market", () => {
   const market = isolatedMarket();
   const nothing = deriveBorrowPositions({
-    integrationAccountSnapshots: [],
+    integrationAccountSnapshots: [
+      {
+        accountSnapshot: emptyBorrowAccount(),
+        integration: makeBorrowIntegration(),
+      },
+    ],
     markets: [market],
   });
 
@@ -976,7 +1355,7 @@ describe("any position with debt", () => {
         totalSuppliedUsd: cut(collateral, 2),
       },
       market
-    ).riskFor(market);
+    ).riskFor(market)!;
     return {
       collateral,
       debt,

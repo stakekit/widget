@@ -6,11 +6,13 @@
 import { HttpResponse, http } from "msw";
 import { avalanche, mainnet, polygon } from "viem/chains";
 import { onTestFinished } from "vitest";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
+import { skSelector } from "../../../../src/ui/sk-attributes.ts";
 import { yieldApiRoute } from "../../../mocks/api-routes.ts";
 import { setup } from "../../external-provider/setup.ts";
 import type { WidgetConfigChanges } from "../../support/contract.ts";
+import { focusedElement } from "../../support/focus.ts";
 import { mockWalletListFactory } from "../../support/mock-connector.ts";
 import {
   enableAnimations,
@@ -323,6 +325,50 @@ describe.for(layouts)("Unsupported network in the %s Layout", ([, layout]) => {
     await expectConnectedTo(app, "Ethereum");
   });
 
+  it("follows a host wallet to another account on a chain the Widget does not know", async ({
+    worker,
+  }) => {
+    enableNetworks(worker, ["ethereum", "avalanche-c"]);
+    const wallet = { ...hostWallet(), currentChain: mainnet.id };
+    const events: Array<string> = [];
+    const app = await mountWidget(
+      { layout, externalProviders: wallet },
+      {
+        listeners: {
+          "yield-config-error": ({ type }) => events.push(type),
+          "yield-track": ({ detail }) => {
+            if (detail.event === "Connected wallet") {
+              events.push(detail.properties.address);
+            }
+          },
+        },
+      }
+    );
+    await expectConnectedTo(app, "Ethereum");
+
+    const otherAccount = "0x1111111111111111111111111111111111112222";
+    const elsewhere = {
+      ...wallet,
+      currentAddress: otherAccount,
+      currentChain: unsupportedChainId,
+    };
+    await app.update({ externalProviders: elsewhere });
+
+    await expect
+      .element(networkPill(app))
+      .toHaveTextContent("Unsupported network");
+    await expect.element(accountPill(app)).toHaveAccessibleName("0x11…2222");
+    await expect.element(button(app, "Switch network")).toBeVisible();
+    // Never the new account on the last chain.
+    expect(events).toEqual([account]);
+
+    await app.update({
+      externalProviders: { ...elsewhere, currentChain: mainnet.id },
+    });
+    await expectConnectedTo(app, "Ethereum");
+    await expect.element(accountPill(app)).toHaveAccessibleName("0x11…2222");
+  });
+
   it("leaves the network control out with hideChainSelector and keeps Earn's button", async ({
     worker,
   }) => {
@@ -339,6 +385,33 @@ describe.for(layouts)("Unsupported network in the %s Layout", ([, layout]) => {
     await expect.poll(() => switchChain).toHaveBeenCalledWith(mainnet.id);
     await expect.element(button(app, "Switch network")).not.toBeInTheDocument();
     await expect.element(button(app, "Connect wallet")).not.toBeInTheDocument();
+  });
+
+  it("moves keyboard focus into the page as the wallet connects", async ({
+    worker,
+  }) => {
+    enableNetworks(worker, ["ethereum", "avalanche-c"]);
+    const { wallets } = unsupportedWallet({ authorized: false });
+    const app = await mountWidget({ layout }, { wallets });
+    const connect = button(app, "Connect wallet");
+    await expect.element(connect).toBeVisible();
+    connect.element().focus();
+    await userEvent.keyboard("{Enter}");
+    const picker = page.getByTestId("wallet-connect-dialog");
+    const wallet = picker.getByRole("button", { name: "Mock Connector" });
+    await expect.element(wallet).toBeVisible();
+    wallet.element().focus();
+    await userEvent.keyboard("{Enter}");
+
+    const action = button(app, "Switch network");
+    await expect.element(action).toBeVisible();
+    await expect.element(picker).not.toBeInTheDocument();
+    await expect
+      .poll(() => focusedElement()?.contains(action.element()))
+      .toBe(true);
+    expect(
+      focusedElement()?.closest(skSelector("data-sk-frame"))
+    ).not.toBeNull();
   });
 
   it("offers the switch when the wallet already connected is chosen again", async ({

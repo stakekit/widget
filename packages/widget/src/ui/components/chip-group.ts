@@ -5,6 +5,7 @@ import { ToggleGroup } from "effect/ui/kit";
 import { sx } from "../sx.ts";
 import { borderWidth } from "../tokens/border.stylex.ts";
 import { color } from "../tokens/color.stylex.ts";
+import { forcedColors } from "../tokens/forced-colors.stylex.ts";
 import { motion } from "../tokens/motion.stylex.ts";
 import { opacity } from "../tokens/opacity.stylex.ts";
 import { radius } from "../tokens/radius.stylex.ts";
@@ -103,6 +104,10 @@ const styles = stylex.create({
     borderColor: {
       default: color.borderStrong,
       ":is([data-pressed])": color.accent,
+      [forcedColors.active]: {
+        default: forcedColors.text,
+        ":is([data-pressed])": forcedColors.highlight,
+      },
     },
     borderRadius: radius.pillControl,
     borderStyle: "solid",
@@ -115,16 +120,31 @@ const styles = stylex.create({
       default: color.surface,
       ":hover:not([data-disabled], [data-pressed])": color.surfaceHover,
       ":is([data-pressed])": color.accentSoft,
+      [forcedColors.active]: {
+        default: forcedColors.canvas,
+        ":is([data-pressed])": forcedColors.highlight,
+      },
     },
     color: {
       default: color.text,
       ":is([data-pressed])": color.accentText,
+      [forcedColors.active]: {
+        default: forcedColors.text,
+        ":is([data-pressed])": forcedColors.onHighlight,
+      },
     },
     cursor: { default: "pointer", ":is([data-disabled])": "not-allowed" },
     display: "inline-flex",
     fontFamily: font.sans,
     fontSize: fontSize.label,
     fontWeight: fontWeight.medium,
+    forcedColorAdjust: {
+      default: null,
+      [forcedColors.active]: {
+        default: "auto",
+        ":is([data-pressed])": "none",
+      },
+    },
     lineHeight: lineHeight.label,
     opacity: { default: 1, ":is([data-disabled])": opacity.disabled },
     transform: {

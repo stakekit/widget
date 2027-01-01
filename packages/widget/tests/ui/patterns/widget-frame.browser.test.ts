@@ -115,6 +115,23 @@ describe("WidgetFrame", () => {
     })
   );
 
+  it.live("opens a wide frame in full where its parent centers it", () =>
+    Effect.gen(function* () {
+      yield* step(() => page.viewport(1200, 900));
+      const root = yield* mountCase(WidgetFrameCases.wide);
+      root.style.display = "flex";
+      root.style.justifyContent = "center";
+      const frame = frameOf(root);
+
+      yield* step(() =>
+        expect.poll(() => frame.getBoundingClientRect().width).toBe(1000)
+      );
+      yield* step(() =>
+        expect.poll(() => frame.hasAttribute("data-sk-split")).toBe(true)
+      );
+    })
+  );
+
   it.live("marks a split from the split container size up", () =>
     Effect.gen(function* () {
       yield* step(() => page.viewport(1200, 900));

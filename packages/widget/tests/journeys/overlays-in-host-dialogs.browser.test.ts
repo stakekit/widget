@@ -10,7 +10,7 @@
 import { HttpResponse, http } from "msw";
 import { page, userEvent } from "vitest/browser";
 
-import { yieldApiRoute } from "../mocks/api-routes.ts";
+import { legacyApiRoute, yieldApiRoute } from "../mocks/api-routes.ts";
 import { setup as stakingSetup } from "./staking-flow/setup.ts";
 import { focusedElement } from "./support/focus.ts";
 import { mountWidget } from "./support/mount-widget.ts";
@@ -59,6 +59,29 @@ const widgetMount = async () => {
 const expectFocusWithin = async (element: Element) =>
   expect.poll(() => element.contains(focusedElement())).toBe(true);
 
+/** Turns the wheel over `pane` once it overflows, and waits for its scroll. */
+const expectWheelScrolls = async (pane: Element) => {
+  await expect.poll(() => pane.scrollHeight > pane.clientHeight).toBe(true);
+  await userEvent.wheel(pane, { delta: { y: 200 } });
+  await expect.poll(() => pane.scrollTop).toBeGreaterThan(0);
+};
+
+/** ETH, then more tokens than the token picker shows at once. */
+const longTokenList = Array.from({ length: 60 }, (_, index) => ({
+  token: {
+    network: "ethereum",
+    decimals: 18,
+    ...(index === 0
+      ? { name: "Ethereum", symbol: "ETH", coinGeckoId: "ethereum" }
+      : {
+          name: `Token ${index}`,
+          symbol: `TKN${index}`,
+          address: `0x${index.toString(16).padStart(40, "0")}`,
+        }),
+  },
+  availableYields: ["ethereum-eth-native-staking"],
+}));
+
 describe.each(hostDialogLibraries)(
   "Widget popups inside a host %s dialog",
   (library) => {
@@ -83,7 +106,7 @@ describe.each(hostDialogLibraries)(
       }
 
       await userEvent.click(
-        app.getByRole("heading", {
+        modal.getByRole("heading", {
           level: 2,
           name: geoBlockTitle,
         })
@@ -137,6 +160,50 @@ describe.each(hostDialogLibraries)(
   }
 );
 
+// A Radix dialog's overlay locks the page's scroll from `document`, where a
+// wheel inside the Widget seems to be over an element that never scrolls.
+describe.each(hostDialogLibraries)(
+  "The wheel over the Widget inside a host %s dialog",
+  (library) => {
+    it("scrolls the Dashboard's details pane", async () => {
+      await page.viewport(1280, 1000);
+      const host = await renderHostDialog(library, vi.fn());
+      const app = await mountWidget(
+        { layout: "dashboard" },
+        { container: await widgetMount() }
+      );
+
+      const details = app.getByRole("region", { name: "Details" });
+      await expect.element(details).toBeVisible();
+      await expectWheelScrolls(details.element());
+
+      await app.unmount();
+      await host.unmount();
+    });
+
+    it("scrolls a picker's list", async ({ worker }) => {
+      worker.use(
+        http.get(legacyApiRoute("/v1/tokens"), () =>
+          HttpResponse.json(longTokenList)
+        )
+      );
+      const host = await renderHostDialog(library, vi.fn());
+      const app = await mountWidget({}, { container: await widgetMount() });
+
+      await app.getByTestId("select-token").click();
+      const options = () =>
+        app.root.querySelector('[role="listbox"]:has([data-index])');
+      await expect.poll(options).not.toBeNull();
+      const list = options()?.parentElement;
+      if (list == null) throw new Error("No list");
+      await expectWheelScrolls(list);
+
+      await app.unmount();
+      await host.unmount();
+    });
+  }
+);
+
 describe("Widget popups", () => {
   it("renders popups inside the Widget root by default", async ({ worker }) => {
     geoBlock(worker);
@@ -147,7 +214,7 @@ describe("Widget popups", () => {
     });
     await expect.element(modal).toBeVisible();
     await expect
-      .element(app.getByText("This feature is not available in Austria."))
+      .element(modal.getByText("This feature is not available in Austria."))
       .toBeInTheDocument();
     const root = modal.element().closest("[data-sk-root]");
     expect(root).not.toBeNull();

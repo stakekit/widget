@@ -7,11 +7,17 @@ import {
 } from "../../../src/domain/activity/action-capabilities.ts";
 import type { ActionTransaction } from "../../../src/domain/earn/action-models.ts";
 import { ExternalRequest } from "../../../src/domain/earn/external-request.ts";
+import { WalletAddress } from "../../../src/domain/identity/identifiers.ts";
+import type { WalletScopeOwner } from "../../../src/domain/wallet/wallet-scope.ts";
 import {
   yieldApiActionFixture,
   yieldApiTransactionFixture,
 } from "../../fixtures/index.ts";
 
+const owner: WalletScopeOwner = {
+  address: WalletAddress.make("0xAbCdEfAbCdEfAbCdEfAbCdEfAbCdEfAbCdEfAbCd"),
+  network: "ethereum",
+};
 const createdAt = DateTime.makeUnsafe("2026-08-01T10:00:00.000Z");
 /** Thirty days after the action was created. */
 const monthLater = DateTime.makeUnsafe("2026-08-31T10:00:00.000Z");
@@ -107,7 +113,7 @@ describe("nextYieldStep", () => {
         }),
       ]);
       expect(nextYieldStep(expired, monthLater)._tag).toBe("Expired");
-      expect(isContinuableYieldAction(expired, monthLater)).toBe(false);
+      expect(isContinuableYieldAction(expired, owner, monthLater)).toBe(false);
     }
   });
   it("keeps a STALE action's held request awaited, never signable", () => {
@@ -128,48 +134,6 @@ describe("nextYieldStep", () => {
     ).toBe("Unavailable");
   });
 
-  it("refuses a payload whose own expiry passed, as an object or JSON", () => {
-    const tron = (expiration: number) => ({
-      raw_data: {
-        contract: [],
-        expiration,
-        ref_block_bytes: "00",
-        ref_block_hash: "00",
-        timestamp: 0,
-      },
-      raw_data_hex: "00",
-      txID: "tx",
-      visible: false,
-    });
-    const at = (
-      unsignedTransaction: ActionTransaction["unsignedTransaction"]
-    ) =>
-      nextYieldStep(
-        action([
-          broadcastExternally,
-          yieldApiTransactionFixture({ ...nextStep, unsignedTransaction }),
-        ]),
-        monthLater
-      )._tag;
-    const now = DateTime.toEpochMillis(monthLater);
-
-    expect(at(tron(now))).toBe("Expired");
-    expect(at(JSON.stringify(tron(now - 1)))).toBe("Expired");
-    expect(at(tron(now + 60_000))).toBe("Signable");
-    expect(
-      isContinuableYieldAction(
-        action([
-          broadcastExternally,
-          yieldApiTransactionFixture({
-            ...nextStep,
-            unsignedTransaction: tron(now),
-          }),
-        ]),
-        monthLater
-      )
-    ).toBe(false);
-  });
-
   it("refuses a payload once the deadline Yield read from it passed", () => {
     const expiringAt = (expiresAt: DateTime.Utc) =>
       action([
@@ -180,9 +144,9 @@ describe("nextYieldStep", () => {
     expect(nextYieldStep(expiringAt(monthLater), monthLater)._tag).toBe(
       "Expired"
     );
-    expect(isContinuableYieldAction(expiringAt(monthLater), monthLater)).toBe(
-      false
-    );
+    expect(
+      isContinuableYieldAction(expiringAt(monthLater), owner, monthLater)
+    ).toBe(false);
     expect(
       nextYieldStep(
         expiringAt(DateTime.add(monthLater, { minutes: 1 })),
@@ -190,6 +154,39 @@ describe("nextYieldStep", () => {
       )._tag
     ).toBe("Signable");
   });
+
+  it.each([
+    ["Solana step", { network: "solana" }],
+    [
+      "TRON step past its own expiry",
+      {
+        network: "tron",
+        unsignedTransaction: {
+          raw_data: { expiration: DateTime.toEpochMillis(createdAt) },
+        },
+      },
+    ],
+  ] as const)(
+    "offers an hour-old %s, whose expiry a wallet may renew",
+    (_name, fields) => {
+      const step = yieldApiTransactionFixture({
+        ...nextStep,
+        createdAt,
+        ...fields,
+      });
+      const sent = yieldApiTransactionFixture({
+        ...broadcastExternally,
+        external: null,
+      });
+      const now = DateTime.add(createdAt, { hours: 1 });
+
+      for (const first of [sent, broadcastExternally]) {
+        const waiting = action([first, step]);
+        expect(nextYieldStep(waiting, now)._tag).toBe("Signable");
+        expect(isContinuableYieldAction(waiting, owner, now)).toBe(true);
+      }
+    }
+  );
 
   it("offers nothing for an action that ended", () => {
     expect(
@@ -206,6 +203,7 @@ describe("isContinuableYieldAction", () => {
     expect(
       isContinuableYieldAction(
         action([broadcastExternally, nextStep]),
+        owner,
         monthLater
       )
     ).toBe(true);
@@ -218,6 +216,7 @@ describe("isContinuableYieldAction", () => {
             unsignedTransaction: null,
           }),
         ]),
+        owner,
         monthLater
       )
     ).toBe(false);
@@ -234,7 +233,24 @@ describe("isContinuableYieldAction", () => {
       nextStep,
     ]);
 
-    expect(isContinuableYieldAction(ordinary, monthLater)).toBe(false);
+    expect(isContinuableYieldAction(ordinary, owner, monthLater)).toBe(false);
+  });
+
+  it("does not continue an ordinary action whose next step expired", () => {
+    const hourLater = DateTime.add(createdAt, { hours: 1 });
+    const expiringAt = (expiresAt: DateTime.Utc) =>
+      action([yieldApiTransactionFixture({ ...nextStep, expiresAt })]);
+
+    expect(
+      isContinuableYieldAction(
+        expiringAt(DateTime.add(hourLater, { minutes: 1 })),
+        owner,
+        hourLater
+      )
+    ).toBe(true);
+    expect(
+      isContinuableYieldAction(expiringAt(hourLater), owner, hourLater)
+    ).toBe(false);
   });
 
   it("does not continue while an External Request holds the next step", () => {
@@ -246,8 +262,57 @@ describe("isContinuableYieldAction", () => {
     expect(
       isContinuableYieldAction(
         action([broadcastExternally, pending]),
+        owner,
         DateTime.makeUnsafe("2026-08-01T11:00:00.000Z")
       )
     ).toBe(false);
   });
+
+  it.each([
+    ["no address", "ethereum", owner.address, undefined, true],
+    ["its owner", "ethereum", owner.address, owner.address, true],
+    [
+      "its owner in other letter case",
+      "ethereum",
+      owner.address,
+      owner.address.toLowerCase(),
+      true,
+    ],
+    [
+      "another address",
+      "ethereum",
+      owner.address,
+      "0x0000000000000000000000000000000000000002",
+      false,
+    ],
+    ["its owner on Solana", "solana", "SoLaNaOwner", "SoLaNaOwner", true],
+    [
+      "an address differing in letter case on Solana",
+      "solana",
+      "SoLaNaOwner",
+      "solanaowner",
+      false,
+    ],
+  ] as const)(
+    "tells whether an action that pays %s continues",
+    (_case, network, address, receiverAddress, continues) => {
+      const waiting = yieldApiActionFixture({
+        createdAt,
+        status: "WAITING_FOR_NEXT",
+        rawArguments:
+          receiverAddress === undefined
+            ? { amount: "1" }
+            : { amount: "1", receiverAddress },
+        transactions: [nextStep],
+      });
+
+      expect(
+        isContinuableYieldAction(
+          waiting,
+          { address: WalletAddress.make(address), network },
+          DateTime.add(createdAt, { hours: 1 })
+        )
+      ).toBe(continues);
+    }
+  );
 });

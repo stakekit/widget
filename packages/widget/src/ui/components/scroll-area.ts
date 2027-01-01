@@ -27,12 +27,12 @@ export type ScrollAreaOptions<M, R = never> = Readonly<{
 
 /**
  * A region that scrolls its content vertically with a thin overlay
- * scrollbar, and keeps the scroll from chaining to the page behind it. The
- * content always keeps clear of the scrollbar's gutter, so it never sits
- * under it, nor shifts when content growing past the edge brings the
- * scrollbar in. An edge that cuts content off fades it out, deeper the more
- * lies past it, so a pane reads as scrolling. Once it overflows, Tab reaches
- * it and arrow keys scroll it.
+ * scrollbar. The content always keeps clear of the scrollbar's gutter, so it
+ * never sits under it, nor shifts when content growing past the edge brings
+ * the scrollbar in. An edge that cuts content off fades it out, deeper the
+ * more lies past it, so a pane reads as scrolling. Once it overflows, it
+ * keeps the scroll from chaining to the page behind it, Tab reaches it and
+ * arrow keys scroll it.
  */
 export const ScrollArea = <M, R = never>(
   h: Html.H<M>,

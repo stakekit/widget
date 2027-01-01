@@ -32,6 +32,7 @@ const payout = (overrides?: Readonly<Record<string, unknown>>) =>
   );
 const yieldToken = yieldApiYieldFixture().token;
 const minimum = exactDecimal(10);
+const none = exactDecimal(0);
 const qualification = (
   status: string,
   qualifyingBalance: string,
@@ -62,7 +63,7 @@ describe("getCampaignRewardsAmounts", () => {
 
 describe("getCampaignQualificationState", () => {
   it("earns on the whole balance between the minimum and the cap", () => {
-    expect(getCampaignQualificationState(rewards(), minimum)).toEqual({
+    expect(getCampaignQualificationState(rewards(), minimum, none)).toEqual({
       _tag: "Earning",
     });
   });
@@ -70,7 +71,7 @@ describe("getCampaignQualificationState", () => {
   it("names the part over the per-wallet cap", () => {
     const overCap = rewards(qualification("qualified", "82000", "50000"));
 
-    expect(getCampaignQualificationState(overCap, minimum)).toEqual({
+    expect(getCampaignQualificationState(overCap, minimum, none)).toEqual({
       _tag: "OverCap",
       cap: exactDecimal(50000),
       uncapped: exactDecimal(32000),
@@ -80,17 +81,43 @@ describe("getCampaignQualificationState", () => {
   it("says how much more to deposit below the minimum", () => {
     const below = rewards(qualification("below_threshold", "6.5", "0"));
 
-    expect(getCampaignQualificationState(below, minimum)).toEqual({
+    expect(getCampaignQualificationState(below, minimum, none)).toEqual({
       _tag: "BelowCampaignMinimum",
       minimum,
       shortfall: exactDecimal(3.5),
     });
   });
 
+  it("counts a deposit the Qualifying Balance doesn't reflect yet", () => {
+    const below = rewards(qualification("below_threshold", "2", "0"));
+
+    expect(
+      getCampaignQualificationState(below, minimum, exactDecimal(6))
+    ).toEqual({
+      _tag: "BelowCampaignMinimum",
+      minimum,
+      shortfall: exactDecimal(4),
+    });
+    expect(getCampaignQualificationState(below, minimum, minimum)).toEqual({
+      _tag: "DepositPending",
+    });
+  });
+
+  it("holds nothing, rather than short of zero, without a minimum", () => {
+    const empty = rewards(qualification("below_threshold", "0", "0"));
+
+    expect(getCampaignQualificationState(empty, none, none)).toEqual({
+      _tag: "NothingHeld",
+    });
+    expect(getCampaignQualificationState(empty, none, exactDecimal(1))).toEqual(
+      { _tag: "DepositPending" }
+    );
+  });
+
   it("leaves the shortfall unknown when the campaign's minimum is", () => {
     const below = rewards(qualification("below_threshold", "6.5", "0"));
 
-    expect(getCampaignQualificationState(below, null)).toEqual({
+    expect(getCampaignQualificationState(below, null, none)).toEqual({
       _tag: "BelowCampaignMinimum",
       minimum: null,
       shortfall: null,
@@ -100,14 +127,18 @@ describe("getCampaignQualificationState", () => {
   it("reports an excluded wallet without a reason", () => {
     const excluded = rewards(qualification("not_eligible", "25000", "0"));
 
-    expect(getCampaignQualificationState(excluded, minimum)).toEqual({
+    expect(getCampaignQualificationState(excluded, minimum, none)).toEqual({
       _tag: "NotEligible",
     });
   });
 
   it("is unknown while the backend can't count the balance yet", () => {
     expect(
-      getCampaignQualificationState(rewards({ qualification: null }), minimum)
+      getCampaignQualificationState(
+        rewards({ qualification: null }),
+        minimum,
+        none
+      )
     ).toEqual({ _tag: "Unknown" });
   });
 });

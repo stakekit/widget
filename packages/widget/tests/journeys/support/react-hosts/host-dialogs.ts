@@ -25,6 +25,7 @@ type HostDialog = (
   props: PropsWithChildren<{ readonly onOpenChange: (open: boolean) => void }>
 ) => ReactElement;
 
+/** With its overlay, as shadcn's dialog has, which locks the page's scroll. */
 const RadixHostDialog: HostDialog = ({ children, onOpenChange }) => {
   const [open, setOpen] = useState(true);
   return createElement(
@@ -39,6 +40,7 @@ const RadixHostDialog: HostDialog = ({ children, onOpenChange }) => {
     createElement(
       RadixDialog.Portal,
       null,
+      createElement(RadixDialog.Overlay),
       createElement(
         RadixDialog.Content,
         { ...hostDialogMarker, "aria-describedby": undefined },

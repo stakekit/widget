@@ -1,3 +1,4 @@
+import { Array as EArray } from "effect";
 import { toLowerCase } from "effect/String";
 
 import { getPendingActionLabelContext } from "../../../domain/action/pending-action.ts";
@@ -5,7 +6,11 @@ import { isCampaignRewardsBalance } from "../../../domain/earn/campaign-rewards.
 import { isEncryptedBalance } from "../../../domain/earn/confidential-vault.ts";
 import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
 import { getPendingActionReturn } from "../../../domain/earn/denomination.ts";
-import type { EarnValidator } from "../../../domain/earn/validator.ts";
+import type { EligibleValidator } from "../../../domain/earn/validator-policy.ts";
+import {
+  type EarnValidator,
+  exceedsMaxSelectedValidators,
+} from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import {
   getExtendedYieldType,
@@ -50,6 +55,8 @@ type PendingView = Readonly<{
   shrink: boolean;
   openedOffer: string | null;
   offers: ReadonlyArray<PositionPendingAction>;
+  /** False when the position is as last read: no action runs from it. */
+  upToDate: boolean;
 }>;
 
 /** The tint of the card the page leads with. */
@@ -67,7 +74,7 @@ const pendingActionTarget = (offer: PositionPendingAction) =>
 
 /** The cards of the balances offering Pending Actions, the lead first. */
 export const pendingActionsView = (h: H, input: PendingView) => {
-  const { integration, translator, openedOffer, offers } = input;
+  const { integration, translator, openedOffer, offers, upToDate } = input;
   const { t, language: locale } = translator;
   const cards = pendingActionCards(offers);
   if (cards.length === 0) return null;
@@ -96,11 +103,15 @@ export const pendingActionsView = (h: H, input: PendingView) => {
       const toAction = (offer: PositionPendingAction) => {
         const takesAmount = offer.amount !== null;
         const isOpen = openedOffer === offer.id;
+        const waits = !upToDate && !takesAmount;
         return {
-          label: labelOf(offer),
+          label: waits
+            ? t("position_details.awaiting_balance")
+            : labelOf(offer),
+          disabled: waits,
           primary: offer === card.lead && !isOpen,
           expanded: takesAmount ? isOpen : undefined,
-          ...(!takesAmount && pendingActionTarget(offer)),
+          ...(!takesAmount && !waits && pendingActionTarget(offer)),
           onPress: takesAmount
             ? Msg.ToggledPendingAmount({ offerId: offer.id })
             : Msg.PressedPendingAction({ offerId: offer.id }),
@@ -197,7 +208,11 @@ export const pendingActionsView = (h: H, input: PendingView) => {
           },
         }),
         description,
-        actions: card.buttons.map(toAction),
+        // Buttons that wait read alike, so one says it for all of them.
+        actions: EArray.dedupeWith(
+          card.buttons.map(toAction),
+          (first, second) => first.disabled && second.disabled
+        ),
         items: card.rows.map((offer, index) => ({
           key: offer.id,
           title: rowTitle(offer, index),
@@ -222,7 +237,11 @@ export const pendingActionsView = (h: H, input: PendingView) => {
 /** The amount a pending action acts on, opened in its card, with its button. */
 const pendingAmountView = (
   h: H,
-  { translator, shrink }: Pick<PendingView, "translator" | "shrink">,
+  {
+    translator,
+    shrink,
+    upToDate,
+  }: Pick<PendingView, "translator" | "shrink" | "upToDate">,
   offer: PositionPendingAction,
   amount: NonNullable<PositionPendingAction["amount"]>,
   lead: boolean
@@ -246,10 +265,12 @@ const pendingAmountView = (
           ),
     token: Button(h, {
       size: "sm",
-      disabled: offer.validation !== null,
+      disabled: offer.validation !== null || !upToDate,
       variant: lead ? "primary" : "secondary",
-      label: t("shared.continue"),
-      ...pendingActionTarget(offer),
+      label: upToDate
+        ? t("shared.continue")
+        : t("position_details.awaiting_balance"),
+      ...(upToDate && pendingActionTarget(offer)),
       onPress: Msg.PressedPendingAction({ offerId: offer.id }),
     }),
     ...getPricedFiat({
@@ -267,17 +288,21 @@ export const validatorSelectionView = (
     selection,
     integration,
     translator,
+    upToDate,
     listed,
     controls,
   }: Readonly<{
     selection: ValidatorSelection;
+    upToDate: boolean;
     integration: EarnYieldWithProvider;
     translator: Translator;
     listed: Readonly<{
       loading: boolean;
       hasMore: boolean;
       loadingMore: boolean;
-      items: ReadonlyArray<EarnValidator>;
+      failed: object | null;
+      items: ReadonlyArray<EligibleValidator>;
+      kept: ReadonlyArray<EarnValidator>;
     }>;
     controls: Pick<
       typeof PendingControls.Type,
@@ -286,6 +311,17 @@ export const validatorSelectionView = (
   }>
 ) => {
   const { t } = translator;
+  const tooMany = exceedsMaxSelectedValidators(
+    integration.network,
+    selection.chosen.length
+  );
+  const confirmLabel = () => {
+    if (!upToDate) return t("position_details.awaiting_balance");
+    if (tooMany) return t("details.cta_blocker.too_many_validators");
+    return selection.chosen.length === 0
+      ? t("details.cta_blocker.select_validator")
+      : t("position_details.select_validators.submit");
+  };
   return SelectValidator(h, {
     key: validatorPickerKey(selection.offerId),
     open: true,
@@ -296,20 +332,23 @@ export const validatorSelectionView = (
     viewMore: controls.validatorsViewMore,
     onViewMore: Msg.PressedViewAllValidators(),
     onLoadMore: Msg.ReachedValidatorsEnd(),
+    onRetry: listed.failed ? Msg.PressedRetryValidators() : undefined,
     hasMore: listed.hasMore,
     loadingMore: listed.loadingMore,
     validators: listed.items,
+    kept: listed.kept,
     selectedStake: integration,
     multiSelect: selection.multiSelect,
     confirm: selection.multiSelect
       ? {
-          label:
-            selection.chosen.length === 0
-              ? t("details.cta_blocker.select_validator")
-              : t("position_details.select_validators.submit"),
+          label: confirmLabel(),
           onIntent: reviewIntent,
           onPress: Msg.SubmittedValidators(),
-          disabled: controls.starting || selection.chosen.length === 0,
+          disabled:
+            controls.starting ||
+            !upToDate ||
+            tooMany ||
+            selection.chosen.length === 0,
         }
       : undefined,
     search: {

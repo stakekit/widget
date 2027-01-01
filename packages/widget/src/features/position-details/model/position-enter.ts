@@ -43,7 +43,24 @@ export type PositionEnterInput = YieldEntryContext &
       | undefined;
   }>;
 
-/** A top-up uses the position's validators and defaults to Min until edited. */
+/**
+ * Whether the position can be entered further: with an input token the Widget
+ * could read, never the yield token in its place. A yield that needs a
+ * validator takes the position's own, so it must be held through one.
+ */
+export const canEnterPosition = (
+  integration: EarnYieldWithProvider,
+  balances: ReadonlyArray<EarnBalance>
+) =>
+  integration.status.enter &&
+  integration.inputTokens.length > 0 &&
+  (!isYieldValidatorSelectionRequired(integration) ||
+    balances.some((balance) => getBalanceValidators(balance).length > 0));
+
+/**
+ * A top-up uses the position's validators and defaults to Min until edited.
+ * Null without a token to enter with.
+ */
 export const positionEnter = ({
   integration,
   balances,
@@ -52,6 +69,7 @@ export const positionEnter = ({
   ...context
 }: PositionEnterInput) => {
   const token = resolvePositionEnterToken(integration, form.token);
+  if (token === null) return null;
   const scan = tokenBalances
     ? Option.getOrNull(AsyncResult.value(tokenBalances))
     : null;

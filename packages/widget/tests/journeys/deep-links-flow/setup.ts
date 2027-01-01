@@ -1,5 +1,6 @@
 import { Array as EArray } from "effect";
 import { HttpResponse, http } from "msw";
+import { UserRejectedRequestError } from "viem";
 import { vitest } from "vitest";
 
 import type { ManageActionCommand } from "../../../src/domain/earn/action-models.ts";
@@ -275,15 +276,20 @@ export const setup = async (
         limit: 20,
       });
     }),
-    http.post(yieldApiRoute("/v1/yields/balances"), async () => {
+    http.post(yieldApiRoute("/v1/yields/balances"), async ({ request }) => {
+      const { queries } = (await request.json()) as {
+        queries: ReadonlyArray<{ network: string }>;
+      };
       await mockDelay();
       return HttpResponse.json({
-        items: [
-          {
-            yieldId: avaxLiquidStaking.id,
-            balances: avaxLiquidStakingBalances,
-          },
-        ],
+        items: queries.some(({ network }) => network === token.network)
+          ? [
+              {
+                yieldId: avaxLiquidStaking.id,
+                balances: avaxLiquidStakingBalances,
+              },
+            ]
+          : [],
         errors: [],
       });
     }),
@@ -370,6 +376,15 @@ export const setup = async (
     currentChainId = chainId;
   };
 
+  type SwitchAnswer = "approved" | "declined";
+  let switchAnswer: Promise<SwitchAnswer> = Promise.resolve("approved");
+  /** Leaves network switches unanswered until the returned function answers. */
+  const holdSwitch = () => {
+    const { promise, resolve } = Promise.withResolvers<SwitchAnswer>();
+    switchAnswer = promise;
+    return resolve;
+  };
+
   const requestFn = vitest.fn(
     async ({ method, params }: { method: string; params: unknown }) => {
       await waitForMs(500);
@@ -382,6 +397,9 @@ export const setup = async (
         case "eth_requestAccounts":
           return [account];
         case "wallet_switchEthereumChain": {
+          if ((await switchAnswer) === "declined") {
+            throw new UserRejectedRequestError(new Error("Declined"));
+          }
           const chainParams = params as { chainId: number }[];
           currentChainId = Number(chainParams[0]?.chainId);
 
@@ -403,6 +421,7 @@ export const setup = async (
       | {
           yieldId: string;
           accountId: string;
+          balanceId?: string;
           pendingaction?: string;
           network?: never;
         }
@@ -410,6 +429,7 @@ export const setup = async (
           network: string;
           yieldId?: never;
           accountId?: never;
+          balanceId?: never;
           pendingaction?: never;
         }
   ) => _setUrl(params);
@@ -427,5 +447,6 @@ export const setup = async (
     requestFn,
     setCurrentChainId,
     getCurrentChainId,
+    holdSwitch,
   };
 };

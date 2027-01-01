@@ -10,7 +10,6 @@ import { type EvmChainsMap, evmChainsMap } from "./chains.ts";
 import { createFineryWallets } from "./finery-wallet-list/index.ts";
 import { passCorrectChainsToWallet } from "./utils.ts";
 import {
-  coinbaseWallet,
   createEvmWallets,
   type EvmWalletPresentationOptions,
   injectedWallet,
@@ -23,6 +22,7 @@ const queryFn = async ({
   walletConnectPresentation,
   runWalletEffect,
   walletConnectProvider,
+  walletModal,
 }: {
   enabledNetworks: ReadonlySet<Network>;
   institutionalWallets: boolean;
@@ -46,6 +46,7 @@ const queryFn = async ({
     walletConnectPresentation,
     runWalletEffect,
     walletConnectProvider,
+    walletModal,
   });
 
   const portoWallet: WalletList[number]["wallets"][number] = (args) => ({
@@ -61,7 +62,7 @@ const queryFn = async ({
       wallets.metaMaskWallet,
       injectedWallet,
       wallets.walletConnectWallet,
-      coinbaseWallet,
+      wallets.coinbaseWallet,
       wallets.ledgerWallet,
     ];
   };

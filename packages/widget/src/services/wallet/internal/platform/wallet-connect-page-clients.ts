@@ -1,5 +1,6 @@
 import type { AppKit } from "@reown/appkit/core";
 import type { AppKitNetwork } from "@reown/appkit/networks";
+import { Data } from "effect";
 import { mainnet } from "viem/chains";
 
 import { getProtocolChainIdentity } from "../../../../domain/wallet/network.ts";
@@ -142,6 +143,18 @@ const tronNetwork = {
   rpcUrls: { default: { http: ["https://rpc.walletconnect.org/v1"] } },
 } satisfies AppKitNetwork;
 
+// The explorer registers Polkadot and Bittensor wallets under the relay chain,
+// not the Asset Hub that proposals and signing name. This only filters wallets.
+const polkadotRelayChainId = "91b171bb158e2d3848fa23a9f1c25182";
+const polkadotNetwork = {
+  id: polkadotRelayChainId,
+  chainNamespace: "polkadot",
+  caipNetworkId: `polkadot:${polkadotRelayChainId}`,
+  name: "Polkadot",
+  nativeCurrency: { name: "Polkadot", symbol: "DOT", decimals: 10 },
+  rpcUrls: { default: { http: ["https://rpc.polkadot.io"] } },
+} satisfies AppKitNetwork;
+
 /**
  * AppKit with the provider it presents pairings through. AppKit's
  * controllers and modal element are SDK globals without a destroy API, so
@@ -154,9 +167,6 @@ const createPageAppKit = async (): Promise<AppKit> => {
     import("@walletconnect/universal-provider"),
   ]);
   const cosmosChainId = getProtocolChainIdentity("cosmos").chainId;
-  const polkadotChainId = getProtocolChainIdentity(
-    "polkadot"
-  ).genesisHash.slice(2, 34);
   const cosmosNetwork = {
     id: cosmosChainId,
     chainNamespace: "cosmos",
@@ -164,14 +174,6 @@ const createPageAppKit = async (): Promise<AppKit> => {
     name: "Cosmos Hub",
     nativeCurrency: { name: "Cosmos", symbol: "ATOM", decimals: 6 },
     rpcUrls: { default: { http: ["https://cosmos-rpc.publicnode.com"] } },
-  } satisfies AppKitNetwork;
-  const polkadotNetwork = {
-    id: polkadotChainId,
-    chainNamespace: "polkadot",
-    caipNetworkId: `polkadot:${polkadotChainId}`,
-    name: "Polkadot",
-    nativeCurrency: { name: "Polkadot", symbol: "DOT", decimals: 10 },
-    rpcUrls: { default: { http: ["https://rpc.polkadot.io"] } },
   } satisfies AppKitNetwork;
   const metadata = {
     description: config.appName,
@@ -212,6 +214,38 @@ const createPageAppKit = async (): Promise<AppKit> => {
 };
 
 const loadAppKit = memoizeForPage(() => "appkit", createPageAppKit);
+
+/** The page's modal belongs to another AppKit, such as the host's own. */
+export class AppKitModalTakenError extends Data.TaggedError(
+  "AppKitModalTakenError"
+) {}
+
+const modalTag = "w3m-modal";
+
+/** The page's modal element, by the AppKit that was seen to draw in it. */
+const drawnModals = new WeakMap<AppKit, HTMLElement>();
+
+/**
+ * Whether `appKit` can draw its modal. A page has one definition of the modal
+ * element, which draws the AppKit it came with, and AppKit adds no element
+ * beside another's: opening then changes a state nobody draws. It also makes
+ * no second element once its own left the page.
+ */
+export const canDrawAppKit = (appKit: AppKit) => {
+  const drawn = drawnModals.get(appKit);
+  return drawn ? drawn.isConnected : customElements.get(modalTag) === undefined;
+};
+
+/**
+ * The element an open `appKit` draws in; none when another AppKit defined it
+ * while this one loaded. The element marks itself as its own AppKit opens.
+ */
+export const drawnAppKitModal = (appKit: AppKit) => {
+  const element = document.querySelector<HTMLElement>(modalTag);
+  if (!element?.classList.contains("open")) return undefined;
+  drawnModals.set(appKit, element);
+  return element;
+};
 
 /** The page's WalletConnect clients, built on first need. */
 export const walletConnectPageClients = {

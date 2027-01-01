@@ -84,6 +84,14 @@ describe("Playground wallet", () => {
     await expect(provider.sendTransaction(tx, txMeta)).rejects.toThrow();
   });
 
+  it("reports the wallet's own chain when the widget does not know it", () => {
+    const { controls, getState } = makeWallet();
+
+    controls.setChain(324);
+
+    expect(getState().connection.chainId).toBe(324);
+  });
+
   it("follows a chain switch and keeps the chain when the switch is declined", async () => {
     const { controls, getState, provider } = makeWallet();
 

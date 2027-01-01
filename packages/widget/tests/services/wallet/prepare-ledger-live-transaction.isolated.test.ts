@@ -138,9 +138,88 @@ const evmTx = JSON.stringify({
   value: "0",
 });
 
-/** An internal transfer of 123 nanotons to the zero address, commented "Deposit". */
-const tonInternalMessage =
-  "te6cckEBAQEAPgAAeGIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL2AAAAAAAAAAAAAAAAAAAAAAARGVwb3NpdD094WI=";
+/** Messages encoded as the API does, each with the transfer Ledger Live takes. */
+const tonTransfers = [
+  {
+    name: "a deposit into Chorus One's pool, commented `Deposit`",
+    message:
+      "te6cckEBAQEAQgAAgGIAIrbaQVYE6+y6x0aVW1U4GP4yLuO2DJAtVcsnoen2s2IoFrlp0AAAAAAAAAAAAAAAAAAAAAAAAERlcG9zaXRW0r3T",
+    transfer: {
+      amount: "12200000000",
+      recipient: "EQBFbbSCrAnX2XWOjSq2qnAx_GRdx2wZIFqrlk9D0-1mxHDN",
+      comment: { text: "Deposit", isEncrypted: false },
+    },
+  },
+  {
+    name: "a withdrawal from a nominator pool, commented `w`",
+    message:
+      "te6cckEBAQEAOwAAcmJ/iIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIih3NZQAAAAAAAAAAAAAAAAAAAAAAAAd5YKoho=",
+    transfer: {
+      amount: "1000000000",
+      recipient: "Ef8RERERERERERERERERERERERERERERERERERERERERERlb",
+      comment: { text: "w", isEncrypted: false },
+    },
+  },
+  {
+    name: "a deposit into Tonstakers",
+    message:
+      "te6cckEBAQEAQwAAgmIAUi2L+UIEkU28GwcZSCEHifJ/EHyGvxX8YlYzgZLPEX0oFH01cAAAAAAAAAAAAAAAAAAAR9VDkQAAAAAAAAABwZTgCw==",
+    transfer: {
+      amount: "11000000000",
+      recipient: "EQCkWxfyhAkim3g2DjKQQg8T5P4g-Q1-K_jErGcDJZ4i-vqR",
+      comment: { text: "", isEncrypted: false },
+      payload: { type: "tonstakers-deposit", queryId: "1", appId: null },
+    },
+  },
+  {
+    name: "an unstake of 5 tsTON from Tonstakers, with its two options off",
+    message:
+      "te6cckEBAgEAbQABzmIAEREREREREREREREREREREREREREREREREREREREREREh9K3UAAAAAAAAAAAAAAAAAABZXwe8AAAAAAAAAABQEqBfIAgAZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmcBAAEgD9N8qQ==",
+    transfer: {
+      amount: "1050000000",
+      recipient: "EQAiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIp3C",
+      comment: { text: "", isEncrypted: false },
+      payload: {
+        type: "jetton-burn",
+        queryId: "0",
+        amount: "5000000000",
+        responseDestination:
+          "0:3333333333333333333333333333333333333333333333333333333333333333",
+        customPayload: "te6cckEBAQEAAwAAASCUQYZV",
+      },
+    },
+  },
+  {
+    name: "a transfer without a body",
+    message:
+      "te6cckEBAQEANgAAaGIAEREREREREREREREREREREREREREREREREREREREREREh3NZQAAAAAAAAAAAAAAAAAAAY8nh6",
+    transfer: {
+      amount: "1000000000",
+      recipient: "EQAiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIp3C",
+      comment: { text: "", isEncrypted: false },
+    },
+  },
+];
+
+/** Messages Ledger Live would send with another body than theirs. */
+const tonUnsupportedMessages = [
+  {
+    name: "an unknown opcode, 0x12345678",
+    message:
+      "te6cckEBAQEAQgAAgGIAEREREREREREREREREREREREREREREREREREREREREREh3NZQAAAAAAAAAAAAAAAAAAASNFZ4AAAAAAAAAAAHi9P0",
+  },
+  {
+    name: "a Tonstakers deposit with a byte more",
+    message:
+      "te6cckEBAQEARAAAhGIAUi2L+UIEkU28GwcZSCEHifJ/EHyGvxX8YlYzgZLPEX0oFH01cAAAAAAAAAAAAAAAAAAAR9VDkQAAAAAAAAABB7bg15k=",
+  },
+  {
+    name: "a comment that isn't UTF-8",
+    message:
+      "te6cckEBAQEAOwAAcmIAEREREREREREREREREREREREREREREREREREREREREREh3NZQAAAAAAAAAAAAAAAAAAAAAAAA/+QOY64=",
+  },
+];
+
 /** An inbound external message to the zero address. */
 const tonExternalMessage =
   "te6cckEBAQEAJQAARYgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEuN2rAw==";
@@ -321,25 +400,35 @@ describe("prepareLedgerLiveTransaction", () => {
     })
   );
 
-  it.effect("hands Ledger Live a TON message as its transfer", () =>
-    Effect.gen(function* () {
-      expect(
-        yield* prepare({
-          network: "ton",
-          tx: JSON.stringify({ seqno: 0, message: tonInternalMessage }),
-          txMeta: createTxMeta({}),
-        })
-      ).toEqual({
-        family: "ton",
-        amount: "123",
-        recipient: "EQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAM9c",
-        fees: "0",
-        comment: {
-          text: "te6cckEBAQEADQAAFgAAAABEZXBvc2l0CC6i0Q==",
-          isEncrypted: false,
-        },
-      });
-    })
+  it.effect.each(tonTransfers)(
+    "hands Ledger Live $name on TON",
+    ({ message, transfer }) =>
+      Effect.gen(function* () {
+        expect(
+          yield* prepare({
+            network: "ton",
+            tx: JSON.stringify({ seqno: "0", message }),
+            txMeta: createTxMeta({}),
+          })
+        ).toEqual({ family: "ton", fees: "0", ...transfer });
+      })
+  );
+
+  it.effect.each(tonUnsupportedMessages)(
+    "refuses $name on TON",
+    ({ message }) =>
+      Effect.gen(function* () {
+        expect(
+          yield* prepareFailure({
+            network: "ton",
+            tx: JSON.stringify({ seqno: "0", message }),
+            txMeta: createTxMeta({}),
+          })
+        ).toMatchObject({
+          _tag: "LedgerTransactionPreparationError",
+          message: "Unsupported Ton Ledger transaction payload",
+        });
+      })
   );
 
   it.effect("rejects a TON message that is not an internal transfer", () =>

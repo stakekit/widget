@@ -1,8 +1,7 @@
 import { getMaxSelectedValidators } from "../../../domain/earn/validator.ts";
 import type { Network } from "../../../domain/network/network.ts";
 
-/** Earn retains full validators; pending actions retain only the chosen key and address.
- * Keep the original selection on a limit or last-choice refusal. */
+/** Keep the original selection on a limit or last-choice refusal. */
 export const chooseValidator = <V extends { readonly key: string }>(
   chosen: ReadonlyArray<V>,
   choice: V,

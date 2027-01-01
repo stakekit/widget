@@ -137,6 +137,8 @@ export const getCampaignPayoutAmount = (
     ? { token: yieldToken, amount: payout.inputTokenAmount }
     : { token: rewards.rewardToken, amount: payout.amount };
 
+const higherOf = (a: BigNumber, b: BigNumber) => (a.isGreaterThan(b) ? a : b);
+
 export type CampaignQualificationState =
   | { readonly _tag: "Earning" }
   | {
@@ -152,18 +154,28 @@ export type CampaignQualificationState =
       readonly minimum: BigNumber | null;
       readonly shortfall: BigNumber | null;
     }
+  /**
+   * The position reaches the campaign's minimum, but the backend hasn't
+   * counted the latest deposit yet.
+   */
+  | { readonly _tag: "DepositPending" }
+  /** The campaign has no minimum, and the position holds nothing. */
+  | { readonly _tag: "NothingHeld" }
   | { readonly _tag: "NotEligible" }
   | { readonly _tag: "Unknown" };
 
 /**
  * Why the wallet does or doesn't earn, from the balance the backend counts.
  * Over the cap is no status of its own: it shows as an incentivized balance
- * below the qualifying one. `minimum` comes from the campaign, so a
- * campaign the widget can't read leaves the shortfall unknown.
+ * below the qualifying one. `minimum` comes from the campaign, zero when it
+ * has none, so a campaign the widget can't read (null) leaves the shortfall
+ * unknown. The shortfall counts `liveBalance` when it is the higher one, since
+ * the Qualifying Balance trails a deposit until the backend's next accrual.
  */
 export const getCampaignQualificationState = (
   rewards: WalletCampaignRewards,
-  minimum: BigNumber | null
+  minimum: BigNumber | null,
+  liveBalance: BigNumber
 ): CampaignQualificationState => {
   const { qualification } = rewards;
   if (!qualification) return { _tag: "Unknown" };
@@ -172,12 +184,19 @@ export const getCampaignQualificationState = (
     case "not_eligible":
       return { _tag: "NotEligible" };
     case "below_threshold": {
-      const shortfall = minimum?.minus(qualification.qualifyingBalance);
-      return {
-        _tag: "BelowCampaignMinimum",
-        minimum,
-        shortfall: shortfall?.isNegative() ? exactZero() : (shortfall ?? null),
-      };
+      if (!minimum) {
+        return { _tag: "BelowCampaignMinimum", minimum, shortfall: null };
+      }
+      const held = higherOf(qualification.qualifyingBalance, liveBalance);
+      if (held.isLessThan(minimum)) {
+        return {
+          _tag: "BelowCampaignMinimum",
+          minimum,
+          shortfall: minimum.minus(held),
+        };
+      }
+      // Without a minimum, any balance earns but none doesn't.
+      return { _tag: held.isZero() ? "NothingHeld" : "DepositPending" };
     }
     case "qualified":
       return qualification.incentivizedBalance.isLessThan(
@@ -244,10 +263,12 @@ export const getWalletCampaignStanding = ({
 }): WalletCampaignStanding => {
   const qualification = rewards?.qualification ?? null;
   if (qualification?.status === "not_eligible") return { _tag: "NotEligible" };
-  const counted = qualification?.qualifyingBalance ?? exactZero();
   return {
     _tag: "Counted",
-    held: counted.isGreaterThan(liveBalance) ? counted : liveBalance,
+    held: higherOf(
+      qualification?.qualifyingBalance ?? exactZero(),
+      liveBalance
+    ),
   };
 };
 

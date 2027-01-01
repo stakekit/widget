@@ -43,6 +43,16 @@ describe("Avatar", () => {
       expect(byRole(root, "img", "Lido Staked Ether").textContent).toBe("LS");
     })
   );
+
+  it.effect("keeps an initial from past the basic plane whole", () =>
+    Effect.gen(function* () {
+      const root = yield* mountCase(AvatarCases.fallbackInitials);
+
+      yield* settle(() => byRole(root, "img", "𝗦take").textContent !== "");
+      expect(byRole(root, "img", "𝗦take").textContent).toBe("𝗦");
+      expect(byRole(root, "img", "𝗦take 𝗙ish").textContent).toBe("𝗦𝗙");
+    })
+  );
 });
 
 describe("TokenAvatar", () => {

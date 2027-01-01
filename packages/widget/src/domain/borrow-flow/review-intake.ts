@@ -8,7 +8,7 @@ import { BorrowNetwork } from "../borrow/network.ts";
 import { RiskGateVerdict, RiskGateWarning } from "../borrow/risk-gate.ts";
 
 /** The Borrow Constraint Warnings a Review lists (the Risk Gate's among them). */
-const BorrowConstraintWarning = Schema.Literals([
+export const BorrowConstraintWarning = Schema.Literals([
   "AmountExceedsAvailableLiquidity",
   "AmountExceedsPositionBalance",
   "AmountExceedsWalletBalance",

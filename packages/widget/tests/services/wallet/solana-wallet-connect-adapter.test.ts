@@ -126,7 +126,9 @@ const makeFixture = Effect.fn("makeSolanaWalletConnectFixture")(function* (
       },
     ],
     connection: new Connection("https://solana.test"),
+    runWalletEffect,
     walletCatalogue: "default",
+    walletModal: yield* WalletModal,
   }).wallets[0]?.({} as never);
   if (!wallet) return yield* Effect.die("Solana WalletConnect wallet missing");
   const connector = wallet.createConnector({} as never)({
@@ -261,6 +263,37 @@ describe("Solana WalletConnect protocol adapter", () => {
 
       expect(fixture.emitter.emit).not.toHaveBeenCalledWith("disconnect");
       expect(fixture.signClient.state.disconnects).toEqual(["solana-session"]);
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.live("keeps a wallet paired while the relay still ends the last one", () =>
+    Effect.gen(function* () {
+      const fixture = yield* makeFixture({ restored: true });
+      yield* Effect.promise(() => fixture.connector.isAuthorized());
+      yield* Effect.promise(() =>
+        fixture.connector.connect({ isReconnecting: true })
+      );
+      const relay = Promise.withResolvers<void>();
+      const { client } = fixture.signClient;
+      Object.assign(client, { disconnect: () => relay.promise });
+
+      const disconnecting = fixture.connector.disconnect();
+      const connecting = fixture.connector.connect();
+      yield* Queue.take(fixture.opened);
+      fixture.signClient.approve(
+        walletConnectSession({
+          topic: "next-session",
+          namespace: "solana",
+          accounts: [`${chainId}:${cosigner.publicKey.toBase58()}`],
+          methods: sessionMethods,
+        })
+      );
+      yield* Effect.promise(() => connecting);
+      relay.resolve();
+      yield* Effect.promise(() => disconnecting);
+
+      expect(fixture.adapter.publicKey).toEqual(cosigner.publicKey);
+      expect(fixture.emitter.emit).not.toHaveBeenCalledWith("disconnect");
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 

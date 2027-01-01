@@ -8,12 +8,11 @@ import type {
   SKEip712TypedData,
   SKTx,
 } from "../../src/public-api/types.ts";
-import {
-  isSupportedChainId,
-  type WalletBackend,
-  type WalletConnection,
-  type WalletControls,
-  type WalletReply,
+import type {
+  WalletBackend,
+  WalletConnection,
+  WalletControls,
+  WalletReply,
 } from "./playground-wallet.ts";
 
 type Eip1193Provider = {
@@ -82,10 +81,7 @@ export const connectInjectedWallet = async (): Promise<InjectedWallet> => {
   const chainId = parseChainId(
     await ethereum.request({ method: "eth_chainId" })
   );
-  const connection: WalletConnection = {
-    address,
-    chainId: isSupportedChainId(chainId) ? chainId : undefined,
-  };
+  const connection: WalletConnection = { address, chainId };
   const account = { address };
 
   const request = async (

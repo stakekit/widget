@@ -4,6 +4,7 @@ import { Component, Router } from "effect/ui";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story } from "effect/ui/testing";
 
+import { IntegrationId } from "../../../../src/domain/borrow/ids.ts";
 import { YieldId } from "../../../../src/domain/identity/identifiers.ts";
 import { PositionsPageNoDeps } from "../../../../src/features/portfolio/components/compact/positions-page.ts";
 import { ManagePageNoDeps } from "../../../../src/features/portfolio/components/dashboard/manage-page.ts";
@@ -21,14 +22,26 @@ import {
   borrowMarkets,
   makeBorrowAccountSnapshot,
   makeBorrowDebtBalanceDto,
-  makeBorrowIntegration,
   makeBorrowMarket,
+  makeBorrowSupplyBalanceDto,
+  readBorrowAccount,
+  usdcTokenAddress,
+  wethTokenAddress,
+  emptyBorrowAccount,
+  makeBorrowIntegration,
 } from "../../../fixtures/borrow.ts";
 import {
   yieldApiYieldDtoFixture,
   yieldApiYieldFixture,
 } from "../../../fixtures/index.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
+import {
+  ledgerLiveTron,
+  otherTronWallet,
+  tronPosition,
+  tronStaking,
+  withdrawableBalance,
+} from "../../../support/tron-wallets.ts";
 import { walletPositions } from "../../../support/wallet-positions.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 import { earnPosition, positionYield } from "./positions-fixtures.ts";
@@ -44,13 +57,14 @@ const offline = new ApiRequestError({
 const page = (
   // Both pages share one definition, so one type.
   component: typeof PositionsPageNoDeps,
-  host?: HostInput
+  host?: HostInput,
+  wallet = walletShare(connectedWallet())
 ) =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(component, {});
     return s
       .shared(WidgetInstanceKey, yield* instanceShare(host))
-      .shared(WalletKey, walletShare(connectedWallet()))
+      .shared(WalletKey, wallet)
       .loaded("handles", new Map())
       .loaded("providers", new Map())
       .loaded("campaigns", [])
@@ -93,6 +107,43 @@ describe("Compact positions page", () => {
         .toHaveText(/\$5\.00/)
         .expect(positionLink)
         .toExist();
+    })
+  );
+
+  it.effect("calls out only what the wallet can sign", () =>
+    Effect.gen(function* () {
+      const ready = Locator.text("Ready to withdraw");
+      const row = HtmlLocator.role("link", {
+        name: new RegExp(tronStaking.metadata.name),
+      });
+      const withdrawable = walletPositions([
+        tronPosition([withdrawableBalance]),
+      ]);
+      const tronYields = { items: [tronStaking], missingYieldIds: [] };
+
+      const other = yield* page(
+        PositionsPageNoDeps,
+        undefined,
+        otherTronWallet
+      );
+      other
+        .loaded("positions", withdrawable)
+        .loaded("yields", tronYields)
+        .expect(ready)
+        .toExist();
+
+      const ledger = yield* page(
+        PositionsPageNoDeps,
+        undefined,
+        ledgerLiveTron
+      );
+      ledger
+        .loaded("positions", withdrawable)
+        .loaded("yields", tronYields)
+        .expect(row)
+        .toExist()
+        .expect(ready)
+        .toBeAbsent();
     })
   );
 
@@ -166,6 +217,53 @@ describe("Compact positions page", () => {
   );
 });
 
+const repayButton = HtmlLocator.role("button", { name: "Repay USDC" });
+const withdrawButton = HtmlLocator.role("button", { name: "Withdraw WETH" });
+
+const closedDebt = makeBorrowDebtBalanceDto({
+  marketId: "delisted",
+  pendingActions: [
+    {
+      args: { marketId: "delisted", tokenAddress: usdcTokenAddress },
+      label: "Repay",
+      type: "repay",
+    },
+  ],
+});
+const closedSupply = makeBorrowSupplyBalanceDto({
+  marketId: "delisted",
+  pendingActions: [
+    {
+      args: {
+        amountRaw: "500000000000000000",
+        marketId: "delisted",
+        tokenAddress: wethTokenAddress,
+      },
+      label: "Withdraw",
+      type: "withdraw",
+    },
+  ],
+});
+
+/** Manage with Borrow on and this account, all of it in a closed market. */
+const closedMarketPage = (
+  account: Parameters<typeof makeBorrowAccountSnapshot>[0]
+) =>
+  Effect.gen(function* () {
+    const s = yield* page(ManagePageNoDeps, {
+      apiKey: "key",
+      layout: "dashboard",
+      borrowEnabled: true,
+    });
+    return s
+      .loaded("positions", walletPositions([]))
+      .loaded("yields", { items: [], missingYieldIds: [] })
+      .loaded("positionMarkets", borrowMarkets())
+      .loaded("positionData", [
+        readBorrowAccount(makeBorrowAccountSnapshot(account)),
+      ]);
+  });
+
 describe("Dashboard Manage page", () => {
   it.effect(
     "lets a user open Borrow positions before Earn metadata arrives",
@@ -179,12 +277,7 @@ describe("Dashboard Manage page", () => {
         s.loaded("positions", walletPositions([earnPosition()]))
           .keepPending("yields")
           .loaded("positionMarkets", borrowMarkets(makeBorrowMarket()))
-          .loaded("positionData", [
-            {
-              integration: makeBorrowIntegration(),
-              position: makeBorrowAccountSnapshot(),
-            },
-          ])
+          .loaded("positionData", [readBorrowAccount()])
           .expect(HtmlLocator.role("link", { name: /USDC/ }))
           .toExist()
           .expect(positionLink)
@@ -196,7 +289,7 @@ describe("Dashboard Manage page", () => {
   );
 
   it.effect(
-    "lists a balance in a closed market once, with nothing to open or repay",
+    "lists a balance in a closed market once, with nothing to open",
     () =>
       Effect.gen(function* () {
         const s = yield* page(ManagePageNoDeps, {
@@ -208,9 +301,8 @@ describe("Dashboard Manage page", () => {
           .loaded("yields", { items: [], missingYieldIds: [] })
           .loaded("positionMarkets", borrowMarkets())
           .loaded("positionData", [
-            {
-              integration: makeBorrowIntegration(),
-              position: makeBorrowAccountSnapshot({
+            readBorrowAccount(
+              makeBorrowAccountSnapshot({
                 debtBalances: [
                   makeBorrowDebtBalanceDto({
                     balance: "820",
@@ -218,8 +310,8 @@ describe("Dashboard Manage page", () => {
                   }),
                 ],
                 totalBorrowedUsd: "820",
-              }),
-            },
+              })
+            ),
           ])
           .expect(Locator.text("This market is closed"))
           .toExist()
@@ -234,9 +326,84 @@ describe("Dashboard Manage page", () => {
           .toBeAbsent()
           .expect(HtmlLocator.role("link", { name: /USDC/ }))
           .toBeAbsent()
-          .expect(HtmlLocator.role("button", { name: "Repay" }))
+          // The API offers no repayment of this one.
+          .expect(repayButton)
           .toBeAbsent();
       })
+  );
+
+  it.effect("opens Review of repaying a closed market's whole debt", () =>
+    Effect.gen(function* () {
+      const s = yield* closedMarketPage({
+        debtBalances: [closedDebt],
+        supplyBalances: [closedSupply],
+      });
+      s.expect(
+        Locator.text("This market is closed. Repay your debt to withdraw this.")
+      )
+        .toExist()
+        .expect(withdrawButton)
+        .toBeAbsent()
+        .click(repayButton)
+        .emitted({
+          _tag: "OpenedPosition",
+          visit: {
+            anchor: null,
+            order: [
+              "section:borrow",
+              "borrow-unmanaged:delisted:debt:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+              "borrow-unmanaged:delisted:supply:0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+            ],
+          },
+        })
+        .expectExact(Router.Push)
+        .check(({ pending }) => {
+          const push = pending.at(0);
+          assert.isDefined(push);
+          const { route } = push.command.args as {
+            route: {
+              _tag: string;
+              params: object;
+              search: { intake?: { command: unknown } };
+            };
+          };
+          assert.strictEqual(route._tag, "BorrowPositionReview");
+          assert.deepStrictEqual(route.params, { marketId: "delisted" });
+          assert.deepInclude(route.search.intake?.command, {
+            action: "repay",
+            args: {
+              marketId: "delisted",
+              repayAll: true,
+              tokenAddress: "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+            },
+          });
+        })
+        .resolve(Router.Push, "navigated");
+    })
+  );
+
+  it.effect("opens Review of withdrawing all a closed market holds", () =>
+    Effect.gen(function* () {
+      const s = yield* closedMarketPage({
+        debtBalances: [],
+        supplyBalances: [closedSupply],
+      });
+      s.expect(Locator.text("This market is closed"))
+        .toExist()
+        .click(withdrawButton)
+        .emitted({
+          _tag: "OpenedPosition",
+          visit: {
+            anchor: null,
+            order: [
+              "section:borrow",
+              "borrow-unmanaged:delisted:supply:0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+            ],
+          },
+        })
+        .expectExact(Router.Push)
+        .resolve(Router.Push, "navigated");
+    })
   );
 
   it.effect(
@@ -254,19 +421,37 @@ describe("Dashboard Manage page", () => {
             items: [],
             rejected: [makeBorrowMarket().id],
           })
-          .loaded("positionData", [
-            {
-              integration: makeBorrowIntegration(),
-              position: makeBorrowAccountSnapshot(),
-            },
-          ])
+          .loaded("positionData", [readBorrowAccount()])
           .expect(Locator.text("Market details unavailable"))
           .toExist()
           .expect(Locator.text("400 USDC"))
           .toExist()
-          .expect(Locator.text("This market is closed"))
+          .expect(Locator.text("This market is closed", { exact: false }))
           .toBeAbsent();
       })
+  );
+
+  it.effect("isn't empty while an integration couldn't be checked", () =>
+    Effect.gen(function* () {
+      const s = yield* page(ManagePageNoDeps, {
+        apiKey: "key",
+        layout: "dashboard",
+        borrowEnabled: true,
+      });
+      s.loaded("positions", walletPositions([]))
+        .loaded("yields", { items: [], missingYieldIds: [] })
+        .loaded("positionMarkets", borrowMarkets(makeBorrowMarket()))
+        .loaded("positionData", [
+          { _tag: "Unread", integration: makeBorrowIntegration() },
+        ])
+        .expect(Locator.testId("borrow-positions-unchecked"))
+        .toExist()
+        .expect(Locator.testId("positions-empty"))
+        .toBeAbsent()
+        .loaded("positionData", [readBorrowAccount(emptyBorrowAccount())])
+        .expect(Locator.testId("positions-empty"))
+        .toExist();
+    })
   );
 
   it.effect("titles the list and counts its active positions", () =>
@@ -326,7 +511,7 @@ describe.each([
         .expect(notice)
         .toBeAbsent()
         .loaded("positions", walletPositions([earnPosition()]))
-        .expect(Locator.text("Not up to date"))
+        .expect(Locator.text("Not up to date", { exact: false }))
         .toBeAbsent();
     })
   );
@@ -468,6 +653,126 @@ describe.each([
           .expectExact(RetryPositions)
           .resolve(RetryPositions, Component.noop);
       })
+  );
+});
+
+describe("Dashboard borrow positions the widget knows only in part", () => {
+  const morpho = makeBorrowIntegration({
+    id: "morpho-blue",
+    name: "Morpho Blue Borrow",
+  });
+  const notice = Locator.testId("borrow-positions-unchecked");
+  const loaded = Effect.gen(function* () {
+    const s = yield* page(ManagePageNoDeps, {
+      apiKey: "key",
+      layout: "dashboard",
+      borrowEnabled: true,
+    });
+    return s
+      .loaded("positions", walletPositions([earnPosition()]))
+      .loaded("yields", yields)
+      .loaded("positionMarkets", borrowMarkets(makeBorrowMarket()));
+  });
+
+  it.effect(
+    "names an integration it couldn't check, and what the total leaves out, until a retry",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* loaded;
+        const aave = readBorrowAccount(
+          makeBorrowAccountSnapshot({ totalSuppliedUsd: "1000" })
+        );
+        s.loaded("positionData", [
+          aave,
+          { _tag: "Unread", integration: morpho },
+        ])
+          .expect(notice)
+          .toHaveText(/We couldn't check Morpho Blue/)
+          .expect(summary)
+          .toHaveText(/\$1,005\.00.*Debt\$400\.00/)
+          .expect(Locator.text("Excludes 1 borrow provider we couldn't check."))
+          .toExist()
+          .click(HtmlLocator.role("button", { name: "Try again" }))
+          .expectExact(RetryPositions)
+          .resolve(RetryPositions, Component.noop)
+          .loaded("positionData", [
+            aave,
+            readBorrowAccount(
+              emptyBorrowAccount({ integrationId: morpho.id }),
+              morpho
+            ),
+          ])
+          .expect(notice)
+          .toBeAbsent();
+      })
+  );
+
+  it.effect(
+    "marks an account's position and closed market's balance as not up to date",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* loaded;
+        const account = readBorrowAccount(
+          makeBorrowAccountSnapshot({
+            debtBalances: [
+              makeBorrowDebtBalanceDto(),
+              makeBorrowDebtBalanceDto({
+                marketId: "closed-market",
+                tokenSymbol: "DAI",
+              }),
+            ],
+          })
+        );
+        const row = HtmlLocator.role("link", { name: /USDC/ });
+        const marks = Locator.text("Not up to date");
+        s.loaded("positionData", [account])
+          .expect(marks)
+          .toBeAbsent()
+          .loaded("positionData", [{ ...account, _tag: "Kept" }])
+          .expect(row)
+          .toHaveText(/Not up to date/)
+          .expect(marks)
+          .toHaveCount(2);
+      })
+  );
+
+  it.effect("counts the integrations it can't name", () =>
+    Effect.gen(function* () {
+      const s = yield* loaded;
+      const nameless = (id: string) => ({
+        _tag: "Unread" as const,
+        integration: { id: IntegrationId.make(id), name: null },
+      });
+      s.loaded("positionData", [readBorrowAccount(), nameless("new-lender")])
+        .expect(notice)
+        .toHaveText(/We couldn't check 1 borrow provider/)
+        .expect(Locator.text("Excludes 1 borrow provider we couldn't check."))
+        .toExist()
+        .loaded("positionData", [
+          readBorrowAccount(),
+          { _tag: "Unread", integration: morpho },
+          nameless("new-lender"),
+        ])
+        .expect(notice)
+        .toHaveText(/We couldn't check Morpho Blue and 1 more/);
+    })
+  );
+
+  it.effect("counts an account as last read, and names it", () =>
+    Effect.gen(function* () {
+      const s = yield* loaded;
+      s.loaded("positionData", [{ ...readBorrowAccount(), _tag: "Kept" }])
+        .expect(notice)
+        .toHaveText(/We couldn't check Aave V3/)
+        .expect(summary)
+        .toHaveText(/Debt\$400\.00/)
+        .expect(
+          Locator.text("Excludes 1 borrow provider we couldn't check.", {
+            exact: false,
+          })
+        )
+        .toBeAbsent();
+    })
   );
 });
 

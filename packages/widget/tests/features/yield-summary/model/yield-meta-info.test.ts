@@ -48,7 +48,7 @@ const makeYield = ({
   readonly exit?: boolean;
   readonly outputToken?: typeof usdc | typeof aUsdc;
   readonly providerName?: string;
-  readonly rewardSchedule?: "day" | "campaign";
+  readonly rewardSchedule?: "day" | "week" | "campaign";
   readonly stakeSymbol?: string;
   readonly type: "lending" | "vault" | "restaking";
 }): EarnYieldWithProvider =>
@@ -221,6 +221,51 @@ describe("getYieldMetaInfo", () => {
       metaOf({ ...timed, status: { ...timed.status, exit: false } }).withdrawal
     ).toBe("Withdrawals are currently unavailable.");
   });
+
+  describe("reward schedule", () => {
+    it.each([
+      ["fr", "day", "chaque jour"],
+      ["fr", "week", "chaque semaine"],
+      ["fr", "campaign", "chaque période de campagne"],
+      ["en", "day", "each day"],
+      ["en", "campaign", "each campaign period"],
+    ] as const)(
+      "names it in the user's language: %s, %s",
+      (language, rewardSchedule, named) => {
+        for (const type of ["lending", "vault", "restaking"] as const) {
+          expect(
+            metaOf(
+              makeYield({ type, rewardSchedule }),
+              null,
+              translations[language]
+            ).earnRewards
+          ).toContain(`${named} `);
+        }
+      }
+    );
+  });
+
+  it.each([
+    ["lending", "en", "You'll start earning 6 hours after you supply"],
+    ["vault", "en", "You'll start earning 6 hours after you supply"],
+    ["restaking", "en", "You'll start earning 6 hours after you stake."],
+    ["lending", "fr", "Vous commencerez à être récompensé 6 heures après"],
+    ["vault", "fr", "Vous commencerez à être récompensé 6 heures après"],
+    ["restaking", "fr", "Vous commencerez à être récompensé 6 heures après"],
+  ] as const)(
+    "says when %s starts earning after a warmup under a day (%s)",
+    (type, language, note) => {
+      const yieldDto = makeYield({ type });
+      const warming = {
+        ...yieldDto,
+        mechanics: { ...yieldDto.mechanics, warmupPeriod: { seconds: 21_600 } },
+      };
+      expect(
+        metaOf(warming, null, translations[language]).earnPeriod
+      ).toContain(note);
+      expect(metaOf(yieldDto).earnPeriod).toBeNull();
+    }
+  );
 
   describe("campaign reward schedule", () => {
     it("gives a campaign-rewarded vault its type's notes and no links", () => {

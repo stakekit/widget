@@ -54,19 +54,22 @@ export type PositionsPageState<Row> =
  * (`reportsPartialFailure`) keeps its list, flagged, over a failure even with
  * nothing listed. With nothing listed, the page blocks on loading until Earn
  * loaded; once it has, a Borrow source still loading keeps the list on screen
- * rather than the empty state, which waits for every source and every yield
- * checked.
+ * rather than the empty state, which waits for every source, yield and
+ * borrow integration checked.
  */
 export const derivePositionsPageState = <Row>({
   connection,
-  earnComplete,
+  complete,
   reportsPartialFailure,
   rows,
   sources,
 }: {
   readonly connection: WalletConnection;
-  /** Whether every yield was checked for a position (Portfolio Completeness). */
-  readonly earnComplete: boolean;
+  /**
+   * Whether every yield and borrow integration the page lists was checked for
+   * a position (Portfolio Completeness).
+   */
+  readonly complete: boolean;
   readonly reportsPartialFailure: boolean;
   readonly rows: ReadonlyArray<Row>;
   readonly sources: PositionsPageSources;
@@ -94,7 +97,7 @@ export const derivePositionsPageState = <Row>({
     );
 
   if (total === 0 && !partialFailure) {
-    if (earnComplete && !active.some((source) => source._tag === "Loading")) {
+    if (complete && !active.some((source) => source._tag === "Loading")) {
       return { _tag: "Empty", rows };
     }
     if (sources.earn._tag !== "Ready") return { _tag: "Loading" };

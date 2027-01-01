@@ -8,11 +8,15 @@ import type { YieldBalanceType } from "../earn/balance.ts";
 
 /**
  * Pending actions a position never needs: cancelling a queued request,
- * merging stake accounts, or restaking rewards, which claiming them leaves
- * to the user's choice.
+ * merging stake accounts, restaking rewards, which claiming them leaves to
+ * the user's choice, or swapping a staked token for its wrapped form or back.
  */
 export const isOptionalPendingAction = (type: YieldPendingActionType) =>
-  type === "CANCEL_PENDING" || type === "MERGE" || type === "RESTAKE_REWARDS";
+  type === "CANCEL_PENDING" ||
+  type === "MERGE" ||
+  type === "RESTAKE_REWARDS" ||
+  type === "WRAP" ||
+  type === "UNWRAP";
 
 /**
  * A Redelegation: RESTAKE on a staked balance moves it to another
@@ -66,9 +70,6 @@ type PendingActionAmountConfig = {
   maximum: BigNumber | null;
   forceMax: boolean;
 };
-
-export const isPendingActionAmountRequired = (pendingAction: PendingAction) =>
-  !!getPendingActionAmountConfig(pendingAction)?.required;
 
 export const isPendingActionValidatorAddressRequired = (
   pendingAction: PendingAction

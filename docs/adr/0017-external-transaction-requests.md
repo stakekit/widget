@@ -22,6 +22,12 @@ same Yield Action without keeping the initiating tab open.
   External Requests service reconciles requests for the current Wallet Scope
   Owner with the host and Yield, whether or not Steps is open. A lookup
   failure or loss of access is not permission to sign again.
+- Only another Wallet Scope Owner starts reconciliation over. A host that
+  renders again passes a new provider object each time, which the Widget can't
+  tell from another wallet with the same address. Either way each lookup uses
+  the provider configured then, and an answer a previous one still gives
+  counts, because the ID names one request of that owner. An answer for an
+  owner no longer connected is dropped.
 - Reconciliation belongs to a service (ADR 0002), not to a Resource, because
   it writes: it registers hashes, reports outcomes and publishes Widget
   Domain Events. It must also run while no component watches it, and the
@@ -36,9 +42,10 @@ lookup by Yield ID or reserve the step in Yield before calling the wallet.
 If the Widget Instance disappears between host acceptance and registration,
 Yield may never learn which request to track. Keep Leave Confirmation until
 Yield acknowledges the ID. Retry a failed registration with the same ID,
-never by sending the transaction again.
-If Yield still refuses it after the user left, tell the host, which holds a
-request Yield won't track.
+never by sending the transaction again. After the user left, keep retrying a
+failure that may pass for as long as the Widget Instance lives. If Yield
+refuses the ID (409 or 412), that is final: tell the host once, at the first
+refusal, as it holds a request Yield won't track.
 
 After registration, leaving ends the Execution, not the request. The host
 can report the outcome directly to Yield by External Request ID. Without
@@ -47,8 +54,13 @@ the widget. Neither elapsed time nor a temporary outage ends a request.
 
 Only an active Execution automatically advances after confirmation.
 Background reconciliation never prompts the wallet. Activity offers Continue
-for a valid next step even after seven days. An expired payload requires a
-fresh Review, not a silent replacement.
+for a valid next step even after seven days. A payload Yield says expired
+requires a fresh Review, not a silent replacement. The widget doesn't judge a
+later step's age itself: some wallets renew a Solana blockhash or a TRON expiry
+as they sign, so only Yield's `expiresAt` refuses one. On Review itself,
+Confirm prepares an expired preview again, a Solana or TRON one too old for its
+network included, and asks for a new confirmation when anything Review shows
+has changed.
 
 This decision does not change immediate wallet results, message signing,
 Borrow or Direct Transactions. Direct Transactions in particular have no

@@ -1,11 +1,10 @@
-import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { YieldCategorySchema } from "../../../../services/navigation/routes.ts";
 import { Box } from "../../../../ui/index.ts";
 import { WalletKey } from "../../../wallet/views.ts";
 import { WidgetInstanceKey } from "../../../widget-instance/index.ts";
+import { EarnCategoriesState } from "../../model/categories.ts";
 import { EarnEntryKey } from "../earn-entry-key.ts";
 import {
   categoryCatalogQueries,
@@ -15,16 +14,7 @@ import {
 const EarnCategoriesMessage = UiSchema.TaggedEnum({ Changed: {} });
 
 const EarnCategoriesEvents = UiSchema.TaggedEnum({
-  /** The categories with something to earn, and the one Earn selects. */
-  Resolved: {
-    available: Schema.Array(YieldCategorySchema),
-    selected: Schema.NullOr(YieldCategorySchema),
-  },
-});
-
-const Categories = Schema.Struct({
-  available: Schema.Array(YieldCategorySchema),
-  selected: Schema.NullOr(YieldCategorySchema),
+  Resolved: { categories: EarnCategoriesState },
 });
 
 /**
@@ -36,7 +26,7 @@ const Categories = Schema.Struct({
  */
 export const EarnCategories = Html.component({
   name: "EarnCategories",
-  model: Categories,
+  model: EarnCategoriesState,
   message: EarnCategoriesMessage,
   events: EarnCategoriesEvents,
   reads: {
@@ -52,24 +42,22 @@ export const EarnCategories = Html.component({
   },
   queries: categoryCatalogQueries(() => EarnCategoriesMessage.Changed()),
 }).make({
-  init: () => ({ available: [], selected: null }),
+  init: () => ({ available: [], empty: false, selected: null }),
   update: {
     Changed: ($) => {
-      const { available, selected } = resolveEarnCategories($);
+      const { available, empty, selected } = resolveEarnCategories($);
       const same =
+        empty === $.model.empty &&
         selected === $.model.selected &&
         available.length === $.model.available.length &&
         available.every(
           (category, index) => category === $.model.available[index]
         );
-      return same
-        ? $.model
-        : $.set({ available: [...available], selected }).emit(
-            EarnCategoriesEvents.Resolved({
-              available: [...available],
-              selected,
-            })
-          );
+      if (same) return $.model;
+      const categories = { available: [...available], empty, selected };
+      return $.set(categories).emit(
+        EarnCategoriesEvents.Resolved({ categories })
+      );
     },
   },
   // It shows nothing.

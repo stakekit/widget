@@ -251,4 +251,53 @@ describe("Polkadot registry lazy load", () => {
         expect(buildPolkadotLedgerTransaction).toHaveBeenCalledTimes(2);
       })
   );
+
+  /** The module's chunk, which fails to load the first time. */
+  const failingOnce = <Module extends object>(module: Module) => {
+    const load = vi
+      .fn(() => module)
+      .mockImplementationOnce(() => {
+        throw new Error("chunk unavailable");
+      });
+    vi.resetModules();
+    return load;
+  };
+
+  it.live("loads the extrinsic encoder again after a failed load", () =>
+    Effect.gen(function* () {
+      const connector = yield* makeSubstrateConnector();
+      vi.doMock(
+        "../../../src/services/wallet/internal/adapters/substrate/extrinsic-encoding.ts",
+        failingOnce({ encodeSignedExtrinsic })
+      );
+
+      expect(
+        yield* Effect.flip(signWithSubstrateConnector(connector))
+      ).toMatchObject({ _tag: "WalletSigningError" });
+      expect(yield* signWithSubstrateConnector(connector)).toBe(
+        "0xencoded-extrinsic"
+      );
+    })
+  );
+
+  it.live("loads the Polkadot Ledger builder again after a failed load", () =>
+    Effect.gen(function* () {
+      const prepareTransaction = yield* makePrepareLedgerLiveTransaction;
+      vi.doMock(
+        "../../../src/services/wallet/internal/adapters/ledger/polkadot-ledger-transaction.ts",
+        failingOnce({ buildPolkadotLedgerTransaction })
+      );
+      const prepare = prepareTransaction({
+        family: "yield",
+        network: "polkadot",
+        tx: polkadotTx,
+        txMeta,
+      });
+
+      expect(yield* Effect.flip(prepare)).toMatchObject({
+        message: "Could not load Polkadot transaction support",
+      });
+      expect(yield* prepare).toEqual({ family: "polkadot" });
+    })
+  );
 });

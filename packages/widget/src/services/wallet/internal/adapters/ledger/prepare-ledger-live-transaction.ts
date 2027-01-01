@@ -22,6 +22,7 @@ import {
   isEvmWalletNetwork,
   type WalletEvmNetwork,
 } from "../../../../../domain/wallet/network.ts";
+import { cachedSuccess } from "../../../../../shared/effect/cached-success.ts";
 import type { YieldTransactionMeta } from "../../../wallet-transactions.ts";
 import { decodeWalletPayload } from "../decode-wallet-payload.ts";
 import { unsignedEVMTransactionCodec } from "../evm/transaction.ts";
@@ -86,11 +87,12 @@ const transactionPreparationError = (
  * The Polkadot builder pulls in `@polkadot/types`, whose evaluation inflates a
  * large network registry. Loading it is deferred to the first Polkadot
  * transaction and memoized for the lifetime of the connector that owns the
- * returned preparer; every other network stays fully synchronous.
+ * returned preparer, unless it failed; every other network stays fully
+ * synchronous.
  */
 export const makePrepareLedgerLiveTransaction: Effect.Effect<PrepareLedgerLiveTransaction> =
   Effect.gen(function* () {
-    const loadPolkadotBuilder = yield* Effect.cached(
+    const loadPolkadotBuilder = yield* cachedSuccess(
       Effect.tryPromise({
         try: () =>
           import("./polkadot-ledger-transaction.ts").then(
@@ -450,6 +452,16 @@ const buildTezosLedgerTransaction = (
   return Result.succeed(ledgerTx);
 };
 
+const unsupportedTonPayload = () =>
+  transactionPreparationError("Unsupported Ton Ledger transaction payload");
+
+/** Loads `@ton/core` with the first TON transaction. */
+const tonLedgerBody = Effect.tryPromise({
+  try: () => import("./ton-ledger-body.ts"),
+  catch: () =>
+    transactionPreparationError("Could not load Ton transaction support"),
+});
+
 const prepareTonTransaction = ({
   payload,
   txMeta,
@@ -463,29 +475,28 @@ const prepareTonTransaction = ({
     Effect.mapError(transactionPreparationError),
     Effect.flatMap((decodedTx) =>
       normalizeTonTransactionToRaw(decodedTx).pipe(
-        Effect.mapError(() =>
-          transactionPreparationError(
-            "Unsupported Ton Ledger transaction payload"
-          )
-        )
+        Effect.mapError(unsupportedTonPayload)
       )
     ),
     Effect.flatMap(([transfer]) =>
       transfer
-        ? Effect.succeed({
-            family: "ton",
-            amount: transfer.amount,
-            recipient: transfer.address,
-            fees: getFeeInBaseUnits(
-              parseGasEstimate(txMeta.gasEstimate)
-            ).toString(),
-            comment: { text: transfer.payload, isEncrypted: false },
-          } satisfies RawTransaction)
-        : Effect.fail(
-            transactionPreparationError(
-              "Unsupported Ton Ledger transaction payload"
-            )
+        ? tonLedgerBody.pipe(
+            Effect.flatMap(({ readTonLedgerBody }) =>
+              Effect.fromResult(readTonLedgerBody(transfer.payload)).pipe(
+                Effect.mapError(unsupportedTonPayload)
+              )
+            ),
+            Effect.map((body): RawTransaction => ({
+              family: "ton",
+              amount: transfer.amount,
+              recipient: transfer.address,
+              fees: getFeeInBaseUnits(
+                parseGasEstimate(txMeta.gasEstimate)
+              ).toString(),
+              ...body,
+            }))
           )
+        : Effect.fail(unsupportedTonPayload())
     )
   );
 

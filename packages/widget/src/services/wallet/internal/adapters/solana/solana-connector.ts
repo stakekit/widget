@@ -1,4 +1,8 @@
 import {
+  SolanaMobileWalletAdapterRemoteWalletName,
+  SolanaMobileWalletAdapterWalletName,
+} from "@solana-mobile/wallet-adapter-mobile";
+import {
   WalletNotReadyError,
   WalletPublicKeyError,
   WalletReadyState,
@@ -21,24 +25,50 @@ import type { SolanaWalletDescriptor } from "../../runtime/solana-runtime.ts";
 import { WalletConnectSolanaAdapter } from "../../runtime/solana-wallet-connect-adapter.ts";
 import { toWagmiAccount } from "../../wagmi-seam.ts";
 import { solana } from "../configured-chains.ts";
+import {
+  connectBesideSdkDialogs,
+  type SdkDialogOptions,
+} from "../sdk-dialogs.ts";
 import { wagmiConnectResult } from "../wagmi-connect-result.ts";
 import {
   followAccounts,
   makeWagmiConnectorEvents,
 } from "../wagmi-connector-events.ts";
 import { asWidgetConnector } from "../wallet-signer.ts";
-import { asSolanaRejection, makeSolanaSigner } from "./signer.ts";
+import { asSolanaConnectRejection, makeSolanaSigner } from "./signer.ts";
 import {
   type ExtraProps,
   extensionInstallUrls,
   type StorageItem,
 } from "./solana-connector-meta.ts";
 
+/**
+ * The elements the Mobile Wallet Adapter's SDK shows its dialogs in: the
+ * local network permission, its steps and refusal, the pairing code, the wait
+ * for the app, and errors.
+ */
+const mobileWalletDialogs = [
+  "mobile-wallet-adapter-error-modal",
+  "mobile-wallet-adapter-loading-spinner",
+  "mobile-wallet-adapter-local-connection-modal",
+  "mobile-wallet-adapter-loopback-blocked-modal",
+  "mobile-wallet-adapter-loopback-permission-modal",
+  "mobile-wallet-adapter-remote-connection-modal",
+].join(",");
+
+/** The adapters of that SDK: the widget's own, or one the host registered. */
+const mobileWalletNames: ReadonlySet<string> = new Set([
+  SolanaMobileWalletAdapterWalletName,
+  SolanaMobileWalletAdapterRemoteWalletName,
+]);
+
 const createSolanaConnector = ({
   solanaWallet,
   walletDetailsParams,
   connection,
+  dialogs,
 }: {
+  dialogs: SdkDialogOptions;
   solanaWallet: SolanaWalletDescriptor;
   walletDetailsParams: WalletDetailsParams;
   connection: Connection;
@@ -91,11 +121,16 @@ const createSolanaConnector = ({
         ) {
           throw new WalletNotAvailableError({ walletId });
         }
-        await solanaWallet.adapter.connect().catch((error: unknown) => {
+        const connecting = mobileWalletNames.has(walletId)
+          ? connectBesideSdkDialogs(dialogs, mobileWalletDialogs, () =>
+              adapter.connect()
+            )
+          : adapter.connect();
+        await connecting.catch((error: unknown) => {
           if (error instanceof WalletNotReadyError) {
             throw new WalletNotAvailableError({ walletId });
           }
-          throw asSolanaRejection(error);
+          throw asSolanaConnectRejection(error);
         });
 
         const address = solanaWallet.adapter.publicKey?.toBase58();
@@ -172,11 +207,13 @@ export const getSolanaConnectors = ({
   wallets,
   connection,
   walletCatalogue,
+  runWalletEffect,
+  walletModal,
 }: {
   wallets: ReadonlyArray<SolanaWalletDescriptor>;
   connection: Connection;
   walletCatalogue: HostProfile["walletCatalogue"];
-}): WalletList[number] => {
+} & SdkDialogOptions): WalletList[number] => {
   const porto = walletCatalogue === "porto";
 
   return {
@@ -201,6 +238,7 @@ export const getSolanaConnectors = ({
             solanaWallet: w,
             walletDetailsParams,
             connection,
+            dialogs: { runWalletEffect, walletModal },
           }),
       })),
   };

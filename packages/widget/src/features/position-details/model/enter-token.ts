@@ -14,22 +14,35 @@ export type PositionEnterTokenOption = Readonly<{
 }>;
 
 /**
- * Tokens that can enter the yield, as the Earn page offers them: the yield
- * token first, then every input token the API accepts (for a confidential
- * vault, the confidential wrapper).
+ * Tokens that can enter the yield, as the Earn page offers them: the input
+ * tokens the API accepts (for a confidential vault, the confidential wrapper
+ * too), the yield token first when it is one. It need not be: Lido's is the
+ * stETH it pays out, and only ETH enters.
  */
-export const getPositionEnterTokens = (
-  yieldDto: EarnYieldWithProvider
-): ReadonlyArray<Token> =>
-  dedupeWith([yieldDto.token, ...yieldDto.inputTokens], equalTokens);
+export const getPositionEnterTokens = ({
+  inputTokens,
+  token,
+}: EarnYieldWithProvider): ReadonlyArray<Token> =>
+  dedupeWith(
+    [
+      ...inputTokens.filter((input) => equalTokens(input, token)),
+      ...inputTokens,
+    ],
+    equalTokens
+  );
 
-/** The chosen token while the yield still accepts it, else the yield token. */
+/**
+ * The chosen token while the yield still accepts it, else the first one it
+ * does; null when none of its input tokens could be read.
+ */
 export const resolvePositionEnterToken = (
   yieldDto: EarnYieldWithProvider,
   chosen: Token | null
-): Token =>
-  (chosen &&
-    getPositionEnterTokens(yieldDto).find((token) =>
-      equalTokens(token, chosen)
-    )) ??
-  yieldDto.token;
+): Token | null => {
+  const tokens = getPositionEnterTokens(yieldDto);
+  return (
+    (chosen && tokens.find((token) => equalTokens(token, chosen))) ??
+    tokens[0] ??
+    null
+  );
+};

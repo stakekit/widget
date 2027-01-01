@@ -21,6 +21,7 @@ export const providerMessages = {
   SearchedValidator: { value: Schema.String },
   PressedViewAllValidators: {},
   ReachedValidatorsEnd: {},
+  PressedRetryValidators: {},
   SelectedValidator: { id: Schema.String },
   RemovedValidator: { id: Schema.String },
   SelectedProvider: { id: Schema.String },

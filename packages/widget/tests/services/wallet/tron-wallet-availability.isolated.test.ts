@@ -8,8 +8,11 @@ import { afterEach, vi } from "vitest";
 import { getTronConnectors } from "../../../src/services/wallet/internal/adapters/tron/tron-connector.ts";
 import type { WalletDescriptor } from "../../../src/services/wallet/wallet-descriptors.ts";
 import { WalletNotAvailableError } from "../../../src/services/wallet/wallet-errors.ts";
+import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import { runWalletEffect } from "../../support/run-wallet-effect.ts";
 import { unusedWalletConnectProtocol } from "../../support/wallet-connect.ts";
+import { stubWalletModal } from "../../support/wallet-modal.ts";
+import { StillPageObserver } from "../../support/wallet-sdk-fakes.ts";
 
 const tronAddress = "TJRabPrwbZy45sbavfcjinPJC18kjpRTv8";
 
@@ -73,22 +76,25 @@ vi.mock(
   sdk.fakeAdapterModule("tronLedger", "LedgerAdapter")
 );
 
-const descriptors = () => {
+const descriptors = (walletModal = stubWalletModal()) => {
   sdk.adapters.clear();
   const wallets = getTronConnectors({
     walletConnectProtocol: unusedWalletConnectProtocol,
     runWalletEffect,
+    walletModal,
   }).wallets.map((createWallet) => createWallet({} as never));
   const byId = (id: string): WalletDescriptor => {
     const wallet = wallets.find((candidate) => candidate.id === id);
     if (!wallet) throw new Error(`Tron wallet ${id} missing`);
     return wallet;
   };
-  const adapter = (id: string) => {
-    const found = sdk.adapters.get(id);
-    if (!found) throw new Error(`Tron adapter ${id} missing`);
-    return found;
-  };
+  // The family looks for a wallet once it is asked for.
+  const adapter = (id: string) =>
+    Effect.map(detect(byId(id)), () => {
+      const found = sdk.adapters.get(id);
+      if (!found) throw new Error(`Tron adapter ${id} missing`);
+      return found;
+    });
   return { adapter, byId };
 };
 
@@ -100,7 +106,7 @@ const settle = (adapter: FakeTronAdapter, readyState: WalletReadyState) => {
 /** What each extension injects into the page, as the tronweb3 adapters look for it. */
 const injectedGlobals = {
   tronLink: { tron: { isTronLink: true } },
-  tronBg: { isBitKeep: true, tronLink: {} },
+  tronBg: { isBitKeep: true, bitkeep: { tronLink: {} } },
 } as const;
 
 const inject = (id: keyof typeof injectedGlobals) => {
@@ -109,8 +115,9 @@ const inject = (id: keyof typeof injectedGlobals) => {
 };
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   sdk.injected.clear();
-  for (const key of ["tron", "tronLink", "isBitKeep"]) {
+  for (const key of ["tron", "tronLink", "isBitKeep", "bitkeep"]) {
     Reflect.deleteProperty(globalThis, key);
   }
 });
@@ -124,13 +131,13 @@ describe("Tron wallet availability", () => {
   it.effect("detects the extension from the adapter's live readyState", () =>
     Effect.gen(function* () {
       const { adapter, byId } = descriptors();
-      settle(adapter("tronLink"), WalletReadyState.NotFound);
-      settle(adapter("tronBg"), WalletReadyState.Found);
+      settle(yield* adapter("tronLink"), WalletReadyState.NotFound);
+      settle(yield* adapter("tronBg"), WalletReadyState.Found);
 
       expect(yield* detect(byId("tronLink"))).toBe(false);
       expect(yield* detect(byId("tronBg"))).toBe(true);
 
-      settle(adapter("tronLink"), WalletReadyState.Found);
+      settle(yield* adapter("tronLink"), WalletReadyState.Found);
 
       expect(yield* detect(byId("tronLink"))).toBe(true);
     })
@@ -147,12 +154,23 @@ describe("Tron wallet availability", () => {
       })
   );
 
+  it.effect("offers to install Bitget while its Tron provider is missing", () =>
+    Effect.gen(function* () {
+      const { adapter, byId } = descriptors();
+      settle(yield* adapter("tronBg"), WalletReadyState.NotFound);
+      // Bitget without Tron, beside TronLink.
+      Object.assign(globalThis, { isBitKeep: true, tronLink: {} });
+
+      expect(yield* detect(byId("tronBg"))).toBe(false);
+    })
+  );
+
   it.effect.each(["tronLink", "tronBg"] as const)(
     "connects %s when its extension appears after discovery gave up",
     (id) =>
       Effect.gen(function* () {
         const { adapter, byId } = descriptors();
-        settle(adapter(id), WalletReadyState.NotFound);
+        settle(yield* adapter(id), WalletReadyState.NotFound);
         const connector = byId(id).createConnector({} as never)({
           emitter: { emit: vi.fn() },
           storage: null,
@@ -173,7 +191,7 @@ describe("Tron wallet availability", () => {
     () =>
       Effect.gen(function* () {
         const { adapter, byId } = descriptors();
-        settle(adapter("tronLink"), WalletReadyState.NotFound);
+        settle(yield* adapter("tronLink"), WalletReadyState.NotFound);
         const connector = byId("tronLink").createConnector({} as never)({
           emitter: { emit: vi.fn() },
           storage: null,
@@ -195,7 +213,9 @@ describe("Tron wallet availability", () => {
 
   it.effect("loads the Ledger SDK only when the Ledger wallet connects", () =>
     Effect.gen(function* () {
-      const { byId } = descriptors();
+      vi.stubGlobal("document", { body: {} });
+      vi.stubGlobal("MutationObserver", StillPageObserver);
+      const { byId } = descriptors(yield* WalletModal);
       const connector = byId("tronLedger").createConnector({} as never)({
         emitter: { emit: vi.fn() },
         storage: null,
@@ -212,6 +232,6 @@ describe("Tron wallet availability", () => {
 
       expect(sdk.evaluated.get("tronLedger")).toBe(1);
       expect(accounts).toEqual([tronAddress]);
-    })
+    }).pipe(Effect.provide(WalletModal.layer))
   );
 });

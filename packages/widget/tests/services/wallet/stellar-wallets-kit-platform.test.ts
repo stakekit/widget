@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import type { Connector } from "@wagmi/core";
-import { Clock, Effect, Exit, Fiber, FiberSet, Queue, Scope } from "effect";
+import {
+  Clock,
+  Effect,
+  Exit,
+  Fiber,
+  FiberSet,
+  Queue,
+  Schema,
+  Scope,
+} from "effect";
 
 import { getStellarConnectors } from "../../../src/services/wallet/internal/adapters/stellar/stellar-connector.ts";
 import {
@@ -9,6 +18,7 @@ import {
   type StellarWalletModule,
 } from "../../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts";
 import { makeWalletConnectConnection } from "../../../src/services/wallet/internal/platform/wallet-connect-presentation.ts";
+import { WalletConnectTopic } from "../../../src/services/wallet/internal/platform/wallet-connect-protocol.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
 import {
   makeFakeSignClient,
@@ -57,6 +67,12 @@ const makeWalletConnectClient = (sessions: ReadonlyArray<unknown> = []) =>
     return { ...walletConnect, client };
   });
 
+/** What the connector saved of a connection to the session on `topic`. */
+const saved = (topic: string) => ({
+  address,
+  topic: Schema.decodeSync(WalletConnectTopic)(topic),
+});
+
 const signInput = {
   address,
   networkPassphrase: publicNetworkPassphrase,
@@ -75,7 +91,7 @@ describe("Stellar Wallets Kit platform", () => {
           validateMainnet: true,
         });
 
-        expect(yield* client.reconnect(address)).toEqual({ address });
+        expect(yield* client.reconnect({ address })).toEqual({ address });
         expect(module.getAddress).toHaveBeenCalledWith({
           skipRequestAccess: true,
         });
@@ -114,11 +130,18 @@ describe("Stellar Wallets Kit platform", () => {
         }),
         makeSession("testnet-topic", [`stellar:testnet:${address}`]),
         makeSession("no-signing-topic", undefined, []),
-        makeSession("selected-topic"),
         makeSession("unselected-topic"),
+        makeSession("selected-topic"),
       ]);
 
-      expect(yield* client.reconnect(address)).toEqual({ address });
+      for (const topic of ["testnet-topic", "no-signing-topic"]) {
+        expect(
+          yield* Effect.flip(client.reconnect(saved(topic)))
+        ).toMatchObject({ operation: "stellar-reconnect" });
+      }
+      expect(yield* client.reconnect(saved("selected-topic"))).toEqual(
+        saved("selected-topic")
+      );
       expect(yield* client.signTransaction(signInput)).toEqual({
         signedTxXdr: "signed-xdr",
       });
@@ -150,7 +173,9 @@ describe("Stellar Wallets Kit platform", () => {
         { ...makeSession("expired-topic"), expiry: now / 1000 },
       ]);
 
-      expect(yield* Effect.flip(client.reconnect(address))).toMatchObject({
+      expect(
+        yield* Effect.flip(client.reconnect(saved("expired-topic")))
+      ).toMatchObject({
         operation: "stellar-reconnect",
       });
       expect(
@@ -169,7 +194,7 @@ describe("Stellar Wallets Kit platform", () => {
         const { client, signClient } = yield* makeWalletConnectClient([
           makeSession("selected-topic"),
         ]);
-        yield* client.reconnect(address);
+        yield* client.reconnect(saved("selected-topic"));
         signClient.state.sessions = [makeSession("replacement-topic")];
 
         expect(
@@ -188,7 +213,7 @@ describe("Stellar Wallets Kit platform", () => {
       const { client, signClient } = yield* makeWalletConnectClient([
         makeSession("selected-topic"),
       ]);
-      yield* client.reconnect(address);
+      yield* client.reconnect(saved("selected-topic"));
 
       expect(
         yield* Effect.flip(
@@ -213,7 +238,7 @@ describe("Stellar Wallets Kit platform", () => {
         makeSession("selected-topic"),
       ]);
       signClient.state.respond = async () => ({ signedXDR: 42 });
-      yield* client.reconnect(address);
+      yield* client.reconnect(saved("selected-topic"));
 
       expect(
         yield* Effect.flip(client.signTransaction(signInput))
@@ -221,6 +246,23 @@ describe("Stellar Wallets Kit platform", () => {
         _tag: "WalletIntegrationError",
         operation: "stellar-sign-transaction",
       });
+    }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
+  );
+
+  it.effect("reuses a live session that can sign, without a QR", () =>
+    Effect.gen(function* () {
+      const { client, signClient } = yield* makeWalletConnectClient([
+        makeSession("no-signing-topic", undefined, []),
+        makeSession("live-topic"),
+      ]);
+
+      expect(yield* client.connect.pipe(Effect.timeout("1 second"))).toEqual(
+        saved("live-topic")
+      );
+      yield* client.signTransaction(signInput);
+
+      expect(signClient.state.proposals).toEqual([]);
+      expect(signClient.state.requests[0]?.topic).toBe("live-topic");
     }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
 
@@ -280,7 +322,7 @@ describe("Stellar Wallets Kit platform", () => {
           },
         ]);
         signClient.approve(makeSession("approved-topic"));
-        expect(yield* Fiber.join(retry)).toEqual({ address });
+        expect(yield* Fiber.join(retry)).toEqual(saved("approved-topic"));
         expect(yield* client.signTransaction(signInput)).toEqual({
           signedTxXdr: "signed-xdr",
         });
@@ -293,8 +335,8 @@ describe("Stellar Wallets Kit platform", () => {
     "keeps a newer selection and another ecosystem dialog after late approval",
     () =>
       Effect.gen(function* () {
-        const { client, modal, presentation, signClient } =
-          yield* makeWalletConnectClient([makeSession("restored-topic")]);
+        const { client, modal, presentation, signClient, store } =
+          yield* makeWalletConnectClient();
         const walletModal = yield* WalletModal;
         yield* walletModal.openConnect;
         const first = yield* client.connect.pipe(Effect.forkScoped);
@@ -304,7 +346,12 @@ describe("Stellar Wallets Kit platform", () => {
           cause: { code: 4001 },
         });
 
-        yield* client.reconnect(address);
+        signClient.state.sessions = [makeSession("restored-topic")];
+        yield* store.owners.set(saved("restored-topic").topic, {
+          expiry: 4_102_444_800,
+          namespace: "stellar",
+        });
+        yield* client.reconnect(saved("restored-topic"));
         yield* presentation
           .connect({
             connection: makeWalletConnectConnection(Effect.never),
@@ -329,13 +376,19 @@ describe("Stellar Wallets Kit platform", () => {
     "settles a pending connect as cancelled when a restore supersedes it",
     () =>
       Effect.gen(function* () {
-        const { client, modal, signClient } = yield* makeWalletConnectClient([
-          makeSession("restored-topic"),
-        ]);
+        const { client, modal, signClient, store } =
+          yield* makeWalletConnectClient();
         const first = yield* client.connect.pipe(Effect.forkScoped);
         yield* Queue.take(modal.opened);
 
-        expect(yield* client.reconnect(address)).toEqual({ address });
+        signClient.state.sessions = [makeSession("restored-topic")];
+        yield* store.owners.set(saved("restored-topic").topic, {
+          expiry: 4_102_444_800,
+          namespace: "stellar",
+        });
+        expect(yield* client.reconnect(saved("restored-topic"))).toEqual(
+          saved("restored-topic")
+        );
         expect(
           yield* Effect.flip(Fiber.join(first)).pipe(Effect.timeout("1 second"))
         ).toMatchObject({ operation: "stellar-wallet-connect-cancelled" });
@@ -405,10 +458,7 @@ describe("Stellar Wallets Kit platform", () => {
           makeSession("other-topic"),
         ]);
         const storage = new Map<string, unknown>([
-          [
-            "stellar.reconnect",
-            { address, connectorId: "stellar-wallet-connect" },
-          ],
+          ["stellar.reconnect.stellar-wallet-connect", saved("selected-topic")],
         ]);
         const emitter = { emit: vi.fn() };
         const runWalletEffect = yield* FiberSet.makeRuntimePromise();
@@ -445,7 +495,7 @@ describe("Stellar Wallets Kit platform", () => {
         expect(yield* Effect.promise(() => connector.getAccounts())).toEqual(
           []
         );
-        expect(storage.has("stellar.reconnect")).toBe(false);
+        expect(storage.size).toBe(0);
         expect(signClient.state.disconnects).toEqual([]);
       }).pipe(Effect.scoped, Effect.provide(WalletModal.layer))
   );
@@ -461,7 +511,7 @@ describe("Stellar Wallets Kit platform", () => {
         const client = yield* makeWalletConnectStellarWalletClient(
           protocol
         ).pipe(Effect.provideService(Scope.Scope, scope));
-        yield* client.reconnect(address);
+        yield* client.reconnect(saved("restored-topic"));
         yield* Scope.close(scope, Exit.void);
 
         expect(

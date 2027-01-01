@@ -43,6 +43,7 @@ import { RichErrorService } from "../../../src/services/errors/rich-error-servic
 import { GeoBlockService } from "../../../src/services/geoblocking.ts";
 import {
   HostWindow,
+  WidgetHistory,
   widgetRouterLayer,
 } from "../../../src/services/navigation/router.ts";
 import { TransactionExecutions } from "../../../src/services/transaction-workflow/transaction-executions.ts";
@@ -54,6 +55,7 @@ import { WalletChainSelection } from "../../../src/services/wallet/wallet-chain-
 import { WalletClipboard } from "../../../src/services/wallet/wallet-clipboard.ts";
 import {
   type WalletOwnerMismatchError,
+  WalletProposalPendingError,
   WalletRequestCancelledError,
 } from "../../../src/services/wallet/wallet-errors.ts";
 import { WalletModal } from "../../../src/services/wallet/wallet-modal.ts";
@@ -66,6 +68,9 @@ import {
   makeBorrowIntegration,
   makeBorrowMarket,
   wethTokenAddress,
+  readBorrowAccount,
+  emptyBorrowAccount,
+  borrowIntegrations,
 } from "../../fixtures/borrow.ts";
 import { instanceSeed } from "../../support/instance-seed.ts";
 import { queryTestLayer } from "../../support/queries.ts";
@@ -196,11 +201,11 @@ const queriesOf = (account: BorrowAccountSnapshot | undefined) =>
   queryTestLayer(
     Layer.mergeAll(
       BorrowMarkets.toLayer(answering({ items: [market], rejected: [] })),
-      BorrowIntegrations.toLayer(answering([integration])),
+      BorrowIntegrations.toLayer(answering(borrowIntegrations(integration))),
       BorrowPositionData.toLayer(
-        answering(
-          account === undefined ? [] : [{ integration, position: account }]
-        )
+        answering([
+          readBorrowAccount(account ?? emptyBorrowAccount(), integration),
+        ])
       ),
       TokenBalances.toLayer(answering(balances)),
       GasTokenBalances.toLayer(answering([]))
@@ -209,7 +214,9 @@ const queriesOf = (account: BorrowAccountSnapshot | undefined) =>
 
 type WalletAnswer = Effect.Effect<
   WalletBroadcastResult,
-  WalletRequestCancelledError | WalletOwnerMismatchError
+  | WalletOwnerMismatchError
+  | WalletProposalPendingError
+  | WalletRequestCancelledError
 >;
 
 /** The wallet broadcasts the transaction it signed. */
@@ -221,6 +228,11 @@ export const broadcast: WalletAnswer = Effect.succeed({
 
 export const cancelled: WalletAnswer = Effect.fail(
   new WalletRequestCancelledError({ operation: "transaction" })
+);
+
+/** The Safe's owners have not approved the proposal when polling ends. */
+export const proposed: WalletAnswer = Effect.fail(
+  new WalletProposalPendingError()
 );
 
 export type BorrowApiScript = Readonly<{
@@ -389,10 +401,14 @@ export const scenario = <A, E, R>(
     const router =
       options.hostWindow === undefined
         ? testRouterLayer({ routes: BorrowFlowRoute, history })
-        : widgetRouterLayer({ routes: BorrowFlowRoute, url: "/borrow" }).pipe(
-            Layer.provide(
-              Layer.succeed(HostWindow, options.hostWindow as Window)
-            )
+        : widgetRouterLayer({
+            routes: BorrowFlowRoute,
+            urlOf: (url) => url,
+          }).pipe(
+            Layer.provide([
+              Layer.succeed(HostWindow, options.hostWindow as Window),
+              WidgetHistory.layer("/borrow"),
+            ])
           );
     const services = Layer.mergeAll(
       router,

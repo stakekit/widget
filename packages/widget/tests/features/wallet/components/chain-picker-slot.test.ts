@@ -3,9 +3,11 @@ import { Effect } from "effect";
 import { HtmlScene } from "effect/ui/html/testing";
 import { Locator } from "effect/ui/testing";
 
+import { ChainModal } from "../../../../src/features/wallet/components/chain-dialog.ts";
 import { ChainPickerSlot } from "../../../../src/features/wallet/components/chain-picker-slot.ts";
 import { WalletKey } from "../../../../src/features/wallet/components/wallet-key.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
+import { childOf } from "../../../support/child-locator.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import {
   connectedWallet,
@@ -14,11 +16,14 @@ import {
 } from "../../../support/wallet.ts";
 
 const slot = Locator.tag("slot");
+const networkPill = childOf(ChainModal);
 
 describe("ChainPickerSlot", () => {
   it.effect("shows the host's picker for a profile that brings its own", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(ChainPickerSlot, {});
+      const s = yield* HtmlScene.make(ChainPickerSlot, {
+        networkInHeader: false,
+      });
       s.shared(
         WidgetInstanceKey,
         yield* instanceShare({ apiKey: "key", variant: "zerion" })
@@ -30,6 +35,28 @@ describe("ChainPickerSlot", () => {
   );
 
   it.effect(
+    "falls back to the network pill only where the header has none",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ChainPickerSlot, {
+          networkInHeader: false,
+        });
+        s.shared(
+          WidgetInstanceKey,
+          yield* instanceShare({ apiKey: "key", variant: "zerion" })
+        )
+          .shared(WalletKey, walletShare(connectedWallet()))
+          .expect(networkPill)
+          .toExist()
+          .props({ networkInHeader: true })
+          .expect(slot)
+          .toExist()
+          .expect(networkPill)
+          .toBeAbsent();
+      })
+  );
+
+  it.effect(
     "leaves it out for other profiles and without a wallet to switch",
     () =>
       Effect.gen(function* () {
@@ -38,7 +65,9 @@ describe("ChainPickerSlot", () => {
           apiKey: "key",
           variant: "zerion",
         });
-        const s = yield* HtmlScene.make(ChainPickerSlot, {});
+        const s = yield* HtmlScene.make(ChainPickerSlot, {
+          networkInHeader: false,
+        });
         s.shared(WidgetInstanceKey, yield* instanceShare())
           .shared(WalletKey, walletShare(connectedWallet()))
           .expect(slot)

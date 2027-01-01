@@ -19,6 +19,7 @@ export const PositionForms = Schema.Struct({
   exit: Schema.Struct({
     amount: Schema.String,
     useMax: Schema.Boolean,
+    exitSource: Schema.NullOr(TokenAddress),
     receiveToken: Schema.NullOr(TokenAddress),
     submitted: Schema.Boolean,
   }),

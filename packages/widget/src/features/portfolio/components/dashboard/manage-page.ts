@@ -2,6 +2,7 @@ import { Layer } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component } from "effect/ui";
 
+import { prepareClosedMarketExit } from "../../../../domain/borrow-flow/closed-market-exit.ts";
 import { toPresentable } from "../../../../shared/effect/async-result.ts";
 import {
   LoadingRegion,
@@ -9,6 +10,7 @@ import {
   Text,
   VirtualList,
 } from "../../../../ui/index.ts";
+import { headerWalletControls } from "../../../wallet/index.ts";
 import { ChainPickerSlot } from "../../../wallet/views.ts";
 import {
   positionsListRowKey,
@@ -33,6 +35,7 @@ import {
 } from "../positions-page.ts";
 import { positionsSources } from "../positions-source.ts";
 import {
+  BorrowPositionsNotice,
   EarnPositionsNotices,
   managePageLoading,
   managePageRegionKey,
@@ -67,7 +70,9 @@ export const ManagePageNoDeps = positionsPage.make({
     const borrowPositions = sources.borrow?.positions;
     const page = derivePositionsPageState({
       connection: sources.connection,
-      earnComplete: sources.completeness?.complete ?? false,
+      complete:
+        (sources.completeness?.complete ?? false) &&
+        (sources.borrow === null || sources.borrow.unchecked.length === 0),
       reportsPartialFailure: true,
       rows: positionsListRows({
         earn: AsyncResult.getOrElse(sources.earn, () => []),
@@ -115,7 +120,16 @@ export const ManagePageNoDeps = positionsPage.make({
               onHide: PositionsPageMessage.PressedHide(),
             }),
             Stack(h, { grow: true, gap: 8 }).children(
-              ChainPickerSlot(h, { key: "chain-picker" }),
+              ChainPickerSlot(h, {
+                key: "chain-picker",
+                props: {
+                  networkInHeader: headerWalletControls({
+                    placement: "tabs",
+                    wallet: h.reads.wallet,
+                    configuration,
+                  }).network,
+                },
+              }),
               page._tag === "Ready" &&
                 page.partialFailure &&
                 PositionsPartiallyLoaded(h, {
@@ -124,6 +138,12 @@ export const ManagePageNoDeps = positionsPage.make({
                 }),
               EarnPositionsNotices(h, {
                 completeness: sources.completeness,
+                t,
+                locale,
+                onRetry: PositionsPageMessage.PressedRetry(),
+              }),
+              BorrowPositionsNotice(h, {
+                borrow: sources.borrow,
                 t,
                 locale,
                 onRetry: PositionsPageMessage.PressedRetry(),
@@ -141,7 +161,24 @@ export const ManagePageNoDeps = positionsPage.make({
                     return PositionsSectionHeader(h, t, row);
                   }
                   if (row.item.kind === "unmanaged") {
-                    return UnmanagedBalanceListItem(h, copy, row.item.position);
+                    const unmanaged = row.item.position;
+                    const exit =
+                      sources.scope &&
+                      prepareClosedMarketExit({
+                        address: sources.scope.address,
+                        unmanaged,
+                      });
+                    return UnmanagedBalanceListItem(
+                      h,
+                      copy,
+                      unmanaged,
+                      exit
+                        ? PositionsPageMessage.PressedClosedMarketExit({
+                            review: exit,
+                            visit,
+                          })
+                        : undefined
+                    );
                   }
                   return row.item.kind === "borrow"
                     ? BorrowPositionListItem(h, copy, {

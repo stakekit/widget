@@ -17,6 +17,7 @@ import {
   BorrowOperations,
   YieldOperations,
 } from "../../src/services/api/operations.ts";
+import type { YieldResourceSource } from "../../src/services/api/resource-sources.ts";
 import {
   type WidgetDomainEvent,
   WidgetDomainEvents,
@@ -45,6 +46,7 @@ import {
   TransactionPrepareError,
   type TransactionSignFailureReason,
   TransactionSubmissionError,
+  type TransactionSubmissionOutcome,
   type TransactionWorkflowInput,
   type YieldTransactionWorkflowInput,
 } from "../../src/services/transaction-workflow/transaction-workflow-model.ts";
@@ -153,6 +155,8 @@ export type TransactionWorkflowKitOptions = Readonly<{
   evmRpc?: Partial<EvmRpc["Service"]>;
   /** The shared reconciliation an External Request is awaited through. */
   externalRequests?: ExternalRequests["Service"];
+  /** Yield reads, such as the action read again before its next step. */
+  yieldResources?: Partial<YieldResourceSource["Service"]>;
   zama?: Partial<ZamaService["Service"]>;
 }>;
 
@@ -166,7 +170,6 @@ export const makeTransactionWorkflowKit = Effect.fn(
   const events = yield* makeDomainEvents();
   const wallet = yield* makeScriptedWallet(options.wallet, options.signing);
   const tracked = yield* Ref.make<ReadonlyArray<SKTrackEventDetail>>([]);
-  const { externalRequests } = options;
   const dependencies = Layer.mergeAll(
     events.layer,
     wallet.layer,
@@ -216,6 +219,7 @@ export const makeTransactionWorkflowKit = Effect.fn(
         broadcast: () => unexpected("EvmRpc.broadcast"),
         estimateFee: () => unexpected("EvmRpc.estimateFee"),
         explorerUrl: () => null,
+        findSender: () => Effect.succeed(null),
         prepare: () => unexpected("EvmRpc.prepare"),
         readAllowance: () => unexpected("EvmRpc.readAllowance"),
         ...options.evmRpc,
@@ -243,10 +247,7 @@ export const makeTransactionWorkflowKit = Effect.fn(
     layer: Layer.merge(
       dependencies,
       TransactionWorkflowService.layer.pipe(
-        Layer.provide([
-          dependencies,
-          workflowRequestLayers(externalRequests && { externalRequests }),
-        ])
+        Layer.provide([dependencies, workflowRequestLayers(options)])
       )
     ),
     setWalletState: wallet.setState,
@@ -299,12 +300,16 @@ export const executionFailures = {
         reason,
       })
     ),
-  submission: () =>
+  submission: (
+    outcome: TransactionSubmissionOutcome,
+    reason: string | null = null
+  ) =>
     projectTransactionFailure(
       new TransactionSubmissionError({
         ...failureFields,
-        broadcasted: false,
-        external: false,
+        outcome,
+        reason,
+        refused: false,
       })
     ),
   advance: () =>
@@ -344,6 +349,7 @@ export const confidentialExecutionFixture = (
       error: new TransactionPrepareError({
         cause: null,
         message: "invalid",
+        refused: null,
         retryable: false,
         workflowId: failureFields.workflowId,
       }),

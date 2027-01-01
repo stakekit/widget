@@ -13,6 +13,7 @@ import {
   formatRoundedPercent,
   unavailableFigure,
 } from "../../../shared/lib/number-format.ts";
+import { formatProviderWebsiteHref } from "../../yield-presentation/index.ts";
 
 type ValidatorSubnet = NonNullable<ValidatorDto["subnet"]>;
 
@@ -61,6 +62,8 @@ export const getValidatorMetaInfo = (
   t: TFunction,
   locale: string
 ) => {
+  // Self-declared by the validator: it may be blank or lack a scheme.
+  const site = website?.trim();
   const metaInfo: {
     stakedBalance: ValidatorMetaEntry | null;
     votingPower: ValidatorMetaEntry | null;
@@ -122,11 +125,11 @@ export const getValidatorMetaInfo = (
           copyValue: address,
         }
       : null,
-    website: website
+    website: site
       ? {
           title: t("details.validators_website"),
-          val: formatAddress(website, { leadingChars: 16, trailingChars: 8 }),
-          href: website,
+          val: formatAddress(site, { leadingChars: 16, trailingChars: 8 }),
+          href: formatProviderWebsiteHref(site),
         }
       : null,
     subnetName: subnetName

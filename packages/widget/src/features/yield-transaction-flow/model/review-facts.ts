@@ -11,7 +11,7 @@ import type { DirectTransaction } from "../../../domain/action/direct-transactio
 import type { TransactionType } from "../../../domain/action/rules.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import { getTokenPriceInUSD } from "../../../domain/finance/price.ts";
-import { Prices } from "../../../domain/finance/prices.ts";
+import type { Prices } from "../../../domain/finance/prices.ts";
 import type { Token } from "../../../domain/token/token.ts";
 import { sentenceCaseEnumValue } from "../../../shared/lib/formatters.ts";
 import {
@@ -69,16 +69,10 @@ export const formatFeeWithUsd = ({
 }): string | null => {
   if (!amount) return null;
 
-  const usd = getTokenPriceInUSD({
-    amount,
-    baseToken: null,
-    pricePerShare: null,
-    prices: prices ?? new Prices(new Map()),
-    token,
-  });
+  const usd = prices && getTokenPriceInUSD({ amount, prices, token });
   const fee = `${formatTokenAmount(amount, locale, "up")} ${token.symbol}`;
 
-  return usd.isGreaterThan(0) ? `${fee} (${formatUsd(usd, locale)})` : fee;
+  return usd ? `${fee} (${formatUsd(usd, locale)})` : fee;
 };
 
 /**
@@ -121,14 +115,7 @@ export const getReviewUsdValue = ({
   readonly token: Token;
 }): BigNumber | null => {
   if (!amount || !prices) return null;
-  const usd = getTokenPriceInUSD({
-    amount,
-    baseToken: null,
-    pricePerShare: null,
-    prices,
-    token,
-  });
-  return usd.isGreaterThan(0) ? usd : null;
+  return getTokenPriceInUSD({ amount, prices, token });
 };
 
 /** Says the network fee takes much of what the action is worth. */

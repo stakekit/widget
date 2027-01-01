@@ -1,11 +1,12 @@
 import type { Html } from "effect/ui/html";
 
+import type { EligibleValidator } from "../../../domain/earn/validator-policy.ts";
 import type { EarnValidator } from "../../../domain/earn/validator.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import { getRewardTypeFormatted } from "../../../shared/lib/formatters.ts";
 import { formatRewardRatePercent } from "../../../shared/lib/number-format.ts";
-import { SelectSheet } from "../../../ui/index.ts";
+import { Button, Notice, SelectSheet } from "../../../ui/index.ts";
 import { getValidatorMetaInfo } from "../../yield-entry/index.ts";
 
 /** A button under the validator list, such as confirming several choices. */
@@ -106,9 +107,11 @@ export const SelectValidator = <M>(
     viewMore,
     onViewMore,
     onLoadMore,
+    onRetry,
     hasMore = false,
     loadingMore = false,
-    validators,
+    validators: eligible,
+    kept = [],
     multiSelect,
     selectedStake,
     confirm,
@@ -126,9 +129,16 @@ export const SelectValidator = <M>(
     viewMore: boolean;
     onViewMore: NoInfer<M>;
     onLoadMore?: NoInfer<M> | undefined;
+    /** Set when validators failed to load: reads them again. */
+    onRetry?: NoInfer<M> | undefined;
     hasMore?: boolean;
     loadingMore?: boolean;
-    validators: ReadonlyArray<EarnValidator>;
+    validators: ReadonlyArray<EligibleValidator>;
+    /**
+     * Validators already chosen that are not among the eligible ones, listed
+     * first so they can be dropped.
+     */
+    kept?: ReadonlyArray<EarnValidator>;
     selectedStake: EarnYieldWithProvider;
     multiSelect: boolean;
     /** Confirms several choices, under the list. */
@@ -142,6 +152,7 @@ export const SelectValidator = <M>(
   const { t } = translator;
   const hasRequestedMore = viewMore || !!search?.value;
   const showsOthers = multiSelect || hasRequestedMore;
+  const validators = [...kept, ...eligible];
   const preferred = validators.filter((validator) => validator.preferred);
   const others = validators.filter((validator) => !validator.preferred);
   const otherGroup = (items: ReadonlyArray<EarnValidator>) => ({
@@ -173,6 +184,7 @@ export const SelectValidator = <M>(
       : []),
     ...(confirm ? [{ ...confirm, variant: "primary" as const }] : []),
   ];
+  const failed = onRetry !== undefined && !loading;
   return SelectSheet(h, {
     key,
     title,
@@ -211,6 +223,30 @@ export const SelectValidator = <M>(
               ? t("details.validators_no_results")
               : t("details.validators_empty"),
           },
+    ...(failed && validators.length > 0
+      ? {
+          notice: Notice(h, {
+            tone: "warning",
+            role: "alert",
+            body: t("details.validators_load_more_failed"),
+            actions: [
+              Button(h, {
+                size: "sm",
+                label: t("shared.retry"),
+                onPress: onRetry,
+              }),
+            ],
+          }),
+        }
+      : {}),
+    error:
+      failed && validators.length === 0
+        ? {
+            title: t("details.validators_load_failed"),
+            body: t("shared.load_failed_description"),
+            action: { label: t("shared.retry"), onPress: onRetry },
+          }
+        : undefined,
     footer,
     loading,
     loadingLabel: t("details.validators_loading"),

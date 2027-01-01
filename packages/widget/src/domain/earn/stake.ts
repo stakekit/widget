@@ -1,8 +1,10 @@
 import BigNumber from "bignumber.js";
-import { Schema } from "effect";
 
-import { exactDecimal, exactZero } from "../finance/exact.ts";
-import { YieldId } from "../identity/identifiers.ts";
+import {
+  exactDecimal,
+  exactZero,
+  roundUpToTokenDecimals,
+} from "../finance/exact.ts";
 import { equalTokens, type Token } from "../token/token.ts";
 import { isConfidentialYield } from "./confidential.ts";
 import type { EarnYieldWithProvider } from "./yield-schema.ts";
@@ -82,21 +84,6 @@ export const getEnterAmountConstraint = (
   };
 };
 
-const yieldsWithEnterMinBasedOnPosition = new Map<
-  Token["network"],
-  ReadonlySet<YieldId>
->([
-  [
-    "polkadot",
-    new Set([Schema.decodeSync(YieldId)("polkadot-dot-validator-staking")]),
-  ],
-]);
-
-const isYieldWithEnterMinBasedOnPosition = (yieldDto: EarnYieldWithProvider) =>
-  yieldsWithEnterMinBasedOnPosition
-    .get(yieldDto.mechanics.gasFeeToken.network)
-    ?.has(yieldDto.id) ?? false;
-
 /**
  * The amount argument minimum is the backend's `subsequentMinimum ?? minimum`,
  * so first entries read `entryLimits.minimum` and holders read
@@ -112,35 +99,32 @@ export const getMinStakeAmount = (
     getYieldActionArg(yieldDto, "enter", "amount")?.minimum ??
     exactZero();
 
-  if (!selectedYieldHasActivePosition) {
-    return firstEntryMin;
-  }
-
-  if (entryLimits?.subsequentMinimum != null) {
-    return entryLimits.subsequentMinimum;
-  }
-
-  if (isYieldWithEnterMinBasedOnPosition(yieldDto)) {
-    return exactZero();
-  }
-
-  return firstEntryMin;
+  return selectedYieldHasActivePosition
+    ? (entryLimits?.subsequentMinimum ?? firstEntryMin)
+    : firstEntryMin;
 };
 
-export const getMinUnstakeAmount = (
-  yieldDto: EarnYieldWithProvider,
-  pricePerShare: BigNumber | null
-) => {
+/**
+ * The least amount an exit takes, in the token it is entered in and rounded up
+ * to what that token can hold. Bittensor's minimum is in TAO while a subnet's
+ * stake is in its own token, priced in TAO; that price can be hours old, so
+ * the API may take less or ask for more.
+ */
+export const getMinUnstakeAmount = ({
+  pricePerShare,
+  tokenDecimals,
+  yieldDto,
+}: {
+  readonly pricePerShare: BigNumber | null;
+  readonly tokenDecimals: number;
+  readonly yieldDto: EarnYieldWithProvider;
+}) => {
   const integrationMin =
     getYieldActionArg(yieldDto, "exit", "amount")?.minimum ?? exactZero();
+  const minimum =
+    pricePerShare?.isGreaterThan(0) && isBittensorStaking(yieldDto.id)
+      ? integrationMin.dividedBy(pricePerShare)
+      : integrationMin;
 
-  if (
-    !pricePerShare ||
-    pricePerShare.isZero() ||
-    !isBittensorStaking(yieldDto.id)
-  ) {
-    return integrationMin;
-  }
-
-  return integrationMin.dividedBy(pricePerShare).decimalPlaces(16);
+  return roundUpToTokenDecimals(minimum, tokenDecimals);
 };

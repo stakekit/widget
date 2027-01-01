@@ -2,16 +2,18 @@ import { DateTime } from "effect";
 
 import {
   ActionStatus,
-  type ActionType,
   findYieldToken,
   getActionInputToken,
   TransactionStatus,
+  getActionValidatorAddresses,
 } from "../../../domain/action/rules.ts";
 import {
+  awaitsNextStep,
   isContinuableYieldAction,
   isExternallyExecutedYieldAction,
 } from "../../../domain/activity/action-capabilities.ts";
 import { toBorrowNetworkToken } from "../../../domain/borrow/token.ts";
+import type { YieldAction } from "../../../domain/earn/action-models.ts";
 import {
   type ConfidentialActionKind,
   type ConfidentialSettlement,
@@ -21,6 +23,10 @@ import {
 import { getExitAmountToken } from "../../../domain/earn/denomination.ts";
 import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
 import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import {
+  getExtendedYieldType,
+  isUnstakeYieldType,
+} from "../../../domain/earn/yield.ts";
 import { fromBaseUnits } from "../../../domain/finance/base-units.ts";
 import type { Token } from "../../../domain/token/token.ts";
 import {
@@ -72,17 +78,22 @@ export type ActivityStatusLabel =
 
 type BorrowActivityActionType = BorrowActivityItem["actionData"]["action"];
 
+/** An action reads as what it did only once it completed, else as what it does. */
 export type ActivityActionTitle =
   | { readonly _tag: "deposited"; readonly tokenSymbol: string | null }
-  /** A deposit still under way: it reads as what it does, not what it did. */
   | { readonly _tag: "deposit"; readonly tokenSymbol: string | null }
   /** Confidential deposits only settle when a later batch runs. */
   | { readonly _tag: "deposit_submitted"; readonly tokenSymbol: string | null }
   /** A confidential deposit its batch cancelled. */
   | { readonly _tag: "deposit_canceled"; readonly tokenSymbol: string | null }
   | { readonly _tag: "withdrew"; readonly tokenSymbol: string | null }
-  /** A withdrawal still under way. */
   | { readonly _tag: "withdraw"; readonly tokenSymbol: string | null }
+  /** Leaving a staking yield; a later withdrawal takes the tokens out. */
+  | { readonly _tag: "unstaked"; readonly tokenSymbol: string | null }
+  | { readonly _tag: "unstake"; readonly tokenSymbol: string | null }
+  /** A Redelegation (GLOSSARY): the balance only changed validator. */
+  | { readonly _tag: "redelegated"; readonly tokenSymbol: string | null }
+  | { readonly _tag: "redelegate"; readonly tokenSymbol: string | null }
   /** A confidential private exit only joins the next redemption batch. */
   | {
       readonly _tag: "private_withdrawal_requested";
@@ -99,6 +110,8 @@ export type ActivityActionTitle =
       readonly tokenSymbol: string | null;
     }
   | { readonly _tag: "rewards" }
+  /** Acting on a balance in a way this widget version has no name for. */
+  | { readonly _tag: "other"; readonly tokenSymbol: string | null }
   | {
       readonly _tag: "generic";
       readonly actionLabel: string;
@@ -107,8 +120,7 @@ export type ActivityActionTitle =
   | {
       readonly _tag: "borrow";
       readonly action: BorrowActivityActionType;
-      /** Still under way: it reads as what it does, not what it did. */
-      readonly inProgress: boolean;
+      readonly completed: boolean;
       readonly tokenSymbol: string | null;
     };
 
@@ -242,11 +254,20 @@ const resolveYieldEndedAt = (
   );
 };
 
-const getActivityDirection = (type: ActionType): ActivityDirection => {
+/** All that is known of what an action of an unknown type does. */
+const INTENT_DIRECTION = {
+  enter: "deposit",
+  exit: "withdraw",
+  manage: "neutral",
+} as const satisfies Record<YieldAction["intent"], ActivityDirection>;
+
+const getActivityDirection = ({
+  intent,
+  type,
+}: Pick<YieldAction, "intent" | "type">): ActivityDirection => {
   switch (type) {
     case "STAKE":
     case "STAKE_LOCKED":
-    case "RESTAKE":
     case "REBOND":
       return "deposit";
     case "UNSTAKE":
@@ -271,9 +292,16 @@ const getActivityDirection = (type: ActionType): ActivityDirection => {
     case "VERIFY_WITHDRAW_CREDENTIALS":
     case "DELEGATE":
     case "CANCEL_PENDING":
+    // Moves a balance already staked.
+    case "RESTAKE":
     // Hands back an expired request's tokens.
     case "REFUND_REQUEST":
+    // Swap a staked token for its wrapped form and back.
+    case "WRAP":
+    case "UNWRAP":
       return "neutral";
+    case "unknown":
+      return INTENT_DIRECTION[intent];
   }
 };
 
@@ -321,13 +349,14 @@ const SETTLEMENT_STATUS_LABEL: Record<
 };
 
 /**
- * A waiting action is in progress until its continuation window closes. An
+ * A waiting action is in progress until its continuation window closes, and
+ * ready to continue only when it pays its owner. An
  * External Request's unsuccessful outcome reads as the host reported it,
  * apart from a failure on chain; one still in the host reads as where it
  * stands there.
  */
 const projectActivityStatusLabel = (
-  action: YieldActivityItem["actionData"],
+  { actionData: action, walletScope }: YieldActivityItem,
   settlement: ConfidentialSettlement | null,
   presentationTime: ActivityPresentationTime | null,
   externalProgress: ExternalProgressById
@@ -352,12 +381,11 @@ const projectActivityStatusLabel = (
       return "failed";
     case ActionStatus.WAITING_FOR_NEXT:
       if (presentationTime === null) return "in_progress";
-      if (isContinuableYieldAction(action, presentationTime.now)) {
-        return isExternallyExecutedYieldAction(action)
-          ? "ready_to_continue"
-          : "in_progress";
-      }
-      return "expired";
+      if (!awaitsNextStep(action, presentationTime.now)) return "expired";
+      return isExternallyExecutedYieldAction(action) &&
+        isContinuableYieldAction(action, walletScope, presentationTime.now)
+        ? "ready_to_continue"
+        : "in_progress";
     case ActionStatus.CANCELED:
       return "canceled";
     case ActionStatus.CREATED:
@@ -390,8 +418,9 @@ const getReadableRawTokenSymbol = (
 /**
  * The tokens an action shows: its amount in the token of the field it came
  * from, its title in what it put in or paid out. An enter is in its input
- * token; an exit's amount is in the Exit Unit and its title names the Exit
- * Receive Token; any other action pays the Value Token.
+ * token; an exit's amount is in the input token it names, else in the Exit
+ * Unit, and its title names the Exit Receive Token; any other action pays the
+ * Value Token.
  */
 const resolveActivityActionTokens = (
   yieldData: EarnYieldWithProvider,
@@ -405,8 +434,10 @@ const resolveActivityActionTokens = (
       return { amountToken: token, titleToken: token };
     }
     case "exit": {
-      const amountToken = getExitAmountToken(yieldData);
-      const outputToken = action.rawArguments?.outputToken;
+      const { inputToken, outputToken } = action.rawArguments ?? {};
+      const amountToken =
+        (inputToken ? findYieldToken(yieldData, inputToken) : undefined) ??
+        getExitAmountToken(yieldData);
       return {
         amountToken,
         titleToken:
@@ -503,50 +534,56 @@ const resolveAmountText = ({
 };
 
 const resolveTitle = ({
-  action,
+  action: { actionData, yieldData },
+  completed,
   confidentialKind,
   direction,
   settlement,
   tokenSymbol,
 }: {
   readonly action: YieldActivityItem;
+  readonly completed: boolean;
   readonly confidentialKind: ConfidentialActionKind | null;
   readonly direction: ActivityDirection;
   readonly settlement: ConfidentialSettlement | null;
   readonly tokenSymbol: string | null;
 }): ActivityActionTitle => {
-  const waiting = action.actionData.status === ActionStatus.WAITING_FOR_NEXT;
   switch (direction) {
     case "deposit":
-      if (confidentialKind !== "deposit" || settlement?._tag === "Settled") {
-        return waiting
-          ? { _tag: "deposit", tokenSymbol }
-          : { _tag: "deposited", tokenSymbol };
-      }
-      return settlement?._tag === "Cancelled"
-        ? { _tag: "deposit_canceled", tokenSymbol }
-        : { _tag: "deposit_submitted", tokenSymbol };
+      if (settlement?._tag === "Cancelled")
+        return { _tag: "deposit_canceled", tokenSymbol };
+      if (settlement?._tag === "Awaiting")
+        return { _tag: "deposit_submitted", tokenSymbol };
+      return { _tag: completed ? "deposited" : "deposit", tokenSymbol };
     case "withdraw":
-      if (confidentialKind === "privateExit") {
-        if (settlement?._tag === "Settled") {
-          return { _tag: "withdrew", tokenSymbol };
-        }
-        return settlement?._tag === "Cancelled"
-          ? { _tag: "private_withdrawal_canceled", tokenSymbol }
-          : { _tag: "private_withdrawal_requested", tokenSymbol };
-      }
-      if (confidentialKind === "instantExitPayout") {
+      if (settlement?._tag === "Cancelled")
+        return { _tag: "private_withdrawal_canceled", tokenSymbol };
+      if (settlement?._tag === "Awaiting")
+        return { _tag: "private_withdrawal_requested", tokenSymbol };
+      if (completed && confidentialKind === "instantExitPayout")
         return { _tag: "instant_withdrawal_finalized", tokenSymbol };
-      }
-      return waiting
-        ? { _tag: "withdraw", tokenSymbol }
-        : { _tag: "withdrew", tokenSymbol };
+      // A Confidential Vault's exits are withdrawals throughout.
+      if (
+        confidentialKind === null &&
+        actionData.type === "UNSTAKE" &&
+        yieldData !== null &&
+        isUnstakeYieldType(getExtendedYieldType(yieldData))
+      )
+        return { _tag: completed ? "unstaked" : "unstake", tokenSymbol };
+      return { _tag: completed ? "withdrew" : "withdraw", tokenSymbol };
     case "rewards":
       return { _tag: "rewards" };
     default:
+      // A RESTAKE that names no validator recovers shares instead.
+      if (
+        actionData.type === "RESTAKE" &&
+        (getActionValidatorAddresses(actionData) ?? []).length > 0
+      )
+        return { _tag: completed ? "redelegated" : "redelegate", tokenSymbol };
+      if (actionData.type === "unknown") return { _tag: "other", tokenSymbol };
       return {
         _tag: "generic",
-        actionLabel: sentenceCaseEnumValue(action.actionData.type),
+        actionLabel: sentenceCaseEnumValue(actionData.type),
         tokenSymbol,
       };
   }
@@ -605,10 +642,7 @@ const projectBorrowActivityListItem = ({
     title: {
       _tag: "borrow",
       action: borrowAction.action,
-      inProgress:
-        statusLabel === "created" ||
-        statusLabel === "processing" ||
-        statusLabel === "in_progress",
+      completed: statusLabel === "completed",
       tokenSymbol,
     },
     token: action.token
@@ -641,7 +675,7 @@ export const projectActivityActionListItem = ({
     return projectBorrowActivityListItem({ action, locale, presentationTime });
   }
 
-  const direction = getActivityDirection(action.actionData.type);
+  const direction = getActivityDirection(action.actionData);
   const confidentialKind = action.yieldData
     ? getConfidentialActionKind(action.yieldData, action.actionData)
     : null;
@@ -665,7 +699,7 @@ export const projectActivityActionListItem = ({
   });
 
   const statusLabel = projectActivityStatusLabel(
-    action.actionData,
+    action,
     settlement,
     presentationTime,
     externalProgress
@@ -690,6 +724,7 @@ export const projectActivityActionListItem = ({
     }),
     title: resolveTitle({
       action,
+      completed: statusLabel === "completed",
       confidentialKind,
       direction,
       settlement,

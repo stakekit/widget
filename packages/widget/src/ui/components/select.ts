@@ -46,6 +46,8 @@ export type SelectOptions<M, T extends string> = Readonly<{
   onValueChange: (value: T) => M;
   /** Names the trigger and the list. */
   label: string;
+  /** Names the close button only a screen reader finds after the options. */
+  closeLabel: string;
   /** Shown while nothing is chosen. */
   placeholder?: string;
   size?: keyof typeof sizeStyles;
@@ -76,6 +78,7 @@ export const Select = <M, const T extends string>(
     onOpenChange,
     onValueChange,
     label,
+    closeLabel,
     placeholder,
     size = "md",
     disabled = false,
@@ -97,6 +100,7 @@ export const Select = <M, const T extends string>(
         disabled,
       })),
       disabled,
+      dismissLabel: closeLabel,
       alignItemWithTrigger: false,
       // A narrow icon trigger's list grows from its end, into the room
       // beside it.

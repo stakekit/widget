@@ -1,12 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  Address,
-  beginCell,
-  type CommonMessageInfoRelaxedInternal,
-  internal,
-  storeMessageRelaxed,
-} from "@ton/core";
-import { Effect, Schema } from "effect";
+import type { CommonMessageInfoRelaxedInternal } from "@ton/core";
+import { Effect, Fiber, Schema } from "effect";
 import { zeroAddress } from "viem";
 
 import {
@@ -36,6 +30,10 @@ import type {
   BorrowTransactionMeta,
   YieldTransactionMeta,
 } from "../../../src/services/wallet/wallet-transactions.ts";
+import {
+  tonMessage,
+  tonMessageTransaction,
+} from "../../support/ton-message.ts";
 
 const tx = JSON.stringify({
   chainId: 1,
@@ -50,15 +48,16 @@ const tx = JSON.stringify({
 
 const txMeta = {} as YieldTransactionMeta;
 
-/** Signs as `address` with the methods of a host's provider. */
+type HostWalletNow = ReturnType<
+  Parameters<typeof makeExternalProviderSigner>[1]
+>;
+
+/** Signs with the methods of a host's provider, its wallet being `current`. */
 const signerFor = (
   provider: object,
-  currentAddress: () => string | undefined = () => zeroAddress
+  current: () => HostWalletNow = () => ({ currentAddress: zeroAddress })
 ) =>
-  makeExternalProviderSigner(
-    provider as unknown as ExternalProvider,
-    currentAddress
-  );
+  makeExternalProviderSigner(provider as unknown as ExternalProvider, current);
 
 /** The command fields the host never sees. */
 const signingAs = (address: string, network: WalletNetwork = "ethereum") => ({
@@ -111,12 +110,41 @@ describe("external-provider wallet signer", () => {
 
   it.effect.each([
     {
-      current: "0x1111111111111111111111111111111111111111",
+      name: "another account",
+      current: { currentAddress: "0x1111111111111111111111111111111111111111" },
       reason: "account-changed",
     },
-    { current: undefined, reason: "disconnected" },
+    {
+      name: "no account",
+      current: { currentAddress: "" },
+      reason: "disconnected",
+    },
+    {
+      name: "a chain the widget does not know",
+      current: { currentAddress: zeroAddress, currentChain: 324 },
+      reason: "network-changed",
+    },
+    {
+      name: "another chain the widget knows",
+      current: { currentAddress: zeroAddress, currentChain: 10 },
+      reason: "network-changed",
+    },
+    {
+      name: "a chain it no longer supports",
+      current: {
+        currentAddress: zeroAddress,
+        currentChain: 1,
+        supportedChainIds: [10],
+      },
+      reason: "network-changed",
+    },
+    {
+      name: "no chain it reports, and none it supports",
+      current: { currentAddress: zeroAddress, supportedChainIds: [] },
+      reason: "network-changed",
+    },
   ])(
-    "asks the host nothing for an account it left: $reason",
+    "asks the host nothing once its wallet is on $name",
     ({ current, reason }) =>
       Effect.gen(function* () {
         const provider = {
@@ -266,7 +294,7 @@ describe("external-provider wallet signer", () => {
           return Effect.succeed("borrow-hash");
         },
       };
-      const walletPayload = yield* decodeBorrowTransactionForWallet(
+      const { tx: walletPayload } = yield* decodeBorrowTransactionForWallet(
         borrowApiTransaction(payload)
       );
 
@@ -291,13 +319,6 @@ describe("external-provider wallet signer", () => {
     })
   );
 
-  const tonMessage = internal({
-    to: Address.parseRaw(
-      "0:0000000000000000000000000000000000000000000000000000000000000000"
-    ),
-    value: 123n,
-    body: "Deposit",
-  });
   const tonMessageInfo = tonMessage.info as CommonMessageInfoRelaxedInternal;
   const rawTonTransaction = [
     {
@@ -323,14 +344,7 @@ describe("external-provider wallet signer", () => {
     {
       name: "a TON message as its raw transfer",
       network: "ton",
-      tx: JSON.stringify({
-        seqno: 0,
-        message: beginCell()
-          .store(storeMessageRelaxed(tonMessage))
-          .endCell()
-          .toBoc()
-          .toString("base64"),
-      }),
+      tx: tonMessageTransaction,
       expected: {
         type: "ton",
         tx: [
@@ -359,7 +373,9 @@ describe("external-provider wallet signer", () => {
       };
 
       expect(
-        yield* signerFor(provider, () => "host-address").signTransaction({
+        yield* signerFor(provider, () => ({
+          currentAddress: "host-address",
+        })).signTransaction({
           ...signingAs("host-address", network),
           family: "yield",
           tx,
@@ -368,6 +384,40 @@ describe("external-provider wallet signer", () => {
       ).toEqual({ broadcasted: true, signedTx: "hash" });
       expect(received).toEqual([expected, txMeta]);
     })
+  );
+
+  it.effect(
+    "asks the host nothing when its wallet changes chain while a TON transaction is decoded",
+    () =>
+      Effect.gen(function* () {
+        const host = { currentAddress: "host-address", currentChain: 3412 };
+        const asked: Array<unknown> = [];
+        const signer = signerFor(
+          {
+            sendTransaction: (input: unknown) => {
+              asked.push(input);
+              return Effect.succeed("hash");
+            },
+          },
+          () => host
+        );
+
+        const signing = yield* signer
+          .signTransaction({
+            ...signingAs("host-address", "ton"),
+            family: "yield",
+            tx: tonMessageTransaction,
+            txMeta,
+          })
+          .pipe(Effect.flip, Effect.forkChild({ startImmediately: true }));
+        host.currentChain = 324;
+
+        expect(yield* Fiber.join(signing)).toMatchObject({
+          _tag: "WalletOwnerMismatchError",
+          reason: "network-changed",
+        });
+        expect(asked).toEqual([]);
+      })
   );
 
   it.effect(
@@ -396,7 +446,7 @@ describe("external-provider wallet signer", () => {
   );
 });
 
-describe("external-provider wallet signer: External Transaction Requests", () => {
+describe("external-provider wallet signer: host results", () => {
   const evmMeta = { txId: "yield-transaction-id" } as unknown as typeof txMeta;
 
   const hostSigner = (wallet: SKBorrowWallet) => {
@@ -430,6 +480,76 @@ describe("external-provider wallet signer: External Transaction Requests", () =>
     };
     return { metas, wallet };
   };
+
+  /** How the signer fails both kinds of transaction when the host answers so. */
+  const failuresOf = Effect.fn("failuresOf")(function* (
+    answer: () => Promise<unknown>
+  ) {
+    const answered = answer as () => Promise<never>;
+    const signer = hostSigner({
+      ...hostWallet({ type: "cancelled" }).wallet,
+      sendTransaction: answered,
+      sendBorrowTransaction: answered,
+    });
+    const owned = signingAs(zeroAddress);
+    return yield* Effect.all([
+      Effect.flip(
+        signer.signTransaction({
+          ...owned,
+          family: "yield",
+          tx,
+          txMeta: evmMeta,
+        })
+      ),
+      Effect.flip(
+        signer.signTransaction({
+          ...owned,
+          family: "borrow",
+          tx,
+          txMeta: borrowTxMeta,
+        })
+      ),
+    ]);
+  });
+
+  it.effect.each([
+    ["a success with an empty hash", { type: "success", txHash: "" }],
+    ["a success without a hash", { type: "success" }],
+    ["a pending request it can't follow", { type: "pending", externalId: "1" }],
+    [
+      "an error with an empty hash",
+      { type: "error", error: "Receipt timed out", txHash: "" },
+    ],
+    ["nothing", undefined],
+  ] as const)("never asks the host again after %s", ([, answer]) =>
+    Effect.gen(function* () {
+      const unknown = { _tag: "WalletOutcomeUnknownError" };
+
+      expect(yield* failuresOf(async () => answer)).toMatchObject([
+        unknown,
+        unknown,
+      ]);
+    })
+  );
+
+  it.effect.each([
+    ["an error", async () => ({ type: "error", error: "Not enough ETH" })],
+    [
+      "an error whose hash is null",
+      async () => ({ type: "error", error: "Not enough ETH", txHash: null }),
+    ],
+    [
+      "an error that is no text",
+      async () => ({ type: "error", error: new Error("Not enough ETH") }),
+    ],
+    ["a rejection", () => Promise.reject(new Error("Not enough ETH"))],
+  ] as const)("may ask the host again after %s", ([, answer]) =>
+    Effect.gen(function* () {
+      const unsent = { _tag: "WalletBroadcastError" };
+
+      expect(yield* failuresOf(answer)).toMatchObject([unsent, unsent]);
+    })
+  );
 
   it.effect(
     "answers an accepted request's ID when the Yield transaction opts in",
@@ -495,7 +615,7 @@ describe("external-provider wallet signer: External Transaction Requests", () =>
           txMeta: borrowTxMeta,
         });
 
-        expect(failure._tag).toBe("WalletBroadcastError");
+        expect(failure._tag).toBe("WalletOutcomeUnknownError");
         expect(metas).toEqual([evmMeta, borrowTxMeta]);
         expect(metas.some((meta) => "externalRequest" in meta)).toBe(false);
       })
@@ -519,7 +639,7 @@ describe("external-provider wallet signer: External Transaction Requests", () =>
         })
       );
 
-      expect(failure._tag).toBe("WalletBroadcastError");
+      expect(failure._tag).toBe("WalletOutcomeUnknownError");
       expect(metas).toEqual([evmMeta]);
     })
   );
@@ -540,7 +660,7 @@ describe("external-provider wallet signer: External Transaction Requests", () =>
           })
         );
 
-        expect(failure._tag).toBe("WalletBroadcastError");
+        expect(failure._tag).toBe("WalletOutcomeUnknownError");
       })
   );
 });

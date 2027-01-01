@@ -25,8 +25,13 @@ on that Network: a holding outside the catalog for Borrow Entry must remain
 manageable. Retry includes both reads and the integrations the snapshots
 depend on, since a failure in any one can prevent the first result.
 
+Each integration's Borrow Account Snapshot is read apart, so one that fails
+takes no other with it. A failed read keeps the snapshot last read this
+session, marked as such, or leaves the account unknown; it never reads as an
+empty account. A Borrow Entry needs only its own market's integration.
+
 The same owner's last usable Borrow Positions can still be shown after a
 failed refresh. Complete cannot use them to decide whether a Market Position
-is still open: it requires a post-action account refresh and successful,
-settled results from both reads. Once it had them, everything both Resources
+is still open: it requires a post-action account refresh of the action's
+integration and successful, settled results from both reads. Once it had them, everything both Resources
 show is from after the action, so it follows them through later refetches.

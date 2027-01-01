@@ -1,7 +1,11 @@
 import { Effect, Schema, SchemaTransformation, Struct } from "effect";
 
 import * as YieldApi from "../../generated/api/yield-schema.ts";
-import { TolerantArray, TolerantNullOr } from "../decoding/response-schema.ts";
+import {
+  OpenLiterals,
+  TolerantArray,
+  TolerantNullOr,
+} from "../decoding/response-schema.ts";
 import {
   ExactBaseUnitAmount,
   ExactDecimal,
@@ -20,12 +24,13 @@ import {
   WalletSignature,
   YieldId,
 } from "../identity/identifiers.ts";
-import { Token } from "../token/token.ts";
+import { NATIVE_TOKEN_ADDRESS, Token } from "../token/token.ts";
 import {
   decodeExternalRequest,
   encodeExternalRequest,
   ExternalRequest,
   externalRequestFields,
+  identifiedRequest,
 } from "./external-request.ts";
 
 const PendingActionArgumentField = Schema.Struct({
@@ -42,6 +47,30 @@ const ActionArguments = Schema.Struct({
   providerId: Schema.optionalKey(ProviderOption),
   validatorAddress: Schema.optionalKey(ValidatorAddress),
   validatorAddresses: Schema.optionalKey(Schema.Array(ValidatorAddress)),
+});
+
+// The Legacy API records an action's tokens as whole objects, the Yield API
+// as the address its requests carry.
+const RecordedTokenArgument = Schema.Union([
+  Schema.String,
+  Schema.Struct({ address: Schema.optional(Schema.NullOr(Schema.String)) }),
+]).pipe(
+  Schema.decodeTo(
+    Schema.String,
+    SchemaTransformation.transform({
+      decode: (token) =>
+        typeof token === "string"
+          ? token
+          : (token.address ?? NATIVE_TOKEN_ADDRESS),
+      encode: (address) => address,
+    })
+  )
+);
+
+const RecordedActionArguments = Schema.Struct({
+  ...ActionArguments.fields,
+  inputToken: Schema.optionalKey(RecordedTokenArgument),
+  outputToken: Schema.optionalKey(RecordedTokenArgument),
 });
 
 const ManageActionArguments = Schema.Struct({
@@ -92,6 +121,7 @@ export const ActionTransaction = Schema.Struct({
   ...actionTransactionFields,
   ...externalRequestFields,
 }).pipe(
+  Schema.check(identifiedRequest),
   Schema.decodeTo(
     Schema.Struct({
       ...Struct.map(actionTransactionFields, Schema.toType),
@@ -123,6 +153,7 @@ export const ActionTransactionReceipt = Schema.Struct({
   ...receiptFields,
   ...externalRequestFields,
 }).pipe(
+  Schema.check(identifiedRequest),
   Schema.decodeTo(
     Schema.Struct({
       ...Struct.map(receiptFields, Schema.toType),
@@ -174,9 +205,9 @@ export const YieldAction = Schema.Struct({
   ...Struct.pick(YieldApi.ActionDto.fields, [
     "encryptedAmount",
     "intent",
-    "type",
     "status",
   ]),
+  type: OpenLiterals(YieldApi.ActionDto.fields.type),
   address: WalletAddress,
   amount: Schema.NullOr(ExactDecimal),
   amountRaw: Schema.NullOr(ExactBaseUnitAmount),
@@ -188,7 +219,7 @@ export const YieldAction = Schema.Struct({
   createdAt: UtcDateTimeFromString,
   events: ActionEvents,
   id: ActionId,
-  rawArguments: Schema.NullOr(ActionArguments),
+  rawArguments: Schema.NullOr(RecordedActionArguments),
   transactions: Schema.Array(ActionTransaction),
   yieldId: YieldId,
 });

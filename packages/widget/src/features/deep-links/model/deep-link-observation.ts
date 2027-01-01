@@ -1,15 +1,23 @@
-import { Result } from "effect";
+import { Option, Result } from "effect";
+import { AsyncResult } from "effect/reactivity";
 
-import { preparePendingActionCommand } from "../../../domain/action/action-command.ts";
+import {
+  preparePendingActionCommand,
+  resolvePendingActionAmount,
+} from "../../../domain/action/action-command.ts";
 import type { YieldPendingActionType } from "../../../domain/earn/action-models.ts";
 import type { EarnBalance } from "../../../domain/earn/balance.ts";
-import type { EarnYieldWithProvider } from "../../../domain/earn/yield-schema.ts";
+import type {
+  EarnYield,
+  EarnYieldWithProvider,
+} from "../../../domain/earn/yield-schema.ts";
 import type { YieldId } from "../../../domain/identity/identifiers.ts";
 import {
   type BalanceDataKey,
   getPositionBalanceDataKey,
 } from "../../../domain/portfolio/positions.ts";
 import type { WalletScopeKey } from "../../../domain/wallet/wallet-scope.ts";
+import type { ApiReadError } from "../../../queries/conventions.ts";
 import type { InitParams } from "../../../services/config/init-params.ts";
 
 /** The init params a deep link is made of. */
@@ -52,8 +60,9 @@ export type DeepLinkTarget =
 /**
  * Where a pending-action deep link leads, once its yield and the wallet's
  * balances in it loaded: the action's validator selection on its position
- * when it needs validators chosen, else its Review. None when no balance
- * offers it or its command cannot be prepared.
+ * when it needs validators chosen, else its Review. None while the wallet is
+ * on another network than the yield, when no balance offers it, or when its
+ * command cannot be prepared.
  */
 export const pendingActionTarget = ({
   balances,
@@ -67,7 +76,7 @@ export const pendingActionTarget = ({
   readonly walletScope: WalletScopeKey;
 }): DeepLinkTarget | null => {
   const type = initParams.pendingaction;
-  if (type === null) return null;
+  if (type === null || integration.network !== walletScope.network) return null;
   const found = findPendingActionDeepLinkTarget({
     balanceId: initParams.balanceId,
     balances,
@@ -83,7 +92,11 @@ export const pendingActionTarget = ({
     return { _tag: "ValidatorSelection", position, pendingActionType: type };
   }
   const prepared = preparePendingActionCommand({
-    pendingActionsState: new Map(),
+    amount: resolvePendingActionAmount({
+      balance: found.balance,
+      entered: undefined,
+      pendingAction: found.pendingAction,
+    }).amount,
     address: walletScope.address,
     additionalAddresses: walletScope.additionalAddresses ?? null,
     integration,
@@ -104,21 +117,44 @@ export const pendingActionTarget = ({
     : null;
 };
 
+type LinkedYield = AsyncResult.AsyncResult<
+  Pick<EarnYield, "network">,
+  ApiReadError
+>;
+
+/**
+ * Whether the wallet can hold the position a link names: it is on the
+ * yield's network. A yield that can't be read holds no link back, as its
+ * position's page offers to read it again.
+ */
+const isOnYieldNetwork = (
+  opportunity: LinkedYield,
+  wallet: WalletScopeKey | null
+) =>
+  Option.match(AsyncResult.value(opportunity), {
+    onNone: () => AsyncResult.isFailure(opportunity),
+    onSome: ({ network }) => network === wallet?.network,
+  });
+
 /**
  * What the coordinator observes (spec §7): maintenance, the mount
  * animation's end, the connected wallet, a position-only link
- * (`yieldId` + `balanceId` without `pendingaction`) and the pending action
- * a pending-action link resolved to, for the wallet it resolved for.
+ * (`yieldId` + `balanceId` without `pendingaction`) once the wallet is on its
+ * yield's network, and the pending action a pending-action link resolved to,
+ * for the wallet it resolved for.
  */
 export const deepLinkObservation = ({
   initParams,
   maintenance,
+  opportunity,
   pendingAction,
   ready,
   wallet,
 }: {
   readonly initParams: LinkParams;
   readonly maintenance: boolean;
+  /** The yield the link names, as far as it was read. */
+  readonly opportunity: LinkedYield;
   /** The resolved pending action, with the wallet it resolved for. */
   readonly pendingAction: Readonly<{
     target: DeepLinkTarget;
@@ -133,7 +169,10 @@ export const deepLinkObservation = ({
     ready,
     wallet,
     position:
-      yieldId !== null && balanceId !== null && pendingaction === null
+      yieldId !== null &&
+      balanceId !== null &&
+      pendingaction === null &&
+      isOnYieldNetwork(opportunity, wallet)
         ? {
             balanceId,
             yieldId,

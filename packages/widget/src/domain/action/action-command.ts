@@ -1,4 +1,4 @@
-import type BigNumber from "bignumber.js";
+import BigNumber from "bignumber.js";
 import { Array as EArray, Option, Result, Schema } from "effect";
 
 import type {
@@ -17,12 +17,12 @@ import {
 } from "../earn/denomination.ts";
 import type { ValidatorInput as ValidatorDto } from "../earn/validator.ts";
 import type { EarnYieldWithProvider } from "../earn/yield-schema.ts";
-import { truncateToTokenDecimals } from "../finance/exact.ts";
+import { exactZero, truncateToTokenDecimals } from "../finance/exact.ts";
 import type { WalletAddress } from "../identity/identifiers.ts";
 import { type Token, tokenString } from "../token/token.ts";
 import type { AdditionalAddresses } from "../wallet/address.ts";
 import {
-  isPendingActionAmountRequired,
+  getPendingActionAmountConfig,
   isPendingActionValidatorAddressesRequired,
   isPendingActionValidatorAddressRequired,
 } from "./pending-action.ts";
@@ -64,8 +64,58 @@ export const getPendingActionStateKey = ({
     `${balanceType}-${tokenString(token)}-${actionType}-${passthrough}`
   );
 
+export type PendingActionAmountValidation =
+  | "AboveMaximum"
+  | "BelowMinimum"
+  | "Required"
+  | null;
+
+/**
+ * The amount a pending action acts on, which its form shows and its command
+ * sends: the one entered, else the most it takes. Null for an action whose
+ * arguments take none: it carries its own in its passthrough, and the balance
+ * it sits on, such as several stake accounts' withdrawals summed, would
+ * contradict it.
+ */
+export const resolvePendingActionAmount = ({
+  balance,
+  entered,
+  pendingAction,
+}: {
+  readonly balance: Pick<EarnBalance, "amount" | "token">;
+  readonly entered: BigNumber | undefined;
+  readonly pendingAction: PendingAction;
+}): Readonly<{
+  amount: BigNumber | null;
+  validation: PendingActionAmountValidation;
+}> => {
+  const config = getPendingActionAmountConfig(pendingAction);
+  if (!config?.required) return { amount: null, validation: null };
+
+  const maximum =
+    config.maximum === null || config.maximum.isEqualTo(-1)
+      ? balance.amount
+      : BigNumber.min(balance.amount, config.maximum);
+  const minimum =
+    config.minimum === null || config.minimum.isEqualTo(-1)
+      ? exactZero()
+      : config.minimum;
+  const selected = config.forceMax
+    ? balance.amount
+    : (entered ?? BigNumber.max(minimum, maximum));
+  const amount = truncateToTokenDecimals(selected, balance.token.decimals);
+  const validation = (() => {
+    if (!amount.isGreaterThan(0)) return "Required" as const;
+    if (amount.isLessThan(minimum)) return "BelowMinimum" as const;
+    if (amount.isGreaterThan(maximum)) return "AboveMaximum" as const;
+    return null;
+  })();
+
+  return { amount, validation };
+};
+
 export const preparePendingActionCommand = ({
-  pendingActionsState,
+  amount,
   additionalAddresses,
   address,
   pendingAction,
@@ -73,7 +123,8 @@ export const preparePendingActionCommand = ({
   yieldBalance,
   selectedValidators,
 }: {
-  pendingActionsState: ReadonlyMap<PendingActionStateKey, BigNumber>;
+  /** What `resolvePendingActionAmount` gives the action. */
+  amount: BigNumber | null;
   address: WalletAddress | null;
   additionalAddresses: AdditionalAddresses | null;
   pendingAction: PendingAction;
@@ -107,28 +158,11 @@ export const preparePendingActionCommand = ({
     return {};
   };
   const validatorArgs = resolveValidatorArgs();
-  // Only an action whose arguments take an amount is sent one; any other
-  // carries its own in its passthrough, and the balance it sits on, such as
-  // several stake accounts' withdrawals summed, would contradict it.
-  const takesAmount = isPendingActionAmountRequired(pendingAction);
-  const executableAmount = takesAmount
-    ? truncateToTokenDecimals(
-        pendingActionsState.get(
-          getPendingActionStateKey({
-            balanceType: yieldBalance.type,
-            token: yieldBalance.token,
-            actionType: pendingAction.type,
-            passthrough: pendingAction.passthrough,
-          })
-        ) ?? yieldBalance.amount,
-        yieldBalance.token.decimals
-      )
-    : null;
-  if (executableAmount && !executableAmount.isGreaterThan(0)) {
+  if (amount && !amount.isGreaterThan(0)) {
     return Result.fail(new Error("amount below one base unit"));
   }
   const args = {
-    ...(executableAmount ? { amount: executableAmount.toFixed() } : {}),
+    ...(amount ? { amount: amount.toFixed() } : {}),
     ...validatorArgs,
   } satisfies NonNullable<ManageActionCommand["arguments"]>;
 
@@ -136,7 +170,7 @@ export const preparePendingActionCommand = ({
     // An amount the action takes is the one it acts on, entered or defaulted.
     amount: getPendingActionAmount({
       balance: yieldBalance,
-      enteredAmount: executableAmount,
+      enteredAmount: amount,
       pendingAction,
     }),
     command: {

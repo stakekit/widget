@@ -1,3 +1,5 @@
+import type { DateTime } from "effect";
+
 import type { DirectTransaction } from "../../../domain/action/direct-transaction.ts";
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import type { Transaction as BorrowTransaction } from "../../../domain/borrow/transaction.ts";
@@ -12,7 +14,10 @@ import type {
   WalletSignature,
 } from "../../../domain/identity/identifiers.ts";
 import type { ExternalProgress } from "../../external-requests/external-requests.ts";
-import type { YieldActionMeta } from "../../wallet/wallet-transactions.ts";
+import type {
+  WalletTransactionResult,
+  YieldActionMeta,
+} from "../../wallet/wallet-transactions.ts";
 import type {
   TransactionAdvanceError,
   TransactionConfirmationError,
@@ -44,10 +49,23 @@ export type TransactionWorkflowSubmission = {
   readonly source: TransactionWorkflowSource;
 };
 
+/**
+ * What the wallet returned: a broadcast hash, a signed payload, a signature,
+ * or the ID of an External Request the host accepted.
+ */
+export type WalletAnswer =
+  | WalletTransactionResult
+  | { readonly broadcasted: false; readonly signedTx: WalletSignature };
+
 /** How far one transaction got. */
 export type TransactionWorkflowTransactionState =
   /** The wallet returned nothing that is kept. */
   | { readonly _tag: "Unsigned" }
+  /**
+   * The wallet was asked for it and has not answered, or `proposed` it to a
+   * Safe whose owners have yet to approve it: it may still be sent.
+   */
+  | { readonly _tag: "Asked"; readonly proposed: boolean }
   /**
    * The wallet signed without broadcasting: an API, or for a Direct
    * Transaction a node, still has to receive the payload or signature.
@@ -80,8 +98,7 @@ export type TransactionWorkflowTransactionState =
     }
   /**
    * It is on its way and nothing is left to submit, only to confirm. The hash
-   * is null when the API that took its payload gave none, and for one created
-   * as BROADCASTED, whose own hash is not read.
+   * is null when the API that took its payload gave none.
    */
   | {
       readonly _tag: "Broadcast";
@@ -111,6 +128,7 @@ export const isTransactionDone = ({
     case "Skipped":
       return true;
     case "Unsigned":
+    case "Asked":
     case "Signed":
     case "HostHeld":
     case "Broadcast":
@@ -136,6 +154,11 @@ export type TransactionWorkflowDomainContext =
       readonly _tag: "Yield";
       /** Null only while a confidential workflow prepares its action. */
       readonly actionMeta: YieldActionMeta | null;
+      /**
+       * When the action was previewed, by this device's clock; null when this
+       * device did not.
+       */
+      readonly previewedAt: DateTime.Utc | null;
       readonly yieldId: YieldAction["yieldId"];
     }
   | {
@@ -223,27 +246,46 @@ export const getCurrentTransactionWorkflowTransaction = (
     : null;
 };
 
+/** Whether nothing can be submitted, or learned of a submission, anymore. */
+export const isSubmissionOver = ({
+  outcome,
+}: TransactionSubmissionError): boolean =>
+  outcome === "Ended" || outcome === "Expired";
+
+/** Whether the wallet may have sent the current transaction without saying. */
+export const isWalletOutcomeUnknown = (
+  state: TransactionWorkflowState
+): boolean =>
+  state._tag === "SignFailed" &&
+  state.error.reason._tag === "WalletOutcomeUnknown";
+
 /**
  * Whether ending the workflow now abandons work already under way: a wallet
- * request or broadcast in flight, or a transaction signed, sent, or done.
- * Nothing is lost by leaving before the first signature, nor once Yield
- * holds the External Request the host awaits approvals for: it resumes from
- * Activity. Until Yield acknowledges it, Submitting keeps the guard.
+ * request, a Safe's proposal or a broadcast in flight, or a transaction
+ * signed, sent, or done. Nothing is lost by leaving once a first signature
+ * failed, nor once Yield holds the External Request the host awaits approvals
+ * for: it resumes from Activity. Until Yield acknowledges it, Submitting keeps
+ * the guard.
  */
 export const isTransactionWorkflowLeaveGuarded = (
   state: TransactionWorkflowState
 ): boolean => {
+  // As for a submission that is over, nothing is left to wait for.
+  if (isWalletOutcomeUnknown(state)) return false;
   switch (state._tag) {
     case "Disabled":
     case "Completed":
     case "AwaitingExternal":
     case "ExternalEnded":
       return false;
+    // Nothing is left to wait for once the transaction ended.
+    case "SubmissionFailed":
+      return !isSubmissionOver(state.error);
+    case "ConfirmationFailed":
+      return state.error.outcome !== "Failed";
     case "Signing":
     case "Submitting":
-    case "SubmissionFailed":
     case "Confirming":
-    case "ConfirmationFailed":
     case "Advancing":
     case "AdvanceFailed":
       return true;
@@ -255,6 +297,7 @@ export const isTransactionWorkflowLeaveGuarded = (
         findTransaction(
           state.context,
           (transaction) =>
+            transaction.state._tag === "Asked" ||
             transaction.state._tag === "Broadcast" ||
             isTransactionDone(transaction)
         ) !== undefined

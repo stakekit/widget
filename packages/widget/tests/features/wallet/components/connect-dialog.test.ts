@@ -9,6 +9,7 @@ import {
   ConnectDialog,
   ConnectDialogMessage,
   ConnectWallet,
+  ReopenConnectDialog,
 } from "../../../../src/features/wallet/components/connect-dialog.ts";
 import type {
   ConnectPickerEcosystem,
@@ -16,6 +17,8 @@ import type {
 } from "../../../../src/features/wallet/model/connect-picker.ts";
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { evmChainGroup } from "../../../../src/services/wallet/evm-chain-group.ts";
+import { Modal } from "../../../../src/ui/index.ts";
+import { childOf } from "../../../support/child-locator.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { mockConnector } from "../../../support/wallet.ts";
 
@@ -136,6 +139,34 @@ describe("ConnectDialog", () => {
         .resolve(CloseConnectDialog, Component.noop);
     })
   );
+
+  it.effect("opens anew to go back from a pairing link", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ConnectDialog, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare());
+      opened(s);
+      s.send(ConnectDialogMessage.ChangedPairingLink({ link: "wc:pairing@2" }));
+
+      s.send(ConnectDialogMessage.PressedBack())
+        .expectExact(ReopenConnectDialog)
+        .resolve(ReopenConnectDialog, Component.noop);
+    })
+  );
+
+  it.effect("opens on the wallets after a pairing started elsewhere", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(ConnectDialog, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .send(ConnectDialogMessage.ChangedPairingLink({ link: "wc:switch@2" }))
+        .send(ConnectDialogMessage.ChangedPairingLink({ link: null }));
+      // It animates away with the link it showed.
+      assert.isFalse(s.model.pairing);
+      assert.strictEqual(s.model.pairingLink, "wc:switch@2");
+
+      opened(s);
+      assert.isNull(s.model.pairingLink);
+    })
+  );
 });
 
 describe("ConnectDialog view", () => {
@@ -145,7 +176,14 @@ describe("ConnectDialog view", () => {
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(ConnectDialog, {});
         s.shared(WidgetInstanceKey, yield* instanceShare())
-          .given({ open: true, ecosystemId: null, picker, attempt: "Failed" })
+          .given({
+            open: true,
+            ecosystemId: null,
+            picker,
+            attempt: "Failed",
+            pairing: false,
+            pairingLink: null,
+          })
           .expect(Locator.text("All", { exact: true }))
           .toExist()
           .expect(Locator.testId("connect-wallet-evm-wallet"))
@@ -154,6 +192,68 @@ describe("ConnectDialog view", () => {
           .toExist()
           .expect(Locator.attr("role", "alert"))
           .toHaveText(/connect/i);
+      })
+  );
+
+  it.effect("says when the chosen wallet is on a test network", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ConnectDialog, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .given({
+          open: true,
+          ecosystemId: null,
+          picker,
+          attempt: "TestnetWallet",
+          pairing: false,
+          pairingLink: null,
+        })
+        .expect(Locator.attr("role", "alert"))
+        .toHaveText(/test network/);
+    })
+  );
+
+  it.effect("shows a pairing link to copy in place of the wallets", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ConnectDialog, {});
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .given({
+          open: true,
+          ecosystemId: null,
+          picker,
+          attempt: "Pending",
+          pairing: true,
+          pairingLink: "wc:pairing@2",
+        })
+        .expect(Locator.testId("wallet-connect-pairing-link"))
+        .toHaveText("wc:pairing@2")
+        .expect(Locator.attr("role", "status"))
+        .toHaveText(/paste it in your wallet/)
+        .expect(Locator.testId("connect-wallet-evm-wallet"))
+        .toBeAbsent();
+    })
+  );
+
+  it.effect(
+    "shows the pairing link of a network switch, with no wallets to go back to",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ConnectDialog, {});
+        s.shared(WidgetInstanceKey, yield* instanceShare())
+          .given({
+            open: false,
+            ecosystemId: null,
+            picker: { open: false, rows: [] },
+            attempt: "Idle",
+            pairing: true,
+            pairingLink: "wc:switch@2",
+          })
+          .expect(Locator.testId("wallet-connect-pairing-link"))
+          .toHaveText("wc:switch@2");
+        const dialog = s.get(childOf(Modal)) as unknown as {
+          readonly props: { readonly open: boolean; readonly back?: unknown };
+        };
+        assert.isTrue(dialog.props.open);
+        assert.isUndefined(dialog.props.back);
       })
   );
 });

@@ -42,17 +42,17 @@ export const CosmosWalletConnectRecord = Schema.Struct({
   address: Schema.String,
 });
 
-/** The chain an extension wallet last connected on, restored after reload. */
-export const cosmosExtensionChainStorageKey = "cosmos.extensionChain" as const;
-
-export const CosmosExtensionChainRecord = Schema.Struct({
-  connectorId: Schema.String,
-  chainId: Schema.String,
-});
+/**
+ * Holds the chain an extension wallet last connected on, restored after
+ * reload. Each wallet has its own key, so an abandoned connect that is approved
+ * late leaves the connected wallet's alone.
+ */
+export const cosmosExtensionChainStorageKey = (connectorId: string) =>
+  `cosmos.extensionChain.${connectorId}` as const;
 
 export type CosmosStorage = {
   [cosmosWalletConnectStorageKey]: typeof CosmosWalletConnectRecord.Type;
-  [cosmosExtensionChainStorageKey]: typeof CosmosExtensionChainRecord.Type;
+  [key: `cosmos.extensionChain.${string}`]: string;
 };
 
 export type CosmosConnectorStorage = Parameters<

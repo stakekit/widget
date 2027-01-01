@@ -6,6 +6,7 @@ import { WalletCampaignRewards } from "../../../../src/domain/earn/campaign-rewa
 import type { EarnValidator } from "../../../../src/domain/earn/validator.ts";
 import { exactDecimal } from "../../../../src/domain/finance/exact.ts";
 import type { YieldId } from "../../../../src/domain/identity/identifiers.ts";
+import { getPositionValueTotal } from "../../../../src/domain/portfolio/positions.ts";
 import type { PositionCampaignRow } from "../../../../src/features/campaigns/index.ts";
 import {
   earnPositionRow,
@@ -127,12 +128,22 @@ describe("Earn position row", () => {
     (presentation) => {
       expect(rowOf(createItem(), presentation)).toMatchObject({
         title: integrationData.metadata.name,
-        subtitle: "via Validator A",
+        subtitle: "via Validator A + 1 more",
         value: `12.5 ${token.symbol}`,
         subvalue: "≈ $25.00",
       });
     }
   );
+
+  it("names a validator with a blank name by its address", () => {
+    const blank = { ...validator("A", "active"), name: " " };
+    expect(
+      rowOf(
+        createItem({ validators: [blank] } as Partial<PositionItem>),
+        compact
+      )?.subtitle
+    ).toBe("via 0xA");
+  });
 
   it("names the Yield's provider without validators", () => {
     expect(
@@ -239,6 +250,33 @@ describe("Earn position row", () => {
       expect(rowOf(hidden, presentation)?.value).toBe("Hidden");
     }
   );
+
+  it("shows what is revealed beside a balance still hidden", () => {
+    const balances = [
+      yieldBalanceFixture({ amount: "1000", amountUsd: "1000", token }),
+      // An Instant Exit left unfinished: only finishing it reveals it.
+      yieldBalanceFixture({
+        amount: "0",
+        amountRaw: "0",
+        isEncrypted: true,
+        shareAmountRaw: `0x${"ab".repeat(32)}`,
+        token: { ...token, symbol: "cFOO" },
+        type: "withdrawable",
+      }),
+    ].map((balance) => Schema.decodeSync(EarnBalance)(balance));
+    const row = rowOf(
+      createItem({
+        balancesWithAmount: balances,
+        total: getPositionValueTotal(balances),
+      }),
+      compact
+    );
+
+    expect(row).toMatchObject({
+      value: `1,000 ${token.symbol}`,
+      subvalue: "≈ $1,000.00",
+    });
+  });
 
   it("draws every status the Manage tab counts in one tone, apart from In progress", () => {
     const statusOf = (item: PositionItem) => rowOf(item, compact)?.status;

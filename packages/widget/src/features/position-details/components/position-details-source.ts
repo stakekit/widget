@@ -17,7 +17,6 @@ import {
   type EarnBalance,
   getVisibleShares,
 } from "../../../domain/earn/balance.ts";
-import { getYieldCampaignRewards } from "../../../domain/earn/campaign-rewards.ts";
 import { getDisplayedCampaign } from "../../../domain/earn/campaign.ts";
 import { getConfidentialRevealState } from "../../../domain/earn/confidential-vault.ts";
 import { isConfidentialYield } from "../../../domain/earn/confidential.ts";
@@ -241,7 +240,10 @@ export type PositionActionFacts = Readonly<{
   campaign: YieldCampaignView | null;
   entryReads: Pick<QueryResults, "positions" | "campaignRewards">;
   impact: "unavailable" | "refreshing" | "ready";
-  /** False when the position is as last read, its yield unchecked since. */
+  /**
+   * False when the position is as last read: its yield is unchecked since, or
+   * the last refresh failed as a whole.
+   */
   upToDate: boolean;
   page: PositionDetailsPageState;
   integration: EarnYieldWithProvider | null;
@@ -331,6 +333,9 @@ export const positionDetailsSources = ({
           )
     )
   );
+  const upToDate =
+    checked &&
+    (position._tag !== "Ready" || Option.isNone(position.refreshFailure));
   const balances = presentedValue(position);
   const balancesByType = balances
     ? toPositionBalancesByType(balances.balances)
@@ -351,10 +356,11 @@ export const positionDetailsSources = ({
           balanceRewardRate: balances?.rewardRate ?? null,
           getShownCampaign: () => campaign?.campaign ?? null,
           canEarnCampaign: () => {
+            // An ended campaign's standing says nothing of the shown one's.
             const status = Option.getOrNull(
-              Option.map(AsyncResult.value(queries.campaignRewards), (page) =>
-                getYieldCampaignRewards(page.items ?? [], integration.id)
-              )
+              AsyncResult.value(queries.campaignRewards)
+            )?.items?.find(
+              ({ campaignId }) => campaignId === campaign?.campaign.id
             )?.qualification?.status;
             return status !== "not_eligible" && status !== "below_threshold";
           },
@@ -374,8 +380,8 @@ export const positionDetailsSources = ({
       positions: queries.positions,
       campaignRewards: queries.campaignRewards,
     },
-    impact: impactStatus(queries.positions, checked),
-    upToDate: checked,
+    impact: impactStatus(queries.positions, upToDate),
+    upToDate,
     page: resolvePositionDetailsPageState({
       checked,
       position,

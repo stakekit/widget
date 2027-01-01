@@ -2,6 +2,8 @@ import { createConnector } from "@wagmi/core";
 import { Array as EArray, Effect, Option, Stream } from "effect";
 import type { Chain } from "viem/chains";
 
+import { cachedSuccess } from "../../../../../shared/effect/cached-success.ts";
+import { isWalletRejection } from "../../../wallet-cancellation.ts";
 import type {
   WalletDetailsParams,
   WalletList,
@@ -28,7 +30,9 @@ import {
 import { type EncodeSignedExtrinsic, makeSubstrateSigner } from "./signer.ts";
 import {
   configMeta,
+  connectedChainStorageKey,
   type ExtraProps,
+  NoSharedAccountError,
   type StorageItem,
   substrateSigningError,
   type SubstrateWallet,
@@ -75,12 +79,17 @@ const createSubstrateConnector = ({
     // The chain whose approved accounts this connection exposes.
     const state: { chainId: number | undefined } = { chainId: undefined };
     const currentChainId = () => state.chainId ?? getFirstFilteredChain().id;
+    const storageKey = connectedChainStorageKey(id);
     const events = makeWagmiConnectorEvents(config.emitter);
     const accounts = followAccounts(events);
     const wallet = makeWallet({
       onAccountsChanged: () => {
         const shared = wallet.getAccounts(currentChainId());
-        if (shared.length === 0) state.chainId = undefined;
+        if (shared.length === 0) {
+          state.chainId = undefined;
+          // Restoring would ask the user for access again.
+          void config.storage?.removeItem(storageKey);
+        }
         accounts.reported(shared);
       },
     });
@@ -101,14 +110,27 @@ const createSubstrateConnector = ({
       connect: async (args) => {
         config.emitter.emit("message", { type: "connecting" });
 
-        await wallet.connect({
-          isReconnecting: args?.isReconnecting ?? false,
-        });
+        await wallet
+          .connect({ isReconnecting: args?.isReconnecting ?? false })
+          .catch(async (error: unknown) => {
+            // The extension asked, as it no longer allows the site or shares
+            // no account with it: only once.
+            if (
+              args?.isReconnecting &&
+              (isWalletRejection(error) ||
+                error instanceof NoSharedAccountError)
+            )
+              await config.storage?.removeItem(storageKey);
+            throw error;
+          });
 
-        // The requested chain if the wallet approved accounts on it, else the
-        // first configured chain it did.
+        // The requested or restored chain if the wallet approved accounts on
+        // it, else the first configured chain it did.
+        const preferredChainId = args?.isReconnecting
+          ? await config.storage?.getItem(storageKey)
+          : args?.chainId;
         const candidates = [
-          ...filteredChains.filter((chain) => chain.id === args?.chainId),
+          ...filteredChains.filter((chain) => chain.id === preferredChainId),
           ...filteredChains,
         ];
         for (const chain of candidates) {
@@ -116,8 +138,7 @@ const createSubstrateConnector = ({
           if (shared.length === 0) continue;
 
           state.chainId = chain.id;
-          await config.storage?.removeItem("substrate.disconnected");
-          await config.storage?.setItem("substrate.lastConnectedId", id);
+          await config.storage?.setItem(storageKey, chain.id);
 
           accounts.connected(shared);
           return wagmiConnectResult(args?.withCapabilities, shared, chain.id);
@@ -128,8 +149,7 @@ const createSubstrateConnector = ({
       disconnect: async () => {
         state.chainId = undefined;
         accounts.disconnected();
-        await config.storage?.setItem("substrate.disconnected", true);
-        await config.storage?.removeItem("substrate.lastConnectedId");
+        await config.storage?.removeItem(storageKey);
         await wallet.disconnect();
       },
       getAccounts: async () =>
@@ -153,23 +173,14 @@ const createSubstrateConnector = ({
           accounts: toWagmiAccounts(shared),
           chainId: chainToSwitchTo.id,
         });
+        await config.storage?.setItem(storageKey, chainToSwitchTo.id);
 
         return chainToSwitchTo;
       },
       getChainId: async () => currentChainId(),
-      isAuthorized: async () => {
-        const isDisconnected = await config.storage?.getItem(
-          "substrate.disconnected"
-        );
-
-        if (isDisconnected) return false;
-
-        const lastConnectedId = await config.storage?.getItem(
-          "substrate.lastConnectedId"
-        );
-
-        return lastConnectedId === id && (await wallet.canRestore());
-      },
+      isAuthorized: async () =>
+        Boolean(await config.storage?.getItem(storageKey)) &&
+        (await wallet.canRestore()),
       ...events,
       getProvider: async () => wallet,
       $filteredChains: Stream.succeed(filteredChains),
@@ -186,7 +197,7 @@ export const getSubstrateConnectors = ({
   readonly runWalletEffect: RunWalletEffect;
 }): Effect.Effect<WalletList[number]> =>
   Effect.gen(function* () {
-    const encodeSignedExtrinsic = yield* Effect.cached(loadExtrinsicEncoder);
+    const encodeSignedExtrinsic = yield* cachedSuccess(loadExtrinsicEncoder);
 
     return buildSubstrateWalletGroup({
       chains,
@@ -218,8 +229,7 @@ const buildSubstrateWalletGroup = ({
     id: "substrate",
   };
 
-  // Keeps the id LunoKit's WalletConnect connector used, so stored
-  // `substrate.lastConnectedId` values keep restoring.
+  // LunoKit's id for it, which hosts' wallet settings use.
   const walletConnectId = "walletconnect";
   const walletConnectName = "WalletConnect";
 

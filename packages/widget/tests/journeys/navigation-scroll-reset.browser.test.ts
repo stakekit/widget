@@ -11,6 +11,7 @@ import { settles } from "../support/list-rows.ts";
 import { setup } from "./staking-flow/setup.ts";
 import { mountWidget } from "./support/mount-widget.ts";
 import { describe, expect, it } from "./support/test-extend.ts";
+import { setup as positionSetup } from "./trust-incentive-apy/setup.ts";
 
 describe("Navigation scroll reset", () => {
   it.for([
@@ -129,6 +130,49 @@ describe("Navigation scroll reset", () => {
     await app.getByRole("button", { name: "Back" }).click();
     await expect.element(app.getByTestId("number-input")).toHaveValue("0.1");
     await expect.poll(() => window.scrollY).toBe(windowTop);
+  });
+
+  // Journeys run under reduced motion, where one page replaces another at once.
+  it("Compact: Back twice, from Review, restores the position, then Manage", async ({
+    worker,
+  }) => {
+    await page.viewport(420, 400);
+    const { customConnectors } = await positionSetup(worker, {
+      editableAmounts: true,
+    });
+    const app = await mountWidget(
+      { layout: "compact" },
+      { wallets: customConnectors }
+    );
+    await app.getByRole("tab", { name: "Manage", exact: true }).click();
+    const position = app.getByText("Trust USDA Earn").first();
+    await expect.element(position).toBeVisible();
+    window.scrollTo(0, 40);
+    await expect.poll(() => window.scrollY).toBe(40);
+    await position.click();
+    await expect.element(app.getByTestId("position-summary")).toBeVisible();
+    await expect.poll(() => window.scrollY).toBe(0);
+
+    await userEvent.click(app.getByRole("textbox", { name: "Amount" }));
+    await userEvent.keyboard("{Control>}a{/Control}{Backspace}1");
+    const withdraw = app.getByRole("button", { name: "Withdraw" }).last();
+    await expect.element(withdraw).toBeEnabled();
+    withdraw.element().scrollIntoView({ block: "center" });
+    const formTop = window.scrollY;
+    expect(formTop).toBeGreaterThan(40);
+    await withdraw.click();
+    await expect
+      .element(app.getByRole("button", { name: "Confirm", exact: true }))
+      .toBeInTheDocument();
+    await expect.poll(() => window.scrollY).toBe(0);
+
+    const back = app.getByRole("button", { name: "Back", exact: true });
+    await back.click();
+    await expect.element(app.getByTestId("position-summary")).toBeVisible();
+    await expect.poll(() => window.scrollY).toBe(formTop);
+    await back.click();
+    await expect.element(position).toBeVisible();
+    await expect.poll(() => window.scrollY).toBe(40);
   });
 
   it("keeps the window in place while Dashboard opens Review beside the details", async ({

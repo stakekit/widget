@@ -25,7 +25,13 @@ import { TransactionExecutions } from "../../../services/transaction-workflow/tr
 import type { TransactionWorkflowInput } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
 import type { NormalizedWalletState } from "../../../services/wallet/wallet-state.ts";
-import { ErrorState, Spinner, Stack } from "../../../ui/index.ts";
+import {
+  ErrorState,
+  PaneTransition,
+  Spinner,
+  Stack,
+  VisuallyHidden,
+} from "../../../ui/index.ts";
 import { trackEvent } from "../../tracking/views.ts";
 import { slowStepSubscription } from "../../transaction-steps/views.ts";
 import { PageContainer } from "../../widget-shell/views.ts";
@@ -42,6 +48,7 @@ import {
   TransactionFlowPageHeader,
   type TransactionFlowTrail,
 } from "./flow-page-header.ts";
+import type { FlowPageView } from "./steps-page.ts";
 
 export class RetryExecution extends Command.Service<RetryExecution>()(
   "@stakekit/widget/features/transaction-flow/RetryExecution",
@@ -88,8 +95,9 @@ type FlowStage<
   : never;
 
 /**
- * Whether a transaction went out that a new action would repeat. A Direct
- * Transaction alone doesn't count: its Ledger resumes it from Review.
+ * Whether a transaction went out, or its wallet can still send it, that a new
+ * action would repeat. A Direct Transaction alone doesn't count: its Ledger
+ * and its open request resume it from Review.
  */
 const sentAction = (state: TransactionExecution | null) =>
   state !== null &&
@@ -110,6 +118,7 @@ export const defineTransactionFlow = <
   intake: intakeSchema,
   source: sourceSchema,
   ownerOf,
+  sameAction,
   finished,
 }: Readonly<{
   name: "borrow-flow" | "yield-flow";
@@ -118,6 +127,11 @@ export const defineTransactionFlow = <
   intake: Intake;
   source: Source;
   ownerOf: (intake: Intake["Type"]) => WalletScopeOwner;
+  /**
+   * Whether confirming either would do the same, whatever figures they show:
+   * those are read again while the flow runs.
+   */
+  sameAction: (one: Intake["Type"], other: Intake["Type"]) => boolean;
   finished: (state: TransactionExecution) => boolean;
 }>) => {
   type FlowRoute = Routes["Type"];
@@ -241,9 +255,18 @@ export const defineTransactionFlow = <
     host: Host
   ) => {
     const place = places.get(route._tag);
+    // The last page still draws its exit, but its Execution ends here: it must
+    // not ask the wallet for another step once the user left.
     if (place === undefined) {
       return {
-        model: { ...model, route, ending: null, slowStep: null, leaving: null },
+        model: {
+          ...model,
+          route,
+          handoff: null,
+          ending: null,
+          slowStep: null,
+          leaving: null,
+        },
         commands: [],
       };
     }
@@ -278,14 +301,18 @@ export const defineTransactionFlow = <
     route: FlowRoute,
     host: Host
   ) => {
-    const { ending, review } = model;
+    const { ending, intake, review } = model;
     if (ending !== null && places.has(route._tag) && !samePath(route, ending)) {
       return { model: { ...model, route }, commands: [] };
     }
     const left = places.get(model.route._tag);
-    // Another Review, such as another collateral's, starts another Session.
+    const arriving = host.intakeOf(route);
+    // A Review of the Session's action is the one it left, also one opened
+    // anew with other figures. Another action's, such as another
+    // collateral's, starts another Session.
     const returned =
-      review !== null && routes.print(route) === routes.print(review);
+      (review !== null && routes.print(route) === routes.print(review)) ||
+      (intake !== null && arriving !== null && sameAction(arriving, intake));
     if (!returned || left === undefined || left.page === "Review") {
       return arrive(model, route, host);
     }
@@ -494,7 +521,8 @@ export const defineTransactionFlow = <
    * The page the flow shows, or shows while it leaves: the flow's own Review,
    * Steps and Complete, each given its header under a `trail`. Steps without
    * figures yet, and an Execution that can't start, look the same in every
-   * flow.
+   * flow. One status region outlives them, so what a page says as it changes
+   * is announced, the change to Complete included.
    */
   const page = <M, Review, Steps, Complete>(
     h: Html.H<M | Message>,
@@ -505,6 +533,7 @@ export const defineTransactionFlow = <
       trail,
       translator,
       wallet,
+      reviewKey = "Review",
       review,
       steps,
       complete,
@@ -515,15 +544,17 @@ export const defineTransactionFlow = <
       trail: TransactionFlowTrail | null;
       translator: Translator;
       wallet: NormalizedWalletState;
+      /** Tells one Review from another that can replace it in place. */
+      reviewKey?: string | undefined;
       review: (
         header: View.Input<M | Message>
-      ) => View.Content<M | Message, Review>;
+      ) => FlowPageView<M | Message, Review>;
       steps: (
         shown: Readonly<{
           intake: Intake["Type"];
           source: Source["Type"];
           state: TransactionExecution;
-          /** What `TransactionFlowStepsPage` takes of the Session. */
+          /** What `transactionFlowStepsPage` takes of the Session. */
           session: Readonly<{
             header: View.Input<M | Message>;
             execution: TransactionExecution;
@@ -534,7 +565,7 @@ export const defineTransactionFlow = <
           }>;
           leave: Readonly<{ open: boolean; onLeave: Message; onStay: Message }>;
         }>
-      ) => View.Content<M | Message, Steps>;
+      ) => FlowPageView<M | Message, Steps>;
       complete: (
         shown: Readonly<{
           header: View.Input<M | Message>;
@@ -542,9 +573,9 @@ export const defineTransactionFlow = <
           state: TransactionExecution;
           owner: WalletScopeKey;
         }>
-      ) => View.Content<M | Message, Complete>;
+      ) => FlowPageView<M | Message, Complete>;
     }>
-  ): View.Content<M | Message, Review | Steps | Complete> => {
+  ) => {
     const { t } = translator;
     const { intake, source, state } = model;
     const shown = pageOf(model.shown);
@@ -560,49 +591,70 @@ export const defineTransactionFlow = <
             : Message.PressedBack(),
         translator,
       });
-    if (shown === "Review") return review(header);
-    if (shown === "Steps" && model.failed) {
-      return PageContainer(h, { testId: stepsTestId }).children(
-        ErrorState(h, {
-          title: t("transaction_steps.execution_unavailable.title"),
-          body: t("transaction_steps.execution_unavailable.description"),
-          action: {
-            label: t("shared.continue"),
-            onPress: Message.PressedLeaveUnavailable(),
-          },
-          fill: true,
-        })
+    // A failure and the wait for the first figures announce themselves.
+    const silent = <R>(
+      content: View.Content<M | Message, R>
+    ): FlowPageView<M | Message, R> => ({ content, status: "" });
+    const current = (): FlowPageView<
+      M | Message,
+      Review | Steps | Complete
+    > => {
+      if (shown === "Review") return review(header);
+      if (shown === "Steps" && model.failed) {
+        return silent(
+          PageContainer(h, { testId: stepsTestId }).children(
+            ErrorState(h, {
+              title: t("transaction_steps.execution_unavailable.title"),
+              body: t("transaction_steps.execution_unavailable.description"),
+              action: {
+                label: t("shared.continue"),
+                onPress: Message.PressedLeaveUnavailable(),
+              },
+              fill: true,
+            })
+          )
+        );
+      }
+      if (intake !== null && state !== null) {
+        if (shown === "Complete" && owner !== null) {
+          return complete({ header, intake, state, owner });
+        }
+        if (shown === "Steps" && source !== null) {
+          return steps({
+            intake,
+            source,
+            state,
+            session: {
+              header,
+              execution: state,
+              slowStepId: model.slowStep,
+              wallet: signingWallet(wallet),
+              onRetry: Message.PressedRetry(),
+              onExit: Message.PressedBack(),
+            },
+            leave: {
+              open: model.leaving !== null,
+              onLeave: Message.ConfirmedLeave(),
+              onStay: Message.CancelledLeave(),
+            },
+          });
+        }
+      }
+      return silent(
+        PageContainer(h, { testId: stepsTestId }).children(
+          Stack(h, { align: "center", justify: "center", grow: true }).children(
+            Spinner(h, { size: "lg", label: t("transaction_steps.starting") })
+          )
+        )
       );
-    }
-    if (intake !== null && state !== null) {
-      if (shown === "Complete" && owner !== null) {
-        return complete({ header, intake, state, owner });
-      }
-      if (shown === "Steps" && source !== null) {
-        return steps({
-          intake,
-          source,
-          state,
-          session: {
-            header,
-            execution: state,
-            slowStepId: model.slowStep,
-            wallet: signingWallet(wallet),
-            onRetry: Message.PressedRetry(),
-            onExit: Message.PressedBack(),
-          },
-          leave: {
-            open: model.leaving !== null,
-            onLeave: Message.ConfirmedLeave(),
-            onStay: Message.CancelledLeave(),
-          },
-        });
-      }
-    }
-    return PageContainer(h, { testId: stepsTestId }).children(
-      Stack(h, { align: "center", justify: "center", grow: true }).children(
-        Spinner(h, { size: "lg", label: t("transaction_steps.starting") })
-      )
+    };
+    const { content, status } = current();
+    return Stack(h, { grow: true }).children(
+      VisuallyHidden(h, { role: "status" }).children(status),
+      PaneTransition(h, {
+        pageKey: shown === "Review" ? reviewKey : (shown ?? ""),
+        content,
+      })
     );
   };
 

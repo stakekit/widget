@@ -5,7 +5,13 @@ import type { TransactionHash } from "../../../domain/identity/identifiers.ts";
 import type { TransactionExecution } from "../../../services/transaction-workflow/transaction-execution.ts";
 import type { TransactionPhaseProgress } from "../../../services/transaction-workflow/transaction-workflow-model.ts";
 import type { Translator } from "../../../services/translation/widget-translation.ts";
-import { Button, ExternalLink, Stack, Text } from "../../../ui/index.ts";
+import {
+  Button,
+  ExternalLink,
+  Notice,
+  Stack,
+  Text,
+} from "../../../ui/index.ts";
 import { LeaveConfirmationDialog } from "../../leave-confirmation/views.ts";
 import {
   describeTransactionFailure,
@@ -15,6 +21,7 @@ import {
   type TransactionStep,
   TransactionSteps,
   type TransactionStepsDetail,
+  transactionStepsStatus,
   type TransactionStepsWallet,
 } from "../../transaction-steps/views.ts";
 import { PageContainer, PageCtaButton } from "../../widget-shell/views.ts";
@@ -42,17 +49,27 @@ type LeaveQuestion<M> = Readonly<{
   open: boolean;
   /** Leaving lets the Execution be continued from Activity. */
   resumable: boolean;
+  /** The Confidential Token the action's tokens are already wrapped into. */
+  wrappedToken?: string | null | undefined;
   onLeave: M;
   onStay: M;
 }>;
 
+/** A page of a flow, and what the flow's status region says while it shows. */
+export type FlowPageView<M, R = never> = Readonly<{
+  content: View.Content<M, R>;
+  status: string;
+}>;
+
 /**
  * A flow's Steps page, worded the same in every flow: the transactions with
- * what failed on its step only, a retry, and Cancel, or Leave once anything
- * was sent. Leaving while the Execution is leave-guarded asks first: the
- * flow blocks the navigation and opens `leave`.
+ * what failed on its step only, or under them when no step owns it, such as
+ * preparing the ones to follow, a retry, and Cancel, or Leave once anything
+ * was sent or the wallet was asked to. Leaving while the Execution is
+ * leave-guarded asks first: the flow blocks the navigation and opens `leave`.
+ * Its status is where the transactions stand.
  */
-export const TransactionFlowStepsPage = <M, R = never>(
+export const transactionFlowStepsPage = <M, R = never>(
   h: Html.H<M>,
   {
     translator,
@@ -65,7 +82,7 @@ export const TransactionFlowStepsPage = <M, R = never>(
     status,
     rows,
     numbered,
-    execution: { failure: problem, retryable, sent },
+    execution: { failure: problem, retryable, sent, walletRequest },
     slowStepId,
     onRetry,
     onExit,
@@ -92,20 +109,23 @@ export const TransactionFlowStepsPage = <M, R = never>(
     rows: ReadonlyArray<TransactionFlowStepsRow>;
     /** Unnumbered steps show no index. */
     numbered: boolean;
-    execution: Pick<TransactionExecution, "failure" | "retryable" | "sent">;
+    execution: Pick<
+      TransactionExecution,
+      "failure" | "retryable" | "sent" | "walletRequest"
+    >;
     /** The step sent to the network for longer than usual; null for none. */
     slowStepId: string | null;
     /** Retries the failed step when the workflow allows it. */
     onRetry: M;
-    /** Cancel, or Leave once anything was sent. */
+    /** Cancel, or Leave once anything was or may be sent. */
     onExit: M;
     summary?: Parameters<typeof TransactionSteps<M>>[1]["summary"];
     details: ReadonlyArray<TransactionStepsDetail<M>>;
     wallet: TransactionStepsWallet | null;
     leave: LeaveQuestion<M>;
   }>
-) => {
-  const { t } = translator;
+): FlowPageView<M, R> => {
+  const { t, language: locale } = translator;
   // One surface for what failed: its step, with the wallet's or API's own
   // words after the plain message.
   const failure = describeTransactionFailure(t, problem);
@@ -135,24 +155,35 @@ export const TransactionFlowStepsPage = <M, R = never>(
         done: row.done,
         external: row.external ?? null,
         failure: stepFailure,
+        locale,
         phases: row.phases,
+        proposed: walletRequest === "proposed",
         slow: row.id === slowStepId,
       })),
   }));
 
+  const onStep = steps.some(
+    ({ state }) => state === "failed" || state === "cancelled"
+  );
+  const flowFailure = onStep ? undefined : stepFailure?.message;
+
   // A request the host holds: where to follow it, and whether leaving is safe.
   const external = rows.find((row) => row.external)?.external ?? null;
   const requestUrl = external?.progress?.url;
-  const sentNote =
-    external === null
-      ? t("steps.sent_note")
-      : t(
-          external.registered
-            ? "steps.external.leave_note"
-            : "steps.external.recording_note"
-        );
+  const sentNote = (() => {
+    if (external !== null) {
+      return t(
+        external.registered
+          ? "steps.external.leave_note"
+          : "steps.external.recording_note"
+      );
+    }
+    return t(
+      walletRequest === null ? "steps.sent_note" : "steps.open_request_note"
+    );
+  })();
 
-  return PageContainer(h, { testId }).children(
+  const content = PageContainer(h, { testId }).children(
     Stack(h, { gap: 16 }).children(
       header,
       caption === undefined
@@ -169,6 +200,13 @@ export const TransactionFlowStepsPage = <M, R = never>(
           wallet,
           summary,
           details,
+        }),
+      // The flow's status region announces it.
+      flowFailure !== undefined &&
+        Notice(h, {
+          tone: "danger",
+          body: flowFailure,
+          testId: "steps-failure",
         }),
       requestUrl &&
         Text(h, { as: "p", variant: "caption" }).children(
@@ -200,7 +238,7 @@ export const TransactionFlowStepsPage = <M, R = never>(
                 variant: "secondary",
               }
             : null,
-        // Why there is no Cancel once a transaction is sent.
+        // Why there is no Cancel once a transaction is or may be sent.
         notice: sent
           ? Text(h, {
               as: "p",
@@ -211,6 +249,14 @@ export const TransactionFlowStepsPage = <M, R = never>(
           : undefined,
       })
     ),
-    LeaveConfirmationDialog(h, { translator, ...leave })
+    LeaveConfirmationDialog(h, {
+      translator,
+      ...leave,
+      requestOpen: walletRequest !== null,
+    })
   );
+  return {
+    content,
+    status: flowFailure ?? transactionStepsStatus(translator, steps, wallet),
+  };
 };

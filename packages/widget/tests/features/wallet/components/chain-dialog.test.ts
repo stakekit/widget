@@ -21,6 +21,8 @@ import { WalletKey } from "../../../../src/features/wallet/components/wallet-key
 import { WidgetInstanceKey } from "../../../../src/features/widget-instance/index.ts";
 import { toWagmiChainId } from "../../../../src/services/wallet/internal/wagmi-seam.ts";
 import type { Chain } from "../../../../src/services/wallet/wallet-descriptors.ts";
+import { Modal } from "../../../../src/ui/index.ts";
+import { childOf } from "../../../support/child-locator.ts";
 import { instanceShare } from "../../../support/instance-share.ts";
 import { connectedWallet, walletShare } from "../../../support/wallet.ts";
 
@@ -40,6 +42,20 @@ const onTwoCosmosChains = walletShare(
 const onTwoChains = walletShare(
   connectedWallet({ connectorChains: [mainnet, avalanche] })
 );
+
+/** The network dialog open, with nothing chosen, held or guarded. */
+const opened = {
+  open: true,
+  following: true,
+  query: "",
+  selection: {},
+  chain: null,
+  icon: null,
+  guarded: false,
+  requestOpen: false,
+  held: null,
+  pairing: false,
+} as const;
 
 describe("ChainModal", () => {
   it.effect("opens from its pill and closes on request", () =>
@@ -81,7 +97,12 @@ describe("ChainModal", () => {
         const s = yield* Story.make(ChainModal, { size: "sm" });
         s.shared(WidgetInstanceKey, yield* instanceShare())
           .shared(WalletKey, onTwoChains)
-          .send(ChainModalMessage.ChangedLeaveGuarded({ guarded: true }))
+          .send(
+            ChainModalMessage.ChangedLeaveGuarded({
+              guarded: true,
+              requestOpen: false,
+            })
+          )
           .send(ChainModalMessage.ChoseChain({ chainId: avalanche.id }))
           .expectNone();
         assert.deepStrictEqual(s.model.held, {
@@ -163,20 +184,50 @@ describe("ChainModal view", () => {
               connectedWallet({ chain: mainnet, connectorChains: [avalanche] })
             )
           )
-          .given({
-            open: true,
-            following: true,
-            query: "",
-            selection: { failedChainId: avalanche.id },
-            chain: null,
-            icon: null,
-            guarded: false,
-            held: null,
-          })
+          .given({ ...opened, selection: { failedChainId: avalanche.id } })
           .expect(Locator.text("Wrong network", { exact: false }))
           .toExist()
           .expect(Locator.text("Couldn't switch. Try again", { exact: true }))
           .toExist();
+      })
+  );
+
+  it.effect("says the open request outlives a network switch", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(ChainModal, { size: "sm" });
+      s.shared(WidgetInstanceKey, yield* instanceShare())
+        .shared(WalletKey, onTwoChains)
+        .given({
+          ...opened,
+          guarded: true,
+          requestOpen: true,
+          held: { _tag: "SelectChain", chainId: avalanche.id },
+        })
+        .expect(Locator.testId("leave-confirmation"))
+        .toHaveText(/still open in your wallet and can still be approved/);
+    })
+  );
+
+  it.effect.each([false, true])(
+    "steps aside only while a switch's pairing link shows (%s)",
+    (pairing) =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(ChainModal, { size: "sm" });
+        s.shared(WidgetInstanceKey, yield* instanceShare())
+          .shared(WalletKey, onTwoChains)
+          .given({
+            ...opened,
+            selection: { pendingChainId: avalanche.id },
+            pairing,
+          });
+        const dialog = s.get(childOf(Modal)) as unknown as {
+          readonly props: {
+            readonly open: boolean;
+            readonly suspended: boolean;
+          };
+        };
+        // Hidden, it keeps the switch it is waiting for.
+        assert.deepInclude(dialog.props, { open: true, suspended: pairing });
       })
   );
 });
@@ -198,16 +249,7 @@ describe("Choosing a network in the rendered sheet", () => {
           const s = yield* HtmlScene.make(ChainModal, { size: "sm" });
           s.shared(WidgetInstanceKey, yield* instanceShare())
             .shared(WalletKey, wallet)
-            .given({
-              open: true,
-              following: true,
-              query: "",
-              selection: {},
-              chain: null,
-              icon: null,
-              guarded: false,
-              held: null,
-            })
+            .given(opened)
             .click(Locator.testId(`wallet-chain-${other}`))
             .expectExact(SelectChain.make({ chainId: other }))
             .resolve(SelectChain, Component.noop)

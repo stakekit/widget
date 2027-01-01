@@ -43,11 +43,12 @@ import {
   type StellarWalletClient,
   type StellarWalletId,
 } from "../../src/services/wallet/internal/platform/stellar-wallets-kit-platform.ts";
+import { makeSolanaMobileAdapter } from "../../src/services/wallet/internal/runtime/solana-mobile-adapter.ts";
 import { WalletConnectSolanaAdapter } from "../../src/services/wallet/internal/runtime/solana-wallet-connect-adapter.ts";
 import {
   type Chain,
   connectorsForWallets,
-  type WalletDescriptor,
+  type CreateWalletDescriptor,
   type WalletList,
 } from "../../src/services/wallet/wallet-descriptors.ts";
 import { WalletModal } from "../../src/services/wallet/wallet-modal.ts";
@@ -62,6 +63,7 @@ import {
   tonPayload,
   tronPayload,
 } from "../fixtures/payloads.ts";
+import { installMobileWallet } from "./mobile-wallet.ts";
 import { runWalletEffect } from "./run-wallet-effect.ts";
 import { makeFakeEvmProvider } from "./wallet-connect-evm-provider.ts";
 import {
@@ -70,6 +72,7 @@ import {
   unusedWalletConnectProtocol,
   walletConnectSession,
 } from "./wallet-connect.ts";
+import { stubWalletModal } from "./wallet-modal.ts";
 import {
   evmAccount,
   evmHash,
@@ -77,6 +80,7 @@ import {
   makeAnswer,
   makeEvents,
   safeApp,
+  StillPageObserver,
   tonConnect,
   tronLedger,
 } from "./wallet-sdk-fakes.ts";
@@ -126,8 +130,9 @@ export const stubPage = Effect.acquireRelease(
     vi.stubGlobal("window", page);
     vi.stubGlobal(
       "document",
-      Object.assign(new EventTarget(), { readyState: "complete" })
+      Object.assign(new EventTarget(), { body: {}, readyState: "complete" })
     );
+    vi.stubGlobal("MutationObserver", StillPageObserver);
     return page as typeof page & Record<string, unknown>;
   }),
   () => Effect.sync(() => vi.unstubAllGlobals())
@@ -142,21 +147,17 @@ const walletOptions = { appName: "Yield", projectId: "test" };
 
 /** The factory of the list's wallet `id`, or of its first wallet. */
 const onlyConnector = (list: WalletList[number], id?: string) => {
-  let wallet: WalletDescriptor | undefined;
-  // Creates no wallet past the one asked for: some poll the page for theirs.
-  for (const create of list.wallets) {
-    const next = create(walletOptions);
-    if (id !== undefined && next.id !== id) continue;
-    wallet = next;
-    break;
-  }
-  if (!wallet) throw new Error(`No wallet ${id ?? "in the list"}`);
-  const chosen = wallet;
+  // As the Wallet Controller does, describes a wallet once to read its ID and
+  // again to build its connector.
+  const chosen: CreateWalletDescriptor | undefined = list.wallets.find(
+    (create) => id === undefined || create(walletOptions).id === id
+  );
+  if (!chosen) throw new Error(`No wallet ${id ?? "in the list"}`);
   const [factory] = connectorsForWallets(
-    [{ ...list, wallets: [() => chosen] }],
+    [{ ...list, wallets: [chosen] }],
     walletOptions
   );
-  if (!factory) throw new Error(`No connector for ${wallet.id}`);
+  if (!factory) throw new Error(`No connector for ${id ?? "the wallet"}`);
   return factory;
 };
 
@@ -299,6 +300,7 @@ export const evmWalletConnect: MakeSignerWallet = Effect.sync(() => {
     },
     runWalletEffect,
     walletConnectProvider: async () => Object.assign(provider, { request }),
+    walletModal: stubWalletModal(),
   });
   return {
     ...evmWallet,
@@ -489,6 +491,7 @@ export const cardanoExtension: MakeSignerWallet = Effect.gen(function* () {
         name: "Eternl",
         icon: "data:image/svg+xml,Eternl",
         apiVersion: "0.1.0",
+        isEnabled: async () => true,
         enable: async () => ({
           // Mainnet enterprise address: header 0x61 and a key hash.
           getUsedAddresses: async () => [`61${"00".repeat(28)}`],
@@ -725,7 +728,9 @@ const solanaSignedOnly = {
 const solanaConnection = new Connection("https://api.mainnet-beta.solana.com");
 const solanaConnector = (
   adapter: SolanaAdapter,
-  source: "fallback" | "standard"
+  source: "fallback" | "standard",
+  // Only the Mobile Wallet Adapter shows dialogs of its own.
+  walletModal = stubWalletModal()
 ) =>
   onlyConnector(
     getSolanaConnectors({
@@ -738,15 +743,20 @@ const solanaConnector = (
         },
       ],
       connection: solanaConnection,
+      runWalletEffect,
       walletCatalogue: "default",
+      walletModal,
     })
   );
 
 /** A Wallet Standard extension, over the SDK's own adapter. */
 export const solanaStandardWallet = ({
   broadcasts,
+  accountBroadcasts = broadcasts,
 }: {
   readonly broadcasts: boolean;
+  /** Whether the wallet also sends for the connected account. */
+  readonly accountBroadcasts?: boolean;
 }): MakeSignerWallet =>
   Effect.gen(function* () {
     const answer = makeAnswer();
@@ -756,7 +766,10 @@ export const solanaStandardWallet = ({
       address,
       publicKey: new PublicKey(address).toBytes(),
       chains: ["solana:mainnet"],
-      features: [...(broadcasts ? [signAndSendFeature] : []), signFeature],
+      features: [
+        ...(accountBroadcasts ? [signAndSendFeature] : []),
+        signFeature,
+      ],
     });
     let accounts = [account(solanaAddress)];
     const wallet = {
@@ -807,7 +820,7 @@ export const solanaStandardWallet = ({
     };
     return {
       ...solanaWallet,
-      ...(broadcasts ? {} : { signed: solanaSignedOnly }),
+      ...(accountBroadcasts ? {} : { signed: solanaSignedOnly }),
       connector: solanaConnector(adapter, "standard"),
       decline: answer.decline,
       requests: answer.requests,
@@ -879,6 +892,39 @@ export const phantomWallet: MakeSignerWallet = Effect.map(
   ({ wallet }) => wallet
 );
 
+/** A wallet app on Android, over the SDK's own adapter and protocol. */
+export const makeSolanaMobile = Effect.map(WalletModal, (walletModal) => {
+  const app = installMobileWallet({
+    account: solanaPayer.publicKey.toBytes(),
+    signature: solanaSignatureBytes,
+  });
+  const adapter = makeSolanaMobileAdapter({
+    appIdentityUri: "https://host.test",
+    cluster: "mainnet-beta",
+    runWalletEffect,
+  });
+  return {
+    app,
+    wallet: {
+      ...solanaWallet,
+      connector: solanaConnector(adapter, "fallback", walletModal),
+      decline: app.answer.decline,
+      requests: app.answer.requests,
+      declineConnect: app.access.decline,
+      holdConnect: app.access.hold,
+      switchAccount: undefined,
+      disconnect: app.revoke,
+      listeners: () =>
+        adapter.listenerCount("connect") + adapter.listenerCount("disconnect"),
+    } satisfies SignerWallet,
+  };
+});
+
+export const solanaMobileWallet: MakeSignerWallet = Effect.map(
+  makeSolanaMobile,
+  ({ wallet }) => wallet
+);
+
 export const solanaWalletConnect: MakeSignerWallet = Effect.gen(function* () {
   const fixture = yield* walletConnect({
     namespace: "solana",
@@ -941,11 +987,16 @@ const tronWallet = {
 const tronWallets = ["tronLink", "tronWc", "tronBg", "tronLedger"] as const;
 const tronConnector = (
   id: (typeof tronWallets)[number],
-  protocol = unusedWalletConnectProtocol
+  {
+    protocol = unusedWalletConnectProtocol,
+    // Only the Ledger SDK shows dialogs of its own.
+    walletModal = stubWalletModal(),
+  } = {}
 ) => {
   const list = getTronConnectors({
     runWalletEffect,
     walletConnectProtocol: protocol,
+    walletModal,
   });
   return onlyConnector(
     { ...list, wallets: list.wallets.slice(tronWallets.indexOf(id)) },
@@ -1047,21 +1098,24 @@ export const tronBitget: MakeSignerWallet = Effect.gen(function* () {
 });
 
 /** Ledger's Tron app, over the SDK's own adapter. */
-export const tronLedgerWallet: MakeSignerWallet = Effect.sync(() => {
-  vi.stubGlobal("navigator", { hid: {} });
-  tronLedger.reset(tronAddress);
-  return {
-    ...tronWallet,
-    connector: tronConnector("tronLedger"),
-    decline: tronLedger.answer.decline,
-    requests: tronLedger.answer.requests,
-    declineConnect: tronLedger.access.decline,
-    holdConnect: tronLedger.access.hold,
-    switchAccount: undefined,
-    disconnect: undefined,
-    listeners: noListeners,
-  };
-});
+export const tronLedgerWallet: MakeSignerWallet = Effect.map(
+  WalletModal,
+  (walletModal) => {
+    vi.stubGlobal("navigator", { hid: {} });
+    tronLedger.reset(tronAddress);
+    return {
+      ...tronWallet,
+      connector: tronConnector("tronLedger", { walletModal }),
+      decline: tronLedger.answer.decline,
+      requests: tronLedger.answer.requests,
+      declineConnect: tronLedger.access.decline,
+      holdConnect: tronLedger.access.hold,
+      switchAccount: undefined,
+      disconnect: undefined,
+      listeners: noListeners,
+    };
+  }
+);
 
 export const tronWalletConnect: MakeSignerWallet = Effect.gen(function* () {
   const fixture = yield* walletConnect({
@@ -1072,7 +1126,7 @@ export const tronWalletConnect: MakeSignerWallet = Effect.gen(function* () {
   });
   return {
     ...tronWallet,
-    connector: tronConnector("tronWc", fixture.protocol),
+    connector: tronConnector("tronWc", { protocol: fixture.protocol }),
     decline: fixture.decline,
     requests: fixture.requests,
     switchAccount: () => {
