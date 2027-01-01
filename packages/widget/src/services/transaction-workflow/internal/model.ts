@@ -225,7 +225,6 @@ const toTransactionWorkflowDomain = (
         _tag: "Yield",
         actionMeta,
         previewedAt,
-        verifiedAt: null,
         yieldId,
       })
     ),
@@ -235,7 +234,6 @@ const toTransactionWorkflowDomain = (
         _tag: "Yield",
         actionMeta: null,
         previewedAt: null,
-        verifiedAt: null,
         yieldId,
       })
     ),
@@ -516,7 +514,6 @@ export const attachPreparedYieldAction = ({
       _tag: "Yield",
       actionMeta: prepared.actionMeta,
       previewedAt: prepared.previewedAt ?? null,
-      verifiedAt: null,
       yieldId: prepared.yieldId,
     },
     finalize: finalizing ? { ...finalize, done: true } : finalize,

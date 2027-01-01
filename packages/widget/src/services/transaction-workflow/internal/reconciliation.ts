@@ -1,4 +1,4 @@
-import { DateTime, Duration, Effect } from "effect";
+import { DateTime, Effect } from "effect";
 
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
 import type { ActionTransactionReceipt } from "../../../domain/earn/action-models.ts";
@@ -44,13 +44,6 @@ type HeldState = Extract<
   | { readonly registered: boolean }
   | { readonly submitted: false }
 >;
-
-/**
- * How long after a Solana step expired for signing a payload the API stored
- * may still land: a wallet may give it a new blockhash as it signs, which lasts
- * about 90 seconds.
- */
-const storedPayloadGrace = Duration.minutes(2);
 
 /** What a failed submission came to, given what the API holds now. */
 const settleSubmission = (
@@ -244,7 +237,7 @@ export const makeReconcileSubmission = Effect.gen(function* () {
           reason: recorded.reason,
         });
       case "Unknown":
-        return yield* isCurrentStepExpired(context, now, storedPayloadGrace)
+        return yield* isCurrentStepExpired(context, now)
           ? fail("Expired", "The transaction expired with its outcome unknown.")
           : unread();
     }

@@ -135,6 +135,15 @@ describe("Confirming an expired preview", () => {
   it.effect.each([
     ["its deadline passed", { expiresAt: at(60) }, 60],
     ["its TRON expiry passed", tronExpiring(300), 300],
+    [
+      "its TRON expiry passed in a JSON payload",
+      {
+        unsignedTransaction: JSON.stringify(
+          tronExpiring(300).unsignedTransaction
+        ),
+      },
+      300,
+    ],
     ["its TRON expiry passed on a fast clock", onFastClock, 300],
     ["it is a Solana preview 61 seconds old", solana, 61],
   ] as const)(
