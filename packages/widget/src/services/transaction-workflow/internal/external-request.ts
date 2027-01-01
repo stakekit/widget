@@ -1,9 +1,7 @@
-import { DateTime, Duration, Effect, Equal, Option } from "effect";
+import { DateTime, Effect, Equal, Option } from "effect";
 
 import { TransactionStatus } from "../../../domain/action/rules.ts";
 import {
-  isBlockhashExpired,
-  isExternallyExecutedYieldAction,
   isPayloadExpired,
   nextYieldStep,
   otherReceiver,
@@ -161,27 +159,18 @@ export const makeAwaitExternalOutcome = Effect.gen(function* () {
 });
 
 /**
- * Whether the current step's payload expired by `now`, by the same rule that
- * makes Review prepare its preview again: nothing but a fresh one replaces it.
- * A blockhash Yield never checked is as old as the preview it came with, and
- * is counted on for `blockhashGrace` longer than a new signature may take.
+ * Whether Yield says the current step's payload expired by `now`: nothing but
+ * a fresh Review replaces it.
  */
 export const isCurrentStepExpired = (
   context: TransactionWorkflowContext,
-  now: DateTime.Utc,
-  blockhashGrace: Duration.Duration = Duration.zero
+  now: DateTime.Utc
 ): boolean => {
   const step = getCurrentTransactionWorkflowTransactionFor(context, "Yield");
-  if (!step || context.domain._tag !== "Yield") return false;
-  const { transaction } = step.source;
-  const { previewedAt, verifiedAt } = context.domain;
   return (
-    isPayloadExpired(transaction, previewedAt, now) ||
-    isBlockhashExpired(
-      transaction,
-      verifiedAt ?? previewedAt ?? transaction.createdAt,
-      DateTime.subtractDuration(now, blockhashGrace)
-    )
+    step !== null &&
+    context.domain._tag === "Yield" &&
+    isPayloadExpired(step.source.transaction, context.domain.previewedAt, now)
   );
 };
 
@@ -246,8 +235,8 @@ export const makeCheckNextStep = Effect.gen(function* () {
           state: { _tag: "HostHeld", id, progress: null, registered: true },
         }),
       });
-    const now = yield* DateTime.now;
     if (!continuation && !later && transaction.external === null) {
+      const now = yield* DateTime.now;
       return isCurrentStepExpired(context, now)
         ? yield* fail({ _tag: "NextStepExpired" })
         : ({ _tag: "Sign", context } as const);
@@ -304,28 +293,18 @@ export const makeCheckNextStep = Effect.gen(function* () {
     ) {
       return yield* invalid;
     }
-    // Its payload's own expiry passed: only a fresh Review rebuilds it.
+    // Yield says its payload expired: only a fresh Review rebuilds it.
     if (next._tag === "Expired") {
       return yield* fail({ _tag: "NextStepExpired" });
     }
     // The held payload is signed only while Yield still offers it unchanged.
     if (next._tag === "Signable") {
-      if (
-        !Equal.equals(
-          next.transaction.unsignedTransaction,
-          transaction.unsignedTransaction
-        )
-      ) {
-        return yield* invalid;
-      }
-      // Yield checks a blockhash only when it reads an action an External
-      // Request ran: that one was valid when it was asked.
-      const offered = isExternallyExecutedYieldAction(action)
-        ? { ...context, domain: { ...domain, verifiedAt: now } }
-        : context;
-      return isCurrentStepExpired(offered, readAt)
-        ? yield* fail({ _tag: "NextStepExpired" })
-        : ({ _tag: "Sign", context: offered } as const);
+      return Equal.equals(
+        next.transaction.unsignedTransaction,
+        transaction.unsignedTransaction
+      )
+        ? ({ _tag: "Sign", context } as const)
+        : yield* invalid;
     }
 
     return { _tag: "Await", context: heldByHost(next.externalId) } as const;
