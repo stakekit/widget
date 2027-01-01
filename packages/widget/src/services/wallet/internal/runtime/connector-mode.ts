@@ -3,16 +3,13 @@ import { Match } from "effect";
 type ConnectorMode =
   | "institutional"
   | "external-provider"
-  | "safe"
   | "custom-wallet-list"
   | "ecosystem";
 
 type ConnectorModeInput = {
   readonly hasCustomWalletList: boolean;
   readonly hasExternalProviders: boolean;
-  /** Includes institutional wallets forced by the Host Profile. */
   readonly institutionalWallets: boolean;
-  readonly isSafe: boolean;
 };
 
 const resolveConnectorMode = (input: ConnectorModeInput): ConnectorMode =>
@@ -22,7 +19,6 @@ const resolveConnectorMode = (input: ConnectorModeInput): ConnectorMode =>
       { hasExternalProviders: true },
       () => "external-provider" as const
     ),
-    Match.when({ isSafe: true }, () => "safe" as const),
     Match.when(
       { hasCustomWalletList: true },
       () => "custom-wallet-list" as const

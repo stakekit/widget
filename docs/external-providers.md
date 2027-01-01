@@ -38,8 +38,8 @@ export function mountWithHostWallet(
 ```
 
 Use chains enabled for your project. Don't combine an external provider with
-`institutionalWallets: true` or `variant: "finery"`. Avoid carrying over a
-picker allowlist that filters out the host connector. The
+`institutionalWallets: true`. Avoid carrying over a picker allowlist that
+filters out the host connector. The
 [plain HTML example](../packages/examples/with-html/src/main.ts) shows how to
 feed a chain switch back into the element using a read-only demo wallet.
 

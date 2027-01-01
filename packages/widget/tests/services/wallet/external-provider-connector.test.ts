@@ -381,7 +381,6 @@ describe("external-provider connector", () => {
         [mainnet, ton]
       );
       const sign = widgetConnectorParts(connector)!.signer!.signTransaction({
-        execution: Symbol("Execution"),
         family: "yield",
         network: "ton",
         owner: { address: WalletAddress.make("ton-address"), network: "ton" },

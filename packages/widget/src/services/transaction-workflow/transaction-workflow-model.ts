@@ -313,11 +313,6 @@ export type TransactionSignFailureReason =
       readonly cause: WalletOutcomeUnknownError;
     }
   /**
-   * The wallet proposed it to a Safe whose owners have yet to approve it: not
-   * a failure, and asking again follows the same proposal.
-   */
-  | { readonly _tag: "WalletProposalPending" }
-  /**
    * The action could not be read again before its next step is signed;
    * retrying reads it again, never signs unread.
    */
@@ -367,8 +362,6 @@ const transactionSignFailureMessage = (
     WalletRequestUnsupported: () => "The wallet can never sign the request.",
     WalletOutcomeUnknown: () =>
       "The wallet may have sent the transaction without saying so.",
-    WalletProposalPending: () =>
-      "The Safe's owners have not approved the transaction yet.",
     NextStepUnavailable: () => "The action could not be read before signing.",
     NextStepInvalid: () => "The action's next step can no longer be signed.",
     NextStepExpired: () => "The action's next step payload expired.",

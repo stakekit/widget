@@ -32,10 +32,6 @@ export const CardCases = {
           )
         )
       ),
-    elevated: (h) =>
-      InSurfaceStyle(h, "elevated").children(
-        Card(h, { testId: "card" }).children(Text(h).children("Elevated"))
-      ),
     outlined: (h) =>
       InSurfaceStyle(h, "outlined").children(
         Card(h, { testId: "card" }).children(Text(h).children("Outlined"))

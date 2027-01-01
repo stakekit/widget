@@ -48,13 +48,13 @@ widget.update({ language: "fr" });
 Set these before the first valid configuration. Replace the element to change
 fixed settings, even if wallet startup is still pending.
 
-| Setting                                                                                                                                          | After mount                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apiKey`, `baseUrl`, `yieldsApiUrl`, `borrowApiUrl`, `borrowEnabled`                                                                             | Fixed. A changed property or `config` value is ignored with a warning.                                                                                                    |
-| `chainIconMapping`, `disableInjectedProviderDiscovery`, `institutionalWallets`, `isSafe`, `mapWalletFn`, `tonConnectManifestUrl`, `walletPolicy` | Wallet setup is fixed. Changes warn and keep the original value.                                                                                                          |
-| `variant`                                                                                                                                        | Presentation updates live. Changes to the wallet catalogue or forced institutional mode are ignored with a warning.                                                       |
-| `externalProviders`                                                                                                                              | Presence is fixed. Replace an existing [host wallet snapshot](external-providers.md#account-and-chain-changes) to change account, chain or callbacks.                     |
-| `layout`                                                                                                                                         | During a transaction and its result, the widget keeps the current layout. The latest accepted layout applies when the user leaves; independent fields update immediately. |
+| Setting                                                                                                                                | After mount                                                                                                                                                               |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apiKey`, `baseUrl`, `yieldsApiUrl`, `borrowApiUrl`, `borrowEnabled`                                                                   | Fixed. A changed property or `config` value is ignored with a warning.                                                                                                    |
+| `chainIconMapping`, `disableInjectedProviderDiscovery`, `institutionalWallets`, `mapWalletFn`, `tonConnectManifestUrl`, `walletPolicy` | Wallet setup is fixed. Changes warn and keep the original value.                                                                                                          |
+| `variant`                                                                                                                              | Updates live.                                                                                                                                                             |
+| `externalProviders`                                                                                                                    | Presence is fixed. Replace an existing [host wallet snapshot](external-providers.md#account-and-chain-changes) to change account, chain or callbacks.                     |
+| `layout`                                                                                                                               | During a transaction and its result, the widget keeps the current layout. The latest accepted layout applies when the user leaves; independent fields update immediately. |
 
 `update()` accepts live fields only. Use `config` or properties to supply
 fixed settings initially. A successful settings change does not rerun
@@ -100,8 +100,8 @@ default. Objects, arrays and functions are properties only.
 | `api-key`, `base-url`, `yields-api-url`, `borrow-api-url`                                         | Required API key and optional endpoint overrides.                                                                                                                             |
 | `layout`, `yield-grouping`                                                                        | `compact` defaults to `flat`; `dashboard` defaults to `category`.                                                                                                             |
 | `borrow-enabled`, `borrow-markets-scope`                                                          | Borrow requires `dashboard` and `category`. Scope `all` (default) offers all supported markets; `enabled` offers the project's markets. Existing positions remain manageable. |
-| `variant`, `language`                                                                             | Host preset (`default`, `zerion`, `utila`, `finery`, `porto`) and language (`en` or `fr`; browser language with English fallback).                                            |
-| `initial-chain`, `is-safe`, `institutional-wallets`                                               | Numeric chain ID to request when connecting, Safe mode and institutional wallet selection.                                                                                    |
+| `variant`, `language`                                                                             | Host preset (`default`, `zerion`, `utila`) and language (`en` or `fr`; browser language with English fallback).                                                               |
+| `initial-chain`, `institutional-wallets`                                                          | Numeric chain ID to request when connecting, and institutional wallet selection.                                                                                              |
 | `disable-injected-provider-discovery`, `ton-connect-manifest-url`                                 | Disable EIP-6963 discovery or supply a TON Connect manifest.                                                                                                                  |
 | `hide-account-and-chain-selector`, `hide-chain-selector`, `hide-network-logo`, `hide-gas-fee`     | Hide dashboard wallet controls, the header chain selector, network badges or estimated gas. Hiding gas leaves other fees visible.                                             |
 | `disable-auto-scroll-to-top`, `disable-init-layout-animation`, `disable-resizing-input-font-size` | Disable page scrolling on navigation, the initial animation or amount text shrinking.                                                                                         |
@@ -112,8 +112,7 @@ exact shapes:
 - `walletPolicy` filters, orders and groups wallet IDs. `allow: []` hides all;
   `deny` wins over `allow`. Use the IDs supplied to `mapWalletFn`, or the
   reverse-DNS ID for injected wallets. `mapWalletFn` changes display details.
-  Neither institutional wallets nor `variant: "finery"` can be combined with
-  `externalProviders`.
+  Institutional wallets cannot be combined with `externalProviders`.
 - `yieldCategoryOrder` ranks categories, `yieldProviderOrder` ranks providers
   within a category, and `preferredTokenYieldsPerNetwork` selects a yield per
   network and token key. Use the exported `YieldCategory` and `YieldProviderId`.
@@ -207,10 +206,9 @@ widget.appearance = {
 ```
 
 `appearance` overrides the preset by role and applies live. Use `light` (the
-base default), `dark` or `system`. The `porto` preset is always dark and
-`utila` always light: they ignore `colorScheme`, so set their colors under
-that scheme. Use CSS values and load fonts on the page.
-`font.sans` also sets the font for figures. See `SKColorRole` for all roles.
+base default), `dark` or `system`. The `utila` preset is always light: it
+ignores `colorScheme`, so set its colors under `light`. Use CSS values and
+load fonts on the page. See `SKColorRole` for all roles.
 `accent` derives `accentHover`, `onAccent`, `accentSoft`, `accentText` and
 `focusRing`; `success`, `warning`, `danger` and `info` each derive their soft
 tint. Explicit values win. `info` is independent of `accent`.

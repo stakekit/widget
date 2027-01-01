@@ -13,7 +13,7 @@ export const skAttributes = {
   "data-sk-split": { values: [], marker: "splitMarker" },
   "data-sk-keyboard": { values: [], marker: "splitMarker" },
   "data-sk-surface-style": {
-    values: ["filled", "elevated", "outlined"],
+    values: ["filled", "outlined"],
     marker: "presentationMarker",
   },
   "data-sk-tabs-indicator": {

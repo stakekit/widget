@@ -29,7 +29,6 @@ import {
   injectedWallet,
 } from "../../src/services/wallet/internal/adapters/evm/wallets.ts";
 import { externalProviderConnector } from "../../src/services/wallet/internal/adapters/external-provider/index.ts";
-import { safeConnector } from "../../src/services/wallet/internal/adapters/safe/safe-connector.ts";
 import { getSolanaConnectors } from "../../src/services/wallet/internal/adapters/solana/solana-connector.ts";
 import { getStellarConnectors } from "../../src/services/wallet/internal/adapters/stellar/stellar-connector.ts";
 import { substrateChainsMap } from "../../src/services/wallet/internal/adapters/substrate/chains.ts";
@@ -78,7 +77,6 @@ import {
   type Listener,
   makeAnswer,
   makeEvents,
-  safeApp,
   StillPageObserver,
   tonConnect,
   tronLedger,
@@ -317,18 +315,6 @@ export const evmWalletConnect: MakeSignerWallet = Effect.sync(() => {
     },
     disconnect: () => provider.emit("accountsChanged", []),
     listeners: () => provider.listeners().length,
-  };
-});
-
-export const safeWallet: MakeSignerWallet = Effect.sync(() => {
-  safeApp.reset();
-  return {
-    ...evmWallet,
-    connector: onlyConnector(safeConnector()),
-    decline: (cause) => safeApp.answer.decline(cause),
-    switchAccount: undefined,
-    disconnect: undefined,
-    listeners: noListeners,
   };
 });
 
@@ -638,7 +624,6 @@ const solanaConnector = (
       ],
       connection: solanaConnection,
       runWalletEffect,
-      walletCatalogue: "default",
       walletModal,
     })
   );

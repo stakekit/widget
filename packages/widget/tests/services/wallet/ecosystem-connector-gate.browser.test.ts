@@ -134,7 +134,6 @@ const gateInput = (
   hasCustomWalletList: false,
   hasExternalProviders: false,
   institutionalWallets: false,
-  isSafe: false,
   ...overrides,
 });
 
@@ -181,12 +180,10 @@ const buildControllerEffect = (
         disableInjectedProviderDiscovery: true,
         enabledNetworks: new Set(["ethereum", "cosmos", "polkadot", "tron"]),
         institutionalWallets: false,
-        isSafe: false,
         persistPublicKey: () => Effect.void,
         queryParams,
         solana: null,
         tonConnectManifestUrl: undefined,
-        walletCatalogue: "default",
         ...overrides,
       },
       buildActions,
@@ -235,7 +232,6 @@ describe("ecosystem connector gate", () => {
     expect(
       buildsEcosystemConnectors(gateInput({ hasExternalProviders: true }))
     ).toBe(false);
-    expect(buildsEcosystemConnectors(gateInput({ isSafe: true }))).toBe(false);
     expect(
       buildsEcosystemConnectors(gateInput({ hasCustomWalletList: true }))
     ).toBe(false);
@@ -248,7 +244,6 @@ describe("ecosystem connector gate", () => {
           hasCustomWalletList: true,
           hasExternalProviders: true,
           institutionalWallets: true,
-          isSafe: true,
         })
       )
     ).toBe(true);
@@ -300,7 +295,6 @@ describe("ecosystem connector gate", () => {
           walletConnectProtocol: unusedWalletConnectProtocol,
           solana: null,
           tonConnectManifestUrl: undefined,
-          walletCatalogue: "default",
           walletModal: stubWalletModal(),
         } as const;
         const stellarWalletsKitPlatform = StellarWalletsKitPlatform.of({
@@ -388,7 +382,6 @@ describe("ecosystem connector gate", () => {
         walletConnectProtocol: unusedWalletConnectProtocol,
         solana: null,
         tonConnectManifestUrl: undefined,
-        walletCatalogue: "default",
         walletModal: stubWalletModal(),
       } as const;
 
@@ -437,7 +430,6 @@ describe("ecosystem connector gate", () => {
             walletConnectProtocol: unusedWalletConnectProtocol,
             solana: null,
             tonConnectManifestUrl: undefined,
-            walletCatalogue: "default",
             walletModal: stubWalletModal(),
           })
         );
@@ -458,15 +450,6 @@ describe("ecosystem connector gate", () => {
           externalProviders,
         })
       );
-    })
-  );
-
-  it.effect("skips ecosystem connectors in Safe mode", () =>
-    Effect.gen(function* () {
-      const controller = yield* buildController({ isSafe: true });
-
-      expect(controller.safeConnector).not.toBeNull();
-      expectEcosystemConnectorsSkipped(controller);
     })
   );
 

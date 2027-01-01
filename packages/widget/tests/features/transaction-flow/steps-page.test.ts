@@ -42,7 +42,7 @@ type StepsMock = Readonly<{
   failure?: TransactionExecution["failure"];
   retryable?: boolean;
   sent?: boolean;
-  walletRequest?: TransactionExecution["walletRequest"];
+  requestOpen?: boolean;
   summary?: Readonly<{
     title: string;
     detail?: string;
@@ -88,7 +88,7 @@ const stepsScene = (mock: StepsMock) =>
             failure: mock.failure ?? null,
             retryable: mock.retryable === true,
             sent: mock.sent === true,
-            walletRequest: mock.walletRequest ?? null,
+            requestOpen: mock.requestOpen === true,
           },
           slowStepId: null,
           onRetry: "Retry",
@@ -302,7 +302,7 @@ describe("Yield Steps page with a request the wallet still holds", () => {
         numbered: true,
         sent: true,
         txStates: [{ ...row("STAKE"), phases: signing }],
-        walletRequest: "asked",
+        requestOpen: true,
       });
 
       s.expect(step("Stake")).toHaveText(/Waiting for signature/);
@@ -310,32 +310,6 @@ describe("Yield Steps page with a request the wallet still holds", () => {
       s.expect(cancel).toBeAbsent();
       s.expect(note).toHaveCount(1);
     })
-  );
-
-  it.effect(
-    "waits for a Safe's owners without a failure or a signature to give",
-    () =>
-      Effect.gen(function* () {
-        const s = yield* stepsScene({
-          numbered: true,
-          retryable: true,
-          sent: true,
-          txStates: [{ ...row("APPROVAL"), phases: signing }, row("STAKE")],
-          walletRequest: "proposed",
-        });
-
-        s.expect(step("Approval")).toHaveText(
-          /^(?![\s\S]*Failed)[\s\S]*In progress[\s\S]*Waiting for the Safe's owners to approve/
-        );
-        s.expect(step("Stake")).toHaveText(/^(?![\s\S]*Safe)/);
-        s.expect(Locator.testId("flow-steps-signature-prompt")).toBeAbsent();
-        s.expect(Locator.testId("announced")).toHaveText(
-          "Step 1 of 2 · Approval. In progress. Waiting for the Safe's owners to approve"
-        );
-        s.expect(HtmlLocator.role("button", { name: "Try again" })).toExist();
-        s.expect(leaving).toHaveCount(1);
-        s.expect(note).toHaveCount(1);
-      })
   );
 });
 

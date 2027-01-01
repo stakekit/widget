@@ -11,7 +11,6 @@ import { sx } from "../sx.ts";
 import { borderWidth, focusRing, insetEdge } from "../tokens/border.stylex.ts";
 import { color } from "../tokens/color.stylex.ts";
 import { container } from "../tokens/container.stylex.ts";
-import { elevation } from "../tokens/elevation.stylex.ts";
 import { presentationMarker } from "../tokens/presentation.stylex.ts";
 import { radius } from "../tokens/radius.stylex.ts";
 import {
@@ -642,22 +641,7 @@ const styles = stylex.create({
     paddingBlock: space[12],
     paddingInline: space[12],
     alignItems: "center",
-    // Under the `elevated` surface style a filled row lifts off the canvas as
-    // a filled card does.
-    backgroundColor: {
-      default: color.surface,
-      [stylex.when.ancestor(
-        '[data-sk-surface-style="elevated"]',
-        presentationMarker
-      )]: color.surfaceRaised,
-    },
-    boxShadow: {
-      default: null,
-      [stylex.when.ancestor(
-        '[data-sk-surface-style="elevated"]',
-        presentationMarker
-      )]: elevation.raised,
-    },
+    backgroundColor: color.surface,
     boxSizing: "border-box",
     color: color.text,
     display: "flex",
@@ -677,30 +661,19 @@ const styles = stylex.create({
     outlineWidth: borderWidth.thin,
     minWidth: 0,
   },
-  // The hover rule's `:not(:disabled)` outranks the ancestor condition, as on
-  // a pressable card.
   interactive: {
     backgroundColor: {
       default: color.surface,
       ":hover:not(:disabled)": color.surfaceHover,
-      [stylex.when.ancestor(
-        '[data-sk-surface-style="elevated"]',
-        presentationMarker
-      )]: color.surfaceRaised,
     },
     display: "flex",
   },
   // A filled pressable row's `outlined` edge, drawn as an inset shadow: the
   // outline is its focus ring's, which an edge on the same outline would
-  // outrank under the surface style's condition. Under `elevated` it keeps
-  // the row's lift.
+  // outrank under the surface style's condition.
   interactiveEdge: {
     boxShadow: {
       default: null,
-      [stylex.when.ancestor(
-        '[data-sk-surface-style="elevated"]',
-        presentationMarker
-      )]: elevation.raised,
       [stylex.when.ancestor(
         '[data-sk-surface-style="outlined"]',
         presentationMarker
@@ -715,7 +688,7 @@ const styles = stylex.create({
     minWidth: 0,
   },
   link: { textDecoration: "none" },
-  flat: { backgroundColor: "transparent", boxShadow: "none" },
+  flat: { backgroundColor: "transparent" },
   condensed: {
     paddingBlock: space[8],
     minHeight: listRowHeight.condensed,

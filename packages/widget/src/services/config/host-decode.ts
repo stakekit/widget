@@ -38,7 +38,6 @@ import {
 } from "./appearance-decoder.ts";
 import { exhaustiveLiterals } from "./exhaustive-literals.ts";
 import type { ExternalProviderSnapshot } from "./external-provider-snapshot.ts";
-import { variantHostProfiles } from "./host-profile.ts";
 import type {
   WidgetConfig as LegacyWidgetConfig,
   WidgetAppearance,
@@ -115,8 +114,6 @@ const yieldCategoryValues = exhaustiveLiterals<YieldCategory>()([
 const hostLanguageValues = exhaustiveLiterals<HostLanguage>()(["en", "fr"]);
 const hostVariantValues = exhaustiveLiterals<HostVariant>()([
   "default",
-  "finery",
-  "porto",
   "utila",
   "zerion",
 ]);
@@ -246,7 +243,6 @@ const HostConfigurationValues = Schema.Struct({
   layout: optional(Schema.Literals(hostLayoutValues)),
   initialChain: optional(SupportedChainId),
   institutionalWallets: optional(Schema.Boolean),
-  isSafe: optional(Schema.Boolean),
   language: optional(Schema.Literals(hostLanguageValues)),
   preferredTokenYieldsPerNetwork: optional(LooseRecord),
   tokenIconMapping: optional(IconMapping),
@@ -756,9 +752,7 @@ const semanticIssues = (
   // provider means the host owns the wallet and no list is shown.
   if (
     configuration.externalProviders !== undefined &&
-    (configuration.institutionalWallets === true ||
-      variantHostProfiles[configuration.variant ?? "default"]
-        .forcesInstitutionalWallets)
+    configuration.institutionalWallets === true
   ) {
     issues.push("institutional-wallets-with-external-provider");
   }

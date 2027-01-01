@@ -28,7 +28,7 @@ export const projectBorrowExecution = (
   flowAction: BorrowTransactionFlowReview["summary"]["action"],
   t: TFunction
 ) => {
-  const { current, failure, transactions, walletRequest } = execution;
+  const { current, failure, transactions } = execution;
   const rows: Array<TransactionFlowStepsRow> = [];
   for (const step of transactions) {
     if (step.kind !== "Borrow") continue;
@@ -54,8 +54,7 @@ export const projectBorrowExecution = (
           step.kind === "Borrow" &&
           step.type === "BORROW" &&
           (step.done ||
-            (step.id === current?.id &&
-              (walletRequest !== null || mayHaveGoneThrough(failure))))
+            (step.id === current?.id && mayHaveGoneThrough(failure)))
       ),
   };
 };

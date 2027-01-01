@@ -247,9 +247,8 @@ fixes size, line height, weight and tracking together.
 | `overline` | Group headers                                                |
 
 Amounts, rates and balances use tabular figures. Heading roles require an
-explicit `as`, so headings form a real outline. Fonts are system stacks; no
-webfont is loaded. A host's `font.sans` wins over a preset's and sets figures
-too.
+explicit `as`, so headings form a real outline. The font is a system stack; no
+webfont is loaded. A host's `font.sans` replaces it.
 
 ### Choosing other tokens
 
@@ -294,9 +293,9 @@ root, popups included. Host content in a slot stays the host's.
 Precedence, lowest to highest:
 
 - **Appearance**: the base color scheme, the Host Profile's Appearance Preset,
-  then the host's `appearance`, key by key. A preset may fix the color scheme
-  (Porto dark, Utila light); the requested scheme then does not apply, nor do
-  the host's `appearance` colors for it.
+  then the host's `appearance`, key by key. A preset may fix the color scheme,
+  as Utila does to light; the requested scheme then does not apply, nor do the
+  host's `appearance` colors for it.
 - **Presentation Settings** (call-to-action size, gutter, tabs indicator,
   surface style): the Layout's, then the Host Profile's overrides.
 
@@ -315,9 +314,7 @@ Rules:
 - A new `data-sk-*` attribute or value joins `skAttributes`
   (`src/ui/sk-attributes.ts`) first. StyleX conditions spell the selector as a
   literal; scripts and tests build it with `skSelector`.
-- Under `elevated`, filled cards lift off the canvas and the parts inside them
-  stay flat: one level of elevation. Under `outlined`, they keep their fill and
-  gain an edge.
+- Under `outlined`, filled cards keep their fill and gain an edge.
 
 Forced colors (Windows high contrast) replace a part's fills and text and drop
 its shadows. A state drawn with those alone, such as a chosen tab or a meter's
@@ -394,8 +391,7 @@ Appearance Preset and fails on an accessibility violation or an unexpected
 console error. It has two gaps to cover with the part's own tests:
 
 - Cases run only with the `filled` surface style and the `underline` tabs
-  indicator, whatever the preset. Test `elevated`, `outlined`, `pill` and `tint`
-  separately.
+  indicator, whatever the preset. Test `outlined`, `pill` and `tint` separately.
 - A mounted Case is not operated. Test keyboard operation, the disabled state,
   open and close, focus return and selection in the part's browser tests, which
   run popups in WebKit too.

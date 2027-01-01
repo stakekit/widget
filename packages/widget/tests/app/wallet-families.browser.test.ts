@@ -116,9 +116,9 @@ describe("wallet families without Node polyfills", () => {
     })
   );
 
-  it.effect("loads the Cosmos, Substrate and Safe connectors", () =>
+  it.effect("loads the Cosmos and Substrate connectors", () =>
     Effect.gen(function* () {
-      const [cosmos, substrate, safe] = yield* Effect.all([
+      const [cosmos, substrate] = yield* Effect.all([
         load(
           () =>
             import("../../src/services/wallet/internal/adapters/cosmos/cosmos-wallets.ts")
@@ -127,15 +127,10 @@ describe("wallet families without Node polyfills", () => {
           () =>
             import("../../src/services/wallet/internal/adapters/substrate/substrate-connector.ts")
         ),
-        load(
-          () =>
-            import("../../src/services/wallet/internal/adapters/safe/safe-connector.ts")
-        ),
       ]);
 
       expect(cosmos.getCosmosConnectors).toEqual(expect.any(Function));
       expect(substrate).toBeDefined();
-      expect(safe.safeConnector().wallets).not.toHaveLength(0);
     })
   );
 });

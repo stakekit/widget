@@ -8,10 +8,6 @@ body[data-theme="light"] {
   background: #f8f8f9;
 }
 
-body[data-theme="dark"][data-variant="finery"] {
-  background: #1a2022;
-}
-
 .pg-toolbar {
   display: flex;
   align-items: center;

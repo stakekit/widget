@@ -2,10 +2,9 @@ import type { Connector } from "@wagmi/core";
 
 import { isHostExternalProvider } from "../../external-provider-connector-id.ts";
 import type { NormalizedWalletState } from "../../wallet-state.ts";
-import { isSafeConnector } from "../adapters/safe/safe-connector-meta.ts";
 
 export const canDisconnect = (connector: Connector) =>
-  !isHostExternalProvider(connector) && !isSafeConnector(connector);
+  !isHostExternalProvider(connector);
 
 /** Unsupported wallets can retain their connector to switch back. */
 export const canSwitchNetwork = (

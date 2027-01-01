@@ -314,7 +314,7 @@ describe("external-provider synchronization", () => {
     {
       name: "a comparable wallet field changes",
       settings: {},
-      update: { isSafe: true },
+      update: { disableInjectedProviderDiscovery: true },
     },
   ];
 

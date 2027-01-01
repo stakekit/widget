@@ -37,19 +37,18 @@ describe("appearance values the browser parses", () => {
     const { appearance, dropped } = decode({
       radius: { card: "round", control: "8px" },
       controlHeight: { md: "-4px", lg: "52px" },
-      font: { mono: '"Fira Code', sans: "Inter, system-ui, sans-serif" },
+      font: { sans: '"Fira Code' },
       fontWeight: { medium: "heavy", semibold: "650" },
     });
     expect(appearance).toMatchObject({
       radius: { control: "8px" },
       controlHeight: { lg: "52px" },
-      font: { sans: "Inter, system-ui, sans-serif" },
       fontWeight: { semibold: "650" },
     });
     expect(dropped).toEqual([
       "radius.card",
       "controlHeight.md",
-      "font.mono",
+      "font.sans",
       "fontWeight.medium",
     ]);
   });

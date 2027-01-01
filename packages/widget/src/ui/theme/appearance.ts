@@ -20,7 +20,7 @@ export type Appearance = Readonly<{
     Partial<Record<"badge" | "control" | "card" | "overlay" | "shell", string>>
   >;
   controlHeight?: Readonly<Partial<Record<"sm" | "md" | "lg", string>>>;
-  font?: Readonly<Partial<Record<"sans" | "mono", string>>>;
+  font?: Readonly<Partial<Record<"sans", string>>>;
   fontWeight?: Readonly<
     Partial<Record<"regular" | "medium" | "semibold", string>>
   >;
@@ -192,8 +192,7 @@ const groupProperties = <Key extends string>(
  * them inline, over the scheme and preset themes. The host's colors apply in
  * the presented scheme only: a preset that fixes another scheme than the one
  * requested sets that scheme's text roles, which the requested scheme's
- * colors were not chosen against. A host's `sans` font sets figures too, over
- * a preset's figure font.
+ * colors were not chosen against.
  */
 export const appearanceProperties = (
   presented: ColorScheme,
@@ -207,11 +206,6 @@ export const appearanceProperties = (
     ),
     ...groupProperties(radius, appearance.radius),
     ...groupProperties(controlHeight, appearance.controlHeight),
-    ...groupProperties(font, {
-      ...(appearance.font?.sans === undefined
-        ? {}
-        : { figure: appearance.font.sans }),
-      ...appearance.font,
-    }),
+    ...groupProperties(font, appearance.font),
     ...groupProperties(fontWeight, appearance.fontWeight),
   ]);

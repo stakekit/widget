@@ -24,7 +24,6 @@ import {
   cancelled,
   complete,
   confirm,
-  proposed,
   review,
   scenario,
   scriptedWorkflows,
@@ -190,43 +189,6 @@ describe("Yield flow Execution", () => {
           yield* TestClock.adjust("1 second");
           assert.deepStrictEqual(yield* flow.heldHashes, ["0xheld"]);
           assert.deepStrictEqual(yield* flow.requests, ["transaction-0"]);
-          assert.strictEqual(yield* flow.started, 1);
-        })
-      )
-  );
-
-  it.effect(
-    "waits for a Safe's owners, says so once, and follows the proposal on Retry",
-    () =>
-      scenario(() =>
-        Effect.gen(function* () {
-          const approved = yield* Deferred.make<void>();
-          const flow = yield* withWorkflows([
-            proposed,
-            Deferred.await(approved).pipe(Effect.andThen(broadcast("0xsafe"))),
-          ]);
-          const play = yield* flow.stakeAndConfirm;
-          const announced = Locator.and(
-            HtmlLocator.role("status"),
-            Locator.text(
-              "Step 1 of 2 · Approval. In progress. Waiting for the Safe's owners to approve",
-              { exact: false }
-            )
-          );
-          yield* play.expect(announced).toHaveCount(1);
-          yield* play.expect(retry).toHaveCount(1);
-          yield* play.expect(cancel).toBeAbsent();
-
-          // Looking again asks the user for nothing, so nothing new is said.
-          yield* play.click(retry);
-          yield* play.expect(announced).toHaveCount(1);
-          yield* play
-            .expect(Locator.testId("flow-steps-signature-prompt"))
-            .toBeAbsent();
-          yield* play.expect(cancel).toBeAbsent();
-
-          yield* Deferred.succeed(approved, undefined);
-          yield* play.expect(complete).toHaveCount(1);
           assert.strictEqual(yield* flow.started, 1);
         })
       )

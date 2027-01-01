@@ -15,13 +15,10 @@ import {
   type TransactionWorkflowTransaction,
 } from "./state.ts";
 
-/**
- * The parts of a failure a flow can explain, never the underlying payload;
- * null for a Safe's proposal, which failed at nothing by still waiting.
- */
+/** The parts of a failure a flow can explain, never the underlying payload. */
 export const projectTransactionFailure = (
   error: TransactionWorkflowError
-): TransactionExecution["failure"] => {
+): NonNullable<TransactionExecution["failure"]> => {
   switch (error._tag) {
     case "TransactionPrepareError":
       if (error.refused) {
@@ -69,8 +66,6 @@ export const projectTransactionFailure = (
           return { _tag: "WalletUnsupported", detail: reason.customMessage };
         case "WalletOutcomeUnknown":
           return { _tag: "WalletOutcomeUnknown" };
-        case "WalletProposalPending":
-          return null;
         case "WalletUnavailable":
           return { _tag: "WalletUnavailable", detail: reason.detail };
         case "EstimateFailed":
@@ -213,13 +208,6 @@ const projectTransaction = (
   }
 };
 
-const walletRequestOf = (
-  current: TransactionWorkflowTransaction | null
-): TransactionExecution["walletRequest"] => {
-  if (current?.state._tag !== "Asked") return null;
-  return current.state.proposed ? "proposed" : "asked";
-};
-
 type BorrowResult = NonNullable<TransactionExecution["borrowResult"]>;
 
 /** Borrow links submissions in the order they went out, not the latest remote snapshot. */
@@ -243,13 +231,7 @@ export const projectTransactionExecution = (
   state: TransactionWorkflowState
 ): TransactionExecution => {
   const { context } = state;
-  const failure =
-    "error" in state ? projectTransactionFailure(state.error) : null;
-  // A proposal waiting for its Safe's owners is still being signed.
-  const { phase, phases } =
-    stages[
-      state._tag === "SignFailed" && failure === null ? "Signing" : state._tag
-    ];
+  const { phase, phases } = stages[state._tag];
   const current = getCurrentTransactionWorkflowTransaction(context);
   const currentId = current?.source.transaction.id;
   const sending =
@@ -287,8 +269,8 @@ export const projectTransactionExecution = (
               state._tag !== "AwaitingExternal" &&
               (phases.broadcast === "active" || phases.confirm === "active"),
           },
-    walletRequest: walletRequestOf(current),
-    failure,
+    requestOpen: current?.state._tag === "Asked",
+    failure: "error" in state ? projectTransactionFailure(state.error) : null,
     retryable:
       getNextTransactionWorkflowStage({ _tag: "Retry", state }) !== null,
     leaveGuarded: isTransactionWorkflowLeaveGuarded(state),

@@ -263,7 +263,6 @@ const signEach = Effect.gen(function* () {
       .pipe(Effect.result),
     transaction: yield* wallet
       .signTransaction({
-        execution: Symbol("Execution"),
         expectedOwner,
         family: "yield",
         network: "ethereum",

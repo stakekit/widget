@@ -43,7 +43,6 @@ import type {
 import type { WalletEvmTransactionInput } from "../../wallet-transactions.ts";
 import { connectedStorageKey } from "../adapters/cardano/cardano-connector-meta.ts";
 import { sharedProvider } from "../adapters/evm/injected-connector.ts";
-import { canDisconnect } from "../runtime/capabilities.ts";
 
 export class WagmiOperationsError extends Schema.TaggedError<
   WagmiOperationsError,
@@ -186,12 +185,9 @@ const withStorage = <A>(
  */
 const endedKey = ({ id }: Pick<Connector, "id">) => `${id}.disconnected`;
 
-/** Marks `wallets`, but for those the user could never connect again here. */
 const markEnded = (storage: Storage, wallets: ReadonlyArray<Connector>) =>
   Promise.all(
-    wallets
-      .filter(canDisconnect)
-      .map(async (wallet) => storage.setItem(endedKey(wallet), true))
+    wallets.map(async (wallet) => storage.setItem(endedKey(wallet), true))
   );
 
 /**
@@ -427,8 +423,8 @@ export const wagmiOperations = {
    * first to connect is kept, so a silent one holds up nobody. After
    * `answerLimit` the start goes on: a wallet that answers later still
    * connects, until `connect` or `disconnect` decides otherwise. After a
-   * logout only the wallets the user cannot disconnect are asked. A last
-   * Cardano wallet not offered yet is waited for until `lateListing` ends.
+   * logout none is asked. A last Cardano wallet not offered yet is waited for
+   * until `lateListing` ends.
    */
   restore: Effect.fn("restore")(function* (
     config: Config,
@@ -465,8 +461,7 @@ export const wagmiOperations = {
       const ended = yield* withStorage(config, (storage) =>
         storage.getItem(endedKey(connector))
       );
-      if (canDisconnect(connector) && Option.exists(ended, Boolean))
-        return yield* notRestored;
+      if (Option.exists(ended, Boolean)) return yield* notRestored;
       if (!(yield* answer(() => connector.isAuthorized())))
         return yield* notRestored;
       const provider = yield* answer(() => connector.getProvider()).pipe(
@@ -492,9 +487,7 @@ export const wagmiOperations = {
       storage.getItem(loggedOutKey)
     );
     const offeredNow = () =>
-      Option.exists(loggedOut, Boolean)
-        ? config.connectors.filter((connector) => !canDisconnect(connector))
-        : config.connectors;
+      Option.exists(loggedOut, Boolean) ? [] : config.connectors;
     const lastOffered = () =>
       offeredNow().filter(({ id }) => Option.contains(lastId, id));
     // An earlier version kept several connections: only one goes on.

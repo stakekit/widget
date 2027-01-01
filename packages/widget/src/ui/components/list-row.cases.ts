@@ -39,10 +39,6 @@ export const ListRowCases = {
           testId: "row",
         })
       ),
-    linkElevated: (h) =>
-      InSurfaceStyle(h, "elevated").children(
-        ListRow(h, { ...content(h), link: { href: "#position" } })
-      ),
     newTabLink: (h) =>
       ListRow(h, {
         ...content(h),

@@ -75,8 +75,7 @@ export const badgeTint = stylex.defineConsts({
  * of `ink`, so it deepens past the hover; a soft fill (the soft and danger
  * buttons) takes `toneFill` of its label color, so it fills in toward the
  * label while the label keeps 4.5:1 on it (a host accent's derived text and
- * tint leave little room: 8% falls below it under Finery dark). Mixed at
- * paint time, they follow a host's colors.
+ * tint leave little room). Mixed at paint time, they follow a host's colors.
  */
 export const pressTint = stylex.defineConsts({
   shade: "10%",

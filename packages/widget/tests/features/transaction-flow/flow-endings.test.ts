@@ -59,7 +59,6 @@ import * as earn from "../yield-transaction-flow/flow-harness.ts";
 type Phase =
   | "nothing sent"
   | "signing"
-  | "waiting for a Safe's owners"
   | "sent and confirming"
   | "held by the host"
   | "signing a Direct Transaction"
@@ -187,7 +186,6 @@ const wrapped: earn.WalletAnswer = Effect.succeed({
 const yieldAnswers: Record<Phase, ReadonlyArray<earn.WalletAnswer>> = {
   "nothing sent": [earn.cancelled],
   signing: [Effect.never],
-  "waiting for a Safe's owners": [earn.proposed],
   "sent and confirming": [
     Effect.succeed({
       broadcasted: true,
@@ -347,7 +345,6 @@ const borrowFlow =
       {
         "nothing sent": [borrow.cancelled],
         signing: [Effect.never],
-        "waiting for a Safe's owners": [borrow.proposed],
         "sent and confirming": [],
         "held by the host": [],
         "signing a Direct Transaction": [],
@@ -417,7 +414,6 @@ type Flow = Readonly<{
 const phases = [
   "nothing sent",
   "signing",
-  "waiting for a Safe's owners",
   "sent and confirming",
   "complete",
 ] as const satisfies ReadonlyArray<Phase>;
@@ -481,7 +477,6 @@ const endings: Record<
   "nothing sent": { asks: false, lands: "review" },
   // Its request stays open in the wallet, which can still send it.
   signing: { asks: true, lands: "ended" },
-  "waiting for a Safe's owners": { asks: true, lands: "ended" },
   "sent and confirming": { asks: true, lands: "ended" },
   "held by the host": { asks: false, lands: "ended" },
   "signing a Direct Transaction": { asks: true, lands: "review" },
@@ -535,11 +530,6 @@ describe("What a Transaction Flow announces", () => {
       "Earn's flow",
       "nothing sent",
       "Cancelled in wallet. Nothing was sent. Try again",
-    ],
-    [
-      "Earn's flow",
-      "waiting for a Safe's owners",
-      "Step 1 of 2 · Approval. In progress. Waiting for the Safe's owners to approve",
     ],
     ["Earn's flow", "complete", "Successfully staked"],
     [
@@ -933,7 +923,6 @@ describe("Switching collateral beside a Borrow flow", () => {
 
   it.effect.each([
     ["signing", true],
-    ["waiting for a Safe's owners", true],
     ["sent and confirming", true],
     ["complete", false],
   ] as const)(

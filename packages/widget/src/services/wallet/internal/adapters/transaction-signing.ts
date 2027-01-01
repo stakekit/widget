@@ -7,13 +7,11 @@ import {
 } from "../../../../domain/wallet/wallet-scope.ts";
 import { isWalletRejection } from "../../wallet-cancellation.ts";
 import {
-  mayStillBeSent,
   WalletBroadcastError,
   WalletCapabilityUnavailableError,
   WalletIntegrationError,
   WalletOutcomeUnknownError,
   WalletOwnerMismatchError,
-  type WalletProposalPendingError,
   WalletRequestCancelledError,
   WalletSigningError,
 } from "../../wallet-errors.ts";
@@ -120,9 +118,8 @@ export const broadcastFailure = (
 ):
   | WalletBroadcastError
   | WalletOutcomeUnknownError
-  | WalletProposalPendingError
   | WalletRequestCancelledError =>
-  mayStillBeSent(failure)
+  failure instanceof WalletOutcomeUnknownError
     ? failure
     : signFailure(
         "transaction",
@@ -136,7 +133,6 @@ export const broadcastResult = <E, R>(
   WalletBroadcastResult,
   | WalletBroadcastError
   | WalletOutcomeUnknownError
-  | WalletProposalPendingError
   | WalletRequestCancelledError,
   R
 > =>

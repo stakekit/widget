@@ -61,11 +61,6 @@ import * as wallets from "../../support/signer-wallets.ts";
 import { makeWalletServiceLayer } from "../../support/wallet-service-layer.ts";
 import { makeWalletTestController } from "./wallet-test-controller.ts";
 
-vi.mock("@safe-global/safe-apps-sdk", async (original) => ({
-  ...(await original<object>()),
-  default: (await import("../../support/wallet-sdk-fakes.ts")).FakeSafeAppsSdk,
-}));
-
 vi.mock("@tonconnect/ui", async (original) => ({
   ...(await original<object>()),
   TonConnect: (await import("../../support/wallet-sdk-fakes.ts"))
@@ -306,16 +301,6 @@ const rows: Readonly<Record<string, ContractRow>> = {
       "a closed AppKit": new Error("Modal closed"),
       "a closed wallet": new Error("User closed modal"),
     },
-  },
-  Safe: {
-    wallet: wallets.safeWallet,
-    declines: {
-      "safe-wallet-monorepo, useAppCommunicator": new Error(
-        "Transaction was rejected"
-      ),
-    },
-    noAccountChange: "changing the Safe reloads the app",
-    noDisconnect: "the Safe app's provider emits only `connect`",
   },
   "the host's External Provider": {
     wallet: wallets.hostWallet,

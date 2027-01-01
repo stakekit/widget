@@ -149,40 +149,19 @@ export const PickerTrigger = <M>(
 };
 
 // Raised off the card it sits in (`pickerTrigger`, which a preset can set
-// flat in its card), except under the `elevated` surface style: there the
-// card itself is raised, so the trigger fills with `surface` and edges in
-// `border` instead (a dark raised card can share its fill), keeping
-// elevation to one level. Every enabled trigger tints on hover.
+// flat in its card). Every enabled trigger tints on hover.
 const styles = stylex.create({
   root: {
     margin: 0,
-    borderColor: {
-      default: "transparent",
-      [stylex.when.ancestor(
-        '[data-sk-surface-style="elevated"]',
-        presentationMarker
-      )]: color.border,
-    },
+    borderColor: "transparent",
     borderRadius: pickerTrigger.radius,
     borderStyle: "solid",
     borderWidth: borderWidth.thin,
     gap: space[6],
     paddingBlock: 0,
     alignItems: "center",
-    backgroundColor: {
-      default: pickerTrigger.fill,
-      [stylex.when.ancestor(
-        '[data-sk-surface-style="elevated"]',
-        presentationMarker
-      )]: color.surface,
-    },
-    boxShadow: {
-      default: pickerTrigger.shadow,
-      [stylex.when.ancestor(
-        '[data-sk-surface-style="elevated"]',
-        presentationMarker
-      )]: "none",
-    },
+    backgroundColor: pickerTrigger.fill,
+    boxShadow: pickerTrigger.shadow,
     boxSizing: "border-box",
     color: color.text,
     display: "inline-flex",
@@ -198,14 +177,9 @@ const styles = stylex.create({
   readOnly: { cursor: "default" },
   button: {
     appearance: "none",
-    // The hover rule's `:not(:disabled)` outranks the ancestor condition.
     backgroundColor: {
       default: pickerTrigger.fill,
       ":hover:not(:disabled)": color.surfaceHover,
-      [stylex.when.ancestor(
-        '[data-sk-surface-style="elevated"]',
-        presentationMarker
-      )]: color.surface,
     },
     color: color.text,
     cursor: { default: "pointer", ":disabled": "not-allowed" },

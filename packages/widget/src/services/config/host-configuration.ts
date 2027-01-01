@@ -22,7 +22,8 @@ import { normalizeWidgetConfig } from "./widget-config.ts";
 /**
  * The Host Configuration fields of `<yield-widget>`, one property each (spec
  * §2): 0.0.x's `SKAppProps` without `theme`, `dashboardVariant`, `tracking`,
- * `onMountAnimationComplete`, `portalContainer`, `chainModal` and `children`.
+ * `onMountAnimationComplete`, `portalContainer`, `chainModal`, `isSafe` and
+ * `children`.
  */
 export const hostConfigurationFields = [
   "apiKey",
@@ -44,7 +45,6 @@ export const hostConfigurationFields = [
   "hideNetworkLogo",
   "initialChain",
   "institutionalWallets",
-  "isSafe",
   "language",
   "layout",
   "mapWalletFn",
@@ -77,12 +77,11 @@ type RequestedFields = Partial<Record<HostConfigurationField, unknown>>;
 export type HostInput = Readonly<RequestedFields>;
 
 /**
- * Last accepted host fields and the original Widget Configuration and init
- * params. Fixed fields keep their mount values; wallet details stay live.
+ * Last accepted host fields and the original init params. Fixed fields keep
+ * their mount values; wallet details stay live.
  */
 export type MountedConfiguration = Readonly<{
   host: HostInput;
-  configuration: WidgetConfig;
   initParams: InitParams;
 }>;
 
@@ -107,21 +106,6 @@ export type ConfigurationCheck =
       _tag: "Rejected";
       issues: ReadonlyArray<ConfigurationIssue>;
     }>;
-
-/**
- * Host Profile fields of the Wallet Topology: a `variant` change that changes
- * one keeps the wallets the Widget started with.
- */
-const walletProfileFields = [
-  "forcesInstitutionalWallets",
-  "walletCatalogue",
-] as const satisfies ReadonlyArray<keyof WidgetConfig["hostProfile"]>;
-
-const variantWalletsWarning: ConfigurationIssue = {
-  path: "variant",
-  message:
-    "changes the wallets, which are read when the wallets start; replace the element to change them",
-};
 
 const supportedChainsPath = "externalProviders.supportedChainIds";
 const supportedNetworksPath = "externalProviders.supportedNetworks";
@@ -308,13 +292,6 @@ export const checkHostConfiguration = (
   }
   const configuration = normalizeWidgetConfig(decoded.success.configuration);
   const { externalProviders } = configuration;
-  const changesWallets =
-    mounted !== undefined &&
-    walletProfileFields.some(
-      (field) =>
-        configuration.hostProfile[field] !==
-        mounted.configuration.hostProfile[field]
-    );
   return {
     _tag: "Accepted",
     configuration,
@@ -325,11 +302,7 @@ export const checkHostConfiguration = (
         href,
       }),
     host,
-    warnings: [
-      ...warnings,
-      ...(changesWallets ? [variantWalletsWarning] : []),
-      ...decoded.success.warnings.map(warningOf),
-    ],
+    warnings: [...warnings, ...decoded.success.warnings.map(warningOf)],
     errors:
       externalProviders?.supportedChainIds?.length === 0
         ? [...errors, noSupportedChainErrors[externalProviders.type]]
@@ -627,7 +600,6 @@ export class HostConfigurationStore {
     const { host, configuration, initParams, errors, warnings } = check;
     this.#mounted = {
       host,
-      configuration: this.#mounted?.configuration ?? configuration,
       applied: configuration,
       initParams,
     };

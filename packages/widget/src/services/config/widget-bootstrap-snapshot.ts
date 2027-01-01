@@ -1,7 +1,6 @@
 import { Equal } from "effect";
 
 import type { ExternalProviderSnapshot } from "./external-provider-snapshot.ts";
-import type { HostProfile } from "./host-profile.ts";
 import type { WidgetConfig } from "./widget-config-model.ts";
 
 export type ApplicationApiIdentity = {
@@ -17,10 +16,8 @@ type WidgetWalletSnapshot = {
   readonly externalProviderInitToken: ExternalProviderSnapshot["initToken"];
   readonly hasExternalProvider: boolean;
   readonly institutionalWallets: boolean;
-  readonly isSafe: boolean;
   readonly mapWalletFn: WidgetConfig["mapWalletFn"];
   readonly tonConnectManifestUrl: string | undefined;
-  readonly walletCatalogue: HostProfile["walletCatalogue"];
   readonly walletPolicy: WidgetConfig["walletPolicy"];
 };
 
@@ -44,13 +41,9 @@ export const selectWidgetBootstrapSnapshot = (
     disableInjectedProviderDiscovery: settings.disableInjectedProviderDiscovery,
     externalProviderInitToken: settings.externalProviders?.initToken,
     hasExternalProvider: settings.externalProviders !== undefined,
-    institutionalWallets:
-      settings.institutionalWallets ||
-      settings.hostProfile.forcesInstitutionalWallets,
-    isSafe: settings.isSafe,
+    institutionalWallets: settings.institutionalWallets,
     mapWalletFn: settings.mapWalletFn,
     tonConnectManifestUrl: settings.tonConnectManifestUrl,
-    walletCatalogue: settings.hostProfile.walletCatalogue,
     walletPolicy: settings.walletPolicy,
   },
 });
@@ -61,10 +54,8 @@ const walletSnapshotKeys = [
   "externalProviderInitToken",
   "hasExternalProvider",
   "institutionalWallets",
-  "isSafe",
   "mapWalletFn",
   "tonConnectManifestUrl",
-  "walletCatalogue",
   "walletPolicy",
 ] as const satisfies ReadonlyArray<keyof WidgetWalletSnapshot>;
 

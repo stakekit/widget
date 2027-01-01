@@ -56,15 +56,14 @@ describe("headerWalletControls", () => {
     ).toEqual({ network: true, account: true, disconnect: true });
   });
 
-  it.each([
-    ["the host's", "externalProviderConnector"],
-    ["Safe's", "safe"],
-  ])("offers %s wallet no disconnect on an unsupported network", (_, id) => {
+  it("offers the host's wallet no disconnect on an unsupported network", () => {
     expect(
       headerWalletControls({
         placement: "row",
         wallet: walletShare(
-          unsupportedWallet({ connector: { ...mockConnector, id } })
+          unsupportedWallet({
+            connector: { ...mockConnector, id: "externalProviderConnector" },
+          })
         ),
         configuration,
       })

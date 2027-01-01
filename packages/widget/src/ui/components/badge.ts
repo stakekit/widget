@@ -7,7 +7,6 @@ import { sx } from "../sx.ts";
 import { borderWidth } from "../tokens/border.stylex.ts";
 import { badgeTint, color } from "../tokens/color.stylex.ts";
 import { container } from "../tokens/container.stylex.ts";
-import { presentationMarker } from "../tokens/presentation.stylex.ts";
 import { radius } from "../tokens/radius.stylex.ts";
 import { visuallyHiddenBox } from "../tokens/size.stylex.ts";
 import { space } from "../tokens/space.stylex.ts";
@@ -103,19 +102,10 @@ const styles = stylex.create({
   outline: { backgroundColor: "transparent" },
   // The tone's text color, `currentColor`, mixed into `surface`: the fill
   // stays faint so the text keeps its contrast, and the edge carries the
-  // badge's shape on a row. Under the `elevated` surface style cards are
-  // `surfaceRaised`, so the fill mixes into that instead and the badge reads
-  // as a light, edged tag rather than a grey fill; the edge stays as strong.
+  // badge's shape on a row.
   soft: {
     borderColor: `color-mix(in srgb, currentColor ${badgeTint.edge}, ${color.surface})`,
-    backgroundColor: {
-      default: `color-mix(in srgb, currentColor ${badgeTint.fill}, ${color.surface})`,
-      [stylex.when.ancestor(
-        '[data-sk-surface-style="elevated"]',
-        presentationMarker
-      )]:
-        `color-mix(in srgb, currentColor ${badgeTint.fill}, ${color.surfaceRaised})`,
-    },
+    backgroundColor: `color-mix(in srgb, currentColor ${badgeTint.fill}, ${color.surface})`,
   },
   // Text reads stronger than a hue, so its edge takes less of it.
   softNeutral: {

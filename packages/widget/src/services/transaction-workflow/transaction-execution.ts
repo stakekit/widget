@@ -124,11 +124,10 @@ export type TransactionExecution = Readonly<{
   }> | null;
   transactions: ReadonlyArray<ExecutionTransaction>;
   /**
-   * What the wallet may still send the current transaction by, and leaving
-   * can't take back: `asked`, it has not answered yet; `proposed`, its Safe's
-   * owners have yet to approve it, which is no failure. Null for neither.
+   * Whether the wallet was asked for the current transaction and has not
+   * answered: it may still send it, and leaving can't take that back.
    */
-  walletRequest: "asked" | "proposed" | null;
+  requestOpen: boolean;
   failure: ExecutionFailure | null;
   retryable: boolean;
   sent: boolean;

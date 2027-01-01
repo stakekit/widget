@@ -85,13 +85,15 @@ const safeWalletWC: CommonWalletOptions = {
   chainGroup: evmChainGroup,
 };
 
-export const createFineryWallets = (
-  evmChains: Chain[],
-  wallets: EvmWallets
-): {
+export type InstitutionalWallets = {
   primaryWallets: WalletList[number]["wallets"];
   otherWallets: WalletList[number]["wallets"];
-} => {
+};
+
+export const createInstitutionalWallets = (
+  evmChains: Chain[],
+  wallets: EvmWallets
+): InstitutionalWallets => {
   // Institutional extensions announce themselves over EIP-6963; the store keeps
   // listening, so detection sees extensions that appear after bootstrap.
   const store = createStore();
@@ -164,7 +166,7 @@ export const createFineryWallets = (
     wallet: cactusWallet,
   });
 
-  const fineryWCWallets: WalletList[number]["wallets"] = [
+  const walletConnectWallets: WalletList[number]["wallets"] = [
     utilaWallet,
     finoaWallet,
     bitgoWallet,
@@ -188,7 +190,7 @@ export const createFineryWallets = (
       cactusLinkWallet,
       wallets.ledgerWallet,
     ].map((w) => passCorrectChainsToWallet(w, evmChains)),
-    ...fineryWCWallets,
+    ...walletConnectWallets,
   ];
 
   const otherWallets: WalletList[number]["wallets"] = [

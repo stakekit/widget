@@ -2,7 +2,6 @@ import { Effect, Record } from "effect";
 
 import type { Network } from "../../../../domain/network/network.ts";
 import { config } from "../../../../shared/config/widget-defaults.ts";
-import type { HostProfile } from "../../../config/host-profile.ts";
 import type { WalletList } from "../../wallet-descriptors.ts";
 import { WalletIntegrationError } from "../../wallet-errors.ts";
 import type { WalletModal } from "../../wallet-modal.ts";
@@ -20,7 +19,6 @@ type GetConfigOptions = Readonly<{
   enabledNetworks: ReadonlySet<Network>;
   /** Absent when the Wallet Topology offers no Solana wallets. */
   solana: Effect.Effect<SolanaWallets, WalletIntegrationError> | null;
-  walletCatalogue: HostProfile["walletCatalogue"];
   tonConnectManifestUrl: string | undefined;
   stellarWalletsKitPlatform: StellarWalletsKitPlatformService;
   walletConnectProtocol: WalletConnectProtocol;
@@ -57,7 +55,6 @@ export const getConfig = Effect.fn("getMiscWalletConfig")(function* (
     runWalletEffect,
     solana,
     tonConnectManifestUrl,
-    walletCatalogue,
     walletConnectProtocol,
     walletModal,
   } = opts;
@@ -100,7 +97,6 @@ export const getConfig = Effect.fn("getMiscWalletConfig")(function* (
                 module.getSolanaConnectors({
                   ...wallets,
                   runWalletEffect,
-                  walletCatalogue,
                   walletModal,
                 })
               )

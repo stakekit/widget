@@ -119,8 +119,7 @@ const styles = stylex.create({
     margin: 0,
     fontFamily: font.sans,
   },
-  // Figures take the figure font, which a preset may set apart.
-  numeric: { fontFamily: font.figure, fontVariantNumeric: "tabular-nums" },
+  numeric: { fontVariantNumeric: "tabular-nums" },
   truncate: {
     overflow: "hidden",
     display: "block",
@@ -139,7 +138,6 @@ const alignStyles = stylex.create({
 // A title is a step heavier than a heading, so the two read apart.
 const roleStyles = stylex.create({
   display: {
-    fontFamily: font.figure,
     fontSize: fontSize.display,
     fontVariantNumeric: "tabular-nums",
     fontWeight: figureWeight.display,
@@ -157,7 +155,6 @@ const roleStyles = stylex.create({
     lineHeight: lineHeight.heading,
   },
   metric: {
-    fontFamily: font.figure,
     fontSize: fontSize.metric,
     fontVariantNumeric: "tabular-nums",
     fontWeight: fontWeight.semibold,

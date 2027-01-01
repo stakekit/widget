@@ -220,9 +220,6 @@ export const caseThemes: ReadonlyArray<CaseTheme> = (
   [
     ["default", "light"],
     ["default", "dark"],
-    ["finery", "light"],
-    ["finery", "dark"],
-    ["porto", "dark"],
     ["utila", "light"],
   ] as const
 ).map(([appearancePreset, colorScheme]) => ({

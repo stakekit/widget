@@ -319,11 +319,17 @@ describe("wallet topology difference", () => {
 
   it("separates a material change from a simultaneous function change", () => {
     const difference = diffWidgetWalletConfig(
-      walletTopology({ isSafe: true, mapWalletFn: (wallet) => wallet }),
-      walletTopology({ isSafe: false, mapWalletFn: (wallet) => wallet })
+      walletTopology({
+        institutionalWallets: true,
+        mapWalletFn: (wallet) => wallet,
+      }),
+      walletTopology({
+        institutionalWallets: false,
+        mapWalletFn: (wallet) => wallet,
+      })
     );
 
-    expect(difference.material).toEqual(["isSafe"]);
+    expect(difference.material).toEqual(["institutionalWallets"]);
     expect(difference.opaque).toEqual(["mapWalletFn"]);
   });
 });

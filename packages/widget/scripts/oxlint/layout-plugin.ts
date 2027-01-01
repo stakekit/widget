@@ -54,7 +54,7 @@ const comparesWith = (
   ((value(node.left) && reference(node.right)) ||
     (value(node.right) && reference(node.left)));
 
-const hostVariantLiteral = /^(?:default|finery|porto|utila|zerion)$/;
+const hostVariantLiteral = /^(?:default|utila|zerion)$/;
 const variantName = /^(?:[a-z][A-Za-z]*V|v)ariant$/;
 
 const isHostVariantLiteral: Predicate = (node) =>

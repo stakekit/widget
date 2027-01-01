@@ -237,7 +237,6 @@ export class YieldWidgetElement extends ElementBase {
   declare hideNetworkLogo: HostConfiguration["hideNetworkLogo"];
   declare initialChain: HostConfiguration["initialChain"];
   declare institutionalWallets: HostConfiguration["institutionalWallets"];
-  declare isSafe: HostConfiguration["isSafe"];
   declare language: HostConfiguration["language"];
   declare layout: HostConfiguration["layout"];
   declare mapWalletFn: HostConfiguration["mapWalletFn"];

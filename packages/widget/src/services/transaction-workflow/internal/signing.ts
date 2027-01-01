@@ -12,7 +12,6 @@ import { sameWalletScopeOwner } from "../../../domain/wallet/wallet-scope.ts";
 import { EvmRpc, EvmRpcError } from "../../evm-rpc/evm-rpc.ts";
 import { TrackingService } from "../../tracking/tracking-service.ts";
 import { trackEventDetail } from "../../tracking/types.ts";
-import { isConnectorWithProposals } from "../../wallet/wallet-connectors.ts";
 import { WalletService } from "../../wallet/wallet-service.ts";
 import type {
   BorrowTransactionMeta,
@@ -55,8 +54,8 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 /**
  * What became of a request the wallet did not sign. Once its step `expired`,
  * only a fresh Review can replace it, whatever the wallet says, but a decline
- * is still the user's own, one it may have sent, or still may, did not expire
- * before, and a fresh one is no use to a host that can never sign it.
+ * is still the user's own, one it may have sent did not expire before, and a
+ * fresh one is no use to a host that can never sign it.
  */
 const walletSignFailureReason = (
   cause: WalletRequestFailure,
@@ -65,9 +64,6 @@ const walletSignFailureReason = (
 ): TransactionSignFailureReason => {
   if (cause._tag === "WalletOutcomeUnknownError") {
     return { _tag: "WalletOutcomeUnknown", cause };
-  }
-  if (cause._tag === "WalletProposalPendingError") {
-    return { _tag: "WalletProposalPending" };
   }
   if (cause._tag === "WalletRequestUnsupportedError") {
     const { customMessage } = cause;
@@ -358,41 +354,6 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
     }
   );
 
-  /**
-   * Waits for the proposal an earlier page left in the Safe for the current
-   * transaction, never making another; `None` without one.
-   */
-  const followProposal = Effect.fn("TransactionWorkflow.followProposal")(
-    function* (input: SigningInput) {
-      const { context, expectedOwner } = input;
-      const described = yield* describe(input);
-      const { failWallet, requester } = described;
-      const { source } = requester;
-      const connection = yield* wallet.state.pipe(Effect.catch(failWallet));
-      if (
-        source._tag !== "Yield" ||
-        connection.status !== "connected" ||
-        !isConnectorWithProposals(connection.connector) ||
-        !sameWalletScopeOwner(connection, expectedOwner)
-      ) {
-        return Option.none();
-      }
-      const proposal = connection.connector.followProposal(
-        expectedOwner,
-        source.transaction.id
-      );
-      if (!proposal) return Option.none();
-      const answer = yield* requests
-        .ask(
-          requester,
-          Effect.succeed(() => proposal)
-        )
-        .pipe(Effect.catch(failWallet));
-      const signed = yield* signedBy(context, answer, described);
-      return Option.some(signed);
-    }
-  );
-
   const prepareAndSign = Effect.fn("TransactionWorkflow.prepareAndSign")(
     function* (input: SigningInput) {
       const { context, expectedOwner, ledger } = input;
@@ -427,12 +388,11 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
             .pipe(
               Effect.mapBoth({
                 onFailure: (cause) => fail({ _tag: "EstimateFailed", cause }),
-                onSuccess: (tx) => (execution: symbol) =>
+                onSuccess: (tx) =>
                   nameDirectRequest(ledger, direct).pipe(
                     Effect.flatMap((txId) =>
                       withoutExternalRequest(
                         wallet.signTransaction({
-                          execution,
                           expectedOwner,
                           family: "yield",
                           network: direct.network,
@@ -492,34 +452,31 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
           return payload.pipe(
             Effect.mapBoth({
               onFailure: (cause) => fail({ _tag: "DecodeFailed", cause }),
-              onSuccess:
-                (serialized) =>
-                (
-                  execution: symbol
-                ): Effect.Effect<WalletAnswer, WalletRequestFailure> =>
-                  source.transaction.isMessage
-                    ? wallet
-                        .signMessage({ expectedOwner, message: serialized })
-                        .pipe(Effect.map(signature))
-                    : wallet.signTransaction({
-                        execution,
-                        expectedOwner,
-                        // A host may accept the request before broadcasting it.
-                        externalRequest: true,
-                        family: "yield",
-                        network,
-                        tx: serialized,
-                        txMeta: {
-                          ...domain.actionMeta,
-                          annotatedTransaction:
-                            source.transaction.annotatedTransaction,
-                          gasEstimate: source.transaction.gasEstimate,
-                          structuredTransaction:
-                            source.transaction.structuredTransaction,
-                          txId: source.transaction.id,
-                          txType: source.transaction.type,
-                        },
-                      }),
+              onSuccess: (
+                serialized
+              ): Effect.Effect<WalletAnswer, WalletRequestFailure> =>
+                source.transaction.isMessage
+                  ? wallet
+                      .signMessage({ expectedOwner, message: serialized })
+                      .pipe(Effect.map(signature))
+                  : wallet.signTransaction({
+                      expectedOwner,
+                      // A host may accept the request before broadcasting it.
+                      externalRequest: true,
+                      family: "yield",
+                      network,
+                      tx: serialized,
+                      txMeta: {
+                        ...domain.actionMeta,
+                        annotatedTransaction:
+                          source.transaction.annotatedTransaction,
+                        gasEstimate: source.transaction.gasEstimate,
+                        structuredTransaction:
+                          source.transaction.structuredTransaction,
+                        txId: source.transaction.id,
+                        txType: source.transaction.type,
+                      },
+                    }),
             })
           );
         }),
@@ -560,11 +517,10 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
                 ({ domain }) => isOwned(domain.chainId ?? chainId),
                 outside
               ),
-              Effect.map(
-                (typedData) => () =>
-                  wallet
-                    .signTypedData({ expectedOwner, txMeta, typedData })
-                    .pipe(Effect.map(signature))
+              Effect.map((typedData) =>
+                wallet
+                  .signTypedData({ expectedOwner, txMeta, typedData })
+                  .pipe(Effect.map(signature))
               )
             );
           }
@@ -572,20 +528,17 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
           return decodeBorrowTransactionForWallet(source.transaction).pipe(
             Effect.mapError((cause) => fail({ _tag: "DecodeFailed", cause })),
             Effect.filterOrFail((payload) => isOwned(payload.chainId), outside),
-            Effect.map(
-              ({ tx }) =>
-                (execution: symbol) =>
-                  withoutExternalRequest(
-                    wallet.signTransaction({
-                      execution,
-                      expectedOwner,
-                      family: "borrow",
-                      network,
-                      tx,
-                      txMeta,
-                    }),
-                    workflowId
-                  )
+            Effect.map(({ tx }) =>
+              withoutExternalRequest(
+                wallet.signTransaction({
+                  expectedOwner,
+                  family: "borrow",
+                  network,
+                  tx,
+                  txMeta,
+                }),
+                workflowId
+              )
             )
           );
         }),
@@ -599,5 +552,5 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
     }
   );
 
-  return { followProposal, joinWalletRequest, prepareAndSign } as const;
+  return { joinWalletRequest, prepareAndSign } as const;
 });

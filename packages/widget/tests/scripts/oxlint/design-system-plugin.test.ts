@@ -205,7 +205,7 @@ run("known-sk-attribute", {
   message:
     "`data-sk-*` attributes and their values come from `skAttributes` (`ui/sk-attributes.ts`), and this one is not there. Fix the name or value, or add it to the list.",
   valid: [
-    "const styles = stylex.create({ root: { color: { default: color.text, [stylex.when.ancestor('[data-sk-surface-style=\"elevated\"]', presentationMarker)]: color.muted } } })",
+    "const styles = stylex.create({ root: { color: { default: color.text, [stylex.when.ancestor('[data-sk-surface-style=\"outlined\"]', presentationMarker)]: color.muted } } })",
     "const styles = stylex.create({ root: { flexDirection: { default: 'column', [stylex.when.ancestor('[data-sk-split]', splitMarker)]: 'row' } } })",
     'const frame = h.div.attr("data-sk-frame", "")',
     'const root = h.div.attr("data-sk-root", "").attr("data-sk-tabs-indicator", tabsIndicator)',
@@ -221,8 +221,8 @@ run("known-sk-attribute", {
     'const note = "Filter data-sk-* attributes"',
   ],
   invalid: [
-    "const styles = stylex.create({ root: { color: { default: color.text, [stylex.when.ancestor('[data-sk-surface-styles=\"elevated\"]', presentationMarker)]: color.muted } } })",
-    "const styles = stylex.create({ root: { color: { default: color.text, [stylex.when.ancestor('[data-sk-surface-style=\"elevate\"]', presentationMarker)]: color.muted } } })",
+    "const styles = stylex.create({ root: { color: { default: color.text, [stylex.when.ancestor('[data-sk-surface-styles=\"outlined\"]', presentationMarker)]: color.muted } } })",
+    "const styles = stylex.create({ root: { color: { default: color.text, [stylex.when.ancestor('[data-sk-surface-style=\"outline\"]', presentationMarker)]: color.muted } } })",
     "const styles = stylex.create({ root: { color: { default: color.text, [stylex.when.ancestor('[data-sk-tabs-indicator=pil]', presentationMarker)]: color.muted } } })",
     'const frame = h.div.attr("data-sk-frame", "yes")',
     'const root = h.div.attr("data-sk-surface-style", "raised")',

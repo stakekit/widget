@@ -5,7 +5,6 @@ import {
   type Changed,
   type ControlledSample,
   controlledCases,
-  InSurfaceStyle,
 } from "../case-samples.ts";
 import type { AmountSeparators } from "../components/amount-input-text.ts";
 import { AmountPanel, PickerTrigger, Text } from "../index.ts";
@@ -41,8 +40,7 @@ const panel = (
   options: (
     state: Panel,
     press: (name: string, patch?: Partial<Panel>) => Message
-  ) => Partial<AmountPanelOptions<Message>> = () => ({}),
-  surface?: "elevated"
+  ) => Partial<AmountPanelOptions<Message>> = () => ({})
 ): ControlledSample<Panel> => ({
   initial: start(amount),
   view: (h, state, set) => {
@@ -65,9 +63,7 @@ const panel = (
       ),
     });
     return h.div.children(
-      surface === undefined
-        ? drawn
-        : InSurfaceStyle(h, surface).children(drawn),
+      drawn,
       Text(h, { as: "p" }).children(`Pressed: ${state.presses.join(", ")}`)
     );
   },
@@ -77,7 +73,6 @@ export const AmountPanelCases = controlledCases("AmountPanel", Panel, {
   default: panel("1.5", () => ({
     balance: { short: "12.5 ETH available" },
   })),
-  elevated: panel("", () => ({}), "elevated"),
   maxChip: panel("", (_, press) => ({
     balance: { short: "12.5 ETH available" },
     max: { label: "Max", onPress: press("max", { amount: "12.5" }) },

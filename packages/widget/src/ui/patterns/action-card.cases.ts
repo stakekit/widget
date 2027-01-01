@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { controlledCases, InSurfaceStyle } from "../case-samples.ts";
+import { controlledCases } from "../case-samples.ts";
 import { ActionCard, Stack, Text, TextStrong } from "../index.ts";
 
 const Pressed = Schema.Struct({
@@ -54,19 +54,6 @@ export const ActionCardCases = controlledCases("ActionCard", Pressed, {
           },
         ],
       }),
-  },
-  setOffTheCard: {
-    initial,
-    view: (h, state, set) =>
-      InSurfaceStyle(h, "elevated").children(
-        ActionCard(h, {
-          label: "Rewards",
-          title: "1.335 POL",
-          actions: [
-            { label: "Claim", onPress: set({ ...state, last: "Claim" }) },
-          ],
-        })
-      ),
   },
   rows: {
     initial,

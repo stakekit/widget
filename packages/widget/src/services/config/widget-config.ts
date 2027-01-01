@@ -147,7 +147,6 @@ export const normalizeWidgetConfig = (
     hideGasFee: host.hideGasFee ?? false,
     hideNetworkLogo: host.hideNetworkLogo ?? false,
     institutionalWallets: host.institutionalWallets ?? false,
-    isSafe: host.isSafe ?? false,
     layouts,
     mapWalletFn: host.mapWalletFn,
     ...(host.preferredTokenYieldsPerNetwork !== undefined && {

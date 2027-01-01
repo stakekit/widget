@@ -50,25 +50,6 @@ export class WalletOutcomeUnknownError extends Data.TaggedError(
 }> {}
 
 /**
- * The wallet proposed the transaction to its Safe, whose owners have yet to
- * approve it. It can still be sent, so asking again must follow this proposal
- * instead of making another.
- */
-export class WalletProposalPendingError extends Data.TaggedError(
-  "WalletProposalPendingError"
-) {}
-
-/**
- * Whether the wallet may have sent the transaction, or can still send it,
- * although it answered with `failure`.
- */
-export const mayStillBeSent = (
-  failure: unknown
-): failure is WalletOutcomeUnknownError | WalletProposalPendingError =>
-  failure instanceof WalletOutcomeUnknownError ||
-  failure instanceof WalletProposalPendingError;
-
-/**
  * The host's wallet can never sign this request, so asking again cannot help;
  * nothing was signed or sent. `customMessage` is the host's own.
  */
@@ -110,7 +91,6 @@ export type WalletSignFailure =
   | WalletDecodeError
   | WalletOutcomeUnknownError
   | WalletOwnerMismatchError
-  | WalletProposalPendingError
   | WalletRequestCancelledError
   | WalletRequestUnsupportedError
   | WalletSigningError;

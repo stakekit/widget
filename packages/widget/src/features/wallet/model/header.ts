@@ -27,8 +27,7 @@ export const hasWallet = (wallet: Pick<WalletShare, "connection">) =>
  * `hidesHeaderWalletControl` leaves without the pills; `tabs` sits beside
  * the tabs, and `hideAccountAndChainSelector` leaves it empty.
  * `hideChainSelector` drops the network pill in both. The disconnect button
- * shows for a wallet the user can disconnect from the Widget, not the host's
- * or Safe's.
+ * shows for a wallet the user can disconnect from the Widget, not the host's.
  */
 export const headerWalletControls = ({
   placement,

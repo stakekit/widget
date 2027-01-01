@@ -72,7 +72,6 @@ const valueGroups = {
   font: {
     keys: exhaustiveLiterals<keyof NonNullable<SKAppearance["font"]>>()([
       "sans",
-      "mono",
     ]),
     property: "font-family",
   },

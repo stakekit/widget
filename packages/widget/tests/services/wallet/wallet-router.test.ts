@@ -177,7 +177,7 @@ describe("wallet router", () => {
       );
       const walletActions = actions();
       const routing = routingContext(
-        connectedState(ownedConnector("safe", { signTransaction })),
+        connectedState(ownedConnector("own-signer", { signTransaction })),
         walletActions
       );
 
@@ -195,7 +195,7 @@ describe("wallet router", () => {
       const walletActions = actions();
       const routing = routingContext(
         connectedState(
-          ownedConnector("safe", {
+          ownedConnector("own-signer", {
             signTransaction: () => Effect.die("unused"),
           })
         ),
@@ -207,7 +207,7 @@ describe("wallet router", () => {
       ).toMatchObject({
         _tag: "WalletCapabilityUnavailableError",
         capability: "typed-data",
-        connectorId: "safe",
+        connectorId: "own-signer",
       });
       expect(
         yield* Effect.flip(
@@ -216,7 +216,7 @@ describe("wallet router", () => {
       ).toMatchObject({
         _tag: "WalletCapabilityUnavailableError",
         capability: "message",
-        connectorId: "safe",
+        connectorId: "own-signer",
       });
       expect(canRouteWalletPermit(routing)).toBe(false);
       expect(walletActions.signTypedData).not.toHaveBeenCalled();

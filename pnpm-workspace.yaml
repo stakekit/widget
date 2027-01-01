@@ -63,8 +63,6 @@ catalog:
   # 2.0.0 still emits its non-EVM networks with viem's pre-2.57.17 Chain callback types; the
   # fix (reown-com/appkit#5847) is only in a prerelease. Bump the override with it.
   "@reown/appkit": 1.8.24
-  "@safe-global/safe-apps-provider": ^0.18.6
-  "@safe-global/safe-apps-sdk": ^9.1.0
   "@solana-mobile/wallet-adapter-mobile": ^3.0.2
   "@solana/wallet-adapter-base": ^0.9.28
   "@solana/wallet-adapter-phantom": ^0.9.30

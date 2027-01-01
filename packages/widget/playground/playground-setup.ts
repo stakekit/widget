@@ -15,8 +15,6 @@ const scriptedWalletAccount = "0xB6c5273e79E2aDD234EBC07d87F3824e0f94B2F7";
 /** Widget wallet list, a scripted host wallet, or a host wallet wrapping the injected EVM wallet. */
 export const walletModes = ["builtin", "scripted", "injected"] as const;
 
-export type WalletMode = (typeof walletModes)[number];
-
 /** A Host Configuration as JSON: what the panel edits and the link carries. */
 const Configuration = Schema.Record(Schema.String, Schema.Unknown);
 
@@ -47,17 +45,6 @@ export const defaultPlaygroundSetup: PlaygroundSetup = {
   chainPickerSlot: true,
   eventLog: false,
 };
-
-/**
- * Host variants that force the institutional wallet list (Finery); the widget
- * rejects a host wallet with it, so the wallet setting does not apply to them.
- */
-export const fixedVariantWallet = (variant: unknown): WalletMode | undefined =>
-  variant === "finery" ? "builtin" : undefined;
-
-/** The wallet mode a setup mounts the widget with. */
-export const mountedWallet = (setup: PlaygroundSetup): WalletMode =>
-  fixedVariantWallet(setup.configuration.variant) ?? setup.wallet;
 
 /** The page's own color scheme: the widget's, `system` following the browser. */
 export const pageColorScheme = (

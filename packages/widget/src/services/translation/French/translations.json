@@ -999,7 +999,6 @@
     "leave": "Quitter",
     "sent_note": "Les transactions envoyées ne peuvent pas être annulées. Elles se poursuivent si vous quittez.",
     "open_request_note": "Quitter n'annule pas la demande dans votre portefeuille.",
-    "awaiting_owners": "En attente de l'approbation des propriétaires du Safe",
     "external": {
       "recording": "Enregistrement de la demande",
       "awaiting_approval": "En attente des approbations dans votre portefeuille",

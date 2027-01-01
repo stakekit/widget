@@ -24,11 +24,7 @@ const accepted = (
 ): MountedConfiguration => {
   const check = checkHostConfiguration(host, undefined, documentHref);
   if (check._tag !== "Accepted") throw new Error("expected Accepted");
-  return {
-    host: check.host,
-    configuration: check.configuration,
-    initParams: check.initParams,
-  };
+  return { host: check.host, initParams: check.initParams };
 };
 
 const provider = {
@@ -786,13 +782,13 @@ describe("checkHostConfiguration", () => {
   it("keeps mount-fixed and Wallet Topology fields at their mount values", () => {
     const mounted = accepted({
       apiKey: "key",
-      isSafe: false,
+      institutionalWallets: false,
       walletPolicy: { order: ["metamask"] },
     });
     const check = checkHostConfiguration(
       {
         apiKey: "other",
-        isSafe: true,
+        institutionalWallets: true,
         // An equal value in a new object is no change.
         walletPolicy: { order: ["metamask"] },
         hideGasFee: true,
@@ -802,14 +798,18 @@ describe("checkHostConfiguration", () => {
     );
     expect(check).toMatchObject({
       _tag: "Accepted",
-      configuration: { apiKey: "key", isSafe: false, hideGasFee: true },
+      configuration: {
+        apiKey: "key",
+        institutionalWallets: false,
+        hideGasFee: true,
+      },
       warnings: [
         {
           path: "apiKey",
           message: "is read at mount; replace the element to change it",
         },
         {
-          path: "isSafe",
+          path: "institutionalWallets",
           message:
             "is read when the wallets start; replace the element to change it",
         },
@@ -818,33 +818,18 @@ describe("checkHostConfiguration", () => {
     });
   });
 
-  it("warns when a variant change would change the wallets", () => {
+  it("applies a variant change live", () => {
     const mounted = accepted({ apiKey: "key", variant: "default" });
-    const walletsWarning = {
-      path: "variant",
-      message:
-        "changes the wallets, which are read when the wallets start; replace the element to change them",
-    };
 
-    // Porto lists its own wallet catalogue; Finery forces institutional wallets.
-    for (const variant of ["porto", "finery"] as const) {
+    for (const variant of ["utila", "zerion"] as const) {
       expect(
         checkHostConfiguration({ apiKey: "key", variant }, mounted, href)
       ).toMatchObject({
         _tag: "Accepted",
-        // The rest of the Host Profile follows the new variant.
         configuration: { variant },
-        warnings: [walletsWarning],
+        warnings: [],
       });
     }
-    // Zerion keeps the default wallets.
-    expect(
-      checkHostConfiguration(
-        { apiKey: "key", variant: "zerion" },
-        mounted,
-        href
-      )
-    ).toMatchObject({ _tag: "Accepted", warnings: [] });
   });
 
   it("holds cross-field rules against the mount values", () => {
@@ -1050,18 +1035,15 @@ describe("a Raw External Provider's configuration", () => {
     );
 
   it("takes networks by name, also those no generic host is offered", () => {
-    const { configuration } = accepted({
-      apiKey: "key",
-      externalProviders: {
-        ...raw,
-        currentNetwork: "cosmos",
-        supportedNetworks: ["tezos", "stellar", "cosmos", "ethereum", "cosmos"],
-        publicKeys: { cosmosPubKey: "cosmos-key" },
-        enterableYieldIds: ["cosmos-atom-native-staking"],
-      },
+    const checked = check({
+      currentNetwork: "cosmos",
+      supportedNetworks: ["tezos", "stellar", "cosmos", "ethereum", "cosmos"],
+      publicKeys: { cosmosPubKey: "cosmos-key" },
+      enterableYieldIds: ["cosmos-atom-native-staking"],
     });
+    if (checked._tag !== "Accepted") throw new Error("expected Accepted");
 
-    expect(configuration.externalProviders).toEqual({
+    expect(checked.configuration.externalProviders).toEqual({
       ...raw,
       borrow: false,
       currentChain: "cosmoshub-4",

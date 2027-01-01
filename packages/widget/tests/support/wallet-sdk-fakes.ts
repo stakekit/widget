@@ -67,25 +67,6 @@ export class StillPageObserver {
 export const evmAccount = "0x1111111111111111111111111111111111111111";
 export const evmHash = `0x${"ab".repeat(32)}`;
 
-/** What the fake Safe Apps SDK answers; the contract mocks the SDK with it. */
-export const safeApp = {
-  answer: makeAnswer(),
-  reset: () => {
-    safeApp.answer = makeAnswer();
-  },
-};
-
-/** Stands in for `@safe-global/safe-apps-sdk`'s client in the Safe's frame. */
-export class FakeSafeAppsSdk {
-  readonly safe = {
-    getInfo: async () => ({ safeAddress: evmAccount, chainId: 1 }),
-  };
-  readonly txs = {
-    send: () => safeApp.answer.give({ safeTxHash: "0xsafe" }),
-    getBySafeTxHash: async () => ({ txHash: evmHash, txStatus: "SUCCESS" }),
-  };
-}
-
 /** The Tron app on a Ledger; the contract gives it to the real adapter. */
 export const tronLedger = {
   access: makeAnswer(),

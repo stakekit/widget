@@ -136,7 +136,6 @@ export const bootstrapWallet = Effect.gen(function* () {
   const includeSolanaWalletAdapters =
     snapshot.enabledNetworks.has("solana") &&
     !walletConfig.hasExternalProvider &&
-    !walletConfig.isSafe &&
     !connectorSource.walletListFactory;
   // Loads beside the families `buildConfig` loads.
   const solanaLoading = includeSolanaWalletAdapters

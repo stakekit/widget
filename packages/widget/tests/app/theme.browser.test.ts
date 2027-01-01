@@ -2,10 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { resolveColorRoles } from "../../src/ui/composition.ts";
 import { color } from "../../src/ui/tokens/color.stylex.ts";
-import {
-  callToAction,
-  gutter,
-} from "../../src/ui/tokens/presentation.stylex.ts";
+import { gutter } from "../../src/ui/tokens/presentation.stylex.ts";
 import { radius } from "../../src/ui/tokens/radius.stylex.ts";
 import { emulateMediaFeature } from "../support/emulated-media.ts";
 import {
@@ -127,11 +124,15 @@ describe("The widget's theme", () => {
   });
 
   it("presents the Host Profile's Appearance Preset and its fixed scheme", async () => {
-    const widget = await mountYieldWidget({ apiKey: "key", variant: "porto" });
+    const widget = await mountYieldWidget({
+      apiKey: "key",
+      appearance: { colorScheme: "dark" },
+      variant: "utila",
+    });
 
-    expect(getComputedStyle(themeRoot(widget)).colorScheme).toBe("dark");
-    expect(variable(widget, color.accent)).toBe(
-      resolveColorRoles("light", "porto").accent
+    expect(getComputedStyle(themeRoot(widget)).colorScheme).toBe("light");
+    expect(variable(widget, color.surface)).toBe(
+      resolveColorRoles("dark", "utila").surface
     );
 
     await widget.unmount();
@@ -140,16 +141,15 @@ describe("The widget's theme", () => {
   it("presents the Layout's settings under the Host Profile's overrides", async () => {
     const widget = await mountYieldWidget({
       apiKey: "key",
-      variant: "finery",
+      variant: "utila",
       layout: "dashboard",
     });
     const root = themeRoot(widget);
 
-    // The Dashboard's gutter and call-to-action; Finery's surfaces and tabs.
-    expect(variable(widget, gutter.size)).toBe("20px");
-    expect(variable(widget, callToAction.height)).toBe("40px");
-    expect(root.getAttribute("data-sk-surface-style")).toBe("elevated");
-    expect(root.getAttribute("data-sk-tabs-indicator")).toBe("underline");
+    // Over the Dashboard's wide gutter, filled surfaces and pill tabs.
+    expect(variable(widget, gutter.size)).toBe("16px");
+    expect(root.getAttribute("data-sk-surface-style")).toBe("outlined");
+    expect(root.getAttribute("data-sk-tabs-indicator")).toBe("tint");
 
     await widget.unmount();
   });

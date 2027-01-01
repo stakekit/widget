@@ -86,8 +86,6 @@
     "@polkadot/types": "catalog:",
     "@radix-ui/react-dialog": "catalog:",
     "@reown/appkit": "catalog:",
-    "@safe-global/safe-apps-provider": "catalog:",
-    "@safe-global/safe-apps-sdk": "catalog:",
     "@solana-mobile/wallet-adapter-mobile": "catalog:",
     "@solana/wallet-adapter-base": "catalog:",
     "@solana/wallet-adapter-phantom": "catalog:",

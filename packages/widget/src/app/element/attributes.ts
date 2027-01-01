@@ -55,7 +55,6 @@ export const attributes: Readonly<Record<string, Attribute>> = {
   "hide-network-logo": { field: "hideNetworkLogo", kind: "boolean" },
   "initial-chain": { field: "initialChain", kind: "chainId" },
   "institutional-wallets": { field: "institutionalWallets", kind: "boolean" },
-  "is-safe": { field: "isSafe", kind: "boolean" },
   language: { field: "language", kind: "text" },
   layout: { field: "layout", kind: "text" },
   "ton-connect-manifest-url": { field: "tonConnectManifestUrl", kind: "text" },

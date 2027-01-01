@@ -11,7 +11,6 @@ import {
 import type { UnsuccessfulExternalStatus } from "../../../domain/earn/external-request.ts";
 import {
   makeDirectTransactionLedger,
-  type TransactionSignError,
   type TransactionWorkflowInput,
   TransactionWorkflowInvariantError,
 } from "../transaction-workflow-model.ts";
@@ -29,8 +28,6 @@ import {
   getNextTransactionWorkflowStage,
   getTransactionWorkflowId,
   makeExternalRequestEndedError,
-  markCurrentTransactionWorkflowTransactionAsked,
-  markCurrentTransactionWorkflowTransactionUnsigned,
   type TransactionWorkflowStage,
   updateCurrentTransactionWorkflowTransaction,
 } from "./model.ts";
@@ -59,7 +56,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
   const checkNextStep = yield* makeCheckNextStep;
   const confirmCurrent = yield* makeConfirmCurrent;
   const { finalizeUnwrap, prepareAction } = yield* makePrepareAction;
-  const { followProposal, joinWalletRequest, prepareAndSign } =
+  const { joinWalletRequest, prepareAndSign } =
     yield* makeSignCurrent(requests);
   const reconcileSubmission = yield* makeReconcileSubmission;
   const submitCurrent = yield* makeSubmitCurrent(requests);
@@ -72,7 +69,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
     resourcesChanged,
     stateRef,
   }: {
-    /** Identifies this workflow to the wallet and among a request's holders. */
+    /** Identifies this workflow among a request's holders. */
     readonly execution: symbol;
     readonly input: TransactionWorkflowInput;
     /** The failed states Retry was dispatched from, oldest first. */
@@ -195,9 +192,10 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
       state._tag === "Signing"
         ? {
             ...state,
-            context: markCurrentTransactionWorkflowTransactionAsked(
-              state.context
-            ),
+            context: updateCurrentTransactionWorkflowTransaction({
+              context: state.context,
+              update: ({ source }) => ({ source, state: { _tag: "Asked" } }),
+            }),
           }
         : state
     );
@@ -221,17 +219,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
         context,
         continuation: input._tag === "Yield" && input.continuation === true,
         expectedOwner: input.walletScope,
-      }).pipe(
-        Effect.catchIf(
-          ({ reason }) => reason._tag === "NextStepExpired",
-          // Proposed to a Safe before it expired, it may have been sent since.
-          Effect.fnUntraced(function* (expired: TransactionSignError) {
-            const followed = yield* followProposal(signing);
-            if (Option.isNone(followed)) return yield* expired;
-            return { _tag: "Signed", ...followed.value } as const;
-          })
-        )
-      );
+      });
       if (next._tag !== "Sign") return next;
       const check = yield* checkApproval(next.context);
       if (check._tag === "Continue") return check;
@@ -247,14 +235,7 @@ export const makeTransactionWorkflowProcessor = Effect.fn(
         active: { _tag: "Signing", context },
         operation: signCurrent(context),
         onFailure: (error) =>
-          SubscriptionRef.set(stateRef, {
-            _tag: "SignFailed",
-            context: markCurrentTransactionWorkflowTransactionUnsigned(
-              context,
-              error.reason._tag
-            ),
-            error,
-          }),
+          SubscriptionRef.set(stateRef, { _tag: "SignFailed", context, error }),
         onSuccess: (result) => {
           // A step sent elsewhere, and an approval that was skipped or now
           // resets first, move on.

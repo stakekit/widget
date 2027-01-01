@@ -79,16 +79,8 @@ const renderEarnCallToAction = async (props: HostProps) => {
   return read;
 };
 
-// Finery's brand teal in dark; in light it is darkened to mark a selected
-// control at 3:1.
-const fineryLightAccent = "rgb(17, 154, 136)";
-const fineryDarkAccent = "rgb(22, 199, 176)";
-const portoAccent = "rgb(171, 149, 255)";
-const hostAccent = "rgb(14, 124, 102)";
-// Finery's own dark `onAccent`; a host accent too light for white takes the
-// light scheme's `text` instead.
-const fineryOnAccent = "rgb(24, 24, 27)";
-const whiteText = "rgb(255, 255, 255)";
+// Utila's `#C9CFFF` edge around an input, such as the amount card.
+const utilaInputEdge = "rgb(201, 207, 255)";
 
 describe("Host Profile Appearance Presets", () => {
   // Was "layers base scheme < preset < mapped legacy theme < appearance";
@@ -96,44 +88,22 @@ describe("Host Profile Appearance Presets", () => {
   // light-accent case and "keeps a legacy theme's colors under a preset that
   // fixes another scheme".
   it("layers base scheme < preset < appearance", async () => {
-    const preset = await renderEarnCallToAction({ variant: "finery" });
+    const preset = await renderEarnCallToAction({ variant: "utila" });
     const appearance = await renderEarnCallToAction({
-      appearance: { colors: { light: { accent: "#0E7C66" } } },
-      variant: "finery",
+      appearance: { colors: { light: { borderStrong: "#0E7C66" } } },
+      variant: "utila",
     });
 
-    // Finery's teal takes dark text, which white fails on.
-    expect(preset.background).toBe(fineryLightAccent);
-    expect(preset.text).toBe(fineryOnAccent);
-    // A dark host accent takes white text.
-    expect(appearance.background).toBe(hostAccent);
-    expect(appearance.text).toBe(whiteText);
+    expect(preset.card.border).toBe(utilaInputEdge);
+    expect(appearance.card.border).toBe("rgb(14, 124, 102)");
   });
 
-  it("picks Finery's palette from the requested color scheme", async () => {
-    const dark = await renderEarnCallToAction({
-      appearance: { colorScheme: "dark" },
-      variant: "finery",
-    });
-
-    expect(dark.colorScheme).toBe("dark");
-    expect(dark.background).toBe(fineryDarkAccent);
-    expect(dark.text).toBe("rgb(18, 32, 36)");
-  });
-
-  it("fixes Porto to dark and Utila to light whatever the request", async () => {
-    const porto = await renderEarnCallToAction({
-      appearance: { colorScheme: "light" },
-      variant: "porto",
-    });
+  it("fixes Utila to light whatever the request", async () => {
     const utila = await renderEarnCallToAction({
       appearance: { colorScheme: "dark" },
       variant: "utila",
     });
 
-    expect(porto.colorScheme).toBe("dark");
-    expect(porto.background).toBe(portoAccent);
-    expect(porto.text).toBe("rgb(23, 23, 23)");
     expect(utila.colorScheme).toBe("light");
   });
 
@@ -156,35 +126,14 @@ describe("Host Profile Appearance Presets", () => {
   });
 });
 
-const transparent = "rgba(0, 0, 0, 0)";
-
 describe("Appearance Preset identities", () => {
-  it("lifts Finery's cards on one level of shadow, with softer corners", async () => {
-    const finery = await renderEarnCallToAction({ variant: "finery" });
+  it("keeps the default's cards flat, under a raised token trigger and an Earn title", async () => {
     const standard = await renderEarnCallToAction({});
 
-    expect(finery.card.shadow).not.toBe("none");
-    expect(finery.card.border).toBe(transparent);
-    // The card is raised, so the token trigger in it is not.
-    expect(finery.triggerShadow).toBe("none");
-    expect(finery.card.radius).toBe("20px");
-    expect(finery.tabsIndicator).toBe("underline");
     expect(standard.card.shadow).toBe("none");
     expect(standard.triggerShadow).not.toBe("none");
     expect(standard.card.radius).toBe("16px");
     expect(standard.yieldTitled).toBe(true);
-  });
-
-  it("keeps Porto flat, edged and tight-cornered, with pill tabs", async () => {
-    const porto = await renderEarnCallToAction({ variant: "porto" });
-
-    expect(porto.card.shadow).toBe("none");
-    // The amount card reads as an input, in Porto's strong edge.
-    expect(porto.card.border).toBe("rgb(74, 74, 80)");
-    expect(porto.card.radius).toBe("6px");
-    // Raised parts are outlined, not shadowed.
-    expect(porto.triggerShadow).toBe("rgb(74, 74, 80) 0px 0px 0px 1px");
-    expect(porto.tabsIndicator).toBe("pill");
   });
 
   it("edges Utila's cards at 12px corners, with a flat token trigger, no Earn title and a 40px call to action", async () => {
@@ -194,8 +143,8 @@ describe("Appearance Preset identities", () => {
     });
 
     expect(utila.card.shadow).toBe("none");
-    // The amount card reads as an input, in Utila's `#C9CFFF` edge.
-    expect(utila.card.border).toBe("rgb(201, 207, 255)");
+    // The amount card reads as an input.
+    expect(utila.card.border).toBe(utilaInputEdge);
     expect(utila.card.radius).toBe("12px");
     // The card's edge is the only one: the trigger in it is not ringed.
     expect(utila.triggerShadow).toBe("none");
@@ -211,7 +160,6 @@ describe("Earn call-to-action height", () => {
   it.each([
     ["the Compact Layout", { layout: "compact" }, "48px"],
     ["the Dashboard Layout", { layout: "dashboard" }, "40px"],
-    ["Porto in the Compact Layout", { variant: "porto" }, "40px"],
     ["Utila in the Compact Layout", { variant: "utila" }, "40px"],
   ] satisfies ReadonlyArray<readonly [string, HostProps, string]>)(
     "follows %s",
