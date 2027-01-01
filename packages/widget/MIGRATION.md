@@ -117,14 +117,6 @@ Use `layout: "dashboard"` instead of `dashboardVariant`. For Borrow, also set
   `tracking`, `onMountAnimationComplete`, `portalContainer` and `chainModal`
   without a warning. Search your code for each name.
 
-Ledger Live mode is gone: the `embed` and `accountId` URL parameters have no
-effect. A host inside Ledger Live connects its wallet through a
-[raw external provider](https://github.com/stakekit/widget/blob/main/docs/external-providers.md).
-**Done** no longer opens `ledgerlive://earn`: listen for `yield-done` and
-[leave the page yourself](https://github.com/stakekit/widget/blob/main/docs/configuration.md#leaving-the-page-yourself).
-The `Add ledger account clicked` tracking event and
-`rawArguments.ledgerWalletApiCompatible` have no replacement.
-
 ## Styling and host content
 
 Remove `portalContainer`. The widget renders its dialogs and menus inside a
@@ -132,10 +124,6 @@ shadow root. Page CSS can no longer target internal classes or `[data-rk]`
 selectors. Replace `[data-rk="widget-container"]` with `yield-widget::part(frame)`
 for the outer frame. If you embed the widget in a modal, check that it doesn't
 block [wallet dialogs](https://github.com/stakekit/widget/blob/main/docs/external-providers.md#wallet-dialogs).
-
-If your page has a Content Security Policy, the widget itself needs no
-permission for inline styles. The wallet dialogs do: allow `'unsafe-inline'` in
-`style-src-elem`, and in `style-src-attr` for AppKit's SVGs.
 
 If you already use `appearance`, keep it. Otherwise replace `theme`, `SKTheme`
 and `darkTheme` or `lightTheme` with `appearance` (`SKAppearance`). Set
@@ -200,19 +188,11 @@ widget to catch startup events. In React 19, use JSX props such as
 | `onMountAnimationComplete`                      | `yield-mount-animation-complete`   | `null`                                  |
 | `onExternalRequestUntracked` on your `SKWallet` | `yield-external-request-untracked` | `{ externalId, transactionId, status }` |
 
-Use `YieldWidgetEventMap` instead of `SKTrackingConfig`. Listen for
-`yield-config-error` and `yield-config-warning` to catch invalid or ignored
-settings, and `yield-error` for widget failures.
-
-`SKTrackEvent` no longer includes `"Yield selected"`, `"Transaction not
-confirmed"`, `"Validator imported"`, `"Import validator modal opened"`,
-`"system/initYield"` or `"system/initToken"`. The widget doesn't send them:
-remove their handlers. See
+Use `YieldWidgetEventMap` instead of `SKTrackingConfig` and
+`SKUntrackedExternalRequest`. Listen for `yield-config-error` and
+`yield-config-warning` to catch invalid or ignored settings, and `yield-error`
+for widget failures. See
 [events, methods and slots](https://github.com/stakekit/widget/blob/main/docs/configuration.md#events-methods-and-slots).
-
-The Dashboard reports two page views that 0.0.x left out: `"Earn"` for its Earn
-page and `"Position details"` for a yield position. Each page view is reported
-once; 0.0.x reported every view after the first twice.
 
 ## Host wallets
 
@@ -227,29 +207,6 @@ is no longer a valid result. Wrap successful results as follows:
 Return `{ type: "cancelled" }` for a decline and `{ type: "error", error }`
 for a failure. If the wallet already broadcast the transaction, include `txHash`
 even on an error so the widget can follow it instead of asking for a new send.
-
-A bare string from any of these callbacks reports `yield-config-error`. From
-`signMessage` it also fails the call. From `sendTransaction` or
-`sendBorrowTransaction` the widget still follows it as the hash. Any other send
-result the widget can't read has an unknown outcome: the user can't retry, as
-the transaction may have been sent.
-
-`getTransactionStatus` and the `pending` result work as in 0.0.x. The widget
-no longer calls `onExternalRequestUntracked`; listen for the
-`yield-external-request-untracked` event instead. Replace the
-`SKUntrackedExternalRequest` type with
-`YieldWidgetEventMap["yield-external-request-untracked"]["detail"]`.
-
-If you switch exhaustively over these types, handle their new members:
-
-| Type                                    | New members             |
-| --------------------------------------- | ----------------------- |
-| `SKActionType`, `ActionMeta.actionType` | `"WRAP"`, `"UNWRAP"`    |
-| `ActionMeta.actionType`                 | `"unknown"`             |
-| `SKBorrowTxMeta.txType`                 | `"UNWRAP"`, `"unknown"` |
-
-`"unknown"` is a type the API added after this widget version. Sign what `tx`
-contains and don't reject it for its label.
 
 To disconnect, keep `externalProviders` and set `currentAddress: ""`. To change
 accounts or networks, pass a new wallet snapshot without remounting. Check your
@@ -276,43 +233,6 @@ are ignored. Move plural forms with their key.
 | `dashboard.position_details.*`               | `position_details.*`              |
 | `dashboard.split_view.*`                     | `split_view.*`                    |
 
-These keys changed in other ways:
-
-| 0.0.x key                                                                                    | In 1.0                                                                                                                          |
-| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `dashboard.overview.summary.excludes_confidential`                                           | Replaced by `portfolio.summary.left_out` and its `left_out_*` parts, which name each thing the total leaves out.                |
-| `positions.via_one`, `positions.via_other`                                                   | `positions.via` for one provider; `positions.via_more_one` and `positions.via_more_other`, where `{{count}}` counts the others. |
-| `earn_after_warmup_one` and `_other` in `details.native_staking`, `vault`, `lend`, `restake` | One `earn_after_warmup` key, with `{{duration}}` ("3 days") instead of `{{count}}`.                                             |
-| `unstake_time_*` and `withdrawn_time_immediately`, `_one`, `_other` in those same groups     | Removed. The yield's facts show its redemption time: `earn_details.cooldown` and `earn_details.no_cooldown`.                    |
-| `dashboard.earn_details.cooldown_days_one`, `_other` and `dashboard.earn_details.instant`    | Removed, for the same reason.                                                                                                   |
-| `activity.external.banner_title_*`, `banner_pending_*` and `banner_ready_*`                  | Use `{{count}}` instead of `{{formatted}}`.                                                                                     |
-| `dashboard.details.tabs.overview` and `dashboard.details.tabs.rewards`                       | Removed.                                                                                                                        |
-| `details.lockup_period_one`, `_other` and `details.rewards.usd_per_year`                     | Removed.                                                                                                                        |
-| `details.restake.withdrawn_not_available_without_receipt`                                    | Removed.                                                                                                                        |
-| `complete.continue_ledger`                                                                   | Removed. Use `complete.continue`, and `activity.complete.continue` for actions continued from Activity.                         |
-| `init.ledger_add_account`, `chain_modal.disabled_chain_info`                                 | Removed. A raw external provider's account buttons use `init.connect_wallet`.                                                   |
-| `wallet_modal.other_accounts`                                                                | Removed.                                                                                                                        |
-| `help_modals.network_not_supported.switch_network`                                           | Removed.                                                                                                                        |
-
 Check any remaining overrides and interpolation variables against the
 [English strings](https://github.com/stakekit/widget/blob/main/packages/widget/src/services/translation/English/translations.json)
 or [French strings](https://github.com/stakekit/widget/blob/main/packages/widget/src/services/translation/French/translations.json).
-
-## Behavior your users may notice
-
-- **Wallet connections:** the widget now stores them under its own keys. Users
-  of the widget's own picker connect their wallet once more. Some wallets, such
-  as a browser extension that still allows your site, may reconnect by
-  themselves.
-- **Open wallet requests:** a transaction counts as sent from the moment the
-  wallet is asked for it. The button then reads **Leave**, not **Cancel**, and
-  leads to the page the user started from. `"Action steps cancelled"` doesn't
-  fire for it. The approvals and conversions the widget builds for confidential
-  vaults are the exception: leaving returns to Review and fires the event.
-- **WalletConnect beside your own AppKit:** if your page's AppKit loaded first,
-  the picker shows a link to copy into the wallet instead of a QR code.
-- **Adding to a position:** the widget offers only the tokens the yield takes.
-  Adding to a Lido position uses ETH, not stETH.
-- **Scrolling:** wheel and touch gestures that scroll the widget no longer
-  bubble to listeners on your page. A wheel over a list too short to scroll
-  scrolls the page.

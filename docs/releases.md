@@ -67,8 +67,10 @@ change:
   styling and framework setup.
 - [External providers](external-providers.md) for host wallet behavior.
 
-Document breaking changes and actions hosts must take in
-[the migration guide](../packages/widget/MIGRATION.md), grouped by version.
-Give the old behavior, its replacement and what the host needs to change.
-The guide ships inside the npm package: use fragment links within it and
-absolute public repository links for anything outside it.
+[The migration guide](../packages/widget/MIGRATION.md) covers only what a host
+must change to move to a new major version, such as from `SKApp` to
+`<yield-widget>`. Give the old API, its replacement and what to change. Leave
+out what hosts don't act on, such as new types, fixes, tracking corrections and
+copy changes, and anything only our own hosts use. The guide ships inside the
+npm package: use fragment links within it and absolute public repository links
+for anything outside it.
