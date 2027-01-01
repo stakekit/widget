@@ -1,4 +1,4 @@
-import { DateTime, Effect, Match, Option, Schema, Struct } from "effect";
+import { DateTime, Effect, Match, Option, Schema } from "effect";
 import { isAddress } from "viem";
 
 import type { Action as BorrowAction } from "../../../domain/borrow/action.ts";
@@ -237,8 +237,9 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
   };
 
   /**
-   * `context` with its payload as old as the one the wallet was shown: an
-   * Execution that joins a request did not read the step itself.
+   * `context` as previewed by the Execution that opened its request: one that
+   * joins it from Activity previewed nothing, so it can't tell how far this
+   * device's clock is off.
    */
   const asOpened = (
     context: TransactionWorkflowContext,
@@ -246,7 +247,10 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
   ): TransactionWorkflowContext => {
     const opener = requests.openedBy(execution);
     return opener && context.domain._tag === "Yield"
-      ? { ...context, domain: { ...context.domain, ...opener.dates } }
+      ? {
+          ...context,
+          domain: { ...context.domain, previewedAt: opener.previewedAt },
+        }
       : context;
   };
 
@@ -290,10 +294,8 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
       requester: {
         ...requester,
         operation,
-        dates:
-          context.domain._tag === "Yield"
-            ? Struct.pick(context.domain, ["previewedAt", "verifiedAt"])
-            : null,
+        previewedAt:
+          context.domain._tag === "Yield" ? context.domain.previewedAt : null,
         source,
       },
     } as const;

@@ -1,5 +1,6 @@
 import {
   Cause,
+  type DateTime,
   Deferred,
   Effect,
   Exit,
@@ -33,7 +34,6 @@ import type {
 } from "../transaction-workflow-model.ts";
 import type { HeldHashRegistration } from "./held-hash-registration.ts";
 import type {
-  PayloadDates,
   TransactionWorkflowSource,
   TransactionWorkflowSubmission,
   WalletAnswer,
@@ -58,8 +58,8 @@ export type WalletRequester = Readonly<{
   /** What a Direct Transaction is recorded in, and told apart by. */
   ledger: DirectTransactionLedger;
   operation: WalletRequestOperation;
-  /** The age of the payload the wallet is shown; null for a Borrow one. */
-  dates: PayloadDates | null;
+  /** When this Execution's action was previewed here; null if it was not. */
+  previewedAt: DateTime.Utc | null;
   /**
    * Runs once the wallet was asked, so never while the request is prepared:
    * from then on it may send the transaction, whoever leaves.

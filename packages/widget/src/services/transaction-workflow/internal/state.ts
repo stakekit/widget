@@ -146,21 +146,18 @@ export type TransactionWorkflowBatch = {
   readonly transactions: ReadonlyArray<TransactionWorkflowTransaction>;
 };
 
-/** What this device's clock says of the age of a Yield action's payloads. */
-export type PayloadDates = Readonly<{
-  /** When the action was previewed; null when this device did not. */
-  readonly previewedAt: DateTime.Utc | null;
-  /** When Yield last checked the current step's blockhash; null if it never did. */
-  readonly verifiedAt: DateTime.Utc | null;
-}>;
-
 export type TransactionWorkflowDomainContext =
-  | (PayloadDates & {
+  | {
       readonly _tag: "Yield";
       /** Null only while a confidential workflow prepares its action. */
       readonly actionMeta: YieldActionMeta | null;
+      /**
+       * When the action was previewed, by this device's clock; null when this
+       * device did not.
+       */
+      readonly previewedAt: DateTime.Utc | null;
       readonly yieldId: YieldAction["yieldId"];
-    })
+    }
   | {
       readonly _tag: "Borrow";
       readonly action: BorrowAction;

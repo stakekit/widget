@@ -1051,25 +1051,18 @@ describe("next step after an External Request", () => {
       })
   );
 
-  // The test clock starts at the epoch: both expiries have passed.
-  it.effect.each([
-    {
-      name: "TRON payload's own expiry",
-      expired: {
-        unsignedTransaction: JSON.stringify({ raw_data: { expiration: 0 } }),
-      },
-    },
-    {
-      name: "calldata deadline Yield read",
-      expired: {
-        expiresAt: DateTime.makeUnsafe(0),
-        unsignedTransaction: JSON.stringify({ data: "0x219f5d17", to: "0x1" }),
-      },
-    },
-  ])(
-    "asks for a fresh Review, never the wallet, when the $name passed while it waited",
-    ({ expired }) =>
+  it.effect(
+    "asks for a fresh Review, never the wallet, when the deadline Yield read passed while it waited",
+    () =>
       Effect.gen(function* () {
+        // The test clock starts at the epoch.
+        const expired = {
+          expiresAt: DateTime.makeUnsafe(0),
+          unsignedTransaction: JSON.stringify({
+            data: "0x219f5d17",
+            to: "0x1",
+          }),
+        };
         const requests = yield* makeExternalRequests();
         const signTransaction = scriptedWallet([
           { broadcasted: false, signedTx: signedPayload },
