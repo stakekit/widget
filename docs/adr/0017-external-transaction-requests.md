@@ -54,10 +54,13 @@ the widget. Neither elapsed time nor a temporary outage ends a request.
 
 Only an active Execution automatically advances after confirmation.
 Background reconciliation never prompts the wallet. Activity offers Continue
-for a valid next step even after seven days. An expired payload requires a
-fresh Review, not a silent replacement. On Review itself, Confirm prepares an
-expired preview again, and asks for a new confirmation when anything Review
-shows has changed.
+for a valid next step even after seven days. A payload Yield says expired
+requires a fresh Review, not a silent replacement. The widget doesn't judge a
+later step's age itself: some wallets renew a Solana blockhash or a TRON expiry
+as they sign, so only Yield's `expiresAt` refuses one. On Review itself,
+Confirm prepares an expired preview again, a Solana or TRON one too old for its
+network included, and asks for a new confirmation when anything Review shows
+has changed.
 
 This decision does not change immediate wallet results, message signing,
 Borrow or Direct Transactions. Direct Transactions in particular have no

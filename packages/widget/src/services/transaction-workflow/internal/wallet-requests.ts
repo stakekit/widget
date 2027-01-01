@@ -36,7 +36,6 @@ import type {
 } from "../transaction-workflow-model.ts";
 import type { HeldHashRegistration } from "./held-hash-registration.ts";
 import type {
-  PayloadDates,
   TransactionWorkflowSource,
   TransactionWorkflowSubmission,
   WalletAnswer,
@@ -61,8 +60,6 @@ export type WalletRequester = Readonly<{
   /** What a Direct Transaction is recorded in, and told apart by. */
   ledger: DirectTransactionLedger;
   operation: WalletRequestOperation;
-  /** The age of the payload the wallet is shown; null for a Borrow one. */
-  dates: PayloadDates | null;
   /**
    * Runs once the wallet was asked, so never while the request is prepared:
    * from then on it may send the transaction, whoever leaves.
@@ -519,9 +516,6 @@ export const makeWalletRequests = Effect.fn("makeWalletRequests")(function* (
      */
     registerExternalRequest: heldHashes.registerCurrentRequest,
     release,
-    /** Who opened what `holder` holds, whose payload the wallet was shown. */
-    openedBy: (holder: Holder): WalletRequester | undefined =>
-      holding.get(holder)?.requester,
     /** The API's record says that what `holder` holds is over. */
     settle: (holder: Holder): Effect.Effect<void> =>
       Effect.sync(() => {
