@@ -236,6 +236,24 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
     };
   };
 
+  /**
+   * `context` as previewed by the Execution that opened its request: one that
+   * joins it from Activity previewed nothing, so it can't tell how far this
+   * device's clock is off.
+   */
+  const asOpened = (
+    context: TransactionWorkflowContext,
+    execution: WalletRequester["execution"]
+  ): TransactionWorkflowContext => {
+    const opener = requests.openedBy(execution);
+    return opener && context.domain._tag === "Yield"
+      ? {
+          ...context,
+          domain: { ...context.domain, previewedAt: opener.previewedAt },
+        }
+      : context;
+  };
+
   /** The current transaction, and how it reaches the wallet or fails. */
   const describe = Effect.fnUntraced(function* ({
     context,
@@ -265,7 +283,10 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
                   walletSignFailureReason(
                     cause,
                     operation,
-                    isCurrentStepExpired(context, now)
+                    isCurrentStepExpired(
+                      asOpened(context, requester.execution),
+                      now
+                    )
                   )
                 )
           )
@@ -273,6 +294,8 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
       requester: {
         ...requester,
         operation,
+        previewedAt:
+          context.domain._tag === "Yield" ? context.domain.previewedAt : null,
         source,
       },
     } as const;
@@ -291,12 +314,13 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
     { current, fail, requester }: Described
   ) {
     const { source } = current.transaction;
+    const opened = asOpened(context, requester.execution);
     const now = yield* DateTime.now;
     if (
       !settled &&
       !("externalId" in answer) &&
       !answer.broadcasted &&
-      isCurrentStepExpired(context, now)
+      isCurrentStepExpired(opened, now)
     ) {
       yield* requests.forget(requester.execution);
       return yield* fail({ _tag: "NextStepExpired" });
@@ -312,7 +336,7 @@ export const makeSignCurrent = Effect.fn("makeSignCurrent")(function* (
         })
       );
     }
-    return { signed: withSignedTransaction(context, answer), unattended };
+    return { signed: withSignedTransaction(opened, answer), unattended };
   });
 
   /**

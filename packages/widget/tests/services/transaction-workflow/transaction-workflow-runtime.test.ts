@@ -132,6 +132,18 @@ const yieldTransaction = (
     ...overrides,
   });
 
+const actionOf = (
+  transactions: ReadonlyArray<ActionTransaction>,
+  status: "CREATED" | "PROCESSING" | "WAITING_FOR_NEXT" = "WAITING_FOR_NEXT"
+) =>
+  yieldApiActionFixture({
+    address,
+    id: "yield-action-1",
+    status,
+    transactions,
+    yieldId,
+  });
+
 const borrowTransaction = (
   id: string,
   overrides: Record<string, unknown> = {}
@@ -2029,17 +2041,6 @@ describe("a Borrow step outside the workflow's wallet", () => {
 });
 
 describe("a step after the first", () => {
-  const actionOf = (
-    transactions: ReadonlyArray<ActionTransaction>,
-    status: "PROCESSING" | "WAITING_FOR_NEXT" = "WAITING_FOR_NEXT"
-  ) =>
-    yieldApiActionFixture({
-      address,
-      id: "yield-action-1",
-      status,
-      transactions,
-      yieldId,
-    });
   const deposit = (overrides: Partial<ActionTransaction> = {}) =>
     yieldTransaction("deposit", { stepIndex: 1, ...overrides });
   const approved = yieldTransaction("approval", { status: "CONFIRMED" });
@@ -3620,6 +3621,82 @@ describe("a payload dated by the server, on a device whose clock is ten minutes 
   );
 });
 
+describe("a prompt joined on a device whose clock is ten minutes slow", () => {
+  it.effect.each([
+    [
+      "signs",
+      Exit.succeed({ broadcasted: false as const, signedTx: signedPayload }),
+      { _tag: "NextStepExpired" },
+    ],
+    [
+      "declines",
+      Exit.fail(new WalletRequestCancelledError({ operation: "transaction" })),
+      { _tag: "Cancelled", expired: true },
+    ],
+  ] as const)(
+    "expires by the preview it was opened with when the user %s too late",
+    ([, reply, failure]) =>
+      Effect.gen(function* () {
+        const answer = yield* Deferred.make<
+          WalletTransactionResult,
+          WalletRequestCancelledError
+        >();
+        const submit = vi.fn(() => Effect.die("submitted an expired payload"));
+        // Lasts five minutes from its creation, when the device's clock is at 0.
+        const action = actionOf([
+          yieldTransaction("dated", {
+            createdAt: DateTime.makeUnsafe(600_000),
+            expiresAt: DateTime.makeUnsafe(900_000),
+          }),
+        ]);
+        const kit = yield* makeTransactionWorkflowTestKit(
+          makeCapabilities({
+            wallet: { signTransaction: () => Deferred.await(answer) },
+            yieldOperations: { submitSignedTransaction: submit },
+            yieldResources: {
+              getActivityAction: () => Effect.succeed(Option.some(action)),
+            },
+          })
+        );
+        const services = yield* Layer.build(kit.layer);
+        const open = Effect.fnUntraced(function* (
+          previewedAt: DateTime.Utc | null
+        ) {
+          const scope = yield* Scope.make();
+          const machine = yield* TransactionWorkflowService.use(({ make }) =>
+            make(
+              makeYieldTransactionWorkflowInput({
+                action,
+                inputToken: undefined,
+                previewedAt,
+                providersDetails: [],
+                walletScope: yieldWalletScope,
+              })
+            )
+          ).pipe(Effect.provide(services), Scope.provide(scope));
+          yield* Effect.repeat(Effect.yieldNow, { times: 40 });
+          return { leave: Scope.close(scope, Exit.void), machine } as const;
+        });
+        yield* (yield* open(DateTime.makeUnsafe(0))).leave;
+        // Continued from Activity, which previews nothing.
+        const { machine } = yield* open(null);
+        const ended = yield* waitForState(
+          machine,
+          ({ _tag }) => _tag === "SignFailed"
+        );
+        yield* TestClock.adjust("5 minutes");
+        yield* Deferred.done(answer, reply);
+
+        const state = Option.getOrThrow(yield* Fiber.join(ended));
+        expect(projectTransactionExecution(state)).toMatchObject({
+          failure,
+          retryable: false,
+        });
+        expect(submit).not.toHaveBeenCalled();
+      })
+  );
+});
+
 describe.each([
   ["Solana", { network: "solana" }],
   [
@@ -3637,17 +3714,6 @@ describe.each([
       createdAt: DateTime.makeUnsafe(0),
       ...fields,
       ...overrides,
-    });
-  const actionOf = (
-    status: "CREATED" | "WAITING_FOR_NEXT",
-    transactions: ReadonlyArray<ActionTransaction>
-  ) =>
-    yieldApiActionFixture({
-      address,
-      id: "yield-action-1",
-      status,
-      transactions,
-      yieldId,
     });
   const signed = Effect.succeed({
     broadcasted: false as const,
@@ -3695,7 +3761,7 @@ describe.each([
       const first = step("first");
       const second = step("second", { stepIndex: 1 });
       const signTransaction = vi.fn(() => signed);
-      const { state } = yield* run(actionOf("CREATED", [first, second]), {
+      const { state } = yield* run(actionOf([first, second], "CREATED"), {
         wallet: { signTransaction },
         yieldOperations: {
           getTransactionStatus: () =>
@@ -3709,12 +3775,7 @@ describe.each([
         yieldResources: {
           getActivityAction: () =>
             Effect.succeed(
-              Option.some(
-                actionOf("WAITING_FOR_NEXT", [
-                  { ...first, status: "CONFIRMED" },
-                  second,
-                ])
-              )
+              Option.some(actionOf([{ ...first, status: "CONFIRMED" }, second]))
             ),
         },
       });
@@ -3727,7 +3788,7 @@ describe.each([
   it.effect("is signed when its action continues later", () =>
     Effect.gen(function* () {
       yield* TestClock.adjust("1 hour");
-      const waiting = actionOf("WAITING_FOR_NEXT", [step("next")]);
+      const waiting = actionOf([step("next")]);
       const signTransaction = vi.fn(() => signed);
       const { state } = yield* run(waiting, {
         wallet: { signTransaction },
@@ -3743,7 +3804,7 @@ describe.each([
 
   it.effect("is submitted when the wallet signs it late", () =>
     Effect.gen(function* () {
-      const { state } = yield* run(actionOf("CREATED", [step("slow")]), {
+      const { state } = yield* run(actionOf([step("slow")], "CREATED"), {
         wallet: {
           signTransaction: () => signed.pipe(Effect.delay("6 minutes")),
         },
@@ -3755,7 +3816,7 @@ describe.each([
 
   it.effect("keeps what the wallet said when it fails late", () =>
     Effect.gen(function* () {
-      const { execution } = yield* run(actionOf("CREATED", [step("slow")]), {
+      const { execution } = yield* run(actionOf([step("slow")], "CREATED"), {
         wallet: {
           signTransaction: () =>
             Effect.fail(

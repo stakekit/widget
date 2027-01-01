@@ -668,9 +668,9 @@ anything.
 Confirming a Review whose transaction has expired, or a Solana one older than
 60 seconds, prepares it again first. If anything the user saw has changed, they
 confirm once more. This can create a second action through the API; the first
-one is never sent. The steps page and Activity go only by a deadline the API
-gives: a Solana or TRON transaction of any age still goes to the wallet, which
-may renew its expiry as it signs.
+one is never sent. The steps page and Activity refuse a transaction as expired
+only by a deadline the API gives. A later Solana or TRON step goes to the wallet
+even when its network may find it too old, as the wallet may renew it.
 
 Activity continues only actions paid to the connected wallet. The details of
 any other action show its receiver in full. If you create exits to another
