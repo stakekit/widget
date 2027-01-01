@@ -68,13 +68,12 @@ export const needsBlockhashCheck = (action: YieldAction): boolean => {
  * The action's next step at `now`, as far as signing goes:
  * - `Signable`: an unsent transaction with its payload, never handed to the
  *   host as an External Request, of an action waiting for it or processing,
- *   whose payload carries no expiry that has passed.
+ *   whose payload Yield does not say expired.
  * - `AwaitingExternal`: the host holds it, for an action that has not
  *   ended (a STALE action's request included); nothing may sign it again.
- * - `Expired`: it would be signable, but its payload expired (the deadline
- *   Yield read from it, a TRON payload's own expiry, one Yield found expired
- *   and withheld, or a Solana blockhash Yield doesn't check on a read, as old
- *   as the step); only a fresh Review builds a new one.
+ * - `Expired`: it would be signable, but Yield says its payload expired (the
+ *   deadline Yield read from it passed, or Yield found it expired and withheld
+ *   it); only a fresh Review builds a new one.
  * - `Unavailable`: nothing to sign: the action ended, the step was sent or
  *   failed, or its payload is missing.
  */
@@ -109,17 +108,6 @@ export const compareYieldSteps = (
   DateTime.toEpochMillis(left.createdAt) -
     DateTime.toEpochMillis(right.createdAt);
 
-/**
- * The payload expiry the widget reads itself: a TRON transaction's
- * `raw_data.expiration`, in epoch milliseconds, as an object or JSON.
- */
-const TronExpiry = Schema.Struct({
-  raw_data: Schema.Struct({ expiration: Schema.Finite }),
-});
-const decodeTronExpiry = Schema.decodeUnknownOption(
-  Schema.Union([TronExpiry, Schema.fromJsonString(TronExpiry)])
-);
-
 /** Whether Yield withholds the step's payload, as it found it expired. */
 const isPayloadWithheld = ({
   expiresAt,
@@ -127,33 +115,40 @@ const isPayloadWithheld = ({
 }: ActionTransaction) => expiresAt !== undefined && unsignedTransaction == null;
 
 /**
- * Whether the step's payload expired by `now`: Yield's `expiresAt` (the
- * deadline its calldata carries) or a TRON payload's own expiry passed.
- * Both are dated by a server, and this device's clock may be off: once the
- * device previewed the action, at `previewedAt` by its own clock, the time
- * since then is counted from the step's creation instead.
+ * `now` by the server that dates the step, as this device's clock may be off:
+ * once the device previewed the action, at `previewedAt` by its own clock, the
+ * time since then is counted from the step's creation instead.
+ */
+const serverTime = (
+  { createdAt }: ActionTransaction,
+  previewedAt: DateTime.Utc | null,
+  now: DateTime.Utc
+): DateTime.Utc =>
+  previewedAt === null
+    ? now
+    : DateTime.addDuration(createdAt, DateTime.distance(previewedAt, now));
+
+/**
+ * Whether Yield says the step's payload expired by `now`: `expiresAt`, the
+ * deadline its calldata carries, passed.
  * Yield withholds a payload it found expired and dates the check: that one
- * is expired whatever this device's clock says. Unknown is not expired.
+ * is expired whatever this device's clock says. Unknown is not expired, nor is
+ * a payload only its network would refuse by now: a wallet may renew a TRON
+ * expiry or a Solana blockhash as it signs.
  */
 export const isPayloadExpired = (
   transaction: ActionTransaction,
   previewedAt: DateTime.Utc | null,
   now: DateTime.Utc
 ): boolean => {
-  const { createdAt, expiresAt, unsignedTransaction } = transaction;
-  const serverNow =
-    previewedAt === null
-      ? now
-      : DateTime.addDuration(createdAt, DateTime.distance(previewedAt, now));
+  const { expiresAt } = transaction;
   return (
     isPayloadWithheld(transaction) ||
     (expiresAt !== undefined &&
-      !DateTime.isGreaterThan(expiresAt, serverNow)) ||
-    Option.match(decodeTronExpiry(unsignedTransaction), {
-      onNone: () => false,
-      onSome: ({ raw_data }) =>
-        raw_data.expiration <= DateTime.toEpochMillis(serverNow),
-    })
+      !DateTime.isGreaterThan(
+        expiresAt,
+        serverTime(transaction, previewedAt, now)
+      ))
   );
 };
 
@@ -167,22 +162,40 @@ const firstUnfinishedStep = (
 ): ActionTransaction | undefined =>
   action.transactions.filter(isUnfinished).toSorted(compareYieldSteps)[0];
 
-/** How long a Solana step's recent blockhash is counted on. */
+/** A TRON transaction's own expiry, in epoch milliseconds, as an object or JSON. */
+const TronExpiry = Schema.Struct({
+  raw_data: Schema.Struct({ expiration: Schema.Finite }),
+});
+const decodeTronExpiry = Schema.decodeUnknownOption(
+  Schema.Union([TronExpiry, Schema.fromJsonString(TronExpiry)])
+);
+
+/** How long a Solana step's recent blockhash, which nothing dates, is counted on. */
 const blockhashLifetime = Duration.seconds(60);
 
-/**
- * Whether a Solana step's recent blockhash, last known valid at `validAt`, is
- * older by `now` than it is counted on. The payload itself does not date it.
- */
-export const isBlockhashExpired = (
-  { network }: ActionTransaction,
-  validAt: DateTime.Utc,
+/** Whether the step's network may refuse its payload by `now`, for its age. */
+const isOutdatedForNetwork = (
+  step: ActionTransaction,
+  previewedAt: DateTime.Utc,
   now: DateTime.Utc
 ): boolean =>
-  network === "solana" &&
-  Duration.isGreaterThan(DateTime.distance(validAt, now), blockhashLifetime);
+  (step.network === "solana" &&
+    Duration.isGreaterThan(
+      DateTime.distance(previewedAt, now),
+      blockhashLifetime
+    )) ||
+  Option.match(decodeTronExpiry(step.unsignedTransaction), {
+    onNone: () => false,
+    onSome: ({ raw_data }) =>
+      raw_data.expiration <=
+      DateTime.toEpochMillis(serverTime(step, previewedAt, now)),
+  });
 
-/** Whether a step of an action previewed at `previewedAt` expired by `now`. */
+/**
+ * Whether a step of an action previewed at `previewedAt` expired by `now`, or
+ * is too old for its network. Only Review asks for the latter: it can prepare
+ * every step again, while a later step has nothing to replace it.
+ */
 export const isPreviewExpired = (
   action: Pick<YieldAction, "transactions">,
   previewedAt: DateTime.Utc,
@@ -193,7 +206,7 @@ export const isPreviewExpired = (
     .some(
       (step) =>
         isPayloadExpired(step, previewedAt, now) ||
-        isBlockhashExpired(step, previewedAt, now)
+        isOutdatedForNetwork(step, previewedAt, now)
     );
 
 /** `previewedAt` is when this device previewed the action, if it did. */
@@ -229,11 +242,7 @@ export const nextYieldStep = (
   ) {
     return unavailable;
   }
-  if (
-    isPayloadExpired(next, previewedAt, now) ||
-    (!isExternallyExecutedYieldAction(action) &&
-      isBlockhashExpired(next, previewedAt ?? next.createdAt, now))
-  )
+  if (isPayloadExpired(next, previewedAt, now))
     return { _tag: "Expired", transaction: next };
   return next.unsignedTransaction == null
     ? unavailable

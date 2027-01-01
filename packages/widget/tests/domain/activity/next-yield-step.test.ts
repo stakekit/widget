@@ -134,49 +134,6 @@ describe("nextYieldStep", () => {
     ).toBe("Unavailable");
   });
 
-  it("refuses a payload whose own expiry passed, as an object or JSON", () => {
-    const tron = (expiration: number) => ({
-      raw_data: {
-        contract: [],
-        expiration,
-        ref_block_bytes: "00",
-        ref_block_hash: "00",
-        timestamp: 0,
-      },
-      raw_data_hex: "00",
-      txID: "tx",
-      visible: false,
-    });
-    const at = (
-      unsignedTransaction: ActionTransaction["unsignedTransaction"]
-    ) =>
-      nextYieldStep(
-        action([
-          broadcastExternally,
-          yieldApiTransactionFixture({ ...nextStep, unsignedTransaction }),
-        ]),
-        monthLater
-      )._tag;
-    const now = DateTime.toEpochMillis(monthLater);
-
-    expect(at(tron(now))).toBe("Expired");
-    expect(at(JSON.stringify(tron(now - 1)))).toBe("Expired");
-    expect(at(tron(now + 60_000))).toBe("Signable");
-    expect(
-      isContinuableYieldAction(
-        action([
-          broadcastExternally,
-          yieldApiTransactionFixture({
-            ...nextStep,
-            unsignedTransaction: tron(now),
-          }),
-        ]),
-        owner,
-        monthLater
-      )
-    ).toBe(false);
-  });
-
   it("refuses a payload once the deadline Yield read from it passed", () => {
     const expiringAt = (expiresAt: DateTime.Utc) =>
       action([
@@ -198,29 +155,38 @@ describe("nextYieldStep", () => {
     ).toBe("Signable");
   });
 
-  it("expires an ordinary Solana step 60 seconds after its creation, but not one an External Request ran", () => {
-    const step = yieldApiTransactionFixture({
-      ...nextStep,
-      createdAt,
-      network: "solana",
-    });
-    const sent = yieldApiTransactionFixture({
-      ...broadcastExternally,
-      external: null,
-    });
-    const at = (seconds: number, first: ActionTransaction) => {
-      const waiting = action([first, step]);
-      const now = DateTime.add(createdAt, { seconds });
-      return [
-        nextYieldStep(waiting, now)._tag,
-        isContinuableYieldAction(waiting, owner, now),
-      ];
-    };
+  it.each([
+    ["Solana step", { network: "solana" }],
+    [
+      "TRON step past its own expiry",
+      {
+        network: "tron",
+        unsignedTransaction: {
+          raw_data: { expiration: DateTime.toEpochMillis(createdAt) },
+        },
+      },
+    ],
+  ] as const)(
+    "offers an hour-old %s, whose expiry a wallet may renew",
+    (_name, fields) => {
+      const step = yieldApiTransactionFixture({
+        ...nextStep,
+        createdAt,
+        ...fields,
+      });
+      const sent = yieldApiTransactionFixture({
+        ...broadcastExternally,
+        external: null,
+      });
+      const now = DateTime.add(createdAt, { hours: 1 });
 
-    expect(at(60, sent)).toEqual(["Signable", true]);
-    expect(at(61, sent)).toEqual(["Expired", false]);
-    expect(at(61, broadcastExternally)).toEqual(["Signable", true]);
-  });
+      for (const first of [sent, broadcastExternally]) {
+        const waiting = action([first, step]);
+        expect(nextYieldStep(waiting, now)._tag).toBe("Signable");
+        expect(isContinuableYieldAction(waiting, owner, now)).toBe(true);
+      }
+    }
+  );
 
   it("offers nothing for an action that ended", () => {
     expect(
